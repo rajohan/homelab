@@ -1,3 +1,33 @@
+CREATE FUNCTION public.count_job_runs() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE changes jsonb;
+BEGIN
+    IF TG_OP='TRUNCATE' THEN
+        PERFORM pg_advisory_xact_lock(1869440354,1);
+        UPDATE job_run_counts SET count=0 WHERE count<>0;
+        RETURN NULL;
+    ELSIF TG_OP='INSERT' THEN
+        SELECT jsonb_object_agg(state,n) INTO changes FROM (SELECT state,count(*) AS n FROM added GROUP BY state) c;
+    ELSIF TG_OP='DELETE' THEN
+        SELECT jsonb_object_agg(state,-n) INTO changes FROM (SELECT state,count(*) AS n FROM removed GROUP BY state) c;
+    ELSE
+        SELECT jsonb_object_agg(state,n) INTO changes FROM (
+            SELECT state,sum(change) AS n FROM (
+                SELECT state,1 AS change FROM added UNION ALL SELECT state,-1 FROM removed
+            ) c GROUP BY state HAVING sum(change)<>0
+        ) d;
+    END IF;
+    IF changes IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(1869440354,1);
+        INSERT INTO job_run_counts AS counted (state,count)
+            SELECT key,value::bigint FROM jsonb_each_text(changes) ORDER BY key
+            ON CONFLICT (state) DO UPDATE SET count=counted.count+excluded.count;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
 CREATE FUNCTION public.keep_mira_message_files() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -214,6 +244,11 @@ CREATE TABLE public.homelab_event_webhooks (
     CONSTRAINT homelab_event_webhooks_position_check CHECK (("position" >= 0))
 );
 
+CREATE TABLE public.job_run_counts (
+    state text NOT NULL,
+    count bigint NOT NULL
+);
+
 CREATE TABLE public.job_runs (
     id uuid NOT NULL,
     action text NOT NULL,
@@ -240,7 +275,7 @@ CREATE TABLE public.job_runs (
     cancel_requested boolean DEFAULT false NOT NULL,
     message text,
     results jsonb DEFAULT '[]'::jsonb NOT NULL,
-    CONSTRAINT job_runs_attempts CHECK (((attempt >= 0) AND ((attempt_limit >= 1) AND (attempt_limit <= 10)) AND (((timeout_ms >= 1000) AND (timeout_ms <= 3600000)) OR (((timeout_ms >= 3600001) AND (timeout_ms <= 604800000)) AND (attempt_limit = 1) AND (NOT retry_safe))))),
+    CONSTRAINT job_runs_attempts CHECK (((attempt >= 0) AND ((attempt_limit >= 1) AND (attempt_limit <= 10)) AND (((timeout_ms >= 1000) AND (timeout_ms <= 3600000)) OR ((timeout_ms >= 3600001) AND (timeout_ms <= 604800000) AND (attempt_limit = 1) AND (NOT retry_safe))))),
     CONSTRAINT job_runs_state CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'failed'::text, 'timed_out'::text, 'cancelled'::text])))
 );
 
@@ -254,6 +289,40 @@ CREATE TABLE public.job_schedules (
     version integer DEFAULT 1 NOT NULL,
     next_run_at timestamp with time zone NOT NULL,
     CONSTRAINT job_schedules_disable_intent CHECK (((enabled AND (disable_reason IS NULL) AND (disabled_until IS NULL)) OR ((NOT enabled) AND (disable_reason IS NOT NULL) AND ((length(disable_reason) >= 1) AND (length(disable_reason) <= 1000)))))
+);
+
+CREATE TABLE public.mira_addressees (
+    id uuid NOT NULL,
+    owner text NOT NULL,
+    conversation_id uuid NOT NULL,
+    message_id uuid NOT NULL,
+    agent uuid,
+    "position" integer NOT NULL,
+    source_computer text,
+    state text DEFAULT 'pending'::text NOT NULL,
+    run_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mira_addressees_state CHECK ((state = ANY (ARRAY['pending'::text, 'started'::text, 'stopped'::text])))
+);
+
+CREATE TABLE public.mira_agents (
+    id uuid NOT NULL,
+    owner text NOT NULL,
+    name text NOT NULL,
+    role text NOT NULL,
+    instructions text NOT NULL,
+    model text,
+    effort text,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    may_change boolean DEFAULT false NOT NULL,
+    may_edit_code boolean DEFAULT false NOT NULL,
+    title text,
+    color text,
+    icon text,
+    fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT mira_agents_fallback_models CHECK (((jsonb_typeof(fallback_models) = 'array'::text) AND (jsonb_array_length(fallback_models) <= 3)))
 );
 
 CREATE TABLE public.mira_attachments (
@@ -296,8 +365,10 @@ CREATE TABLE public.mira_automations (
     deleted_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null}'::jsonb NOT NULL,
+    fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT mira_automations_budget CHECK (((budget_seconds >= 30) AND (budget_seconds <= 3600))),
-    CONSTRAINT mira_automations_delivery CHECK ((delivery = ANY (ARRAY['reports'::text, 'changes'::text, 'silent'::text])))
+    CONSTRAINT mira_automations_delivery CHECK ((delivery = ANY (ARRAY['reports'::text, 'changes'::text, 'silent'::text]))),
+    CONSTRAINT mira_automations_fallback_models CHECK (((jsonb_typeof(fallback_models) = 'array'::text) AND (jsonb_array_length(fallback_models) <= 3)))
 );
 
 CREATE TABLE public.mira_browser_access (
@@ -362,7 +433,11 @@ CREATE TABLE public.mira_browser_consoles (
     expires_at timestamp with time zone,
     frame jsonb,
     frame_at timestamp with time zone,
+    file_frame jsonb,
+    file_frame_at timestamp with time zone,
     CONSTRAINT mira_browser_console_controller CHECK ((controller = ANY (ARRAY['mira'::text, 'human'::text]))),
+    CONSTRAINT mira_browser_console_file_frame CHECK (((file_frame IS NULL) = (file_frame_at IS NULL))),
+    CONSTRAINT mira_browser_console_file_size CHECK (((file_frame IS NULL) OR ((jsonb_typeof(file_frame) = 'object'::text) AND (octet_length((file_frame)::text) <= 65536)))),
     CONSTRAINT mira_browser_console_frame CHECK (((frame IS NULL) = (frame_at IS NULL))),
     CONSTRAINT mira_browser_console_size CHECK ((((payload IS NULL) OR (octet_length((payload)::text) <= 32768)) AND ((frame IS NULL) OR (octet_length((frame)::text) <= 4194304)) AND (jsonb_typeof(attempts) = 'array'::text) AND (jsonb_array_length(attempts) <= 128))),
     CONSTRAINT mira_browser_console_state CHECK ((((state = 'idle'::text) AND (payload IS NULL) AND (method IS NULL) AND (expires_at IS NULL)) OR ((state = ANY (ARRAY['queued'::text, 'claimed'::text])) AND (controller = 'human'::text) AND (command_id IS NOT NULL) AND (method = ANY (ARRAY['observe'::text, 'navigate'::text, 'act'::text, 'upload'::text, 'download'::text, 'tabs'::text])) AND (expires_at IS NOT NULL) AND (((state = 'queued'::text) AND (payload IS NOT NULL)) OR ((state = 'claimed'::text) AND (payload IS NULL))))))
@@ -433,6 +508,22 @@ CREATE TABLE public.mira_calendar_events (
     CONSTRAINT mira_calendar_interval CHECK ((ends_at > starts_at))
 );
 
+CREATE TABLE public.mira_channel_members (
+    channel_id uuid NOT NULL,
+    agent_id uuid NOT NULL
+);
+
+CREATE TABLE public.mira_channels (
+    id uuid NOT NULL,
+    owner text NOT NULL,
+    name text NOT NULL,
+    purpose text NOT NULL,
+    leader uuid,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE public.mira_chat_inputs (
     id uuid NOT NULL,
     owner text NOT NULL,
@@ -444,6 +535,8 @@ CREATE TABLE public.mira_chat_inputs (
     lease_token uuid,
     next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
     source_computer text,
+    handoff boolean DEFAULT false NOT NULL,
+    ceiling_conversation_id uuid,
     CONSTRAINT mira_chat_inputs_state CHECK ((state = ANY (ARRAY['pending'::text, 'sending'::text, 'delivered'::text, 'continued'::text, 'stopped'::text])))
 );
 
@@ -459,6 +552,48 @@ CREATE TABLE public.mira_chatgpt_login (
     expires_at timestamp with time zone NOT NULL,
     CONSTRAINT mira_chatgpt_login_singleton CHECK ((id = 1)),
     CONSTRAINT mira_chatgpt_login_state CHECK ((state = ANY (ARRAY['requested'::text, 'starting'::text, 'waiting'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))
+);
+
+CREATE TABLE public.mira_code_jobs (
+    id uuid NOT NULL,
+    owner text NOT NULL,
+    conversation_id uuid,
+    task_id uuid,
+    binding jsonb NOT NULL,
+    binding_hash text NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    content jsonb NOT NULL,
+    content_hash text NOT NULL,
+    state text DEFAULT 'draft'::text NOT NULL,
+    phase text DEFAULT 'idle'::text NOT NULL,
+    cleanup text DEFAULT 'not_needed'::text NOT NULL,
+    outcome text,
+    cancel_requested boolean DEFAULT false NOT NULL,
+    approved_at timestamp with time zone,
+    control_version integer,
+    started_at timestamp with time zone,
+    deadline timestamp with time zone,
+    lease_token uuid,
+    lease_expires_at timestamp with time zone,
+    retry_at timestamp with time zone,
+    exit_code integer,
+    stdout text DEFAULT ''::text NOT NULL,
+    stderr text DEFAULT ''::text NOT NULL,
+    output text DEFAULT ''::text NOT NULL,
+    files jsonb DEFAULT '[]'::jsonb NOT NULL,
+    message text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    local_container_id text,
+    local_creation_settled boolean DEFAULT false NOT NULL,
+    approval_run_id uuid,
+    source_receipt_id uuid,
+    CONSTRAINT mira_code_jobs_cleanup CHECK ((cleanup = ANY (ARRAY['not_needed'::text, 'pending'::text, 'confirmed'::text]))),
+    CONSTRAINT mira_code_jobs_logs CHECK ((((octet_length(stdout) + octet_length(stderr)) + octet_length(output)) <= 131072)),
+    CONSTRAINT mira_code_jobs_outcome CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text, 'needs_attention'::text])))),
+    CONSTRAINT mira_code_jobs_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'running'::text, 'completed'::text, 'failed'::text, 'cancelled'::text, 'needs_attention'::text]))),
+    CONSTRAINT mira_code_jobs_version CHECK ((version > 0)),
+    CONSTRAINT mira_code_local_receipt CHECK (((local_container_id IS NULL) OR (local_container_id ~ '^[a-f0-9]{64}$'::text)))
 );
 
 CREATE TABLE public.mira_code_publications (
@@ -492,8 +627,8 @@ CREATE TABLE public.mira_code_publications (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     approval_run_id uuid,
-    CONSTRAINT mira_code_check_reference CHECK (((check_id IS NOT NULL) OR (state = ANY (ARRAY['published'::text, 'cancelled'::text])))),
     CONSTRAINT mira_code_approval CHECK (((state <> ALL (ARRAY['queued'::text, 'publishing'::text, 'published'::text, 'needs_attention'::text])) OR ((approved_version IS NOT NULL) AND (approved_by IS NOT NULL) AND (approved_at IS NOT NULL) AND (control_version IS NOT NULL)))),
+    CONSTRAINT mira_code_check_reference CHECK (((check_id IS NOT NULL) OR (state = ANY (ARRAY['published'::text, 'cancelled'::text])))),
     CONSTRAINT mira_code_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'publishing'::text, 'published'::text, 'needs_attention'::text, 'cancelled'::text]))),
     CONSTRAINT mira_code_version CHECK ((version >= 1))
 );
@@ -594,49 +729,15 @@ CREATE TABLE public.mira_conversations (
     provider_context_ready boolean DEFAULT false NOT NULL,
     provider_purge_retry_at timestamp with time zone,
     provider_policy_hash text,
-    provider_retired_threads jsonb DEFAULT '[]'::jsonb NOT NULL
-);
-
-CREATE TABLE public.mira_code_jobs (
-    id uuid NOT NULL,
-    owner text NOT NULL,
-    conversation_id uuid,
-    task_id uuid,
-    binding jsonb NOT NULL,
-    binding_hash text NOT NULL,
-    version integer DEFAULT 1 NOT NULL,
-    content jsonb NOT NULL,
-    content_hash text NOT NULL,
-    state text DEFAULT 'draft'::text NOT NULL,
-    phase text DEFAULT 'idle'::text NOT NULL,
-    cleanup text DEFAULT 'not_needed'::text NOT NULL,
-    outcome text,
-    cancel_requested boolean DEFAULT false NOT NULL,
-    approved_at timestamp with time zone,
-    control_version integer,
-    started_at timestamp with time zone,
-    deadline timestamp with time zone,
-    lease_token uuid,
-    lease_expires_at timestamp with time zone,
-    retry_at timestamp with time zone,
-    exit_code integer,
-    stdout text DEFAULT ''::text NOT NULL,
-    stderr text DEFAULT ''::text NOT NULL,
-    output text DEFAULT ''::text NOT NULL,
-    files jsonb DEFAULT '[]'::jsonb NOT NULL,
-    message text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    local_container_id text,
-    local_creation_settled boolean DEFAULT false NOT NULL,
-    approval_run_id uuid,
-    source_receipt_id uuid,
-    CONSTRAINT mira_code_local_receipt CHECK (((local_container_id IS NULL) OR (local_container_id ~ '^[a-f0-9]{64}$'::text))),
-    CONSTRAINT mira_code_jobs_cleanup CHECK ((cleanup = ANY (ARRAY['not_needed'::text, 'pending'::text, 'confirmed'::text]))),
-    CONSTRAINT mira_code_jobs_logs CHECK ((((octet_length(stdout) + octet_length(stderr)) + octet_length(output)) <= 131072)),
-    CONSTRAINT mira_code_jobs_outcome CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text, 'needs_attention'::text])))),
-    CONSTRAINT mira_code_jobs_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'running'::text, 'completed'::text, 'failed'::text, 'cancelled'::text, 'needs_attention'::text]))),
-    CONSTRAINT mira_code_jobs_version CHECK ((version > 0))
+    provider_retired_threads jsonb DEFAULT '[]'::jsonb NOT NULL,
+    parent_run_id uuid,
+    summary text,
+    summary_through uuid,
+    channel_id uuid,
+    depth smallint DEFAULT 0 NOT NULL,
+    reported_at timestamp with time zone,
+    read_through uuid,
+    CONSTRAINT mira_conversations_depth CHECK (depth BETWEEN 0 AND 3 AND (depth = 0) = (parent_run_id IS NULL))
 );
 
 CREATE TABLE public.mira_event_deliveries (
@@ -763,7 +864,37 @@ CREATE TABLE public.mira_memory (
     title text NOT NULL,
     content text NOT NULL,
     version integer DEFAULT 1 NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    general boolean DEFAULT false NOT NULL,
+    deleted_at timestamp with time zone,
+    source_run uuid,
+    used_at timestamp with time zone
+);
+
+CREATE TABLE public.mira_memory_chunks (
+    memory_id uuid NOT NULL,
+    ordinal integer NOT NULL,
+    owner text NOT NULL,
+    version integer NOT NULL,
+    title text NOT NULL,
+    content text NOT NULL,
+    words tsvector GENERATED ALWAYS AS ((((((setweight(to_tsvector('simple'::regconfig, title), 'A'::"char") || setweight(to_tsvector('norwegian'::regconfig, title), 'A'::"char")) || setweight(to_tsvector('english'::regconfig, title), 'A'::"char")) || setweight(to_tsvector('simple'::regconfig, content), 'C'::"char")) || setweight(to_tsvector('norwegian'::regconfig, content), 'C'::"char")) || setweight(to_tsvector('english'::regconfig, content), 'C'::"char"))) STORED NOT NULL,
+    model text,
+    embedding vectors.halfvec(1536)
+);
+
+CREATE TABLE public.mira_message_reactions (
+    id uuid NOT NULL,
+    conversation_id uuid NOT NULL,
+    message_id uuid NOT NULL,
+    reply_id uuid NOT NULL,
+    reactor text NOT NULL,
+    agent_id uuid,
+    emoji text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mira_message_reactions_agent CHECK (((reactor = 'agent'::text) = (agent_id IS NOT NULL))),
+    CONSTRAINT mira_message_reactions_emoji CHECK (((length(emoji) >= 1) AND (length(emoji) <= 16))),
+    CONSTRAINT mira_message_reactions_reactor CHECK ((reactor = ANY (ARRAY['operator'::text, 'mira'::text, 'agent'::text])))
 );
 
 CREATE TABLE public.mira_message_replies (
@@ -787,9 +918,12 @@ CREATE TABLE public.mira_messages (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     parts jsonb DEFAULT '[]'::jsonb NOT NULL,
     attachment_replies jsonb DEFAULT '{}'::jsonb NOT NULL,
+    sender text,
+    suggestion text,
     CONSTRAINT mira_messages_length CHECK ((length(content) <= 256000)),
     CONSTRAINT mira_messages_role CHECK ((role = ANY (ARRAY['user'::text, 'assistant'::text]))),
-    CONSTRAINT mira_messages_state CHECK ((state = ANY (ARRAY['queued'::text, 'streaming'::text, 'completed'::text, 'interrupted'::text, 'failed'::text])))
+    CONSTRAINT mira_messages_state CHECK ((state = ANY (ARRAY['queued'::text, 'streaming'::text, 'completed'::text, 'interrupted'::text, 'failed'::text]))),
+    CONSTRAINT mira_messages_suggestion_length CHECK ((length(suggestion) <= 500))
 );
 
 CREATE TABLE public.mira_notice_state (
@@ -886,6 +1020,8 @@ CREATE TABLE public.mira_runs (
     followup_resolution jsonb,
     source_computer text,
     workspace_request jsonb,
+    usage jsonb,
+    ceiling_conversation_id uuid,
     CONSTRAINT mira_runs_state CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'interrupted'::text, 'failed'::text, 'needs_attention'::text])))
 );
 
@@ -903,7 +1039,11 @@ CREATE TABLE public.mira_runtime_status (
     skill_catalog_worker_id uuid,
     deployment_drained_for uuid,
     quotas jsonb DEFAULT '[]'::jsonb NOT NULL,
-    chatgpt jsonb,
+    chosen_model text,
+    chosen_effort text,
+    providers jsonb DEFAULT '[]'::jsonb NOT NULL,
+    fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT mira_runtime_status_fallback_models CHECK (((jsonb_typeof(fallback_models) = 'array'::text) AND (jsonb_array_length(fallback_models) <= 3))),
     CONSTRAINT mira_runtime_status_singleton CHECK ((id = 1))
 );
 
@@ -942,29 +1082,6 @@ CREATE TABLE public.mira_social_drafts (
     CONSTRAINT mira_social_drafts_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'publishing'::text, 'verification_required'::text, 'queued_verification'::text, 'verifying'::text, 'submitted'::text, 'needs_attention'::text, 'cancelled'::text]))),
     CONSTRAINT mira_social_drafts_verification CHECK (((state <> ALL (ARRAY['verification_required'::text, 'queued_verification'::text, 'verifying'::text])) OR ((provider_id IS NOT NULL) AND (verification_code IS NOT NULL) AND (challenge IS NOT NULL) AND (expires_at IS NOT NULL)))),
     CONSTRAINT mira_social_drafts_version CHECK ((version >= 1))
-);
-
-CREATE TABLE public.mira_subagent_messages (
-    id uuid NOT NULL,
-    agent_id uuid NOT NULL,
-    provider_turn text NOT NULL,
-    provider_item text NOT NULL,
-    "position" integer DEFAULT 2147483647 NOT NULL,
-    role text NOT NULL,
-    content text NOT NULL
-);
-
-CREATE TABLE public.mira_subagents (
-    id uuid NOT NULL,
-    run_id uuid NOT NULL,
-    thread_id uuid NOT NULL,
-    name text NOT NULL,
-    model text,
-    state text NOT NULL,
-    assignment text,
-    reply text,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    effort text
 );
 
 CREATE TABLE public.mira_switches (
@@ -1019,7 +1136,9 @@ CREATE TABLE public.mira_tasks (
     completed_at timestamp with time zone,
     preparation_key uuid,
     preparation_updates jsonb,
+    fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT mira_tasks_assignee CHECK ((assignee = ANY (ARRAY['mira'::text, 'operator'::text]))),
+    CONSTRAINT mira_tasks_fallback_models CHECK (((jsonb_typeof(fallback_models) = 'array'::text) AND (jsonb_array_length(fallback_models) <= 3))),
     CONSTRAINT mira_tasks_priority CHECK ((priority = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text, 'urgent'::text]))),
     CONSTRAINT mira_tasks_state CHECK ((status = ANY (ARRAY['todo'::text, 'in_progress'::text, 'blocked'::text, 'done'::text])))
 );
@@ -1037,8 +1156,7 @@ CREATE TABLE public.mira_tool_receipts (
     proposal jsonb,
     read_only boolean DEFAULT false NOT NULL,
     file_change jsonb,
-    command_record jsonb,
-    agent_thread_id uuid
+    command_record jsonb
 );
 
 CREATE TABLE public.mira_work_notes (
@@ -1207,6 +1325,9 @@ ALTER TABLE ONLY public.homelab_event_heads
 ALTER TABLE ONLY public.homelab_event_webhooks
     ADD CONSTRAINT homelab_event_webhooks_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.job_run_counts
+    ADD CONSTRAINT job_run_counts_pkey PRIMARY KEY (state);
+
 ALTER TABLE ONLY public.job_runs
     ADD CONSTRAINT job_runs_pkey PRIMARY KEY (id);
 
@@ -1215,6 +1336,12 @@ ALTER TABLE ONLY public.job_schedules
 
 ALTER TABLE ONLY public.job_schedules
     ADD CONSTRAINT job_schedules_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mira_addressees
+    ADD CONSTRAINT mira_addressees_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mira_agents
+    ADD CONSTRAINT mira_agents_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.mira_attachments
     ADD CONSTRAINT mira_attachments_pkey PRIMARY KEY (id);
@@ -1246,6 +1373,12 @@ ALTER TABLE ONLY public.mira_browser_workspaces
 ALTER TABLE ONLY public.mira_calendar_events
     ADD CONSTRAINT mira_calendar_events_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.mira_channel_members
+    ADD CONSTRAINT mira_channel_members_pkey PRIMARY KEY (channel_id, agent_id);
+
+ALTER TABLE ONLY public.mira_channels
+    ADD CONSTRAINT mira_channels_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.mira_chat_inputs
     ADD CONSTRAINT mira_chat_inputs_pkey PRIMARY KEY (id);
 
@@ -1254,6 +1387,9 @@ ALTER TABLE ONLY public.mira_chat_inputs
 
 ALTER TABLE ONLY public.mira_chatgpt_login
     ADD CONSTRAINT mira_chatgpt_login_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.mira_code_publications
     ADD CONSTRAINT mira_code_publications_pkey PRIMARY KEY (id);
@@ -1272,9 +1408,6 @@ ALTER TABLE ONLY public.mira_control_windows
 
 ALTER TABLE ONLY public.mira_conversations
     ADD CONSTRAINT mira_conversations_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.mira_code_jobs
-    ADD CONSTRAINT mira_code_jobs_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.mira_event_deliveries
     ADD CONSTRAINT mira_event_deliveries_pkey PRIMARY KEY (event_id, automation_id);
@@ -1303,8 +1436,14 @@ ALTER TABLE ONLY public.mira_mail_drafts
 ALTER TABLE ONLY public.mira_mail_intake
     ADD CONSTRAINT mira_mail_intake_pkey PRIMARY KEY (owner);
 
+ALTER TABLE ONLY public.mira_memory_chunks
+    ADD CONSTRAINT mira_memory_chunks_pkey PRIMARY KEY (memory_id, ordinal);
+
 ALTER TABLE ONLY public.mira_memory
     ADD CONSTRAINT mira_memory_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mira_message_reactions
+    ADD CONSTRAINT mira_message_reactions_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.mira_message_replies
     ADD CONSTRAINT mira_message_replies_pkey PRIMARY KEY (id);
@@ -1338,12 +1477,6 @@ ALTER TABLE ONLY public.mira_social_cooldowns
 
 ALTER TABLE ONLY public.mira_social_drafts
     ADD CONSTRAINT mira_social_drafts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.mira_subagent_messages
-    ADD CONSTRAINT mira_subagent_messages_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.mira_subagents
-    ADD CONSTRAINT mira_subagents_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.mira_switches
     ADD CONSTRAINT mira_switches_pkey PRIMARY KEY (owner, key);
@@ -1416,6 +1549,8 @@ CREATE INDEX homelab_event_webhook_due ON public.homelab_event_webhooks USING bt
 
 CREATE INDEX job_runs_action_history ON public.job_runs USING btree (action, id);
 
+CREATE INDEX job_runs_finished ON public.job_runs USING btree (finished_at) WHERE (state = ANY (ARRAY['succeeded'::text, 'failed'::text, 'timed_out'::text, 'cancelled'::text]));
+
 CREATE UNIQUE INDEX job_runs_idempotency ON public.job_runs USING btree (idempotency_key);
 
 CREATE INDEX job_runs_queue ON public.job_runs USING btree (state, available_at, priority);
@@ -1436,6 +1571,10 @@ CREATE INDEX job_runs_sort_size ON public.job_runs USING btree (resource_class, 
 
 CREATE INDEX job_runs_sort_state ON public.job_runs USING btree (state, id);
 
+CREATE INDEX mira_addressees_pending ON public.mira_addressees USING btree (conversation_id, message_id, "position") WHERE (state = 'pending'::text);
+
+CREATE UNIQUE INDEX mira_agents_name ON public.mira_agents USING btree (owner, lower(name));
+
 CREATE INDEX mira_attachments_owner ON public.mira_attachments USING btree (owner, id);
 
 CREATE INDEX mira_audit_owner ON public.mira_audit USING btree (owner, id);
@@ -1443,6 +1582,8 @@ CREATE INDEX mira_audit_owner ON public.mira_audit USING btree (owner, id);
 CREATE INDEX mira_audit_task_changes_latest ON public.mira_audit USING btree (owner, target, created_at DESC NULLS LAST, id DESC NULLS LAST) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text])));
 
 CREATE INDEX mira_audit_task_changes_recent ON public.mira_audit USING btree (created_at) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text])));
+
+CREATE INDEX mira_audit_task_other_authors ON public.mira_audit USING btree (owner, target) WHERE ((actor <> ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text])));
 
 CREATE INDEX mira_audit_task_work_latest ON public.mira_audit USING btree (owner, target, id DESC NULLS LAST) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text])));
 
@@ -1452,9 +1593,9 @@ CREATE INDEX mira_audit_task_work_started ON public.mira_audit USING btree (owne
 
 CREATE INDEX mira_automations_due ON public.mira_automations USING btree (next_run_at);
 
-CREATE INDEX mira_browser_access_history ON public.mira_browser_access USING btree (owner, created_at, id);
+CREATE UNIQUE INDEX mira_browser_access_conversation ON public.mira_browser_access USING btree (owner, conversation_id) WHERE (state <> 'closed'::text);
 
-CREATE UNIQUE INDEX mira_browser_access_owner ON public.mira_browser_access USING btree (owner) WHERE (state <> 'closed'::text);
+CREATE INDEX mira_browser_access_history ON public.mira_browser_access USING btree (owner, created_at, id);
 
 CREATE UNIQUE INDEX mira_browser_commands_active ON public.mira_browser_commands USING btree (access_id) WHERE (state = ANY (ARRAY['queued'::text, 'claimed'::text, 'completed'::text]));
 
@@ -1482,11 +1623,21 @@ CREATE INDEX mira_calendar_owner_start ON public.mira_calendar_events USING btre
 
 CREATE UNIQUE INDEX mira_calendar_reminder_run ON public.mira_calendar_events USING btree (mira_reminder_run_id) WHERE (mira_reminder_run_id IS NOT NULL);
 
+CREATE INDEX mira_channel_members_agent ON public.mira_channel_members USING btree (agent_id);
+
+CREATE UNIQUE INDEX mira_channels_name ON public.mira_channels USING btree (owner, lower(name));
+
 CREATE INDEX mira_chat_inputs_conversation ON public.mira_chat_inputs USING btree (conversation_id, id);
 
 CREATE INDEX mira_chat_inputs_pending ON public.mira_chat_inputs USING btree (state, id);
 
 CREATE UNIQUE INDEX mira_code_check_once ON public.mira_code_publications USING btree (check_id) WHERE (state <> ALL (ARRAY['draft'::text, 'cancelled'::text]));
+
+CREATE INDEX mira_code_jobs_dispatch ON public.mira_code_jobs USING btree (cleanup, state, retry_at);
+
+CREATE INDEX mira_code_jobs_owner ON public.mira_code_jobs USING btree (owner, created_at, id);
+
+CREATE UNIQUE INDEX mira_code_jobs_single_active ON public.mira_code_jobs USING btree ((true)) WHERE (cleanup = 'pending'::text);
 
 CREATE UNIQUE INDEX mira_code_one_active ON public.mira_code_publications USING btree ((true)) WHERE (state = 'publishing'::text);
 
@@ -1514,13 +1665,13 @@ CREATE INDEX mira_control_windows_eligibility ON public.mira_control_windows USI
 
 CREATE INDEX mira_conversations_activity ON public.mira_conversations USING btree (owner, updated_at, id) WHERE (deleted_at IS NULL);
 
+CREATE INDEX mira_conversations_channel ON public.mira_conversations USING btree (channel_id) WHERE (channel_id IS NOT NULL);
+
 CREATE INDEX mira_conversations_owner ON public.mira_conversations USING btree (owner, id);
 
-CREATE INDEX mira_code_jobs_dispatch ON public.mira_code_jobs USING btree (cleanup, state, retry_at);
+CREATE INDEX mira_conversations_parent_run ON public.mira_conversations USING btree (parent_run_id) WHERE (parent_run_id IS NOT NULL);
 
-CREATE INDEX mira_code_jobs_owner ON public.mira_code_jobs USING btree (owner, created_at, id);
-
-CREATE UNIQUE INDEX mira_code_jobs_single_active ON public.mira_code_jobs USING btree ((true)) WHERE (cleanup = 'pending'::text);
+CREATE INDEX mira_conversations_unreported ON public.mira_conversations USING btree (parent_run_id) WHERE ((parent_run_id IS NOT NULL) AND (reported_at IS NULL));
 
 CREATE INDEX mira_events_pending ON public.mira_event_deliveries USING btree (state, next_attempt_at);
 
@@ -1542,7 +1693,21 @@ CREATE INDEX mira_mail_drafts_dispatch ON public.mira_mail_drafts USING btree (s
 
 CREATE INDEX mira_mail_drafts_owner ON public.mira_mail_drafts USING btree (owner, created_at, id);
 
+CREATE INDEX mira_memory_chunks_embedding ON public.mira_memory_chunks USING hnsw (embedding vectors.halfvec_cosine_ops);
+
+CREATE INDEX mira_memory_chunks_pending ON public.mira_memory_chunks USING btree (memory_id) WHERE (embedding IS NULL);
+
+CREATE INDEX mira_memory_chunks_words ON public.mira_memory_chunks USING gin (words);
+
+CREATE INDEX mira_memory_deleted ON public.mira_memory USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
+
 CREATE INDEX mira_memory_owner ON public.mira_memory USING btree (owner, id);
+
+CREATE INDEX mira_message_reactions_agent ON public.mira_message_reactions USING btree (agent_id) WHERE (agent_id IS NOT NULL);
+
+CREATE INDEX mira_message_reactions_conversation ON public.mira_message_reactions USING btree (conversation_id, created_at);
+
+CREATE UNIQUE INDEX mira_message_reactions_once ON public.mira_message_reactions USING btree (message_id, reply_id, reactor, agent_id, emoji) NULLS NOT DISTINCT;
 
 CREATE INDEX mira_message_replies_conversation ON public.mira_message_replies USING btree (conversation_id, id);
 
@@ -1590,12 +1755,6 @@ CREATE INDEX mira_social_drafts_dispatch ON public.mira_social_drafts USING btre
 
 CREATE INDEX mira_social_drafts_owner ON public.mira_social_drafts USING btree (owner, created_at, id);
 
-CREATE INDEX mira_subagent_message_order ON public.mira_subagent_messages USING btree (agent_id, provider_turn, "position", id);
-
-CREATE UNIQUE INDEX mira_subagent_message_source ON public.mira_subagent_messages USING btree (agent_id, provider_turn, provider_item);
-
-CREATE UNIQUE INDEX mira_subagents_run_thread ON public.mira_subagents USING btree (run_id, thread_id);
-
 CREATE UNIQUE INDEX mira_tasks_active_preparation ON public.mira_tasks USING btree (owner, preparation_key) WHERE ((preparation_key IS NOT NULL) AND (deleted_at IS NULL));
 
 CREATE INDEX mira_tasks_conversation ON public.mira_tasks USING btree (owner, conversation_id, id) WHERE (deleted_at IS NULL);
@@ -1616,6 +1775,8 @@ CREATE INDEX mira_work_notes_run ON public.mira_work_notes USING btree (run_id, 
 
 CREATE INDEX notification_receipts_actor ON public.notification_receipts USING btree (actor, notification_id);
 
+CREATE INDEX operation_audit_created ON public.operation_audit USING btree (created_at);
+
 CREATE INDEX operation_audit_target ON public.operation_audit USING btree (target, id);
 
 CREATE INDEX operational_incidents_resolution ON public.operational_incidents USING btree (state, resolved_at DESC, id DESC);
@@ -1627,6 +1788,14 @@ CREATE UNIQUE INDEX release_deployments_active ON public.release_deployments USI
 CREATE INDEX release_deployments_auth_observations ON public.release_deployments USING btree (target, configuration, id DESC) WHERE (((receipt -> 'auth'::text) ->> 'state'::text) = 'succeeded'::text);
 
 CREATE INDEX release_deployments_history ON public.release_deployments USING btree (id DESC NULLS LAST);
+
+CREATE TRIGGER job_run_counts_delete AFTER DELETE ON public.job_runs REFERENCING OLD TABLE AS removed FOR EACH STATEMENT EXECUTE FUNCTION public.count_job_runs();
+
+CREATE TRIGGER job_run_counts_insert AFTER INSERT ON public.job_runs REFERENCING NEW TABLE AS added FOR EACH STATEMENT EXECUTE FUNCTION public.count_job_runs();
+
+CREATE TRIGGER job_run_counts_truncate AFTER TRUNCATE ON public.job_runs FOR EACH STATEMENT EXECUTE FUNCTION public.count_job_runs();
+
+CREATE TRIGGER job_run_counts_update AFTER UPDATE ON public.job_runs REFERENCING OLD TABLE AS removed NEW TABLE AS added FOR EACH STATEMENT EXECUTE FUNCTION public.count_job_runs();
 
 CREATE TRIGGER keep_mira_message_files AFTER INSERT OR UPDATE OF attachment_ids ON public.mira_messages FOR EACH ROW WHEN ((jsonb_array_length(new.attachment_ids) > 0)) EXECUTE FUNCTION public.keep_mira_message_files();
 
@@ -1649,6 +1818,12 @@ ALTER TABLE ONLY public.homelab_event_webhooks
 
 ALTER TABLE ONLY public.homelab_event_webhooks
     ADD CONSTRAINT homelab_event_webhooks_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.automation_credentials(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mira_addressees
+    ADD CONSTRAINT mira_addressees_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
+
+ALTER TABLE ONLY public.mira_addressees
+    ADD CONSTRAINT mira_addressees_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.mira_messages(id);
 
 ALTER TABLE ONLY public.mira_browser_access
     ADD CONSTRAINT mira_browser_access_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
@@ -1680,6 +1855,15 @@ ALTER TABLE ONLY public.mira_browser_processes
 ALTER TABLE ONLY public.mira_browser_workspaces
     ADD CONSTRAINT "mira_browser_workspaces_qmtXTrhdV0d0_fkey" FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
 
+ALTER TABLE ONLY public.mira_channel_members
+    ADD CONSTRAINT mira_channel_members_agent_id_fkey FOREIGN KEY (agent_id) REFERENCES public.mira_agents(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mira_channel_members
+    ADD CONSTRAINT mira_channel_members_channel_id_fkey FOREIGN KEY (channel_id) REFERENCES public.mira_channels(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mira_channels
+    ADD CONSTRAINT mira_channels_leader_fkey FOREIGN KEY (leader) REFERENCES public.mira_agents(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY public.mira_chat_inputs
     ADD CONSTRAINT mira_chat_inputs_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
 
@@ -1688,6 +1872,18 @@ ALTER TABLE ONLY public.mira_chat_inputs
 
 ALTER TABLE ONLY public.mira_chat_inputs
     ADD CONSTRAINT mira_chat_inputs_run_id_mira_runs_id_fkey FOREIGN KEY (run_id) REFERENCES public.mira_runs(id);
+
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_approval_run_id_mira_runs_id_fkey FOREIGN KEY (approval_run_id) REFERENCES public.mira_runs(id);
+
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
+
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_source_receipt_id_mira_tool_receipts_id_fkey FOREIGN KEY (source_receipt_id) REFERENCES public.mira_tool_receipts(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_task_id_mira_tasks_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id);
 
 ALTER TABLE ONLY public.mira_code_publications
     ADD CONSTRAINT mira_code_publications_approval_run_id_mira_runs_id_fkey FOREIGN KEY (approval_run_id) REFERENCES public.mira_runs(id);
@@ -1713,17 +1909,8 @@ ALTER TABLE ONLY public.mira_computer_commands
 ALTER TABLE ONLY public.mira_computer_commands
     ADD CONSTRAINT mira_computer_commands_run_id_mira_runs_id_fkey FOREIGN KEY (run_id) REFERENCES public.mira_runs(id);
 
-ALTER TABLE ONLY public.mira_code_jobs
-    ADD CONSTRAINT mira_code_jobs_approval_run_id_mira_runs_id_fkey FOREIGN KEY (approval_run_id) REFERENCES public.mira_runs(id);
-
-ALTER TABLE ONLY public.mira_code_jobs
-    ADD CONSTRAINT mira_code_jobs_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
-
-ALTER TABLE ONLY public.mira_code_jobs
-    ADD CONSTRAINT mira_code_jobs_source_receipt_id_mira_tool_receipts_id_fkey FOREIGN KEY (source_receipt_id) REFERENCES public.mira_tool_receipts(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY public.mira_code_jobs
-    ADD CONSTRAINT mira_code_jobs_task_id_mira_tasks_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id);
+ALTER TABLE ONLY public.mira_conversations
+    ADD CONSTRAINT mira_conversations_channel_id_fkey FOREIGN KEY (channel_id) REFERENCES public.mira_channels(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.mira_event_deliveries
     ADD CONSTRAINT mira_event_deliveries_automation_id_mira_automations_id_fkey FOREIGN KEY (automation_id) REFERENCES public.mira_automations(id);
@@ -1754,6 +1941,18 @@ ALTER TABLE ONLY public.mira_mail_drafts
 
 ALTER TABLE ONLY public.mira_mail_drafts
     ADD CONSTRAINT mira_mail_drafts_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
+
+ALTER TABLE ONLY public.mira_memory_chunks
+    ADD CONSTRAINT mira_memory_chunks_memory_id_fkey FOREIGN KEY (memory_id) REFERENCES public.mira_memory(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mira_message_reactions
+    ADD CONSTRAINT mira_message_reactions_agent_id_fkey FOREIGN KEY (agent_id) REFERENCES public.mira_agents(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mira_message_reactions
+    ADD CONSTRAINT mira_message_reactions_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
+
+ALTER TABLE ONLY public.mira_message_reactions
+    ADD CONSTRAINT mira_message_reactions_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.mira_messages(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.mira_message_replies
     ADD CONSTRAINT mira_message_replies_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
@@ -1803,12 +2002,6 @@ ALTER TABLE ONLY public.mira_social_drafts
 ALTER TABLE ONLY public.mira_social_drafts
     ADD CONSTRAINT mira_social_drafts_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
 
-ALTER TABLE ONLY public.mira_subagent_messages
-    ADD CONSTRAINT mira_subagent_messages_agent_id_mira_subagents_id_fkey FOREIGN KEY (agent_id) REFERENCES public.mira_subagents(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.mira_subagents
-    ADD CONSTRAINT mira_subagents_run_id_mira_runs_id_fkey FOREIGN KEY (run_id) REFERENCES public.mira_runs(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY public.mira_task_run_reviews
     ADD CONSTRAINT mira_task_run_reviews_run_id_mira_runs_id_fkey FOREIGN KEY (run_id) REFERENCES public.mira_runs(id);
 
@@ -1829,5 +2022,3 @@ ALTER TABLE ONLY public.notification_receipts
 
 ALTER TABLE ONLY public.resource_leases
     ADD CONSTRAINT resource_leases_run_id_job_runs_id_fkey FOREIGN KEY (run_id) REFERENCES public.job_runs(id) ON DELETE CASCADE;
-
-SELECT pg_catalog.setval('public.dashboard_notifications_publication_order_seq', 1, false);

@@ -12,7 +12,13 @@ WITH objects(kind, name, definition) AS (
       LEFT JOIN pg_collation col ON col.oid=a.attcollation
      WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped
     UNION ALL
-    SELECT 'constraint',c.relname||'.'||co.conname,pg_get_constraintdef(co.oid,false)
+    -- PostgreSQL 19 dumps the depth BETWEEN as two comparisons. On restore
+    -- it flattens their AND. Keep the revision 27 digest for those exact forms.
+    SELECT 'constraint',c.relname||'.'||co.conname,
+           CASE WHEN c.relname='mira_conversations' AND co.conname='mira_conversations_depth'
+                  AND pg_get_constraintdef(co.oid,false)='CHECK (((depth >= 0) AND (depth <= 3) AND ((depth = 0) = (parent_run_id IS NULL))))'
+                THEN 'CHECK ((((depth >= 0) AND (depth <= 3)) AND ((depth = 0) = (parent_run_id IS NULL))))'
+                ELSE pg_get_constraintdef(co.oid,false) END
       FROM pg_constraint co JOIN pg_class c ON c.oid=co.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
      WHERE n.nspname='public'
     UNION ALL
