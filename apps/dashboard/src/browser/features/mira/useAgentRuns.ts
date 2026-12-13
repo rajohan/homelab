@@ -1,9 +1,8 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
-import { queryRefresh } from "@homelab/ui";
+import { listContinuation, queryRefresh, sortedListQuery } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import { listContinuation, sortedListQuery } from "../../api/sortedListQuery";
 
 /** Read one window of agent activity, independently of the history's current sort.
  * @param view - Active work only, or the full history.

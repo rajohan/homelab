@@ -1,9 +1,9 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
-import { queryRefresh } from "@homelab/ui";
+import { queryRefresh, sortedListQuery } from "@homelab/ui";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import { incidentPage, sortedListQuery } from "../../api/sortedListQuery";
+import { incidentPage } from "../../api/tablePages";
 
 /** Keep the summary and detail freshness check independent of previously loaded history pages. */
 export const incidentSummary = queryOptions({

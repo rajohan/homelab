@@ -4,6 +4,7 @@ import {
     EmptyState,
     ErrorNotice,
     EventTimeline,
+    listContinuation,
     LoadingState,
     SectionPanel,
     SortControl,
@@ -14,7 +15,6 @@ import { Link } from "@tanstack/react-router";
 import { BellRing } from "lucide-react";
 import { useState } from "react";
 
-import { listContinuation } from "../../api/sortedListQuery";
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { incidentOptions } from "./incidentQueries";
 import { IncidentStatus } from "./IncidentStatus";

@@ -4,20 +4,18 @@ import {
     EmptyState,
     ErrorNotice,
     FilterBar,
+    listContinuation,
     LoadingState,
     queryRefresh,
     SearchInput,
     Select,
+    sortedListQuery,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import {
-    listContinuation,
-    softwarePage,
-    sortedListQuery,
-} from "../../api/sortedListQuery";
+import { softwarePage } from "../../api/tablePages";
 import { UpdateAction } from "./UpdateAction";
 import { UpdateStatus } from "./UpdateStatus";
 import { updateVersion } from "./updateVersion";

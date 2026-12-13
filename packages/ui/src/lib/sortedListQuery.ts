@@ -1,20 +1,5 @@
-import {
-    incidentSortColumns,
-    jobSortColumns,
-    snapshotSortColumns,
-    updateSortColumns,
-} from "@homelab/contracts/generated/tools";
-import {
-    type TableCursor,
-    tablePage,
-    type TableSort,
-} from "@homelab/contracts/tableSort";
+import type { TableCursor, TableSort } from "@homelab/contracts/tableSort";
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
-
-export const incidentPage = tablePage(incidentSortColumns);
-export const snapshotPage = tablePage(snapshotSortColumns);
-export const jobPage = tablePage(jobSortColumns);
-export const softwarePage = tablePage(updateSortColumns);
 
 /**
  * Keep a paged table mounted while the server applies a different ordering.
@@ -22,14 +7,14 @@ export const softwarePage = tablePage(updateSortColumns);
  * @param sort - Requested server ordering, or null for the default.
  * @returns Query options that reuse rows only within the same filtered list.
  */
-export function sortedListQuery(
+export function sortedListQuery<Cursor extends TableCursor | string = TableCursor>(
     scope: readonly (string | boolean | undefined)[],
     sort: TableSort | null
 ) {
     return {
         queryKey: [...scope, sort],
-        initialPageParam: undefined as TableCursor | undefined,
-        getNextPageParam: (page: { nextCursor: TableCursor | null }) =>
+        initialPageParam: undefined as NoInfer<Cursor> | undefined,
+        getNextPageParam: (page: { nextCursor: NoInfer<Cursor> | null }) =>
             page.nextCursor ?? undefined,
         placeholderData: <T>(
             data: T,

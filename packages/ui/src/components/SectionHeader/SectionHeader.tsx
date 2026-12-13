@@ -97,7 +97,7 @@ export function SectionHeader({
                     {description && (
                         <p
                             className={cn(
-                                "mt-1 max-w-2xl text-sm leading-6 text-primary-400",
+                                "mt-1 max-w-2xl text-sm leading-6 wrap-anywhere text-primary-400",
                                 Icon && "ps-8"
                             )}
                         >
