@@ -11,5 +11,6 @@ pub mod desktop;
 pub mod dialog;
 pub mod installation;
 pub mod loader;
+mod package_files;
 pub mod view;
 pub mod worker;

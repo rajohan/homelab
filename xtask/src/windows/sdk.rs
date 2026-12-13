@@ -166,15 +166,6 @@ pub(super) fn webview(b: &Build, dir: &Path) -> Result {
     obtain(&url, string(&pin["sha256"])?, &file)?;
     let mut zip = zip::ZipArchive::new(File::open(file)?)?;
     for (name, destination) in [
-        // The 1.0.1 updater checks these two signed files before it will reopen the new application.
-        (
-            "lib/net462/Microsoft.Web.WebView2.Core.dll",
-            "Microsoft.Web.WebView2.Core.dll",
-        ),
-        (
-            "lib/net462/Microsoft.Web.WebView2.WinForms.dll",
-            "Microsoft.Web.WebView2.WinForms.dll",
-        ),
         ("build/native/x64/WebView2Loader.dll", "WebView2Loader.dll"),
         ("LICENSE.txt", "WebView2-LICENSE.txt"),
     ] {

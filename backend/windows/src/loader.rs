@@ -50,10 +50,7 @@ pub(crate) fn browser_engine(
         Err(_) => return Err(UNAVAILABLE),
     };
     let exe = engine.join("msedgewebview2.exe");
-    crate::installation::local_path(&exe, false)?;
-    if !exe.is_file() {
-        return Err(UNAVAILABLE);
-    }
+    crate::installation::binary(&exe)?;
     Ok((engine, pin.to_owned()))
 }
 fn loader() -> Result<&'static Loader> {

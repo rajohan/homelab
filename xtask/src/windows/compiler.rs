@@ -7,11 +7,6 @@ pub(super) const SHELL: &[&str] =
     &["desktop", "consent", "worker-host", "capture", "browser"];
 pub(super) const COMPANION: &[&str] = &["mira-computer.exe", "mira-device-work.exe"];
 pub(super) const WORKER: &[&str] = &["mira-computer-worker.exe"];
-pub(super) const ALL: &[&str] = &[
-    "mira-computer.exe",
-    "mira-device-work.exe",
-    "mira-computer-worker.exe",
-];
 fn packaged(name: &str) -> Result<&str> {
     match name {
         "desktop" => Ok("mira-computer-desktop.exe"),

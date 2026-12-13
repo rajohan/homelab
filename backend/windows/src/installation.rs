@@ -107,9 +107,16 @@ pub fn package_file(name: &str) -> Result<PathBuf> {
     }
     let exe = std::env::current_exe().map_err(|_| UNAVAILABLE)?;
     let file = exe.parent().ok_or(UNAVAILABLE)?.join(name);
-    local_path(&file, false)?;
-    if !file.is_file() {
+    binary(&file)?;
+    Ok(file)
+}
+
+/// Reject missing or empty package binaries and paths through reparse points.
+pub(crate) fn binary(path: &Path) -> Result<()> {
+    local_path(path, false)?;
+    let meta = fs::metadata(path).map_err(|_| UNAVAILABLE)?;
+    if !meta.is_file() || meta.len() == 0 {
         return Err(UNAVAILABLE);
     }
-    Ok(file)
+    Ok(())
 }

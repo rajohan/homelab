@@ -104,23 +104,8 @@ pub(super) fn package(exe: &Path) -> io::Result<()> {
     let base = exe
         .parent()
         .ok_or_else(|| io::Error::other("Missing installation folder"))?;
-    for part in [
-        "mira-computer-desktop.exe",
-        "mira-device-work.exe",
-        "mira-computer.exe",
-        "mira-computer-consent.exe",
-        "mira-computer-worker-host.exe",
-        "mira-computer-worker.exe",
-        "mira-window-capture.exe",
-        "mira-browser.exe",
-        "WebView2Loader.dll",
-        "cua_driver_sdk.dll",
-    ] {
-        let p = base.join(part);
-        installation::local_path(&p, false).map_err(io::Error::other)?;
-        if !p.is_file() {
-            return Err(io::Error::new(io::ErrorKind::NotFound, part));
-        }
+    for &part in crate::package_files::BINARIES {
+        installation::binary(&base.join(part)).map_err(|_| io::Error::other(part))?;
     }
     crate::loader::browser_engine(base).map_err(io::Error::other)?;
     Ok(())
@@ -130,10 +115,7 @@ pub(super) fn relaunch(version: &str, reconnect: bool) -> io::Result<()> {
         .join(r"Programs\Homelab\MiraComputer\versions")
         .join(version)
         .join("mira-computer-desktop.exe");
-    installation::local_path(&executable, false).map_err(io::Error::other)?;
-    if !executable.is_file() {
-        return Err(io::Error::other("The installed update is unavailable."));
-    }
+    installation::binary(&executable).map_err(io::Error::other)?;
     // The target release owns its runtime pin and file inventory.
     let directory = executable
         .parent()
@@ -152,7 +134,7 @@ pub(super) fn relaunch(version: &str, reconnect: bool) -> io::Result<()> {
     if !reconnect {
         cmd.arg("--updated-disconnected");
     }
-    cmd.current_dir(executable.parent().unwrap()).spawn()?;
+    cmd.current_dir(directory).spawn()?;
     Ok(())
 }
 
