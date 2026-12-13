@@ -219,7 +219,6 @@ pub(super) async fn install(
         .strip_prefix(PREFIX)
         .filter(|app| id(app))
         .ok_or("native_recipe_changed")?;
-    let _lock = lock(Path::new(text(r, "directory")?))?;
     let occ = console(r, Some(text(r, "user")?))?;
     if enabled(&occ).await?.get(app).map(String::as_str) != Some(old) {
         return Err("native_version_changed".into());

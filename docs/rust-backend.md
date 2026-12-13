@@ -153,14 +153,14 @@ The backup and recovery jobs are verbs of the same tool:
 - `homelab-host nextcloud-ready` (root, in the Nextcloud virtual machine) succeeds only when `occ status` and `status.php` each report an installed Nextcloud that is neither in maintenance mode nor waiting for a database upgrade. Each has to state all three values itself; a missing value counts as not ready. The Nextcloud update target runs it as its health command.
 - `homelab-host vzdump-hook PHASE MODE GUEST` is the vzdump hook on pve. It acts for guest 109 only: it runs `prepare` in the guest before the backup and `resume` after it, and fails the backup if the guest refuses. vzdump accepts only the path of a script, so `/usr/local/libexec/homelab-vzdump-hook` remains as a wrapper that passes the arguments on.
 
-Configuration under `/etc` is in the same tree, without tokens, keys or generated state. Each row of the table says how the file is rolled out:
+Configuration under `/etc` is in the same tree, without tokens, private keys or generated state. Each row of the table says how the file is rolled out:
 
 - `Plain` files are written by every `--apply`.
 - The host stages and validates changed `Checked` files together after installing the retry timer. Active services with a reload operation use `systemctl reload`. A failed reload stays in `/var/lib/homelab-host-files/pending-reload` for the next apply. Active services without reload support appear in `restartRequired`. Installing files grants no permission to restart a running service.
 - A changed secrets manifest reloads the active `homelab-secrets.service` first. Its reload runs the same preparation command as startup. This refreshes `/run/homelab-secrets` without stopping the units depending on it. Review active services that declare `Requires=homelab-secrets.service` in the release. They appear in `restartRequired` because they can retain credentials from startup. This is a conservative list, not a comparison of secret values. Traefik on edge reads a directory, so the guarded drop-in `traefik-edge.service.d/identity.conf` links the generated `homelab-identity.yml` into it at every start; apply it, reload systemd and restart `traefik-edge.service` to switch from the hand-kept copy.
 - `Guarded` files (nft rules including the AdGuard web access rules, the SSH and sudo drop-ins, the service SSH keys, the PgBouncer configuration) are never written by `--apply`, so a host tool update cannot change them. They are written and restored only when every directory above them is a real directory that root owns and no one else can write to. `host-files` lists the ones that differ under `guarded`. `homelab-host host-files --apply-guarded PATH` validates and writes one of them and keeps the previous content under `/var/backups/homelab-host-files`; `homelab-host host-files --restore PATH` puts that content back, or removes the file if it did not exist before. A restore uses the kept copy up, so a second restore needs a new `--apply-guarded` first. Neither reloads anything: load the rules or restart the service once the file is in place, from a session that would survive a mistake. A guarded systemd drop-in is the exception in one respect: its unit, if it runs, is reported under `restartRequired`, and `--restart` reloads systemd first.
 
-The SSH keys of services are guarded host files, so a release can change a forced command. `ssh-keygen -l` has to accept the file before it is written:
+The SSH public authorizations for services are guarded host files, so a release can change a forced command. `ssh-keygen -l` has to accept the file before it is written:
 
 - `/var/lib/homelab-updater/.ssh/authorized_keys` on every host, and `/var/lib/pve-recovery/.ssh/authorized_keys` and `/var/lib/pbs-recovery/.ssh/authorized_keys` on Sentinel. These accounts have no other keys, so the whole file is managed.
 - `/etc/ssh/homelab-authorized-keys.rajohan` on the hosts that receive certificates. It holds only the certificate distributor's key. The operator account's own `~/.ssh/authorized_keys` holds personal and per-host keys and is not a host file. The guarded sshd drop-ins set `AuthorizedKeysFile /etc/ssh/homelab-authorized-keys.%u .ssh/authorized_keys .ssh/authorized_keys2`, so sshd reads both, the managed file first: a key that is still in the account's own file as well gets the options of the managed line. sshd reads the file as the account, so it is `root:root` with mode 0644 in `/etc/ssh`.
@@ -267,6 +267,30 @@ For Linux service maintenance, generate the guest's own recipes with `homelab-ba
 Exercise a restart batch with two independent hosts, a shared resource, a preflight refusal and a lost recovery acknowledgement. Check the individual job results, the per-host follow-up and the deduplicated notification. Include HA Core's fresh process heartbeat, Supervisor repair requests, add-on container identity and guest-local HTTPS recovery. Recheck the D-Bus recovery profiles for Main and Sentinel and the affected-service receipt from a real package installation in the isolated rehearsal.
 
 In a 1.0 host recipe, configure the existing secret wrapper to invoke `{runner} release-backup dashboard` or `{runner} release-backup auth` directly. The runner is the installed native host executable. It supplies the selected database connection to `pg_dump` through a restricted libpq environment. A release stores its database backup and journal in the configured host state directory. Verified success removes the temporary dump. An interrupted migration keeps it for recovery.
+
+### Recovering Nextcloud in isolation
+
+1. Keep the restored VM away from production clients, the live database,
+   shares and outbound integrations. Before its first boot, account for
+   [automatic recovery](../backend/host/files/all/etc/systemd/system/nextcloud-backup-recover.timer).
+   A different boot ID makes a recorded pause eligible to resume immediately
+   when the recovery service runs. That service never restores data.
+2. Match VM 109's application files, configuration and local data with
+   `/var/lib/nextcloud-backup/manifest.json` and `nextcloud.dump`. Check
+   the version, size and SHA-256 against the restored files. The host
+   metric checks age, size and metadata. It does not rehash the dump or
+   check the contents of a PBS snapshot. Verify external files against
+   the corresponding NAS backup (VM 108) separately.
+3. Restore the trusted dump into an empty isolated database with the
+   intended owner and access grants. Use `pg_restore --exit-on-error`.
+   Confirm the application points only at the replacement and verify
+   an expected file record. Restore external configuration and credentials
+   independently. Never put secrets in a recovery report.
+4. Check the saved pause and active units before resuming. A pending
+   pause blocks application and app updates. Verify `homelab-host nextcloud-ready`,
+   the expected timers and PHP-FPM. Download a known file over WebDAV
+   and compare its checksum with the original. Check shared files
+   separately before accepting the restore.
 
 ### Release and recovery
 

@@ -620,7 +620,12 @@ adapter for appliance firmware, HAOS and application extensions.
   archive or signature, a newer published release stays **Not checked** instead of
   available, and the update action names the reason. The host tool that asks has to be
   updated to this release first; until then the entry is **Not checked** as well.
-  Before mutation it checks that the installed updater's help advertises `--url`,
+  Backup preparation and both installers lock the same Nextcloud directory.
+  The lock covers installation through the final health check. During a
+  snapshot the saved pause blocks both installers even after preparation
+  exits. Wait for the backup to finish and verify recovery before retrying.
+  See [isolated recovery](rust-backend.md#recovering-nextcloud-in-isolation).
+  Before mutation the core installer checks that the updater's help advertises `--url`,
   `--signature`, `--no-backup` and `--no-interaction`, as well as status, core
   integrity and absence of unfinished updater state. The official stable update feed
   must offer the exact approved version for this installation/PHP combination, with

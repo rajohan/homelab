@@ -216,7 +216,6 @@ pub(super) async fn nextcloud(
     fetch: &Fetch<'_>,
 ) -> Result<Active> {
     let dir = Path::new(text(r, "directory")?);
-    let _lock = lock(dir)?;
     let user = text(r, "user")?;
     let php = text(r, "php")?;
     let updater = dir.join("updater/updater.phar");
@@ -234,10 +233,7 @@ pub(super) async fn nextcloud(
     let status = async || -> Result<String> {
         let row: Value =
             serde_json::from_str(&invoke(&occ, &["status", "--output=json"], 60).await?)?;
-        if row["installed"] != true
-            || row["maintenance"] != false
-            || row["needsDbUpgrade"] != false
-        {
+        if !crate::app_health::nextcloud_ready(&row) {
             return Err("nextcloud_requires_recovery".into());
         }
         Ok(text(&row, "versionstring")?.into())
