@@ -18,7 +18,7 @@ import {
     Switch,
 } from "@homelab/ui";
 import { type InfiniteData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Outlet, useParams } from "@tanstack/react-router";
 import {
     ArrowUpRight,
     FileText,
@@ -27,11 +27,13 @@ import {
     MessageCircleQuestion,
 } from "lucide-react";
 import { useState } from "react";
+import * as v from "valibot";
 
 import { api } from "../api/client";
 import { operatorInbox } from "../features/mira/operatorInbox";
 import { outcomeOptions, reportOutcomes } from "../features/mira/reportOutcomes";
 import { miraStatusTone } from "../features/mira/statusTone";
+import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 type ReportFilter = ToolContracts["mira_reports_list"]["input"];
 
@@ -40,6 +42,11 @@ type ReportFilter = ToolContracts["mira_reports_list"]["input"];
  * @returns Searchable report history with stable detail links and bounded pagination.
  */
 export function Reports() {
+    const detail = v.parse(
+        v.optional(v.object({ reportId: v.string() })),
+        useParams({ from: "/reports/$reportId", shouldThrow: false })
+    );
+    useLinkedDialogFocus(detail?.reportId, "report");
     const [search, setSearch] = useState("");
     const [kind, setKind] = useState<NonNullable<ReportFilter["kind"]> | "all">("all");
     const [source, setSource] = useState<NonNullable<ReportFilter["source"]> | "all">(
@@ -217,6 +224,7 @@ export function Reports() {
                                 tone: "neutral",
                                 title: (
                                     <Link
+                                        id={`report-${report.id}`}
                                         to="/reports/$reportId"
                                         resetScroll={false}
                                         params={{ reportId: report.id }}

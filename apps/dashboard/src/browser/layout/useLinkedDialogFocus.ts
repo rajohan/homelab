@@ -1,11 +1,14 @@
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 /**
  * Recover focus when a URL opened a dialog without an opener on this page.
  * @param id - Linked record, or undefined once closed.
- * @param prefix - Optional ID prefix for a matching card on the page.
+ * @param target - A matching item's ID prefix or the page's own trigger ref.
  */
-export function useLinkedDialogFocus(id: string | number | undefined, prefix?: string) {
+export function useLinkedDialogFocus(
+    id: string | number | undefined,
+    target?: string | RefObject<HTMLElement | null>
+) {
     const previous = useRef(id);
     useEffect(() => {
         const closed = previous.current;
@@ -21,15 +24,16 @@ export function useLinkedDialogFocus(id: string | number | undefined, prefix?: s
                 document.querySelector('[role="dialog"]')
             )
                 return;
-            if (prefix)
+            if (typeof target === "string")
                 document
-                    .querySelector<HTMLElement>(`#${CSS.escape(`${prefix}-${closed}`)}`)
+                    .querySelector<HTMLElement>(`#${CSS.escape(`${target}-${closed}`)}`)
                     ?.focus();
+            else target?.current?.focus({ preventScroll: true });
             if (document.activeElement === active)
                 document
                     .querySelector<HTMLElement>("#main-content")
                     ?.focus({ preventScroll: true });
         });
         return () => cancelAnimationFrame(frame);
-    }, [id, prefix]);
+    }, [id, target]);
 }
