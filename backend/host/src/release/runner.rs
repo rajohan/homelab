@@ -117,16 +117,20 @@ async fn backup(target: &Recipe, dir: &Path, release: &Release<'_>) -> Result<()
     if fs::File::open(&path)?.read_exact(&mut magic).is_err() || &magic != b"PGDMP" {
         return Err("backup_verification".into());
     }
-    target
-        .execute(
-            &[
-                "/usr/bin/pg_restore".into(),
-                "--list".into(),
-                path.to_str().ok_or("path_changed")?.into(),
-            ],
-            60,
-        )
-        .await
+    let args = crate::backup::ARCHIVE_READ_FLAGS
+        .into_iter()
+        .chain([path.to_str().ok_or("path_changed")?]);
+    let (status, diagnostics) = command::capture_with_timeout(
+        "/usr/bin/pg_restore",
+        args,
+        true,
+        Duration::from_secs(180),
+    )
+    .await?;
+    if !status.success() || !diagnostics.is_empty() {
+        return Err("backup_verification".into());
+    }
+    Ok(())
 }
 
 async fn pull(target: &Recipe, release: &Release<'_>) -> Result<(Value, Value)> {

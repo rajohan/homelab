@@ -95,10 +95,8 @@ pub fn dump(database: &str) -> Result<()> {
         std::env::var("PGSSLROOTCERT").ok(),
     )?;
     let mut command = Command::new("/usr/bin/pg_dump");
-    command
-        .args(["--format=custom", "--no-owner", "--no-acl"])
-        .env_clear()
-        .envs(env);
+    // Preserve object grants, including Dashboard access to the vectors schema.
+    command.arg("--format=custom").env_clear().envs(env);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

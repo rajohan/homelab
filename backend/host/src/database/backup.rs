@@ -224,9 +224,8 @@ fn produce(
 }
 
 fn check_archive(path: &Path) -> Checked<()> {
-    // No --dbname: this only reads/decompresses the full archive, never executes its SQL.
     let result = tool("pg_restore")
-        .args(["--exit-on-error", "--file=/dev/null"])
+        .args(crate::backup::ARCHIVE_READ_FLAGS)
         .arg(path)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

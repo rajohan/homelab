@@ -123,11 +123,17 @@ change digest. Unexpected changes fail verification.
 
 Restore Auth and Dashboard separately into empty, isolated databases with the
 target PostgreSQL and extension versions. Keep jobs, agent execution and external
-connections disabled. Use the backup tool's fail-on-error mode. For a logical
-archive use `pg_restore --single-transaction --exit-on-error`. Verify roles, grants
-and ownership separately, especially if the rehearsal omits ownership or ACLs.
-Run `homelab-db <component> inspect` on the restored revision, then `adopt` on
-the disposable copy and inspect again. Compare known rows, linked progress,
+connections disabled. Provision the original owner and grantee roles and database
+access first. Restore a trusted logical archive as a recovery administrator with
+`pg_restore --single-transaction --exit-on-error --dbname=<empty-database> <archive>`.
+Keep ownership and object grants. Older release archives omitted grants. Compare
+against the original permissions and reapply missing grants, including Dashboard
+usage on the `vectors` schema. Verify database access separately.
+
+As the application role, run `homelab-db <component> inspect` on the restored
+revision, then `adopt` on the disposable copy and inspect again. The dashboard
+check exercises vector distance with the connected role. An administrator can
+mask missing permissions. Compare known rows, linked progress,
 counters and the next generated task number. Check a referenced upload against
 its backup. Keep the original backup until the operator accepts the result.
 

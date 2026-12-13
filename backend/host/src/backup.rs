@@ -14,6 +14,9 @@ mod vzdump;
 
 use crate::Result;
 
+/// Decompress the entire dump without connecting to a database or retaining SQL.
+pub(crate) const ARCHIVE_READ_FLAGS: [&str; 2] = ["--exit-on-error", "--file=/dev/null"];
+
 pub(crate) const VERBS: [&str; 6] = [
     "nextcloud-backup",
     "pbs-recovery",

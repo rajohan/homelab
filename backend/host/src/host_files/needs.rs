@@ -292,9 +292,9 @@ pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/bin/proxmox-backup-client", &["pve"]),
     ("/usr/bin/docker", &["db", "edge", "main"]),
     ("/usr/bin/psql", &["db"]),
-    ("/usr/bin/pg_dump", &["db"]),
+    ("/usr/bin/pg_dump", &["db", "edge", "main", "nextcloud"]),
     ("/usr/bin/pg_dumpall", &["db"]),
-    ("/usr/bin/pg_restore", &["db"]),
+    ("/usr/bin/pg_restore", &["db", "edge", "main", "nextcloud"]),
     ("/usr/lib/postgresql/19/bin/postgres", &["db"]),
     ("/usr/sbin/runuser", &["db"]),
     (
