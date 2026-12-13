@@ -549,14 +549,7 @@ impl Window {
             (SEPARATOR_A, String::new(), false),
             (
                 CONNECT,
-                if state.updating() {
-                    "Cancel update"
-                } else if state.busy() {
-                    "Stop connection"
-                } else {
-                    "Connect"
-                }
-                .into(),
+                state.connection_action().into(),
                 if state.busy() {
                     state.can_stop()
                 } else {
@@ -575,7 +568,7 @@ impl Window {
                 state.can_open_update(),
             ),
             (SEPARATOR_B, String::new(), false),
-            (EXIT, "Exit Homelab".into(), true),
+            (EXIT, "Exit Homelab".into(), state.can_exit()),
         ];
         unsafe {
             let menu = CreatePopupMenu();

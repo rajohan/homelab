@@ -97,6 +97,9 @@ impl State {
     pub fn can_stop(&self) -> bool {
         self.busy() && !self.stopping && !self.installing
     }
+    pub fn can_exit(&self) -> bool {
+        !self.installing && !self.closing
+    }
     pub fn can_update(&self) -> bool {
         !self.blocked
             && !self.stopping
@@ -117,6 +120,21 @@ impl State {
     }
     pub fn updating(&self) -> bool {
         self.update_message.is_some()
+    }
+    pub fn connection_action(&self) -> &'static str {
+        if self.updating() {
+            return if self.connection.is_some() || self.resume_on_unlock {
+                "Cancel update and disconnect"
+            } else {
+                "Cancel update"
+            };
+        }
+        match self.connection.as_ref().map(|run| run.op) {
+            Some(Operation::Pair) => "Stop pairing",
+            Some(Operation::Forget) => "Stop unpairing",
+            _ if self.busy() => "Stop connection",
+            _ => "Connect",
+        }
     }
     pub fn reopen_connected(&self) -> bool {
         self.reconnect
@@ -227,7 +245,7 @@ impl State {
         true
     }
     pub fn close(&mut self) {
-        if self.installing {
+        if !self.can_exit() {
             return;
         }
         self.closing = true;
@@ -296,7 +314,16 @@ impl State {
     }
     fn offer(&mut self, a: Artifact) {
         self.available = Some(a.version.clone());
-        self.dialog.show("offer",&format!("Update to Homelab {}?",a.version),if self.connection.is_some(){"Current PC access will end. Homelab will reopen and reconnect this PC. Screen control will require fresh approval."}else{"Homelab will reopen with this PC disconnected."});
+        let detail = if self.connection.is_some() {
+            "Current PC access will end. Homelab will reopen and reconnect this PC. Screen control will require fresh approval."
+        } else {
+            "Homelab will reopen with this PC disconnected."
+        };
+        self.dialog.show(
+            "offer",
+            &format!("Update to Homelab {}?", a.version),
+            detail,
+        );
         self.update_message = Some(format!("Homelab {} is ready to install.", a.version));
         self.verified = Some(a);
     }
@@ -364,7 +391,10 @@ impl State {
             }
             Err(_) => {
                 self.blocked = true;
-                self.end(Some(("Homelab couldn’t update","Setup could not be confirmed. Let setup finish, then reopen Homelab from Start.")));
+                self.end(Some((
+                    "Homelab couldn’t update",
+                    "Setup could not be confirmed. Let setup finish, then reopen Homelab from Start.",
+                )));
             }
         }
     }
@@ -419,7 +449,8 @@ impl State {
         }
         self.blocked |= !clean;
         if self.blocked {
-            self.message="Process cleanup could not be confirmed. Close Homelab before reconnecting.".into();
+            self.message =
+                "Process cleanup could not be confirmed. Close Homelab before reconnecting.".into();
         }
         match op {
             Operation::Discover => {
@@ -492,15 +523,23 @@ impl State {
                     return;
                 }
                 let success = matches!(result, Some(Output::Presence)) && !stopped;
-                self.message=match op{
-                    Operation::Pair if success=>"Paired",
-                    Operation::Pair=>"Pairing was not confirmed. Revoke the ticket in Settings before trying again.",
-                    Operation::Forget if success=>{self.computer=None;"Local pairing removed. Revoke the computer in Settings too."}
-                    Operation::Forget=>"The local pairing could not be removed.",
-                    _ if stopped=>"Disconnected",
-                    _ if self.computer.is_none()=>"Pair this computer in Settings.",
-                    _=>"Connection ended. Check your home network or Meshnet and reconnect.",
-                }.into();
+                let message = match op {
+                    Operation::Pair if success => "Paired",
+                    Operation::Pair => {
+                        "Pairing was not confirmed. Revoke the ticket in Settings before trying again."
+                    }
+                    Operation::Forget if success => {
+                        self.computer = None;
+                        "Local pairing removed. Revoke the computer in Settings too."
+                    }
+                    Operation::Forget => "The local pairing could not be removed.",
+                    _ if stopped => "Disconnected",
+                    _ if self.computer.is_none() => "Pair this computer in Settings.",
+                    _ => {
+                        "Connection ended. Check your home network or Meshnet and reconnect."
+                    }
+                };
+                self.message = message.into();
                 if op == Operation::Pair && success && !self.closing {
                     let _ = self.connect(Operation::Run, None);
                 }

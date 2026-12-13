@@ -9,7 +9,7 @@ import {
 } from "@homelab/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Monitor, Plug, Square, Unplug } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { hasDesktopBridge, requestDesktop } from "./desktopClient";
 
@@ -44,11 +44,25 @@ export function DesktopComputer() {
             requestDesktop({ action: "setStartup", enabled }),
         onSuccess: (value) => queryClient.setQueryData(startupKey, value),
     });
+    const startupControls = useRef<HTMLDivElement>(null);
+    const restoreStartup = useRef(false);
+    const checkingStartup = setStartup.isPending || startup.isFetching;
+    useLayoutEffect(() => {
+        if (checkingStartup || !restoreStartup.current) return;
+        restoreStartup.current = false;
+        // The retry button and switch replace each other. Respect focus moved elsewhere.
+        if (document.activeElement === document.body) {
+            startupControls.current?.querySelector("button")?.focus();
+        }
+    }, [checkingStartup, startup.error, setStartup.error]);
     if (!hasDesktopBridge()) return null;
     const current = state.data;
     const connectionError =
         state.error ?? (action.variables === "forget" ? null : action.error);
     const startupError = startup.error ?? setStartup.error;
+    const connectionAction = current?.busy ? "stop" : "connect";
+    const canChangeConnection = current?.busy ? current.canStop : current?.canStart;
+    const pending = action.isPending ? action.variables : undefined;
     return (
         <section className="@container/desktop space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4">
             <SectionHeader
@@ -60,31 +74,39 @@ export function DesktopComputer() {
             {connectionError && <ErrorNotice error={connectionError} />}
             {current && (
                 <>
-                    {startup.isPending && (
-                        <LoadingState label="Checking Windows startup…" />
-                    )}
-                    {startupError && !state.error && (
-                        <>
-                            <ErrorNotice error={startupError} />
-                            <RefreshButton
-                                pending={startup.isFetching}
-                                onClick={() => {
-                                    void startup.refetch().then(() => setStartup.reset());
+                    <div ref={startupControls} className="space-y-3 empty:hidden">
+                        {startup.isPending && (
+                            <LoadingState label="Checking Windows startup…" />
+                        )}
+                        {startupError && !state.error && (
+                            <>
+                                <ErrorNotice error={startupError} />
+                                <RefreshButton
+                                    pending={startup.isFetching}
+                                    onClick={() => {
+                                        restoreStartup.current = true;
+                                        void startup
+                                            .refetch()
+                                            .then(() => setStartup.reset());
+                                    }}
+                                >
+                                    Check startup again
+                                </RefreshButton>
+                            </>
+                        )}
+                        {!startupError && startup.data?.startOnLogin !== undefined && (
+                            <Switch
+                                label="Start with Windows"
+                                description="Open Homelab in the tray and connect when you sign in."
+                                checked={startup.data.startOnLogin}
+                                disabled={checkingStartup}
+                                onChange={(enabled) => {
+                                    restoreStartup.current = true;
+                                    setStartup.mutate(enabled);
                                 }}
-                            >
-                                Check startup again
-                            </RefreshButton>
-                        </>
-                    )}
-                    {!startupError && startup.data?.startOnLogin !== undefined && (
-                        <Switch
-                            label="Start with Windows"
-                            description="Open Homelab in the tray and connect when you sign in."
-                            checked={startup.data.startOnLogin}
-                            disabled={setStartup.isPending || startup.isFetching}
-                            onChange={(enabled) => setStartup.mutate(enabled)}
-                        />
-                    )}
+                            />
+                        )}
+                    </div>
                     {!current.computerId && (
                         <p className="text-sm text-primary-400">
                             Use Pair computer to connect this PC. Chat and automations
@@ -92,42 +114,34 @@ export function DesktopComputer() {
                         </p>
                     )}
                     <div className="grid gap-2 @min-[32rem]/desktop:grid-cols-3">
-                        {current.busy ? (
-                            <Button
-                                variant="secondary"
-                                fullWidth
-                                busy={action.isPending && action.variables === "stop"}
-                                disabled={!current.canStop || action.isPending}
-                                onClick={() => action.mutate("stop")}
-                            >
-                                <Square size={16} aria-hidden="true" />
-                                Stop connection
-                            </Button>
-                        ) : (
-                            <Button
-                                variant="secondary"
-                                fullWidth
-                                busy={action.isPending && action.variables === "connect"}
-                                disabled={!current.canStart || action.isPending}
-                                onClick={() => action.mutate("connect")}
-                            >
-                                <Plug size={16} aria-hidden="true" />
-                                Connect
-                            </Button>
-                        )}
                         <Button
                             variant="secondary"
                             fullWidth
-                            busy={action.isPending && action.variables === "update"}
-                            disabled={!current.canUpdate || action.isPending}
+                            icon={current.busy ? Square : Plug}
+                            busy={pending === connectionAction}
+                            disabled={
+                                pending
+                                    ? pending !== connectionAction
+                                    : !canChangeConnection
+                            }
+                            onClick={() => action.mutate(connectionAction)}
+                        >
+                            {current.busy ? "Stop" : "Connect"}
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            fullWidth
+                            icon={Download}
+                            busy={pending === "update"}
+                            disabled={pending ? pending !== "update" : !current.canUpdate}
                             onClick={() => action.mutate("update")}
                         >
-                            <Download size={16} aria-hidden="true" />
                             Update app
                         </Button>
                         <Button
                             variant="secondary"
                             fullWidth
+                            icon={Unplug}
                             disabled={
                                 !current.canStart ||
                                 !current.computerId ||
@@ -135,13 +149,13 @@ export function DesktopComputer() {
                             }
                             onClick={() => setForgetting(true)}
                         >
-                            <Unplug size={16} aria-hidden="true" />
                             Remove pairing
                         </Button>
                     </div>
                     <p className="text-sm text-primary-400">
-                        Screen access still requires your local approval. Stopping the
-                        connection leaves server work running.
+                        Screen access still requires your local approval.
+                        {current.canStop &&
+                            " Stop ends any connection and cancels pending app updates. Server work continues."}
                     </p>
                 </>
             )}

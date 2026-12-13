@@ -171,10 +171,10 @@ impl State {
     }
     fn display_label(&self) -> String {
         if self.displays {
-            if self.layout.monitors.len() == 1 {
-                "your display".into()
-            } else {
-                format!("all {} displays", self.layout.monitors.len())
+            match self.layout.monitors.len() {
+                1 => "your display".into(),
+                2 => "both displays".into(),
+                count => format!("all {count} displays"),
             }
         } else {
             "your primary display".into()
@@ -235,11 +235,15 @@ impl State {
         };
         if !self.active {
             if self.displays && self.control {
-                detail.push_str(
-                    " Allow control lets Mira click and type across these displays.",
-                )
+                detail.push_str(&format!(
+                    " Allow control lets Mira click and type across {label}."
+                ));
             }
-            detail.push_str(if self.keep_open{" Access stays open between replies until you stop it, lock the PC or disconnect."}else{" Access ends with this run, within five minutes."});
+            detail.push_str(if self.keep_open {
+                " Access stays open between replies until you stop it, lock the PC or disconnect."
+            } else {
+                " Access ends with this run, within five minutes."
+            });
         }
         let status = if self.active {
             if self.keep_open {
@@ -273,7 +277,30 @@ impl State {
         } else {
             "Allow Mira to bring this window forward while clicking or typing."
         };
-        json!({"kind":"consent","active":self.active,"title":title,"origin":self.origin,"detail":detail,"status":status,"control":self.control,"pickWindow":!self.whole,
-            "foregroundLabel":permission,"windows":self.windows.iter().enumerate().map(|(i,w)|json!({"value":i.to_string(),"label":w.label(),"disabled":self.destroyed.contains(&w.hwnd)})).collect::<Vec<_>>(),"selected":selected})
+        let windows = self
+            .windows
+            .iter()
+            .enumerate()
+            .map(|(index, window)| {
+                json!({
+                    "value": index.to_string(),
+                    "label": window.label(),
+                    "disabled": self.destroyed.contains(&window.hwnd),
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({
+            "kind": "consent",
+            "active": self.active,
+            "title": title,
+            "origin": self.origin,
+            "detail": detail,
+            "status": status,
+            "control": self.control,
+            "pickWindow": !self.whole,
+            "foregroundLabel": permission,
+            "windows": windows,
+            "selected": selected,
+        })
     }
 }
