@@ -21,10 +21,13 @@ export function BrowserSelectMenu({
         const element = list.current;
         if (!element) return;
         // A selected choice that is disabled takes no focus: the first enabled one does.
-        (
+        const selected =
             element.querySelector<HTMLElement>("button[data-current]:enabled") ??
-            element.querySelector<HTMLElement>("button:enabled")
-        )?.focus({ preventScroll: true });
+            element.querySelector<HTMLElement>("button:enabled");
+        (selected ?? element).focus({ preventScroll: true });
+        if (selected)
+            element.scrollTop =
+                selected.offsetTop - (element.clientHeight - selected.offsetHeight) / 2;
         const key = (event: KeyboardEvent) => {
             if (event.key === "Escape") {
                 event.stopPropagation();
@@ -64,11 +67,12 @@ export function BrowserSelectMenu({
             <ul
                 ref={list}
                 aria-label="Choices"
+                tabIndex={-1}
                 data-browser-overlay=""
-                className="pointer-events-auto absolute z-30 max-h-1/2 max-w-xs min-w-32 overflow-y-auto rounded-md border border-primary-700 bg-surface-panel py-1 text-sm shadow-xl shadow-black/40"
+                className="pointer-events-auto absolute z-30 max-h-1/2 w-80 max-w-full overflow-y-auto overscroll-contain rounded-md border border-primary-700 bg-surface-panel py-1 text-sm shadow-xl shadow-black/40"
                 style={{
-                    left: `min(${menu.x * 100}%, calc(100% - 8rem))`,
-                    top: `min(${menu.y * 100}%, 50%)`,
+                    left: `clamp(0px, ${menu.x * 100}%, 100% - 20rem)`,
+                    top: `clamp(0px, ${menu.y * 100}%, 50%)`,
                 }}
             >
                 {menu.options.map((option, index) => (
@@ -85,6 +89,7 @@ export function BrowserSelectMenu({
                         <button
                             type="button"
                             disabled={option.disabled}
+                            title={option.label}
                             aria-current={index === menu.selected}
                             data-current={index === current ? "" : undefined}
                             className={`block w-full truncate px-3 py-1.5 text-left text-primary-100 hover:bg-primary-800 focus-visible:bg-primary-800 focus-visible:outline-none disabled:text-primary-500 ${index === menu.selected ? "font-medium text-accent-300" : ""} ${option.group ? "pl-6" : ""}`}

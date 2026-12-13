@@ -149,7 +149,7 @@ export function BrowserInputLayer({
             if (touch?.id !== event.pointerId) return false;
             const far = Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > 6;
             if (!touch.scrolling && !far) return true;
-            if (touch.scrolling)
+            if (touch.x !== event.clientX || touch.y !== event.clientY)
                 input.input({
                     type: "wheel",
                     ...touch.at,
@@ -167,7 +167,7 @@ export function BrowserInputLayer({
             frame ||= requestAnimationFrame(flush);
         };
         // The pointer has no click count of its own: count presses that follow closely.
-        let pressed = { at: 0, x: 0, y: 0, count: 0 };
+        let pressed = { at: 0, x: 0, y: 0, button: -1, count: 0 };
         const press = (event: PointerEvent) => {
             if (event.button < 0 || event.button > 4) return;
             event.preventDefault();
@@ -191,11 +191,13 @@ export function BrowserInputLayer({
             }
             flush();
             const repeated =
+                pressed.button === event.button &&
                 event.timeStamp - pressed.at < 500 &&
                 Math.abs(event.clientX - pressed.x) < 5 &&
                 Math.abs(event.clientY - pressed.y) < 5;
             pressed = {
                 at: event.timeStamp,
+                button: event.button,
                 x: event.clientX,
                 y: event.clientY,
                 count: repeated ? (pressed.count % 3) + 1 : 1,
@@ -212,6 +214,8 @@ export function BrowserInputLayer({
         };
         const lift = (event: PointerEvent) => {
             if (touch?.id === event.pointerId) {
+                // A short swipe can reach pointerup with no intermediate move.
+                if (event.type === "pointerup") swipe(event);
                 const tapped = !touch.scrolling && event.type === "pointerup";
                 touch = null;
                 if (!tapped) return;
@@ -427,7 +431,7 @@ export function BrowserInputLayer({
                     aria-label="Control remote Chromium"
                     ref={target}
                     tabIndex={0}
-                    className="absolute inset-0 size-full touch-none outline-none"
+                    className="absolute inset-0 size-full touch-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
                     style={{ cursor: status?.cursor ?? "default" }}
                 />
                 <textarea

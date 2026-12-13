@@ -225,27 +225,6 @@ export function openBrowserStream(
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
     const socket = new WebSocket(url, "binary");
     socket.binaryType = "arraybuffer";
-    let pieces: Uint8Array[] = [];
-    let held = 0;
-    // Copy the next bytes of the stream, and optionally remove them from it.
-    const take = (size: number, remove: boolean) => {
-        const bytes = new Uint8Array(size);
-        let filled = 0;
-        let used = 0;
-        for (const piece of pieces) {
-            if (filled === size) break;
-            const part = piece.subarray(0, size - filled);
-            bytes.set(part, filled);
-            filled += part.length;
-            if (part.length === piece.length) used++;
-            else if (remove) pieces[used] = piece.subarray(part.length);
-        }
-        if (remove) {
-            pieces = pieces.slice(used);
-            held -= size;
-        }
-        return bytes;
-    };
     const send = (type: number, body: Uint8Array) => {
         if (socket.readyState !== WebSocket.OPEN) return;
         const message = new Uint8Array(5 + body.length);
@@ -263,7 +242,7 @@ export function openBrowserStream(
                 sequence: head.getUint32(0),
                 width: head.getUint16(4),
                 height: head.getUint16(6),
-                jpeg: body.slice(8),
+                jpeg: body.subarray(8),
             });
         } else if (type === kind.status) {
             const value = status(body);
@@ -273,21 +252,35 @@ export function openBrowserStream(
             if (value) handlers.console?.(value);
         }
     };
+    // A WebSocket chunk can span several messages or a fraction of one.
+    // Fill the four-byte length, then one bounded message including its kind.
+    const length = new Uint8Array(4);
+    const header = new DataView(length.buffer);
+    let part = length;
+    let filled = 0;
     socket.addEventListener("message", (event) => {
         if (!(event.data instanceof ArrayBuffer)) return;
-        // A picture arrives in many pieces: join them once, when the last one is here.
-        pieces.push(new Uint8Array(event.data));
-        held += event.data.byteLength;
-        while (held >= 5) {
-            const head = take(5, false);
-            const size = new DataView(head.buffer).getUint32(0);
-            if (size < 1 || size > largest) {
-                socket.close();
-                return;
+        const chunk = new Uint8Array(event.data);
+        let offset = 0;
+        while (offset < chunk.length) {
+            const size = Math.min(part.length - filled, chunk.length - offset);
+            part.set(chunk.subarray(offset, offset + size), filled);
+            offset += size;
+            filled += size;
+            if (filled < part.length) return;
+            filled = 0;
+            if (part === length) {
+                const bytes = header.getUint32(0);
+                if (bytes < 1 || bytes > largest) {
+                    socket.close();
+                    return;
+                }
+                part = new Uint8Array(bytes);
+            } else {
+                const message = part;
+                part = length;
+                read(message[0] ?? 0, message.subarray(1));
             }
-            if (held < 4 + size) return;
-            take(5, true);
-            read(head[4] ?? 0, take(size - 1, true));
         }
     });
     socket.addEventListener("close", () => handlers.closed());
