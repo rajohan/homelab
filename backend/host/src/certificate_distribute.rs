@@ -5,12 +5,12 @@
 use crate::{
     Result, command,
     local::{self, Fault},
-    python_json::{self, Node, quoted},
 };
-use serde::Deserialize;
-use serde_json::Value;
+use futures_util::{StreamExt, stream};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::{
-    cell::{Cell, RefCell},
+    collections::BTreeMap,
     fs,
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -34,10 +34,54 @@ struct Target {
     ssh_user: Option<String>,
 }
 
+#[derive(Default, Deserialize, Serialize)]
 struct State {
-    name: String,
     ok: bool,
     last_success: i64,
+    #[serde(skip)]
+    current: Option<bool>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct Report {
+    last_run: i64,
+    source_ok: bool,
+    targets: BTreeMap<String, State>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fingerprint: Option<String>,
+}
+
+impl Config {
+    /// Only the current inventory may contribute to health or receiver counts.
+    fn report(&self, mut previous: Report, now: i64) -> Result<Report> {
+        let mut report = Report {
+            last_run: now,
+            ..Report::default()
+        };
+        for target in &self.targets {
+            let name = &target.name;
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                || report.targets.contains_key(name)
+            {
+                return Err(Fault("Invalid certificate recipient").into());
+            }
+            let last_success = previous
+                .targets
+                .remove(name)
+                .map_or(0, |state| state.last_success);
+            report.targets.insert(
+                name.clone(),
+                State {
+                    last_success,
+                    ..State::default()
+                },
+            );
+        }
+        Ok(report)
+    }
 }
 
 /// The wildcard as the JSON document a recipient reads, and its leaf's SHA-256.
@@ -56,7 +100,7 @@ fn source() -> std::result::Result<(Vec<u8>, String), Fault> {
     for certificate in certificates {
         let domain = certificate.get("domain").ok_or(missing)?;
         if domain.get("main").ok_or(missing)? == "home.rajohan.no"
-            && domain.get("sans") == Some(&serde_json::json!(["*.home.rajohan.no"]))
+            && domain.get("sans") == Some(&json!(["*.home.rajohan.no"]))
         {
             candidates.push(certificate);
         }
@@ -81,7 +125,7 @@ fn source() -> std::result::Result<(Vec<u8>, String), Fault> {
     }
     let leaf = local::leaf_der(certificate.as_bytes()).ok_or(Fault("ValueError"))?;
     let fingerprint = hex::encode(sha2::Sha256::digest(leaf));
-    let payload = serde_json::to_vec(&serde_json::json!({
+    let payload = serde_json::to_vec(&json!({
         "certificate": certificate,
         "private_key": key,
     }))?;
@@ -137,13 +181,9 @@ async fn send(target: &Target, payload: &[u8], fingerprint: &str) -> (bool, bool
     }
 }
 
-fn line(target: &str, ok: bool) {
-    println!("{{\"target\": {}, \"ok\": {ok}}}", quoted(target));
-}
-
 /// `homelab-host certificates-distribute`. False when the source or a recipient failed.
 pub(crate) async fn run() -> Result<bool> {
-    if !local::root() || local::host()? != "edge" {
+    if !local::root() || crate::short_hostname()? != "edge" {
         return Err(Fault("Expected root on Edge").into());
     }
     local::private_umask();
@@ -157,106 +197,56 @@ pub(crate) async fn run() -> Result<bool> {
         serde_json::from_slice(&fs::read(Path::new(ROOT).join("targets.json"))?)
             .map_err(Fault::from)?;
     let previous_path = state.join("status.json");
-    let mut states = Vec::new();
-    if previous_path.exists() {
-        let previous: Node =
-            serde_json::from_slice(&fs::read(&previous_path)?).map_err(Fault::from)?;
-        let recorded = previous.get("targets").and_then(Node::entries);
-        for (name, status) in recorded.unwrap_or_default() {
-            states.push(State {
-                name: name.clone(),
-                ok: status.get("ok") == Some(&Node::Bool(true)),
-                last_success: status
-                    .get("last_success")
-                    .and_then(Node::integer)
-                    .unwrap_or(0),
-            });
-        }
-    }
+    let previous = match fs::read(&previous_path) {
+        Ok(data) => serde_json::from_slice(&data).map_err(Fault::from)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Report::default(),
+        Err(e) => return Err(e.into()),
+    };
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
-    let mut record =
-        |name: &str, ok: bool| match states.iter_mut().find(|state| state.name == name) {
-            Some(state) => {
-                state.ok = ok;
-                if ok {
-                    state.last_success = now;
-                }
-            }
-            None => states.push(State {
-                name: name.to_owned(),
-                ok,
-                last_success: if ok { now } else { 0 },
-            }),
-        };
-    let mut fingerprint = None;
-    // The recipients that answered, and whether their receiver is of this release.
-    let mut receivers = Vec::new();
+    let mut report = config.report(previous, now)?;
     match source() {
         Ok((payload, leaf)) => {
-            // Two workers: unrelated failures do not prevent the remaining recipients.
-            let next = Cell::new(0);
-            let results = RefCell::new(vec![None; config.targets.len()]);
-            let reported = Cell::new(0);
-            let worker = || async {
-                while let Some(target) = config.targets.get(next.get()) {
-                    let index = next.replace(next.get() + 1);
-                    let sent = send(target, &payload, &leaf).await;
-                    results.borrow_mut()[index] = Some(sent);
-                    // Report in the configured order, as soon as that order allows.
-                    while let Some(Some((ok, _))) = results.borrow().get(reported.get()) {
-                        line(&config.targets[reported.get()].name, *ok);
-                        reported.set(reported.get() + 1);
-                    }
-                }
-            };
-            tokio::join!(worker(), worker());
-            for (target, sent) in config.targets.iter().zip(results.into_inner()) {
-                let (ok, current) = sent.unwrap_or_default();
-                record(&target.name, ok);
+            // Keep both workers busy even when an earlier recipient is slow.
+            let requests = config.targets.iter().enumerate().map(|(index, target)| {
+                let result = send(target, &payload, &leaf);
+                async move { (index, target, result.await) }
+            });
+            let mut replies = stream::iter(requests).buffer_unordered(2);
+            let mut results = vec![None; config.targets.len()];
+            let mut next = 0;
+            while let Some((index, target, (ok, current))) = replies.next().await {
                 if ok {
-                    receivers.push((target.name.clone(), current));
+                    let state = report
+                        .targets
+                        .get_mut(&target.name)
+                        .expect("configured recipient");
+                    state.ok = true;
+                    state.last_success = now;
+                    state.current = Some(current);
+                }
+                // Report in configuration order as soon as each prefix is complete.
+                results[index] = Some(ok);
+                while let Some(Some(ok)) = results.get(next) {
+                    println!("{}", json!({"target":config.targets[next].name, "ok":ok}));
+                    next += 1;
                 }
             }
-            fingerprint = Some(leaf);
+            drop(replies);
+            report.fingerprint = Some(leaf);
+            report.source_ok = true;
         }
         Err(fault) => {
-            println!("{{\"source_ok\": false, \"error\": {}}}", quoted(fault.0));
-            for target in &config.targets {
-                record(&target.name, false);
-            }
+            println!("{}", json!({"source_ok":false, "error":fault.0}));
         }
-    }
-    let number = |value: i64| Node::Number(value.into());
-    let mut outcome = vec![
-        ("last_run".to_owned(), number(now)),
-        ("source_ok".to_owned(), Node::Bool(fingerprint.is_some())),
-        (
-            "targets".to_owned(),
-            Node::Map(
-                states
-                    .iter()
-                    .map(|state| {
-                        let status = vec![
-                            ("ok".to_owned(), Node::Bool(state.ok)),
-                            ("last_success".to_owned(), number(state.last_success)),
-                        ];
-                        (state.name.clone(), Node::Map(status))
-                    })
-                    .collect(),
-            ),
-        ),
-    ];
-    let source_ok = fingerprint.is_some();
-    if let Some(fingerprint) = fingerprint {
-        outcome.push(("fingerprint".to_owned(), Node::Text(fingerprint)));
     }
     let mut lines = vec![
         format!("homelab_certificate_distributor_last_run_seconds {now}"),
-        format!("homelab_certificate_source_ok {}", u8::from(source_ok)),
+        format!(
+            "homelab_certificate_source_ok {}",
+            u8::from(report.source_ok)
+        ),
     ];
-    states.sort_by(|a, b| a.name.cmp(&b.name));
-    for state in &states {
-        let name = &state.name;
+    for (name, state) in &report.targets {
         lines.push(format!(
             "homelab_certificate_distribution_ok{{target=\"{name}\"}} {}",
             u8::from(state.ok)
@@ -266,14 +256,16 @@ pub(crate) async fn run() -> Result<bool> {
             state.last_success
         ));
     }
-    receivers.sort();
-    for (name, current) in &receivers {
+    for (name, state) in &report.targets {
+        let Some(current) = state.current else {
+            continue;
+        };
         lines.push(format!(
             "homelab_certificate_receiver_current{{target=\"{name}\"}} {}",
-            u8::from(*current)
+            u8::from(current)
         ));
     }
-    let status = python_json::indented(&Node::Map(outcome)).ok_or(Fault("ValueError"))?;
+    let status = serde_json::to_string_pretty(&report).map_err(Fault::from)?;
     local::write(
         &previous_path,
         ".certificates-",
@@ -288,5 +280,7 @@ pub(crate) async fn run() -> Result<bool> {
         0o644,
         None,
     )?;
-    Ok(source_ok && states.iter().all(|state| state.ok))
+    Ok(report.source_ok
+        && !report.targets.is_empty()
+        && report.targets.values().all(|state| state.ok))
 }

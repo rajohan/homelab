@@ -4,15 +4,11 @@
 #[cfg(unix)]
 #[path = "../certificate_receive.rs"]
 mod certificate_receive;
-// Only what the receiver uses of these two is needed here.
+// Only the shared file and certificate helpers are needed here.
 #[cfg(unix)]
 #[allow(dead_code)]
 #[path = "../local.rs"]
 mod local;
-#[cfg(unix)]
-#[allow(dead_code)]
-#[path = "../python_json.rs"]
-mod python_json;
 
 #[cfg(unix)]
 #[tokio::main(flavor = "current_thread")]

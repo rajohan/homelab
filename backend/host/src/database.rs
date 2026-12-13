@@ -3,8 +3,8 @@
 //! and the output of the PostgreSQL tools never reach standard output, standard error or
 //! the log.
 pub(crate) mod backup;
-pub(crate) mod backup_health;
 mod plan;
+pub(crate) use plan::APPS;
 pub(crate) mod provision;
 
 use std::{fs, io, path::Path};
@@ -53,14 +53,6 @@ impl From<serde_json::Error> for Stop {
     }
 }
 
-fn root() -> bool {
-    // geteuid has no preconditions.
-    unsafe { libc::geteuid() == 0 }
-}
-fn hostname() -> Checked<String> {
-    let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
-    Ok(name.trim().split('.').next().unwrap_or("").to_owned())
-}
 fn token() -> Checked<String> {
     let mut bytes = [0u8; 8];
     getrandom::fill(&mut bytes).map_err(|_| Stop::new("OSError", ""))?;

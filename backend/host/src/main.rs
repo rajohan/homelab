@@ -59,6 +59,15 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
+/// Repository host IDs use the first DNS label. Strip the kernel's line ending
+/// only. Whitespace must never turn a different name into an approved host.
+#[cfg(unix)]
+fn short_hostname() -> io::Result<String> {
+    let name = std::fs::read_to_string("/proc/sys/kernel/hostname")?;
+    let name = name.strip_suffix('\n').unwrap_or(&name);
+    Ok(name.split('.').next().unwrap_or_default().to_owned())
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
     homelab_logging::init("host", env!("CARGO_CRATE_NAME"));
@@ -169,7 +178,7 @@ async fn run() -> Result<()> {
         }
         #[cfg(unix)]
         [verb, options @ ..] if verb == "database-backup-health" => {
-            return database::backup_health::run(options).await;
+            return host_health::run_database(options).await;
         }
         #[cfg(unix)]
         [verb, options @ ..] if verb == "host-health" => {

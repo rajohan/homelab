@@ -2,15 +2,14 @@
 //! Nothing happens without `--run`, and nothing leaves the host.
 use super::{
     Checked, Stop,
-    plan::{full, integer},
+    plan::{field, full},
     sync_directory, token, write_new,
 };
+use crate::digest::file_hash;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
-    io::Read,
     os::unix::{
         fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
         process::CommandExt,
@@ -32,9 +31,7 @@ const VALUABLE: [&str; 8] = [
     "crowdsec",
     "pgadmin_config",
 ];
-const RETIRED_DATABASES: [&str; 4] =
-    ["aiomanager", "authelia", "prowlarr", "prowlarr_log"];
-const SET_NAME: &str = r"selected-\d{8}T\d{6}Z-[0-9a-f]{16}";
+const SET_NAME: &str = r"selected-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}";
 const SAFE_ENV: [(&str, &str); 3] = [
     ("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
     ("LANG", "C.UTF-8"),
@@ -51,13 +48,24 @@ struct Config {
     max_set_mb: u64,
 }
 
-fn field<'a>(value: &'a Value, key: &str) -> Checked<&'a Value> {
-    value
-        .as_object()
-        .ok_or_else(|| Stop::new("TypeError", ""))?
-        .get(key)
-        .ok_or_else(|| Stop::new("KeyError", ""))
+fn read_config() -> Checked<Config> {
+    if private_metadata(Path::new(CONFIG), false)?.len() > 16384 {
+        return Err(Stop::runtime("Oversized backup configuration"));
+    }
+    validate_config(&serde_json::from_slice(&fs::read(CONFIG)?)?)
 }
+
+fn check_selection(databases: &[String]) -> Checked<()> {
+    if databases.is_empty()
+        || databases.iter().enumerate().any(|(i, name)| {
+            !VALUABLE.contains(&name.as_str()) || databases[..i].contains(name)
+        })
+    {
+        return Err(Stop::value("Invalid database selection"));
+    }
+    Ok(())
+}
+
 fn validate_config(c: &Value) -> Checked<Config> {
     let expected_hostname = field(c, "expected_hostname")?
         .as_str()
@@ -65,23 +73,8 @@ fn validate_config(c: &Value) -> Checked<Config> {
     if !full("[a-z][a-z0-9-]{0,62}", expected_hostname) {
         return Err(Stop::value("Invalid expected hostname"));
     }
-    let mut databases: Vec<String> = Vec::new();
-    for value in field(c, "databases")?
-        .as_array()
-        .map_or(&[][..], |a| a.as_slice())
-    {
-        match value.as_str() {
-            Some(name)
-                if VALUABLE.contains(&name) && !databases.iter().any(|d| d == name) =>
-            {
-                databases.push(name.to_owned())
-            }
-            _ => return Err(Stop::value("Invalid database selection")),
-        }
-    }
-    if databases.is_empty() {
-        return Err(Stop::value("Invalid database selection"));
-    }
+    let databases: Vec<String> = serde_json::from_value(field(c, "databases")?.clone())?;
+    check_selection(&databases)?;
     let mut bounded = [0u64; 4];
     for (slot, (key, low, high)) in bounded.iter_mut().zip([
         ("keep_successful_sets", 1, 14),
@@ -89,7 +82,8 @@ fn validate_config(c: &Value) -> Checked<Config> {
         ("max_dump_mb", 16, 2048),
         ("max_set_mb", 32, 8192),
     ]) {
-        *slot = integer(field(c, key)?)
+        *slot = field(c, key)?
+            .as_i64()
             .filter(|value| (low..=high).contains(value))
             .and_then(|value| u64::try_from(value).ok())
             .ok_or_else(|| Stop::value("Invalid bounded retention/size setting"))?;
@@ -123,24 +117,17 @@ fn private_metadata(path: &Path, directory: bool) -> Checked<fs::Metadata> {
     } else {
         metadata.is_file()
     };
-    if !kind || metadata.uid() != 0 || metadata.mode() & 0o077 != 0 {
+    let mode = if directory { 0o700 } else { 0o600 };
+    if !kind
+        || metadata.uid() != 0
+        || metadata.mode() & 0o7777 != mode
+        || fs::canonicalize(path)? != path
+    {
         return Err(Stop::runtime(
             "Backup path is not a private root-owned regular object",
         ));
     }
     Ok(metadata)
-}
-fn digest(path: &Path) -> Checked<String> {
-    let mut file = fs::File::open(path)?;
-    let mut hash = Sha256::new();
-    let mut buffer = vec![0; 128 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            return Ok(hex::encode(hash.finalize()));
-        }
-        hash.update(&buffer[..read]);
-    }
 }
 fn tool(binary: &str) -> Command {
     let mut command = Command::new(format!("/usr/bin/{binary}"));
@@ -255,84 +242,171 @@ fn check_archive(path: &Path) -> Checked<()> {
     Ok(())
 }
 
-fn names(directory: &Path) -> Checked<Vec<String>> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        found.push(entry?.file_name().to_string_lossy().into_owned());
-    }
-    Ok(found)
+fn names(directory: &Path) -> Checked<BTreeSet<String>> {
+    fs::read_dir(directory)?
+        .map(|entry| {
+            entry?
+                .file_name()
+                .into_string()
+                .map_err(|_| Stop::runtime("Invalid backup filename"))
+        })
+        .collect()
 }
 
-/// Validate the entire flat set before allowing any retention deletion.
-fn owned_set_files(path: &Path) -> Checked<Vec<PathBuf>> {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if path.parent() != Some(Path::new(BASE))
-        || !full(SET_NAME, name)
-        || fs::canonicalize(path)? != path
+fn owned_base() -> Checked<&'static Path> {
+    let base = Path::new(BASE);
+    private_metadata(base, true)?;
+    let owner = base.join(".owner");
+    if private_metadata(&owner, false)?.len() > 100
+        || fs::read_to_string(owner)?.trim() != OWNER_MARKER
     {
-        return Err(Stop::runtime("Unexpected retention target"));
+        return Err(Stop::runtime("Backup directory ownership marker missing"));
     }
-    private_metadata(path, true)?;
-    let manifest_path = path.join("manifest.json");
-    private_metadata(&manifest_path, false)?;
-    let manifest: Value = serde_json::from_str(&fs::read_to_string(manifest_path)?)?;
-    let manifest = manifest
-        .as_object()
-        .ok_or_else(|| Stop::new("AttributeError", ""))?;
-    if manifest.get("owner").and_then(Value::as_str) != Some(OWNER_MARKER)
-        || manifest.get("set").and_then(Value::as_str) != Some(name)
-    {
-        return Err(Stop::runtime("Unknown backup-set ownership marker"));
+    Ok(base)
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Dump {
+    bytes: u64,
+    sha256: String,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    owner: String,
+    set: String,
+    created_utc: String,
+    databases: Vec<String>,
+    files: BTreeMap<String, Dump>,
+    verification: String,
+}
+
+struct OwnedSet {
+    directory: PathBuf,
+    files: Vec<PathBuf>,
+    created: f64,
+    manifest: Manifest,
+}
+
+/// Health and retention accept the same flat, private sets. Read only metadata here.
+/// Full decompression and a second hash pass run before publication.
+fn owned_set(name: &str, now: f64) -> Checked<OwnedSet> {
+    if !full(SET_NAME, name) {
+        return Err(Stop::runtime("Unexpected backup set name"));
     }
-    let mut expected: BTreeSet<String> = manifest
-        .get("files")
-        .and_then(Value::as_object)
-        .map(|files| files.keys().cloned().collect())
-        .unwrap_or_default();
-    let allowed = |file: &String| {
-        file == "globals.sql"
-            || file.strip_suffix(".dump").is_some_and(|database| {
-                VALUABLE.contains(&database) || RETIRED_DATABASES.contains(&database)
-            })
-    };
-    if expected.is_empty()
-        || !expected.iter().all(allowed)
-        || !expected.contains("globals.sql")
-    {
-        return Err(Stop::runtime("Unexpected contents in retention set"));
+    let directory = Path::new(BASE).join(name);
+    private_metadata(&directory, true)?;
+    let manifest = directory.join("manifest.json");
+    if private_metadata(&manifest, false)?.len() > 16384 {
+        return Err(Stop::runtime("Oversized backup manifest"));
+    }
+    let data: Manifest = serde_json::from_slice(&fs::read(&manifest)?)?;
+    let stamp = &name[9..25];
+    if data.owner != OWNER_MARKER || data.set != name || data.created_utc != stamp {
+        return Err(Stop::runtime("Unexpected backup-set ownership or time"));
+    }
+    let created = chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%dT%H%M%SZ")
+        .map_err(|_| Stop::runtime("Invalid backup timestamp"))?
+        .and_utc()
+        .timestamp() as f64;
+    if created <= 0.0 || created > now + 300.0 {
+        return Err(Stop::runtime("Unexpected backup timestamp"));
+    }
+    check_selection(&data.databases)?;
+    let mut expected: BTreeSet<_> = data
+        .databases
+        .iter()
+        .map(|db| format!("{db}.dump"))
+        .collect();
+    expected.insert("globals.sql".to_owned());
+    if !data.files.keys().eq(expected.iter()) {
+        return Err(Stop::runtime("Unexpected files in backup manifest"));
     }
     expected.insert("manifest.json".to_owned());
-    let present = names(path)?;
-    if present.iter().cloned().collect::<BTreeSet<_>>() != expected {
-        return Err(Stop::runtime("Unknown extra file: retention refused"));
+    if names(&directory)? != expected {
+        return Err(Stop::runtime("Unexpected contents of backup set"));
     }
-    let entries: Vec<PathBuf> = present.iter().map(|file| path.join(file)).collect();
-    for item in &entries {
-        private_metadata(item, false)?;
+    let mut files = Vec::new();
+    for (file, dump) in &data.files {
+        let path = directory.join(file);
+        if dump.bytes == 0
+            || dump.bytes != private_metadata(&path, false)?.len()
+            || !full("[0-9a-f]{64}", &dump.sha256)
+        {
+            return Err(Stop::runtime("Invalid backup file metadata"));
+        }
+        files.push(path);
     }
-    Ok(entries)
+    files.push(manifest);
+    Ok(OwnedSet {
+        directory,
+        files,
+        created,
+        manifest: data,
+    })
+}
+
+fn owned_sets(base: &Path, now: f64) -> Checked<Vec<OwnedSet>> {
+    let entries = names(base)?;
+    if entries.len() > 64 {
+        return Err(Stop::runtime("Too many entries in backup directory"));
+    }
+    entries
+        .iter()
+        .filter(|name| name.starts_with("selected-"))
+        .map(|name| owned_set(name, now))
+        .collect()
+}
+
+/// Size and limit in bytes for each file and the entire logical backup.
+pub(crate) struct Latest {
+    pub(crate) created: f64,
+    pub(crate) sizes: BTreeMap<String, (u64, u64)>,
+}
+
+/// A successful read can precede the first complete set.
+pub(crate) fn latest(now: f64) -> Checked<Option<Latest>> {
+    let config = read_config()?;
+    // The directory names are ordered by their validated UTC timestamps.
+    let Some(set) = owned_sets(owned_base()?, now)?
+        .into_iter()
+        .rev()
+        .find(|set| {
+            config
+                .databases
+                .iter()
+                .all(|db| set.manifest.databases.contains(db))
+        })
+    else {
+        return Ok(None);
+    };
+    let mut sizes = BTreeMap::new();
+    let mut total = 0u64;
+    for (name, dump) in set.manifest.files {
+        total = total
+            .checked_add(dump.bytes)
+            .ok_or_else(|| Stop::value("Invalid backup size"))?;
+        sizes.insert(name, (dump.bytes, config.max_dump_mb * MIB));
+    }
+    sizes.insert("set".into(), (total, config.max_set_mb * MIB));
+    Ok(Some(Latest {
+        created: set.created,
+        sizes,
+    }))
 }
 
 fn prune(keep: usize) -> Checked<usize> {
-    let base = Path::new(BASE);
-    let mut candidates: Vec<String> = names(base)?
-        .into_iter()
-        .filter(|name| full(SET_NAME, name))
-        .collect();
-    candidates.sort();
-    // Validate every candidate before deleting anything; no recursive delete or glob unlink.
-    let mut validated = Vec::new();
-    for name in &candidates {
-        let path = base.join(name);
-        let files = owned_set_files(&path)?;
-        validated.push((path, files));
-    }
+    let base = owned_base()?;
+    // Names sort by UTC stamp. Validate every candidate before deleting anything.
+    let validated = owned_sets(base, chrono::Utc::now().timestamp() as f64)?;
     let surplus = validated.len().saturating_sub(keep);
-    for (path, files) in &validated[..surplus] {
-        for item in files {
+    for set in &validated[..surplus] {
+        for item in &set.files {
             fs::remove_file(item)?;
         }
-        fs::remove_dir(path)?;
+        fs::remove_dir(&set.directory)?;
     }
     sync_directory(base)?;
     Ok(surplus)
@@ -380,29 +454,6 @@ fn active_major() -> Checked<u32> {
     }
 }
 
-fn manifest(
-    name: &str,
-    stamp: &str,
-    databases: &[String],
-    files: &[(String, u64, String)],
-) -> String {
-    let databases: Vec<String> =
-        databases.iter().map(|d| format!("    \"{d}\"")).collect();
-    let files: Vec<String> = files
-        .iter()
-        .map(|(file, bytes, sha256)| {
-            format!(
-                "    \"{file}\": {{\n      \"bytes\": {bytes},\n      \"sha256\": \"{sha256}\"\n    }}"
-            )
-        })
-        .collect();
-    format!(
-        "{{\n  \"owner\": \"{OWNER_MARKER}\",\n  \"set\": \"{name}\",\n  \"created_utc\": \"{stamp}\",\n  \"databases\": [\n{}\n  ],\n  \"files\": {{\n{}\n  }},\n  \"verification\": \"pg_restore full read; not a database restore test\"\n}}\n",
-        databases.join(",\n"),
-        files.join(",\n")
-    )
-}
-
 /// Fills the staging directory, publishes it and prunes. `created` lists every file this
 /// call attempted to create, and `published` says whether the set reached its final name.
 fn build(
@@ -415,7 +466,7 @@ fn build(
 ) -> Checked<usize> {
     let base = Path::new(BASE);
     let account = postgres_account()?;
-    let mut metadata: Vec<(String, u64, String)> = Vec::new();
+    let mut metadata = BTreeMap::<String, Dump>::new();
     let mut work = vec![(
         "globals.sql".to_owned(),
         "pg_dumpall",
@@ -441,7 +492,7 @@ fn build(
         }
         let item = staging.join(&filename);
         created.push(item.clone());
-        let used: u64 = metadata.iter().map(|(_, bytes, _)| bytes).sum();
+        let used: u64 = metadata.values().map(|dump| dump.bytes).sum();
         let limit = (c.max_dump_mb * MIB).min((c.max_set_mb * MIB).saturating_sub(used));
         if limit == 0 {
             return Err(Stop::runtime("Set size limit exceeded"));
@@ -450,17 +501,28 @@ fn build(
         if filename.ends_with(".dump") {
             check_archive(&item)?;
         }
-        metadata.push((filename, fs::metadata(&item)?.len(), digest(&item)?));
+        metadata.insert(
+            filename,
+            Dump {
+                bytes: private_metadata(&item, false)?.len(),
+                sha256: file_hash(&item)?,
+            },
+        );
     }
     let manifest_path = staging.join("manifest.json");
     created.push(manifest_path.clone());
-    write_new(
-        &manifest_path,
-        manifest(name, stamp, &c.databases, &metadata).as_bytes(),
-    )?;
-    // Read files again after creation and compare to the recorded hashes before publish.
-    for (filename, _, sha256) in &metadata {
-        if digest(&staging.join(filename))? != *sha256 {
+    let manifest = Manifest {
+        owner: OWNER_MARKER.into(),
+        set: name.into(),
+        created_utc: stamp.into(),
+        databases: c.databases.clone(),
+        files: metadata,
+        verification: "pg_restore full read; not a database restore test".into(),
+    };
+    write_new(&manifest_path, &serde_json::to_vec_pretty(&manifest)?)?;
+    // Re-read each file before publishing the entire set.
+    for (filename, dump) in &manifest.files {
+        if file_hash(&staging.join(filename))? != dump.sha256 {
             return Err(Stop::runtime("Checksum mismatch before publication"));
         }
     }
@@ -477,17 +539,12 @@ fn build(
 
 fn run_backup(c: &Config) -> Checked<()> {
     use std::os::fd::AsRawFd;
-    let base = Path::new(BASE);
-    if !super::root() || super::hostname()? != c.expected_hostname {
+    if !crate::local::root() || crate::short_hostname()? != c.expected_hostname {
         return Err(Stop::runtime(
             "Run only as root on the configured database VM",
         ));
     }
-    private_metadata(base, true)?;
-    private_metadata(&base.join(".owner"), false)?;
-    if fs::read_to_string(base.join(".owner"))?.trim() != OWNER_MARKER {
-        return Err(Stop::runtime("Backup directory ownership marker missing"));
-    }
+    let base = owned_base()?;
     let lock_path = base.join(".backup.lock");
     let lock = fs::OpenOptions::new()
         .read(true)
@@ -566,12 +623,7 @@ pub(crate) fn run(args: &[String]) -> crate::Result<()> {
         [flag] if flag == "--run" => {}
         _ => return Err("invalid_database_arguments".into()),
     }
-    let attempt = || {
-        private_metadata(Path::new(CONFIG), false)?;
-        let config: Value = serde_json::from_str(&fs::read_to_string(CONFIG)?)?;
-        run_backup(&validate_config(&config)?)
-    };
-    attempt().map_err(|stop| {
+    read_config().and_then(|config|run_backup(&config)).map_err(|stop| {
         let detail = if stop.kind == "RuntimeError" {
             stop.detail.as_str()
         } else {
