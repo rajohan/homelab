@@ -63,7 +63,7 @@ export function ResourceHistoryCharts({
                                             {extra.label}
                                         </span>
                                     )}
-                                    <DetailFacts inline items={extra.items} />
+                                    <DetailFacts layout="inline" items={extra.items} />
                                 </div>
                             )}
                         </section>

@@ -1,5 +1,5 @@
 import { toolLabel } from "@homelab/contracts/miraChatCommand";
-import { Badge, CompactFilePath, formatDateTimeParts, MarkdownText } from "@homelab/ui";
+import { Badge, CompactFilePath, formatDateTime, MarkdownText } from "@homelab/ui";
 import { ChevronRight, NotebookPen, Search, Terminal, Wrench } from "lucide-react";
 import { useState } from "react";
 
@@ -23,7 +23,7 @@ export function ChatActivityRow({
     readonly progress: string | undefined;
 }) {
     const [open, setOpen] = useState(false);
-    const time = formatDateTimeParts(row.createdAt).join(" · ");
+    const time = formatDateTime(row.createdAt);
     const iconStyle = "mt-0.5 shrink-0 text-primary-400";
     if (row.kind === "note")
         return (

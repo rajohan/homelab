@@ -42,7 +42,7 @@ export function StorageInventory({
                         }
                     >
                         <DetailFacts
-                            inline
+                            layout="inline"
                             items={[
                                 {
                                     label: "Temperature",

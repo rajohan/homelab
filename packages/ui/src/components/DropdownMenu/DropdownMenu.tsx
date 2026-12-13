@@ -19,7 +19,7 @@ import {
 
 import { cn } from "../../lib/classNames";
 import { buttonStyles } from "../Button/buttonStyles";
-import { DismissMenuOnWindowBlur } from "./DismissMenuOnWindowBlur";
+import { MenuDismissal } from "./MenuDismissal";
 
 /** One end of a value the menu steps in place. `onSelect` is absent at that end. */
 type DropdownMenuStep = {
@@ -206,10 +206,14 @@ export function DropdownMenu({
                     <MenuButton
                         ref={trigger}
                         type="button"
-                        disabled={disabled}
+                        // Restore focus after expiry. Headless UI would also cancel Tab.
+                        aria-disabled={disabled || undefined}
+                        onKeyDownCapture={(event) => {
+                            if (disabled && event.key === "Tab") event.stopPropagation();
+                        }}
                         aria-label={label}
                         title={label}
-                        tabIndex={point ? -1 : undefined}
+                        tabIndex={point || disabled ? -1 : undefined}
                         onFocus={() => {
                             if (
                                 point &&
@@ -228,6 +232,7 @@ export function DropdownMenu({
                                           triggerText
                                               ? "border border-primary-700"
                                               : "size-11 shrink-0 p-0",
+                                          disabled && "opacity-50",
                                           triggerClassName
                                       ),
                                   })
@@ -250,7 +255,12 @@ export function DropdownMenu({
                         }}
                         className="z-60 max-h-80 w-max max-w-[min(22rem,calc(100vw-1rem))] min-w-28 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-primary-900 p-1 shadow-xl shadow-black/35 outline-none"
                     >
-                        {closeOnWindowBlur && <DismissMenuOnWindowBlur close={close} />}
+                        <MenuDismissal
+                            close={close}
+                            disabled={disabled}
+                            closeOnWindowBlur={closeOnWindowBlur}
+                            trigger={trigger}
+                        />
                         {sections(actions).map((group, index) =>
                             group.section === undefined ? (
                                 <Fragment key={group.actions[0]?.id}>

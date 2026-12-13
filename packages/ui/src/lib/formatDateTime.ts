@@ -1,4 +1,6 @@
-import { format, isValid } from "date-fns";
+function pair(value: number) {
+    return String(value).padStart(2, "0");
+}
 
 /**
  * Format a timestamp in the viewer's local timezone using the shared display convention.
@@ -9,9 +11,14 @@ export function formatDateTimeParts(
     value: string | number | Date
 ): readonly [string, string] {
     const date = new Date(value);
-    return isValid(date)
-        ? [format(date, "dd.MM.yyyy"), format(date, "HH:mm:ss")]
-        : ["Unavailable", "—"];
+    if (!Number.isFinite(date.getTime())) return ["Unavailable", "—"];
+    // Fixed numeric format on hot paths such as live logs and history axes.
+    const year = date.getFullYear();
+    const yearOfEra = String(year > 0 ? year : 1 - year).padStart(4, "0");
+    return [
+        `${pair(date.getDate())}.${pair(date.getMonth() + 1)}.${yearOfEra}`,
+        `${pair(date.getHours())}:${pair(date.getMinutes())}:${pair(date.getSeconds())}`,
+    ];
 }
 
 /**
