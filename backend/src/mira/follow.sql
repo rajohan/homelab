@@ -1,6 +1,6 @@
 -- The existing proposal index also covers successful tools with pending job IDs.
 -- Only aggregate outcomes leave Jobs. Never pass application output to a model.
-SELECT t.id, t.run_id, (t.state='approved') AS approved, r.owner, r.conversation_id, r.task_id, t.proposal->'follow' AS follow,
+SELECT t.id, t.run_id, (t.state='approved') AS approved, r.owner, r.task_id, t.proposal->'follow' AS follow,
        evidence.results, clock_timestamp() >= t.finished_at + interval '24 hours' AS expired
 FROM mira_tool_receipts t
 JOIN mira_runs r ON r.id=t.run_id

@@ -569,7 +569,7 @@ async fn cleanup(pool: &PgPool, runtime: &impl Runtime) -> Result<(), Error> {
         crate::companion::cleanup(pool),
         runtime.cleanup(pool),
         super::automations::events::cleanup(pool),
-        sqlx::query("UPDATE mira_tool_receipts SET proposal=NULL,state='expired',message='The proposed change expired without approval.',finished_at=now() WHERE state='awaiting_approval' AND created_at<=now()-interval '24 hours'").execute(pool),
+        super::proposals::expire(pool),
         crate::browser::grants::cleanup(pool),
         super::memory::purge(pool)
     );

@@ -42,7 +42,7 @@ import { taskOwner, taskPriorityTone, taskStates } from "./taskPresentation";
 import { TaskRunDialog } from "./TaskRunDialog";
 
 function progressSource(actor: string) {
-    if (actor.startsWith("system:jobs:")) return "Homelab";
+    if (actor === "system:review" || actor.startsWith("system:jobs:")) return "Homelab";
     if (actor.startsWith("automation:")) return "Automation";
     if (actor === "mira:scheduler") return "Scheduler";
     return actor.startsWith("mira:") ? "Agent" : "Unknown";
