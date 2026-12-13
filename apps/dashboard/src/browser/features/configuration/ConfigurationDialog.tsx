@@ -1,5 +1,5 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { ConfirmDialog, Notice } from "@homelab/ui";
+import { ConfirmDialog, DetailFacts, Notice } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -61,6 +61,9 @@ export function ConfigurationDialog({
                         : "The installed catalog could not be matched to this release."}{" "}
                     This action uses the installed host tool.
                 </Notice>
+            )}
+            {(change.action === "applyGuarded" || change.action === "restore") && (
+                <DetailFacts items={[{ label: "File", value: change.item }]} />
             )}
             {change.changes && current && (
                 <ul

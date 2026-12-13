@@ -67,6 +67,15 @@ The scripts and systemd units that Homelab itself installed on a host live in `b
 
 `homelab-host host-files` prints the files on this host that differ from the release, and `homelab-host host-files --apply` replaces them, removes the drop-ins the release retired and reloads systemd when a unit changed. An update of the host tool through the Updates page first lets the new binary compare the files, and a host it cannot compare keeps its old tool and the update stays pending. The new binary is then installed and runs `--apply`. If that step fails the update reports `host_files_not_applied` with the new tool in place: the old files still work with it. Every `--apply` leaves `/var/lib/homelab-host-files/apply-pending` until it has succeeded, and `homelab-host-files.timer`, which `--apply` writes and enables before anything else, runs it again every 15 minutes while that marker exists. Only one `--apply` runs at a time; a second one waits for the first. A systemd reload that did not succeed is repeated by the next `--apply`. Both commands need root, because some of the files are readable by root only. This way a change to a script or unit reaches every host with the release that contains it. A service that is already running keeps its old script until it next starts.
 
+`applyPending` reports whether the host still has its `apply-pending` marker.
+Matching file contents alone cannot establish that a reload or activation
+finished. When the marker persists, inspect
+`systemctl status homelab-host-files.timer homelab-host-files.service` and
+`journalctl -u homelab-host-files.service`. Fix the failed prerequisite and
+check the next retry. Clearing the marker manually would suppress retries.
+If the field is unavailable, update the host tool and refresh the report
+before using Apply. This check is independent of outstanding service restarts.
+
 `--apply` also keeps systemd in step with the unit files:
 
 - A unit file with an `[Install]` section that systemd has left disabled is enabled and started, so a unit that is new to a host needs no manual step. A masked unit is left alone, and so are a unit listed under `STAGED` in `policy.rs`, which its own workflow enables (PgBouncer, by the database activation, and the two cleanup timers, by an operator who has reviewed what they remove), and a unit that starts such a unit along with itself (pgAdmin).

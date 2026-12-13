@@ -82,7 +82,7 @@ export function ConfigurationHost({
                             <button
                                 type="button"
                                 aria-expanded={open}
-                                aria-controls={`${heading}-details`}
+                                aria-controls={open ? `${heading}-details` : undefined}
                                 onClick={() => setOpen(!open)}
                                 className="flex min-h-9 cursor-pointer items-center gap-2 rounded text-left hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300"
                             >
@@ -121,7 +121,7 @@ export function ConfigurationHost({
                         className="w-full @min-[30rem]/configuration:ml-auto @min-[30rem]/configuration:w-auto"
                         icon={FileCheck}
                         size="sm"
-                        disabled={locked}
+                        disabled={locked || report?.applyPending === null}
                         aria-label={`Apply configuration on ${host.label}`}
                         onClick={() => change("apply")()}
                     >
@@ -151,7 +151,7 @@ export function ConfigurationHost({
                     )}
                     {report && (
                         <>
-                            <div className="grid gap-2 py-3 text-sm text-primary-300 first:pt-0 @sm/configuration:grid-cols-2">
+                            <div className="grid gap-2 py-3 text-sm wrap-anywhere text-primary-300 first:pt-0 @sm/configuration:grid-cols-2">
                                 <span>Target release · {host.desiredVersion}</span>
                                 <span>Host tool · {report.toolVersion ?? "Unknown"}</span>
                                 <span>
@@ -162,10 +162,17 @@ export function ConfigurationHost({
                                         Reported · {formatDateTime(host.reportedAt)}
                                     </span>
                                 )}
-                                {!report.catalog && (
+                                {(!report.catalog || report.applyPending === null) && (
                                     <p className="col-span-full">
                                         Update the host tool and check again before
                                         applying changes.
+                                    </p>
+                                )}
+                                {report.applyPending && (
+                                    <p className="col-span-full">
+                                        The last apply has not finished. Check again after
+                                        the next 15-minute retry. If it stays pending,
+                                        inspect homelab-host-files.service.
                                     </p>
                                 )}
                                 {report.catalog && host.catalogMatch !== true && (
@@ -178,7 +185,7 @@ export function ConfigurationHost({
                             <ConfigurationItems
                                 title="Configuration outdated"
                                 icon={FilePen}
-                                note="Apply writes these files, removes the retired ones and enables the units."
+                                note="Apply writes files, removes retired files and starts newly enabled units."
                                 items={outdated}
                                 disabled={locked}
                             />
@@ -215,7 +222,7 @@ export function ConfigurationHost({
                                 icon={RotateCw}
                                 note={
                                     host.proxmoxRestarts.length > 0
-                                        ? "These units still run with the files of an earlier release. Proxmox restarts those the worker depends on while jobs pause, and once on its own after the hourly check."
+                                        ? "These units still use earlier files. Proxmox waits for running jobs before restarting worker dependencies. Only the dashboard worker can restart automatically after the scheduled check."
                                         : "These units still run with the files of an earlier release."
                                 }
                                 items={report.restartRequired}

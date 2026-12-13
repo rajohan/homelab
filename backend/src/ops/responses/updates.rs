@@ -173,6 +173,8 @@ pub(in crate::ops) struct HostFiles {
     pub tool_version: Option<String>,
     pub catalog: Option<String>,
     pub managed_files: Option<u32>,
+    /// A previous apply may still need a reload even when every file matches.
+    pub apply_pending: Option<bool>,
     /// Files that differ from the release and that an apply writes.
     #[serde(default)]
     pub changed: Vec<String>,

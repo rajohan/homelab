@@ -42,19 +42,22 @@ export function ConfigurationPanel() {
             icon={FileCog}
             actions={
                 <RefreshButton
-                    pending={check.isPending}
-                    pendingLabel="Checking"
-                    disabled={query.isError}
-                    onClick={() =>
+                    pending={check.isPending || (query.isError && query.isFetching)}
+                    pendingLabel={query.isError ? "Loading" : "Checking"}
+                    onClick={() => {
+                        if (query.isError) {
+                            void query.refetch();
+                            return;
+                        }
                         void check
                             .mutateAsync({
                                 action: "configuration.inspect",
                                 requestId: crypto.randomUUID(),
                             })
-                            .catch(() => {})
-                    }
+                            .catch(() => {});
+                    }}
                 >
-                    Check
+                    {query.isError ? "Try again" : "Check"}
                 </RefreshButton>
             }
         >
@@ -81,7 +84,7 @@ export function ConfigurationPanel() {
                                 attention: attention.length > 0,
                             },
                             {
-                                label: "Not verified",
+                                label: "No current check",
                                 value: unchecked.length + failed.length + stale.length,
                                 attention: failed.length + stale.length > 0,
                             },

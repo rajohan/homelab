@@ -9,7 +9,9 @@ export function configurationIssues(host: HostConfiguration): string[] {
     const { report, desiredVersion } = host;
     if (!report) return [];
     return [
-        (!report.catalog || !report.toolVersion) && "Host tool unverified",
+        (!report.catalog || !report.toolVersion || report.applyPending === null) &&
+            "Host tool unverified",
+        report.applyPending === true && "Apply pending",
         report.toolVersion && report.toolVersion !== desiredVersion
             ? "Release differs"
             : Boolean(report.catalog && host.catalogMatch !== true) &&
