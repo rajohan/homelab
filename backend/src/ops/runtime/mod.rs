@@ -47,6 +47,24 @@ impl Completion {
             Self::ManualReview => "manual_review",
         }
     }
+
+    // Metrics count attempts. Only a committed transition can tell us what happened to the job.
+    fn log_settlement(self, state: Option<&str>) {
+        let Some(outcome) = state else {
+            tracing::warn!("Job ownership lost before settlement");
+            return;
+        };
+        match outcome {
+            "queued" => tracing::warn!(outcome, "Job queued for retry"),
+            "cancelled" if matches!(self, Self::ManualReview) => {
+                tracing::warn!(outcome, "Job needs manual review")
+            }
+            "cancelled" => tracing::info!(outcome, "Job cancelled"),
+            "succeeded" => tracing::info!(outcome, "Job finished"),
+            "timed_out" => tracing::error!(outcome, "Job timed out"),
+            _ => tracing::error!(outcome, "Job failed"),
+        }
+    }
 }
 
 fn registry() -> Result<Registry, Error> {
@@ -345,21 +363,21 @@ async fn execute(
             _=tokio::time::sleep(Duration::from_millis(claim.timeout_ms.max(1) as u64))=>Completion::TimedOut,
             _=renew=>Completion::Interrupted,
             result=run=>result.unwrap_or_else(|error|{
-                tracing::error!(error = %error.1, "Job failed");
+                tracing::error!(error = %error.1, "Job attempt failed");
                 Completion::Failed
             })
         }
     };
     metrics.complete(outcome.name());
     let settled = claim.settle(&pool, outcome).await?;
-    if !owned && !settled && !*stop.borrow() {
+    if !owned && settled.is_none() && !*stop.borrow() {
         // The claim was lost before the handler started, and whoever recovered it has queued
         // the job again. It is reported, so a one-shot worker does not exit as if it had run.
         return Err(Error::conflict(
             "Ownership of the job was lost before it started.",
         ));
     }
-    tracing::info!(outcome = outcome.name(), "Job finished");
+    outcome.log_settlement(settled);
     Ok(())
 }
 
