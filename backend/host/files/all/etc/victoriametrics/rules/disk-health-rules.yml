@@ -40,8 +40,12 @@ groups:
       description: Inspect the collector and device permissions; do not reset measurements
         or mask the missing device.
   - alert: PhysicalDiskInventoryIncomplete
-    expr: (count by(host) (smartctl_device_smart_status{job="smartctl"}) != 4) or
-      absent(smartctl_device_smart_status{job="smartctl",host="pve"})
+    expr: |
+      (count by(host) (smartctl_device_smart_status{job="smartctl",host="pve"}) != 4)
+      or on(host) (count by(host) (
+        count by(host, device) (smartctl_device_smart_status{job="smartctl",host="pve",device=~"hdd-[12]|nvme-[12]"})
+      ) != 4)
+      or on(host) absent(smartctl_device_smart_status{job="smartctl",host="pve",device=~"hdd-[12]|nvme-[12]"})
     for: 5m
     labels:
       site: home
@@ -50,8 +54,7 @@ groups:
       component: storage
     annotations:
       summary: Expected physical disk SMART inventory is incomplete
-      description: PVE currently has two SATA HDDs and two NVMe SSDs. Review the explicit
-        inventory when hardware is replaced.
+      description: Expect one SMART series each for hdd-1, hdd-2, nvme-1 and nvme-2 on PVE. Check the disk inventory and device mappings after hardware replacement.
   - alert: DiskSMARTHealthFailed
     expr: smartctl_device_smart_status{job="smartctl"} == 0
     for: 2m

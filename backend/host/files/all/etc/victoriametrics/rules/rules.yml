@@ -13,6 +13,21 @@ groups:
       summary: Metrics unavailable on {{ $labels.host }}
       description: The exporter cannot be scraped. Check host reachability, the exporter and its restricted firewall; this
         alone does not prove the host is powered off.
+  - alert: ResourceScrapeUnavailable
+    expr: |
+      ((up{job="node"} == 1) unless on(host) (
+        (up{job="node-resources"} == 1) and on(host) (up{job="node-filesystems"} == 1)
+      ))
+      or ((up{job="pve"} == 1) unless on(host) (up{job="pve-resources"} == 1))
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: 'Resource metrics unavailable on {{ $labels.host }} ({{ $labels.job }})'
+      description: The regular scrape works. Check the separate resource and filesystem scrapes before using the latest chart values.
   - alert: MonitoringComponentUnavailable
     expr: up{job=~"victoriametrics|vmalert|alertmanager|blackbox-exporter|pve"} == 0
     for: 2m
@@ -53,7 +68,7 @@ groups:
       description: The named end-to-end check failed for at least two minutes. Check other probes to distinguish one server,
         shared DNS, TLS and upstream connectivity.
   - alert: ServiceProbeScrapeFailed
-    expr: up{job="probe"} == 0
+    expr: (up{job="probe"} == 0) or (up{job="probe"} unless on(instance) probe_success{job="probe"})
     for: 2m
     labels:
       site: home
