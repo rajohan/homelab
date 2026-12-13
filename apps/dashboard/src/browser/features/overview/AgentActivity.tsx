@@ -4,17 +4,21 @@ import { useState } from "react";
 
 import { AgentRunStatus } from "../mira/AgentRunStatus";
 import { MiraRunDetails } from "../mira/MiraRunDetails";
-import { useAgentRuns } from "../mira/useAgentRuns";
+import type { OverviewReadings } from "./useOverviewReadings";
 
 /** Open the same live receipt view as Jobs, including for delegated and automated turns.
+ * @param props - Active runs and whether the shared outage notice covers this feed.
  * @returns A bounded activity list while work is active, keeping any selected outcome open.
  */
-export function AgentActivity() {
-    const { query, rows, continuation } = useAgentRuns("active");
+export function AgentActivity({
+    agents,
+    disconnected,
+}: Pick<OverviewReadings, "agents" | "disconnected">) {
+    const { query, rows, continuation } = agents;
     const [selected, setSelected] = useState<string>();
     return (
         <>
-            {(query.isError || rows.length > 0) && (
+            {!disconnected && (query.isError || rows.length > 0) && (
                 <SectionPanel title="Agent activity" icon={Bot}>
                     {query.isError && !query.isFetchNextPageError ? (
                         <ErrorNotice error={query.error} />

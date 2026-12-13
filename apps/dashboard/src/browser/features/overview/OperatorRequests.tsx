@@ -1,5 +1,4 @@
-import { Button, ErrorNotice, queryRefresh, SectionPanel } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
+import { Button, ErrorNotice, SectionPanel } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import {
     ChevronRight,
@@ -10,31 +9,30 @@ import {
 } from "lucide-react";
 
 import { MIRA } from "../mira/agentAppearance";
-import { operatorInbox } from "../mira/operatorInbox";
+import { ATTENTION_PRIORITY } from "../mira/attention";
 import { taskOwner } from "../mira/taskPresentation";
-import { useRequestAttention } from "../mira/useRequestAttention";
-import { useTaskColumn } from "../mira/useTaskColumn";
+import type { OverviewReadings } from "./useOverviewReadings";
 
-const refresh = queryRefresh("normal");
 const row =
     "flex min-h-12 min-w-0 items-center gap-3 rounded-lg p-3 text-sm hover:bg-primary-800 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300";
 
 /** Surface questions, pending reviews and blocked work without taking decisions on the operator's behalf.
+ * @param props - Conversation requests, drafts, blocked tasks and the shared failure state.
  * @returns Links to the responsible agent or task and the existing review UI for drafts.
  */
-export function OperatorRequests() {
-    const inbox = useQuery(operatorInbox);
-    const drafts = useRequestAttention(undefined, refresh.refetchInterval);
-    const blocked = useTaskColumn("blocked", "", "all");
+export function OperatorRequests({
+    inbox,
+    drafts,
+    blocked,
+    disconnected,
+}: Pick<OverviewReadings, "inbox" | "drafts" | "blocked" | "disconnected">) {
     const tasks = blocked.data?.pages.flatMap((page) => page.rows) ?? [];
     const requests = inbox.data ?? [];
-    const error = inbox.error ?? blocked.error;
-    if (
-        !error &&
-        requests.length === 0 &&
-        tasks.length === 0 &&
-        drafts.items.length === 0
-    )
+    const error = disconnected ? null : (inbox.error ?? blocked.error);
+    const items = disconnected
+        ? drafts.items.filter((item) => item.priority !== ATTENTION_PRIORITY.failed)
+        : drafts.items;
+    if (!error && requests.length === 0 && tasks.length === 0 && items.length === 0)
         return drafts.dialog;
 
     return (
@@ -79,7 +77,7 @@ export function OperatorRequests() {
                         </li>
                     );
                 })}
-                {drafts.items.map((item) => (
+                {items.map((item) => (
                     <li
                         key={item.id}
                         className="flex flex-wrap items-center gap-3 p-2 text-sm"
