@@ -405,11 +405,7 @@ pub(super) async fn install(
         None
     };
     let dns = if was == Active::Running && service == Some("AdGuardHome.service") {
-        Some(
-            crate::maintenance::dns_preflight()
-                .await
-                .map_err(|_| "dns_peer_unavailable")?,
-        )
+        Some(crate::maintenance::dns_preflight().await?)
     } else {
         None
     };
@@ -442,9 +438,9 @@ pub(super) async fn install(
         return Err("usage-unknown".into());
     }
     if let Some(expected) = &dns
-        && crate::maintenance::dns_preflight().await.as_ref().ok() != Some(expected)
+        && &crate::maintenance::dns_preflight().await? != expected
     {
-        return Err("dns_peer_unavailable".into());
+        return Err("dns_activation_changed".into());
     }
     // A program that is still a plain file at its stable path becomes a link to that
     // same file first, so this update can return to it like any later one.

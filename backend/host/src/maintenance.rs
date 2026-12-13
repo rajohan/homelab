@@ -319,27 +319,35 @@ pub(crate) struct DnsActivation {
 /// Activation of a DNS binary has the same availability requirements as a restart.
 /// Use only the controller's own policy, never a command from the update request.
 pub(crate) async fn dns_preflight() -> Result<DnsActivation> {
-    let mut recipes = local_recipes()?
+    const POLICY: &str = "dns_policy_unavailable";
+    let mut recipes = local_recipes()
+        .map_err(|_| POLICY)?
         .into_iter()
         .filter(|r| r.service.as_deref() == Some("AdGuardHome.service"));
-    let recipe = recipes.next().ok_or("dns_peer_unavailable")?;
+    let recipe = recipes.next().ok_or(POLICY)?;
+    let peer = recipe.preflight.ok_or(POLICY)?;
+    let absolute =
+        |argv: &[String]| argv.first().is_some_and(|exe| Path::new(exe).is_absolute());
     if recipes.next().is_some()
         || recipe.kind != "service"
         || !recipe.worker_independent
         || recipe.home_assistant
         || recipe.proxmox.is_some()
-        || !recipe
-            .health
-            .first()
-            .is_some_and(|exe| Path::new(exe).is_absolute())
+        || !absolute(&peer)
+        || !absolute(&recipe.health)
     {
-        return Err("dns_peer_unavailable".into());
+        return Err(POLICY.into());
     }
-    let peer = recipe.preflight.ok_or("dns_peer_unavailable")?;
-    Location::Local.check(&peer).await?;
-    let identity = Location::Local.identity(recipe.service.as_deref()).await?;
+    Location::Local
+        .check(&peer)
+        .await
+        .map_err(|_| "dns_peer_unavailable")?;
+    let identity = Location::Local
+        .identity(recipe.service.as_deref())
+        .await
+        .map_err(|_| "dns_activation_changed")?;
     if identity.invocation_id.is_none() {
-        return Err("dns_peer_unavailable".into());
+        return Err("dns_activation_changed".into());
     }
     Ok(DnsActivation {
         identity,

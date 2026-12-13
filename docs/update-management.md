@@ -524,8 +524,11 @@ nodes' update and host keys. This includes host batches, individual installs
 and automatic work. Before replacing an active AdGuard Home binary, the host
 runs its locally registered peer DNS probe before the download and again
 before switching the file. Both probes must use the same policy commands and
-the local service invocation must match. Verify that the local service policy is installed
-on both resolvers. After activation the resolver must pass the DNS probe and
+the local service invocation must match. Install the local service policy on
+both resolvers. Before replacement, the job distinguishes a missing or invalid
+policy, a failed peer check, and a change to the local service or its checks.
+If the local instance changed, inspect its restart history and the policy
+before retrying. After activation the resolver must pass the DNS probe and
 the existing web health check. A failed check can leave the new file installed.
 Keep the working resolver online until the other one is healthy.
 
@@ -596,7 +599,8 @@ adapter for appliance firmware, HAOS and application extensions.
   need a separately qualified recipe; required metadata is never silently discarded. Configuration and data
   stay untouched. Temporary staging is removed even on failure. Only a previously
   running service is restarted; an inactive service remains inactive. The worker allows up to
-  60 seconds for the restarted HTTP service to pass its health check. Only this probe is retried.
+  60 seconds each for local DNS and the web health check after a restart.
+  Retrying a probe does not repeat the installation.
 - **Nextcloud:** `recipe` contains `application: "nextcloud"`, installation `directory`,
   absolute `php` executable and service `user`.
   Nextcloud publishes a release on GitHub and then rolls it out gradually: its update
