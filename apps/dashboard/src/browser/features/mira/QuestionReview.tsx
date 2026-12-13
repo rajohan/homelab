@@ -1,6 +1,6 @@
 import { checkProposalQuestionsInput } from "@homelab/contracts/generated/httpValidators";
 import type { MiraProposal } from "@homelab/contracts/mira";
-import { Button, ErrorNotice, Textarea } from "@homelab/ui";
+import { Button, ErrorNotice, Notice, Textarea } from "@homelab/ui";
 import { ChevronLeft, ChevronRight, Send } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -15,7 +15,7 @@ import { MIRA } from "./agentAppearance";
  */
 export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }) {
     const [index, setIndex] = useState(0);
-    const [answers, setAnswers] = useState<Record<string, string>>({});
+    const [answers, setAnswers] = useState(() => new Map<string, string>());
     const submitting = useRef(false);
     const answer = useOperation((values: Record<string, string>) =>
         api.mira.proposals.answer.mutate({
@@ -35,33 +35,43 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
                 }
             />
         );
+    if (answer.isSuccess) return <Notice tone="positive">Response sent.</Notice>;
     const questions = request.questions;
     const question = questions[index]!;
     const options = (question.options ?? []).map((option) => option.trim());
     const hasNext = questions.some(
-        (entry) => entry.id !== question.id && !answers[entry.id]?.trim()
+        (entry) => entry.id !== question.id && !answers.get(entry.id)?.trim()
     );
-    const value = answers[question.id] ?? "";
+    const value = answers.get(question.id) ?? "";
     const advance = async (value: string) => {
         if (!value.trim() || submitting.current) return;
-        const next = { ...answers, [question.id]: value };
+        const next = new Map(answers).set(question.id, value);
         setAnswers(next);
-        const missing = questions.findIndex((entry) => !next[entry.id]?.trim());
+        const missing = questions.findIndex((entry) => !next.get(entry.id)?.trim());
         if (missing !== -1) {
             setIndex(missing);
             return;
         }
         submitting.current = true;
         try {
-            await answer.mutateAsync(next);
+            await answer.mutateAsync(Object.fromEntries(next));
         } catch {
             // Keep the exact answers available for an explicit retry.
-        } finally {
             submitting.current = false;
         }
     };
     return (
-        <section aria-label={`Answer ${proposal.agent ?? MIRA.name}`}>
+        <section
+            aria-label={`Answer ${proposal.agent ?? MIRA.name}`}
+            onKeyDownCapture={(event) => {
+                if (
+                    event.repeat &&
+                    event.key === "Enter" &&
+                    event.target instanceof HTMLButtonElement
+                )
+                    event.preventDefault();
+            }}
+        >
             {questions.length > 1 && (
                 <p className="mb-1 text-xs text-primary-400" aria-live="polite">
                     Question {index + 1} of {questions.length}
@@ -79,7 +89,10 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
                                 size="sm"
                                 variant="secondary"
                                 className="h-auto min-h-9 justify-start text-left wrap-anywhere whitespace-normal"
-                                onClick={() => void advance(option)}
+                                onClick={(event) => {
+                                    // The next question reuses this button. A double click is one answer.
+                                    if (event.detail < 2) void advance(option);
+                                }}
                             >
                                 {option}
                             </Button>
@@ -107,30 +120,34 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
                                 globalThis.matchMedia("(pointer: fine)").matches
                             ) {
                                 event.preventDefault();
-                                void advance(value);
+                                if (!event.repeat) void advance(value);
                             }
                         }}
                         onChange={(event) =>
-                            setAnswers((current) => ({
-                                ...current,
-                                [question.id]: event.target.value,
-                            }))
+                            setAnswers(
+                                new Map(answers).set(question.id, event.target.value)
+                            )
                         }
                     />
                 </label>
             </fieldset>
-            {answer.error && <ErrorNotice error={answer.error} />}
-            <div className="mt-2 flex items-center justify-end gap-2">
+            {answer.error && (
+                <div className="mt-2">
+                    <ErrorNotice error={answer.error} />
+                </div>
+            )}
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
                 {questions.length > 1 && index > 0 && (
                     <Button
                         icon={ChevronLeft}
                         size="sm"
                         variant="secondary"
+                        aria-label="Previous question"
                         className="mr-auto"
                         disabled={answer.isPending}
                         onClick={() => setIndex(index - 1)}
                     >
-                        Previous question
+                        Previous
                     </Button>
                 )}
                 <Button
@@ -138,7 +155,9 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
                     size="sm"
                     busy={answer.isPending}
                     disabled={!value.trim()}
-                    onClick={() => void advance(value)}
+                    onClick={(event) => {
+                        if (event.detail < 2) void advance(value);
+                    }}
                 >
                     {hasNext ? "Next" : "Send"}
                 </Button>

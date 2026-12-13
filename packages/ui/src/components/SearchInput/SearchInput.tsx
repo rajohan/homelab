@@ -47,7 +47,15 @@ export function SearchInput({
                 )}
                 disabled={disabled}
                 maxLength={maxLength}
-                onChange={(event) => onChange(event.currentTarget.value)}
+                onChange={(event) => {
+                    const next = event.currentTarget.value;
+                    // Pasted input can exceed the native limit. Keep UTF-16 pairs intact.
+                    if (maxLength !== undefined && next.length > maxLength)
+                        onChange(
+                            next.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/u, "")
+                        );
+                    else onChange(next);
+                }}
                 placeholder={placeholder}
                 type="search"
                 value={value}
