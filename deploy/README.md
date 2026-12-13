@@ -103,9 +103,13 @@ separate operator actions; the example and tests do not modify live nginx or DNS
 
 The Auth release packages `homelab-auth`, `homelab-db` and the built identity UI.
 Its default entrypoint serves the UI and identity endpoints. Use `homelab-db identity init`
-on an empty database. At the first 1.0 deployment, inspect and adopt the existing
-identity database during the approved write pause. Pass the scoped connection in
-`DATABASE_URL` to the schema command. [Identity operations](../docs/identity-operations.md)
+only on an empty database. For an existing installation, follow the
+[baseline prerequisites](../docs/operations.md#configuration-and-rollout).
+Rehearse on a restored copy first. With writers stopped, run
+`homelab-db identity inspect`, then `homelab-db identity adopt` on a supported
+versioned database. Inspect again before resuming writes. Pass the scoped
+connection in `DATABASE_URL` as described in
+[Identity operations](../docs/identity-operations.md).
 
 The dashboard image starts `homelab-backend web`. Worker and Mira use the same image with the `worker` and `mira` commands.
 
@@ -142,7 +146,14 @@ monitoring and the explicit production cutover gate.
 
 For production, wait for the release's **Publish release packages** workflow and download its
 `container-images.json`, `browser-image.json` and `code-check-image.json`. The `dashboard` image contains the dashboard, worker, Mira and the browser host. Their Compose commands select the process. The `auth` and `mira-browser-proxy` packages supply the identity service and network proxy. The `code-check` package supplies the isolated code environment with Cargo, Bun and Codex on Main.
-Use the complete tag-and-digest reference from the verified manifest:
+
+For Main, follow the [release deployment procedure](../docs/release-deployment.md)
+with the installed project and its [site template](sites/main/compose.yaml).
+The commands below use the single-host verification project. Run them only
+in an isolated environment with the complete tag-and-digest reference from
+the verified manifest.
+
+To verify Auth independently, run
 
 ```sh
 export HOMELAB_AUTH_IMAGE='ghcr.io/rajohan/homelab/auth:<release-version>@sha256:<auth-digest-from-release>'
@@ -150,7 +161,7 @@ docker compose -f deploy/compose.yaml -f deploy/compose.auth-image.yaml pull aut
 docker compose -f deploy/compose.yaml -f deploy/compose.auth-image.yaml up -d --no-build --no-deps auth
 ```
 
-On Main, deploy dashboard independently:
+To verify dashboard independently, run
 
 ```sh
 export HOMELAB_DASHBOARD_IMAGE='ghcr.io/rajohan/homelab/dashboard:<release-version>@sha256:<dashboard-digest-from-release>'
@@ -235,13 +246,13 @@ Use the following steps for the generic public-only overlay.
 }
 ```
 
-One to six slots may be listed, C to F in the same form as A and B. Each carries one browser at a time, and the host runs three browsers in all. A missing `networks` property preserves the existing fully offline mode. The database reserves each configured slot until the original browser's removal is confirmed, including after host crashes. Before start and every two seconds while active, the host checks the exact proxy/image, healthy capless startup, isolated network and absence of other peers or browser routes. Losing that configuration retires the session; input is never replayed.
+One to six slots may be listed, C to F in the same form as A and B. Each carries one browser at a time, with a maximum of three active browsers across the host. A missing `networks` property preserves the existing fully offline mode. The database reserves each configured slot until the original browser's removal is confirmed, including after host crashes. Before start and every two seconds while active, the host checks the exact proxy/image, healthy capless startup, isolated network and absence of other peers or browser routes. Losing that configuration retires the session; input is never replayed.
 
 ### Optional local code execution
 
 The trusted browser host dispatches reviewed Homelab source/check/edit jobs on Main. It also supplies an isolated native terminal and file environment when an authorized chat or operator task needs to work on Homelab. Main has its own pause control under Integrations. The worker retains its separate approval policy for fixed checks and automatic improvements. Production directories and credentials stay in their owning services.
 
-1. Pull the qualified Homelab check image for the release and record its local immutable image ID. Start `mira-code-proxy` using `--profile local-code` with this Compose overlay. It uses a separate internal network from both browser slots. Inspect its immutable proxy/image and network IDs as above.
+1. Pull the qualified Homelab check image for the release and record its local immutable image ID. Start `mira-code-proxy` using `--profile local-code` with this Compose overlay. It uses a separate internal network from all browser slots. Inspect its immutable proxy/image and network IDs as above.
 2. Save this nonsecret JSON in an operator-owned file: `{"kind":"main","owner":"<Homelab account ID>","hostId":"<same stable browser-host UUID>","imageId":"sha256:<check-image ID>","egress":{"networkId":"<code-network ID>","proxyId":"<code-proxy ID>","proxyImageId":"sha256:<proxy-image ID>"}}`. Set `HOMELAB_MIRA_LOCAL_CODE_FILE` to its host path and include `compose.local-code.yaml` after `compose.mira.yaml` and `compose.browser.yaml`; it mounts the same file read-only into dashboard, Mira and the trusted host. The existing inline `HOMELAB_MIRA_LOCAL_CODE` remains supported for manual deployments, but must not be combined with the file setting. No socket path or credentials belong in this value. Only the trusted host gets Docker access. The host refuses a mismatched host identity or a reused browser network/proxy.
 3. Restart the three services with matching configuration, verify the fresh Main code execution status and enable it explicitly. Changing the host, image or network requires pausing and re-enabling that control. Keep the `local-code` Compose profile during subsequent deployment; the proxy uses the same restart policy as the browser proxies.
 

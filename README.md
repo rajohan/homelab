@@ -87,9 +87,10 @@ deploy/             Container definitions and deployment configuration
 
 PRs run formatting, lint, types, native PostgreSQL baseline checks and application builds.
 Release Please manages the version and changelog. The release workflow builds
-**Auth**, **Main** and the small **network proxy** once, plus the Windows installer.
-Main's Dashboard, worker, Mira, browser and code execution use the same image.
-Separate containers keep their existing permissions and configuration.
+four images, the Windows installer and Linux host tools. Dashboard, worker,
+Mira and the browser host share the `dashboard` image with separate permissions
+and configuration. Auth, the network proxy and the isolated code guest each
+have their own image.
 
 Release publication does not deploy. Use the existing backup, migration and health
 verification procedure. See [releases](docs/releases.md),
