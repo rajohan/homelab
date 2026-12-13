@@ -45,7 +45,7 @@ export function Modal({
     icon?: LucideIcon | undefined;
     footer?: ReactNode;
     dismissible?: boolean;
-    size?: "md" | "wide" | "detail" | "inspector" | "screen";
+    size?: "md" | "wide" | "detail" | "inspector" | "xl";
 }) {
     const [target, setTarget] = useState<HTMLDivElement | null>(null);
     return (
@@ -67,7 +67,7 @@ export function Modal({
                         className={cn(
                             "flex max-h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-panel text-primary-50 shadow-xl shadow-black/40 transition-opacity duration-150 motion-reduce:transition-none starting:opacity-0",
                             {
-                                screen: "max-w-none",
+                                xl: "max-w-7xl",
                                 wide: "max-w-5xl",
                                 detail: "max-w-5xl",
                                 inspector: "h-full max-w-5xl",

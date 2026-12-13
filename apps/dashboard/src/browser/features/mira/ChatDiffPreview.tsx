@@ -1,6 +1,6 @@
 import { CompactFilePath, InfiniteScrollTrigger } from "@homelab/ui";
 import { ChevronRight } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { ChatDiffLines } from "./ChatDiffLines";
 import { readUnifiedDiff } from "./unifiedDiff";
@@ -20,6 +20,11 @@ export function ChatDiffPreview({
     const [limit, setLimit] = useState(180);
     const [visible, setVisible] = useState(32);
     const lineViewport = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        const panel = lineViewport.current?.parentElement;
+        if (panel?.contains(document.activeElement))
+            panel.scrollIntoView({ block: "nearest" });
+    }, [selected]);
     return (
         <div className="space-y-2">
             {truncated && (
@@ -30,7 +35,7 @@ export function ChatDiffPreview({
             {files.slice(0, visible).map((file, index) => (
                 <section
                     key={index + ":" + file.path}
-                    className="min-w-0 overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
+                    className="min-w-0 scroll-my-2 overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
                 >
                     <button
                         type="button"
@@ -39,7 +44,7 @@ export function ChatDiffPreview({
                             setSelected(selected === index ? null : index);
                             setLimit(180);
                         }}
-                        className="flex w-full cursor-pointer items-center gap-2 bg-surface-heading px-3 py-2 text-left text-sm hover:bg-primary-800"
+                        className="flex w-full cursor-pointer items-center gap-2 bg-surface-heading px-3 py-2 text-left text-sm hover:bg-primary-800 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
                     >
                         <ChevronRight
                             size={15}
@@ -59,7 +64,8 @@ export function ChatDiffPreview({
                     {selected === index && (
                         <section
                             ref={lineViewport}
-                            className="max-h-[50dvh] overflow-auto"
+                            tabIndex={0}
+                            className="max-h-[clamp(6rem,100dvh-14rem,50dvh)] overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
                             aria-label={`Diff for ${file.path}`}
                         >
                             <ChatDiffLines file={file} limit={limit} />

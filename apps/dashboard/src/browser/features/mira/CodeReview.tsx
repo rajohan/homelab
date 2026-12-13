@@ -8,6 +8,7 @@ import {
     ErrorNotice,
     LoadingState,
     Modal,
+    Notice,
     RefreshButton,
     SectionHeader,
 } from "@homelab/ui";
@@ -49,6 +50,7 @@ export function CodeReview({
         queryFn: () => api.mira.code.source.query({ id: draft.id }),
         enabled: draft.state === "draft",
     });
+    const verified = source.data?.contentHash === draft.contentHash;
     const cancel = useOperation(() =>
         api.mira.code.cancel.mutate({ id: draft.id, version: draft.version })
     );
@@ -90,16 +92,21 @@ export function CodeReview({
                         {draft.content.body}
                     </p>
                 </Card>
+                {current.error && <ErrorNotice error={current.error} />}
                 {draft.state === "draft" && (
                     <Card className="space-y-3">
-                        <SectionHeader
-                            title="Checked files"
-                            icon={CheckCheckIcon}
-                            description="Review the checked changes before publication."
-                        />
+                        <SectionHeader title="Checked files" icon={CheckCheckIcon} />
                         {source.isPending && <LoadingState label="Verifying edits…" />}
-                        {source.error && <ErrorNotice error={source.error} />}{" "}
-                        {source.data && <CodeFiles files={source.data.plan.files} />}
+                        {source.error && <ErrorNotice error={source.error} />}
+                        {source.data &&
+                            (verified ? (
+                                <CodeFiles files={source.data.plan.files} />
+                            ) : (
+                                <Notice tone="warning">
+                                    The checked files belong to a different revision. Wait
+                                    for the proposal to refresh before reviewing it.
+                                </Notice>
+                            ))}
                     </Card>
                 )}
                 {draft.message && (
@@ -174,7 +181,7 @@ export function CodeReview({
                                 current.isFetching ||
                                 source.isError ||
                                 source.isFetching ||
-                                source.data?.contentHash !== draft.contentHash
+                                !verified
                             }
                             onClick={() =>
                                 void approve

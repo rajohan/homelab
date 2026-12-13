@@ -90,6 +90,13 @@ export function AttachmentPreview({
         if (event.key === "ArrowLeft") move = navigation?.onPrevious;
         else if (event.key === "ArrowRight") move = navigation?.onNext;
         if (!move) return;
+        // A focused wide diff, table or code sample owns both arrows, even at its edges.
+        if (
+            target instanceof HTMLElement &&
+            target.scrollWidth > target.clientWidth &&
+            ["auto", "scroll"].includes(getComputedStyle(target).overflowX)
+        )
+            return;
         event.preventDefault();
         move();
     });
@@ -105,7 +112,7 @@ export function AttachmentPreview({
             contentRef={body}
             title={file.name}
             onClose={onClose}
-            size={navigation ? "screen" : "detail"}
+            size="detail"
             navigation={
                 navigation && (
                     <div className="flex items-center justify-between gap-1 sm:justify-start">
@@ -162,7 +169,9 @@ export function AttachmentPreview({
                         />
                     )
                 )}
-                <ActionGroup>
+                <ActionGroup
+                    className={actions ? "ml-auto max-w-lg" : "ml-auto max-w-xs"}
+                >
                     <a
                         href={attachmentUrl(file.id)}
                         download={file.name}
