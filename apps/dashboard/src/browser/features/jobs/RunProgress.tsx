@@ -32,6 +32,11 @@ export function RunProgress({
     const severity = run.hasWarnings ? "warning" : "neutral";
     return (
         <div className="space-y-2 text-sm wrap-anywhere" aria-label="Run progress">
+            {run.cancelRequested && !run.finishedAt && (
+                <Notice tone="warning">
+                    Cancellation requested. Work may finish before the worker stops.
+                </Notice>
+            )}
             {run.finishedAt && run.message && (
                 <Notice tone={failed ? "danger" : severity} urgent={false}>
                     {run.message}

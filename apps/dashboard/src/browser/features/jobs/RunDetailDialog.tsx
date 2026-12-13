@@ -49,6 +49,8 @@ export function RunDetailDialog({
         retry: false,
     });
     const run = query.data?.pages[0]?.run;
+    const pendingStart =
+        run?.state === "queued" && run.attempt > 0 ? "Waiting to retry" : "Not started";
     return (
         <Modal
             title={run?.label ?? "Run details"}
@@ -114,7 +116,7 @@ export function RunDetailDialog({
                                         label: "Started",
                                         value: run.startedAt
                                             ? formatDateTime(run.startedAt)
-                                            : "Not started",
+                                            : pendingStart,
                                     },
                                     {
                                         label: "Finished",

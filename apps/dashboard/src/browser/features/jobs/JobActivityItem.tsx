@@ -40,10 +40,7 @@ export function JobActivityItem({
     readonly onDismiss: () => void;
 }) {
     const active = run.state === "queued" || run.state === "running";
-    const detail =
-        run.cancelRequested && active
-            ? "Cancellation requested."
-            : (run.message ?? descriptions[run.state]);
+    const detail = run.message ?? descriptions[run.state];
     const { icon: Icon, color } =
         unavailable || (run.state === "succeeded" && run.hasWarnings)
             ? { icon: CircleAlert, color: "text-amber-400" }
