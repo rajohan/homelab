@@ -11,7 +11,7 @@ import { SettingsSection } from "./SettingsSection";
  * @returns Account-owned approvals with shared permission labels and timestamps.
  */
 export function ApprovedApplicationsPanel({ data, onAction, notice }: AccountPanelProps) {
-    const applications = data.applications ?? [];
+    const applications = data.applications;
     return (
         <SettingsSection
             id="account-applications"

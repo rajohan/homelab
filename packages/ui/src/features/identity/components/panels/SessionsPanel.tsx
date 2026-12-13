@@ -28,7 +28,7 @@ export function SessionsPanel({ data, onAction, notice }: AccountPanelProps) {
                         icon={LogOut}
                         size="sm"
                         variant="secondary"
-                        disabled={data.sessions.length < 2}
+                        disabled={!data.sessions.some((session) => !session.current)}
                         onClick={() => onAction("others")}
                     >
                         Log out others
@@ -53,21 +53,26 @@ export function SessionsPanel({ data, onAction, notice }: AccountPanelProps) {
                                 {session.userAgent}
                             </p>
                             <p className="mt-1 text-xs text-primary-400">
+                                Started {formatDateTime(session.createdAt)}
+                            </p>
+                            <p className="text-xs text-primary-400">
                                 Last active {formatDateTime(session.lastSeenAt)}
                             </p>
                         </div>
                         <Button
                             icon={LogOut}
                             size="sm"
+                            aria-label={
+                                session.current
+                                    ? "Log out"
+                                    : `Revoke session started ${formatDateTime(session.createdAt)}`
+                            }
                             variant={session.current ? "danger" : "secondary"}
                             onClick={() =>
                                 onAction({
                                     kind: "session",
                                     current: session.current,
                                     id: session.id,
-                                    label: session.current
-                                        ? "your current session"
-                                        : "this session",
                                 })
                             }
                         >
