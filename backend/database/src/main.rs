@@ -13,11 +13,18 @@ struct Migration {
 }
 
 /// Register only the steps after the baseline, in revision order per component.
-const MIGRATIONS: &[Migration] = &[Migration {
-    component: "dashboard",
-    revision: 28,
-    sql: include_str!("../../sql/migrations/dashboard/0028-shared-browser.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        component: "dashboard",
+        revision: 28,
+        sql: include_str!("../../sql/migrations/dashboard/0028-shared-browser.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 29,
+        sql: include_str!("../../sql/migrations/dashboard/0029-retire-run-review.sql"),
+    },
+];
 
 #[derive(Deserialize)]
 struct Signature {

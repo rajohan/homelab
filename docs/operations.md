@@ -49,9 +49,13 @@ current release. The 2.0 baseline requires versioned identity revision 1 and
 dashboard revision 27 for an existing installation. A 1.18.0 database already
 meets these starting revisions. Back up both databases before a coordinated cutover.
 Drain browser sessions. During the write pause, `homelab-db dashboard adopt`
-updates the console constraint to revision 28 so the operator can manage tabs
-and files while Mira works. Verify revision 28 with `inspect` before starting
-2.0. A rollback to 1.18 requires the matching pre-upgrade database.
+allows operator tab and file management while Mira works (revision 28), then
+drops the old conversation model cache, task run review table and the
+`reviewed_run_id` and `followup_resolution` markers on runs (revision 29).
+Conversation settings, run settings and usage, messages, task progress and
+tool receipts remain. Verify revision 29 with `inspect` before starting 2.0.
+Recovering the retired fields or rolling back to 1.18 requires the matching
+pre-upgrade backup.
 For earlier revisions or unversioned installations, use the [1.18.0 procedures](https://github.com/rajohan/homelab/blob/v1.18.0/docs/operations.md)
 and matching binaries on a restored copy first. Finish any pending legacy sandbox
 cleanup and reconcile uncertain publications before retiring that runtime.
@@ -93,7 +97,7 @@ available.
 
 To change a schema:
 
-1. Add the next file, for example `backend/sql/migrations/dashboard/0029-add-index.sql`.
+1. Add the next file, for example `backend/sql/migrations/dashboard/0030-add-index.sql`.
    Write plain SQL for a database at the previous revision. It runs inside the upgrade
    transaction, so it cannot use `CREATE INDEX CONCURRENTLY`.
 2. List the file with its revision in `MIGRATIONS` in `backend/database/src/main.rs`.
