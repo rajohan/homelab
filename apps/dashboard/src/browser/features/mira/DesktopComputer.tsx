@@ -3,6 +3,7 @@ import {
     ConfirmDialog,
     ErrorNotice,
     LoadingState,
+    RefreshButton,
     SectionHeader,
     Switch,
 } from "@homelab/ui";
@@ -45,25 +46,42 @@ export function DesktopComputer() {
     });
     if (!hasDesktopBridge()) return null;
     const current = state.data;
+    const connectionError =
+        state.error ?? (action.variables === "forget" ? null : action.error);
+    const startupError = startup.error ?? setStartup.error;
     return (
         <section className="@container/desktop space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4">
             <SectionHeader
                 title="This Windows PC"
                 icon={Monitor}
-                description={current?.message ?? "Checking the local connection…"}
+                description={current?.message ?? ""}
             />
             {state.isPending && <LoadingState label="Checking Windows app…" />}
-            {(state.error ?? action.error ?? setStartup.error) && (
-                <ErrorNotice error={state.error ?? action.error ?? setStartup.error} />
-            )}
+            {connectionError && <ErrorNotice error={connectionError} />}
             {current && (
                 <>
-                    {startup.data?.startOnLogin !== undefined && (
+                    {startup.isPending && (
+                        <LoadingState label="Checking Windows startup…" />
+                    )}
+                    {startupError && !state.error && (
+                        <>
+                            <ErrorNotice error={startupError} />
+                            <RefreshButton
+                                pending={startup.isFetching}
+                                onClick={() => {
+                                    void startup.refetch().then(() => setStartup.reset());
+                                }}
+                            >
+                                Check startup again
+                            </RefreshButton>
+                        </>
+                    )}
+                    {!startupError && startup.data?.startOnLogin !== undefined && (
                         <Switch
                             label="Start with Windows"
-                            description="Open Homelab in the system tray when you sign in."
+                            description="Open Homelab in the tray and connect when you sign in."
                             checked={startup.data.startOnLogin}
-                            disabled={setStartup.isPending}
+                            disabled={setStartup.isPending || startup.isFetching}
                             onChange={(enabled) => setStartup.mutate(enabled)}
                         />
                     )}
