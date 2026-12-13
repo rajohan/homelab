@@ -1,6 +1,6 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { AutomationAccount, Capability } from "@homelab/contracts/operations";
-import { FieldsForm, Modal } from "@homelab/ui";
+import { DetailFacts, FieldsForm, Modal } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -81,6 +81,11 @@ export function AutomationEditor({
                 }}
             >
                 <div className="flex flex-col gap-6">
+                    {account && (
+                        <DetailFacts
+                            items={[{ label: "Account", value: account.label }]}
+                        />
+                    )}
                     <CapabilityPicker
                         available={available}
                         value={permissions}

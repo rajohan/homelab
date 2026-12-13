@@ -1,5 +1,5 @@
 import { type Capability, capabilityDetails } from "@homelab/contracts/operations";
-import { Button, Fieldset, Switch } from "@homelab/ui";
+import { ActionGroup, Button, Fieldset, Switch } from "@homelab/ui";
 import { ListChecks, ListX } from "lucide-react";
 
 /**
@@ -20,7 +20,7 @@ export function CapabilityPicker({
     ];
     return (
         <Fieldset legend="Permissions" hideLegend>
-            <div className="grid grid-cols-2 gap-2">
+            <ActionGroup>
                 <Button
                     icon={ListChecks}
                     size="sm"
@@ -37,7 +37,7 @@ export function CapabilityPicker({
                 >
                     Clear selection
                 </Button>
-            </div>
+            </ActionGroup>
             {groups.map((group) => (
                 <div
                     key={group}

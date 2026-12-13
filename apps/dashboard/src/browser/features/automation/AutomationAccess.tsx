@@ -3,6 +3,8 @@ import {
     Button,
     Card,
     ConfirmDialog,
+    DetailFacts,
+    EmptyState,
     LoadingState,
     queryRefresh,
     ScrollList,
@@ -53,6 +55,7 @@ export function AutomationAccess() {
             return api.automation.disable.mutate(reference, { signal });
         }
     );
+    const empty = inventory.isSuccess && inventory.data.pages[0]?.accounts.length === 0;
     return (
         <Card className="space-y-4">
             <SectionHeader
@@ -63,6 +66,7 @@ export function AutomationAccess() {
                     <Button
                         size="sm"
                         aria-label="Add automation account"
+                        disabled={!inventory.data}
                         onClick={() => setEditor("new")}
                     >
                         <Plus size={16} aria-hidden="true" />
@@ -71,52 +75,49 @@ export function AutomationAccess() {
                 }
             />
             {inventory.isPending && <LoadingState label="Loading automation accounts…" />}
-            <ScrollList
-                label="Automation accounts"
-                bounded
-                className="max-h-[min(32.5rem,60dvh)]"
-                framed
-                rows={
-                    inventory.data?.pages.flatMap((page) =>
-                        page.accounts.map((account) => ({
-                            account,
-                            credentials: page.credentials.filter(
-                                (credential) => credential.accountId === account.id
-                            ),
-                        }))
-                    ) ?? []
-                }
-                getKey={(row) => row.account.id}
-                continuation={{
-                    hasMore: inventory.hasNextPage,
-                    loading: inventory.isFetchingNextPage,
-                    refreshing: inventory.isRefetching,
-                    error: inventory.isError ? inventory.error : undefined,
-                    loadingLabel: "Loading more accounts…",
-                    onLoadMore: () =>
-                        void (inventory.isRefetchError
-                            ? inventory.refetch()
-                            : inventory.fetchNextPage()),
-                }}
-                renderItem={({ account, credentials }) => (
-                    <AutomationAccountCard
-                        key={account.id}
-                        account={account}
-                        credentials={credentials}
-                        onEdit={() => setEditor(account)}
-                        onAction={(next) =>
-                            next.kind === "rotate"
-                                ? setRotation(next.account)
-                                : setAction(next)
-                        }
-                    />
-                )}
-            />
-            {inventory.data?.pages[0]?.accounts.length === 0 && (
-                <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
-                    No automation accounts. Create one when a script or service needs
-                    access.
-                </p>
+            {empty && <EmptyState icon={Bot} title="No automation accounts" />}
+            {!inventory.isPending && !empty && (
+                <ScrollList
+                    label="Automation accounts"
+                    bounded
+                    className="max-h-[min(32.5rem,60dvh)]"
+                    framed
+                    rows={
+                        inventory.data?.pages.flatMap((page) =>
+                            page.accounts.map((account) => ({
+                                account,
+                                credentials: page.credentials.filter(
+                                    (credential) => credential.accountId === account.id
+                                ),
+                            }))
+                        ) ?? []
+                    }
+                    getKey={(row) => row.account.id}
+                    continuation={{
+                        hasMore: inventory.hasNextPage,
+                        loading: inventory.isFetchingNextPage,
+                        refreshing: inventory.isRefetching,
+                        error: inventory.isError ? inventory.error : undefined,
+                        loadingLabel: "Loading more accounts…",
+                        onLoadMore: () =>
+                            void (inventory.isRefetchError
+                                ? inventory.refetch()
+                                : inventory.fetchNextPage()),
+                    }}
+                    renderItem={({ account, credentials }) => (
+                        <AutomationAccountCard
+                            key={account.id}
+                            account={account}
+                            credentials={credentials}
+                            onEdit={() => setEditor(account)}
+                            onAction={(next) =>
+                                next.kind === "rotate"
+                                    ? setRotation(next.account)
+                                    : setAction(next)
+                            }
+                        />
+                    )}
+                />
             )}
             {editor && (
                 <AutomationEditor
@@ -156,7 +157,16 @@ export function AutomationAccess() {
                         await mutation.mutateAsync(action);
                         setAction(undefined);
                     }}
-                />
+                >
+                    <DetailFacts
+                        items={[
+                            { label: "Account", value: action.account.label },
+                            ...(action.kind === "revoke"
+                                ? [{ label: "Token ID", value: action.credential.prefix }]
+                                : []),
+                        ]}
+                    />
+                </ConfirmDialog>
             )}
         </Card>
     );
