@@ -216,11 +216,13 @@ async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<HashMap<String, String>
     local::restore_umask(mask);
     drop(temporary);
     let (status, output, _) = child.map_err(|error| {
-        Fault(if error.to_string() == "Host command timed out" {
-            "TimeoutExpired"
-        } else {
-            "OSError"
-        })
+        Fault(
+            if error.downcast_ref::<command::Limit>() == Some(&command::Limit::Timeout) {
+                "TimeoutExpired"
+            } else {
+                "OSError"
+            },
+        )
     })?;
     if !status.success() {
         return Err(Fault("Doppler retrieval failed; details withheld"));

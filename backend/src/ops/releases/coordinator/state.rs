@@ -191,48 +191,53 @@ pub(super) async fn drain(pool: &PgPool, id: Uuid) -> Result<Value, Error> {
         .bind(id).fetch_one(pool).await?)
 }
 pub(super) fn failure(r: &Value, progress: &Value, recovered: bool) -> String {
-    let message = if !recovered {
-        "Deployment failed. Work remains paused; inspect the host journal and database backup before recovery."
-    } else if progress["stage"] == "main" {
-        if progress["authAlreadyCurrent"] == true {
-            "Auth already runs the release, but deployment on the dashboard host failed. Its previous services are verified and queued work can continue."
-        } else {
-            "Auth was updated, but deployment on the dashboard host failed. Its previous services are verified and queued work can continue."
-        }
+    let stage = if progress.is_null() {
+        "Deployment failed. "
+    } else if progress["stage"] == "auth" {
+        "Auth deployment failed. "
+    } else if progress["authAlreadyCurrent"] == true {
+        "Auth already runs the release, but deployment on the dashboard host failed. "
     } else {
-        "Deployment failed. The previous deployment is verified and queued work can continue."
+        "Auth was updated, but deployment on the dashboard host failed. "
+    };
+    let recovery = if !recovered {
+        "Work remains paused. Inspect the host journal and database backup before recovery."
+    } else if r["changesStarted"] == false && r["code"] != "operator_recovered" {
+        "The runner did not start replacing services on this host. Queued work can continue."
+    } else {
+        "The previous services on this host are verified. Queued work can continue."
     };
     let refused;
     let prefix = match r["code"].as_str() {
         Some("backup_size_limit") => "The database backup exceeded the 8 GiB limit. ",
         Some("backup_space") => {
-            "The database backup needs more free disk space; 1 GiB must remain available. "
+            "The database backup needs more free disk space. At least 1 GiB must remain available. "
         }
+        Some("backup_verification") => "The database backup could not be verified. ",
+        Some("command_timeout") => "A deployment command timed out. ",
         Some("command_output_limit") => {
             "A deployment command exceeded its output limit. "
         }
         Some("compose_source") => {
-            "The release's Compose file for this host could not be read or does not resolve here, so nothing was stopped. "
+            "The release's Compose file for this host could not be read or does not resolve here. "
         }
         Some("compose_source_names") => {
-            "The release passes a new environment name to a service that its Compose file for this host does not list, so nothing was stopped. "
+            "The release passes a new environment name to a service that its Compose file for this host does not list. "
         }
         Some("release_recipe") => {
-            "The release's Compose file carries a different release recipe than the confirmed one, so nothing was stopped. Bring the recipe in use and the host's copy in step with the release first. "
+            "The release's Compose file carries a different release recipe than the confirmed one. Bring the recipe in use and the host's copy in step with the release first. "
         }
         // The reason names the setting and what it must be, never its value.
         Some("auth_configuration") => match r["reason"].as_str() {
             Some(reason) => {
-                refused = format!(
-                    "Auth would not start with its configuration, so nothing was stopped: {reason}. "
-                );
+                refused = format!("Auth rejected its configuration. {reason}. ");
                 refused.as_str()
             }
             None => {
-                "Auth's configuration could not be checked with the release's image, so nothing was stopped. "
+                "Auth's configuration could not be checked with the release's image. "
             }
         },
         _ => "",
     };
-    format!("{prefix}{message}")
+    format!("{stage}{prefix}{recovery}")
 }

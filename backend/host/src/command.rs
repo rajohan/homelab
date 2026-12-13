@@ -10,6 +10,24 @@ use tokio::{
 };
 
 const LIMIT: usize = 2_000_000;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Limit {
+    Output,
+    Timeout,
+}
+
+impl std::fmt::Display for Limit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Output => "Host command exceeded its output limit",
+            Self::Timeout => "Host command timed out",
+        })
+    }
+}
+
+impl std::error::Error for Limit {}
+
 async fn read(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     reader
@@ -17,7 +35,7 @@ async fn read(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>> {
         .read_to_end(&mut data)
         .await?;
     if data.len() > LIMIT {
-        return Err("Host command exceeded its output limit".into());
+        return Err(Limit::Output.into());
     }
     Ok(data)
 }
@@ -96,13 +114,13 @@ pub(crate) async fn capture_command(
             }
         )?;
         if out.len() + errors.len() > LIMIT {
-            return Err("Host command exceeded its output limit".into());
+            return Err(Limit::Output.into());
         }
         out.extend(errors);
         Ok((status, String::from_utf8(out)?, pid))
     })
     .await
-    .map_err(|_| "Host command timed out")?;
+    .map_err(|_| Limit::Timeout)?;
     #[cfg(unix)]
     if result.is_ok() {
         group.0 = None;
@@ -193,7 +211,7 @@ pub async fn backup_to(
         Ok(())
     })
     .await
-    .map_err(|_| "command_timeout")?;
+    .map_err(|_| Limit::Timeout)?;
     #[cfg(unix)]
     if result.is_ok() {
         group.0 = None;
