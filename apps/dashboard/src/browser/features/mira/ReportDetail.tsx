@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     ActionGroup,
     Badge,
@@ -9,15 +10,17 @@ import {
     LoadingState,
     Markdown,
     Modal,
+    Notice,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, MessageSquare, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, MessageSquare, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { operatorInbox } from "./operatorInbox";
+import { reportOutcomes } from "./reportOutcomes";
 import { miraStatusTone } from "./statusTone";
 
 /**
@@ -31,10 +34,14 @@ export function ReportDetail({
     readonly id: string;
     readonly onClose: () => void;
 }) {
-    const [deleting, setDeleting] = useState(false);
+    const [deleting, setDeleting] = useState<{
+        id: string;
+        version: number;
+        title: string;
+    }>();
     const query = useQuery({
         queryKey: ["operations", "mira", "report", id],
-        queryFn: () => api.mira.reports.read.query({ id }),
+        queryFn: ({ signal }) => api.mira.reports.read.query({ id }, { signal }),
     });
     const report = query.data;
     const inbox = useQuery({
@@ -45,10 +52,15 @@ export function ReportDetail({
         !inbox.isError &&
         !report?.deleted &&
         inbox.data?.some((item) => item.conversationId === report?.conversationId);
-    const change = useOperation((action: "archive" | "restore" | "delete") => {
-        if (!report) throw new Error("The report has not loaded yet.");
-        return api.mira.reports.change.mutate({ id, version: report.version, action });
-    });
+    const change = useOperation(
+        (input: ToolContracts["mira_reports_change"]["input"], signal) =>
+            api.mira.reports.change.mutate(input, { signal })
+    );
+    const changed =
+        deleting &&
+        (report?.id !== deleting.id ||
+            report.version !== deleting.version ||
+            report.deleted);
     return (
         <Modal
             title={report?.title ?? "Report"}
@@ -58,29 +70,37 @@ export function ReportDetail({
             titleAccessory={
                 report?.outcome && (
                     <Badge tone={miraStatusTone(report.outcome)}>
-                        {report.outcome.replaceAll("_", " ")}
+                        {reportOutcomes[report.outcome]}
                     </Badge>
                 )
             }
         >
             {query.isPending && <LoadingState label="Loading report…" />}
-            {(query.error || change.error) && (
+            {(query.error || (!deleting && change.error)) && (
                 <ErrorNotice error={query.error ?? change.error} />
             )}
             {report && (
                 <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-2">
-                        <Badge>{report.kind}</Badge>
-                        <Badge>{report.source}</Badge>
+                        <Badge className="capitalize">{report.kind}</Badge>
+                        <Badge className="capitalize">{report.source}</Badge>
                         <span className="text-xs text-primary-400">
                             {formatDateTime(report.createdAt)}
                         </span>
                     </div>
+                    {report.conversationId && !report.deleted && inbox.isError && (
+                        <Notice tone="warning">
+                            Could not check for requests in the linked chat.
+                        </Notice>
+                    )}
                     {pending && report.conversationId && (
                         <Link
                             to="/mira/$conversationId"
                             params={{ conversationId: report.conversationId }}
-                            className={buttonStyles({ variant: "primary" })}
+                            className={buttonStyles({
+                                variant: "primary",
+                                className: "max-w-full whitespace-normal",
+                            })}
                         >
                             <MessageSquare size={16} aria-hidden="true" />
                             Review request in linked chat
@@ -113,24 +133,32 @@ export function ReportDetail({
                         {!report.deleted && (
                             <Button
                                 variant={report.conversationId ? "secondary" : "primary"}
+                                icon={report.archivedAt ? ArchiveRestore : Archive}
                                 busy={change.isPending}
                                 onClick={() =>
-                                    change.mutate(
-                                        report.archivedAt ? "restore" : "archive"
-                                    )
+                                    change.mutate({
+                                        id,
+                                        version: report.version,
+                                        action: report.archivedAt ? "restore" : "archive",
+                                    })
                                 }
                             >
-                                <Archive size={16} aria-hidden="true" />
                                 {report.archivedAt ? "Restore" : "Archive"}
                             </Button>
                         )}
                         {!report.deleted && (
                             <Button
+                                icon={Trash2}
                                 variant="danger"
                                 disabled={change.isPending}
-                                onClick={() => setDeleting(true)}
+                                onClick={() =>
+                                    setDeleting({
+                                        id,
+                                        version: report.version,
+                                        title: report.title,
+                                    })
+                                }
                             >
-                                <Trash2 size={16} aria-hidden="true" />
                                 Delete
                             </Button>
                         )}
@@ -142,12 +170,30 @@ export function ReportDetail({
                     title="Delete report"
                     description="Remove report content. Its link and execution audit remain available."
                     confirmLabel="Delete report"
-                    onClose={() => setDeleting(false)}
-                    onConfirm={async () => {
-                        await change.mutateAsync("delete");
-                        setDeleting(false);
+                    confirmDisabled={Boolean(changed)}
+                    onClose={() => {
+                        change.reset();
+                        setDeleting(undefined);
                     }}
-                />
+                    onConfirm={async () => {
+                        if (changed) return;
+                        await change.mutateAsync({
+                            id: deleting.id,
+                            version: deleting.version,
+                            action: "delete",
+                        });
+                        setDeleting(undefined);
+                    }}
+                >
+                    <p className="text-sm font-semibold wrap-anywhere">
+                        {deleting.title}
+                    </p>
+                    {changed && (
+                        <Notice tone="warning">
+                            This report changed. Cancel and review it again.
+                        </Notice>
+                    )}
+                </ConfirmDialog>
             )}
         </Modal>
     );

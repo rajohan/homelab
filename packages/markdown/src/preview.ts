@@ -63,21 +63,36 @@ export function markdownPreview(markdown: string) {
         .trim();
 }
 
+function excerpt(markdown: string) {
+    const text = markdownPreview(markdown);
+    if (text.length <= 360) return text;
+    const end = text.codePointAt(358)! > 0xff_ff ? 358 : 359;
+    return text.slice(0, end).trimEnd() + "…";
+}
+
+type Revision = { id: string; version: number };
+
 /** Convert a page of Markdown reports to the text shown in the dashboard timeline.
  * @param page - Report records and their original pagination cursor.
+ * @param previous - Cached excerpts from this page. Reuse only matching revisions, never their run metadata.
  * @returns The same records with a single-line excerpt in place of each document.
  */
-export function reportPreviews<T extends { markdown: string }, C>(page: {
-    rows: T[];
-    nextCursor: C;
-}) {
+export function reportPreviews<T extends Revision & { markdown: string }, C>(
+    page: {
+        rows: T[];
+        nextCursor: C;
+    },
+    previous: readonly (Revision & { preview: string })[] = []
+) {
     return {
         nextCursor: page.nextCursor,
         rows: page.rows.map(({ markdown, ...report }) => {
-            const text = markdownPreview(markdown);
+            const cached = previous.find(
+                (row) => row.id === report.id && row.version === report.version
+            );
             return {
                 ...report,
-                preview: text.length > 360 ? text.slice(0, 359).trimEnd() + "…" : text,
+                preview: cached?.preview ?? excerpt(markdown),
             };
         }),
     };

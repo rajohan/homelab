@@ -9,6 +9,7 @@ import {
     FilterBar,
     InfiniteScrollTrigger,
     LoadingState,
+    Notice,
     PageHeader,
     SearchInput,
     SectionContent,
@@ -16,7 +17,7 @@ import {
     Select,
     Switch,
 } from "@homelab/ui";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import {
     ArrowUpRight,
@@ -29,6 +30,7 @@ import { useState } from "react";
 
 import { api } from "../api/client";
 import { operatorInbox } from "../features/mira/operatorInbox";
+import { outcomeOptions, reportOutcomes } from "../features/mira/reportOutcomes";
 import { miraStatusTone } from "../features/mira/statusTone";
 
 type ReportFilter = ToolContracts["mira_reports_list"]["input"];
@@ -89,19 +91,28 @@ export function Reports() {
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "reports", "history", filter],
         initialPageParam: undefined as string | undefined,
-        queryFn: ({ pageParam, signal }) =>
-            api.mira.reports.list
-                .query(
-                    { ...filter, ...(pageParam ? { before: pageParam } : {}) },
-                    { signal }
-                )
-                .then(reportPreviews),
+        queryFn: async ({ client, queryKey, pageParam, signal }) => {
+            const page = await api.mira.reports.list.query(
+                { ...filter, ...(pageParam ? { before: pageParam } : {}) },
+                { signal }
+            );
+            signal.throwIfAborted();
+            const prior =
+                client.getQueryData<InfiniteData<ReturnType<typeof reportPreviews>>>(
+                    queryKey
+                );
+            return reportPreviews(
+                page,
+                prior?.pages[prior.pageParams.indexOf(pageParam)]?.rows
+            );
+        },
         getNextPageParam: (page) => page.nextCursor ?? undefined,
     });
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
+    const linked = rows.some((report) => Boolean(report.conversationId));
     const inbox = useQuery({
         ...operatorInbox,
-        enabled: rows.some((report) => Boolean(report.conversationId)),
+        enabled: linked,
     });
     const pending = new Set(
         inbox.isError ? [] : inbox.data?.map((item) => item.conversationId)
@@ -154,15 +165,7 @@ export function Reports() {
                                 onChange={setOutcome}
                                 options={[
                                     { value: "all", label: "All outcomes" },
-                                    { value: "completed", label: "Completed" },
-                                    { value: "running", label: "Running" },
-                                    { value: "queued", label: "Queued" },
-                                    { value: "interrupted", label: "Interrupted" },
-                                    { value: "failed", label: "Failed" },
-                                    {
-                                        value: "needs_attention",
-                                        label: "Needs attention",
-                                    },
+                                    ...outcomeOptions,
                                 ]}
                             />
                         </div>
@@ -185,16 +188,25 @@ export function Reports() {
                                 <DatePicker
                                     label="From"
                                     value={from}
-                                    onChange={setFrom}
+                                    onChange={(date) => {
+                                        setFrom(date);
+                                        if (date > until) setUntil(date);
+                                    }}
                                 />
                                 <DatePicker
                                     label="Until"
                                     value={until}
+                                    minimumDate={from}
                                     onChange={setUntil}
                                 />
                             </div>
                         )}
                     </FilterBar>
+                    {inbox.isError && linked && (
+                        <Notice tone="warning">
+                            Could not check for requests in linked chats.
+                        </Notice>
+                    )}
                     {query.isPending && <LoadingState label="Loading reports…" />}
                     {rows.length > 0 && (
                         <EventTimeline
@@ -220,7 +232,7 @@ export function Reports() {
                                 ),
                                 badge: report.outcome && (
                                     <Badge tone={miraStatusTone(report.outcome)}>
-                                        {report.outcome.replaceAll("_", " ")}
+                                        {reportOutcomes[report.outcome]}
                                     </Badge>
                                 ),
                                 detail: (
