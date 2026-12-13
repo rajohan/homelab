@@ -47,6 +47,15 @@ fn process_status(pid: u32, name: &str) -> io::Result<()> {
 }
 fn health() -> io::Result<()> {
     process_status(1, "squid")?;
+    // Squid stays alive when a reattached link no longer matches the firewall.
+    for interface in ["browser", "external"] {
+        let path = format!("/sys/class/net/{interface}/operstate");
+        if !fs::read_to_string(path).is_ok_and(|state| state.trim() == "up") {
+            return Err(io::Error::other(format!(
+                "Required network interface {interface} is missing or down."
+            )));
+        }
+    }
     if Path::new("/tmp/home-dns-required").try_exists()? {
         let pid = fs::read_to_string("/tmp/mira-dns.pid")?
             .trim()
