@@ -588,6 +588,12 @@ isolated synthetic preview before production deployment.
   how to proceed. Recovery of a turn answering the assignment keeps its
   original permission limits. Archiving an assignment retires that recovery
   even when the operator later restores the conversation.
+  A task can also have a pending check when its specialist answers.
+  Once the answer has been handled, the result of the original check
+  can still bring the requester back once. That turn uses the original
+  request and its permission limits. It does not promote the specialist's
+  message to an operator request. A newer operator turn, guidance to
+  the answering turn or a manual stop still takes precedence.
   A delegated run reads. With "Let delegated work edit tasks, calendars and reports"
   enabled, it can create and update tasks and appointments, and create reports. A helper
   only reads. "Let delegated work edit code" is a
