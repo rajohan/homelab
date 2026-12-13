@@ -4,8 +4,8 @@ import { IconButton } from "@homelab/ui";
 import { CodeXml, Download, MessageSquarePlus, MonitorSmartphone } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
-import { BrowserNavigation } from "../features/mira/BrowserNavigation";
-import { BrowserViewportToolbar } from "../features/mira/BrowserViewportToolbar";
+import { BrowserNavigation } from "../browserControls/BrowserNavigation";
+import { BrowserViewportToolbar } from "../browserControls/BrowserViewportToolbar";
 
 export type BrowserChromeCommand = Extract<
     HttpContracts["desktopChrome"]["input"],

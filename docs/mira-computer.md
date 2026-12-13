@@ -473,6 +473,13 @@ and extracts it in portable mode into a new caller-owned directory. Compiler
 updates require a reviewed pin change and Windows package build; Inno is
 a build dependency, not an installed Homelab runtime dependency.
 
+The Windows package embeds the desktop browser and consent dialogs.
+Keep controls shared with the web dashboard in `apps/dashboard/src/browser/browserControls`.
+The embedded bundles must stay independent of the dashboard's `pages`,
+`layout` and `features` folders. CI can skip Windows packaging when only
+these web views change. Shared controls, UI packages and both desktop
+entry points still trigger the package build.
+
 CI compares the merge result with the PR base on every pull request. It builds
 the Windows package and installer when package inputs change or cannot be
 confirmed. The release workflow always builds and qualifies the versioned assets

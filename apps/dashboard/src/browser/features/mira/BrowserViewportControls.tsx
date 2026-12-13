@@ -12,7 +12,7 @@ import {
     useRef,
 } from "react";
 
-import { BrowserViewportToolbar } from "./BrowserViewportToolbar";
+import { BrowserViewportToolbar } from "../../browserControls/BrowserViewportToolbar";
 
 export type ResizeWindowsViewport = (
     tabId: string,
