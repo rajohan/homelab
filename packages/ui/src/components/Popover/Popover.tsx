@@ -28,6 +28,7 @@ export function Popover({
     layout = "default",
     triggerStyle = "icon",
     disabled = false,
+    focus = false,
 }: {
     readonly anchor?: "top start" | "bottom start" | "bottom end";
     readonly layout?: "default" | "feed";
@@ -35,6 +36,8 @@ export function Popover({
     readonly panelClassName?: string;
     readonly triggerClassName?: string;
     readonly disabled?: boolean;
+    /** Move focus into a form when the panel opens. */
+    readonly focus?: boolean;
     readonly label: string;
     readonly trigger: ReactNode;
     readonly children: ReactNode | ((controls: { close: () => void }) => ReactNode);
@@ -68,6 +71,7 @@ export function Popover({
                 {trigger}
             </PopoverButton>
             <PopoverPanel
+                focus={focus}
                 anchor={{ to: anchor, gap: 8, padding: 8 }}
                 transition
                 className={cn(
