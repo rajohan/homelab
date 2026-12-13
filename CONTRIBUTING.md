@@ -56,7 +56,10 @@ Code changes merged to `main`, weekly scans and manual runs analyze all platform
 Editing PR metadata still validates the title. On an ordinary PR an edit
 without a base change may reuse the last build gate for that PR and merge SHA.
 Missing evidence, a cancelled run or a failed build requires fresh builds.
-CodeQL selection is independent. PR builds run before merge. Release tags build and qualify the distributable packages.
+CodeQL selection is independent. For a PR confined to the documentation paths
+listed in CI, the Rust and Windows jobs verify the inputs and finish early.
+Formatting, frontend checks, title and security gates still run. Embedded
+Markdown such as the agent instructions still requires the Rust checks. Release tags build and qualify the distributable packages.
 
 Release Please owns version/changelog changes. The release workflow builds the
 publishable artifacts directly, without rerunning PR checks or transferring large

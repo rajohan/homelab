@@ -76,19 +76,44 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+                  fetch-depth: 2
+            - name: Check for documentation-only changes
+              id: inputs
+              shell: bash
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  # Compare the tested merge revision with its exact base. Some Markdown
+                  # outside this list is compiled into Rust or shipped as a host file.
+                  if [[ "$BASE" =~ ^[a-f0-9]{40}$ && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]] &&
+                      git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- . \
+                          ':(exclude,glob)docs/**/*.md' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
+                          ':(exclude)SECURITY.md' ':(exclude)CHANGELOG.md' ':(exclude)deploy/README.md' \
+                          ':(exclude)deploy/nut/README.md' ':(exclude)backend/auth/README.md' \
+                          ':(exclude)apps/dashboard/config/README.md'; then
+                      echo "docs=true" >> "$GITHUB_OUTPUT"
+                      echo "Only documentation changed. Rust and database inputs are unchanged." >> "$GITHUB_STEP_SUMMARY"
+                  fi
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              if: steps.inputs.outputs.docs != 'true'
               with:
                   shared-key: ci-check
             - run: cargo fmt --all -- --check
+              if: steps.inputs.outputs.docs != 'true'
             - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+              if: steps.inputs.outputs.docs != 'true'
             - run: cargo build --workspace --locked
+              if: steps.inputs.outputs.docs != 'true'
             - uses: ./.github/actions/setup-bun
+              if: steps.inputs.outputs.docs != 'true'
             - name: Verify generated API contracts
+              if: steps.inputs.outputs.docs != 'true'
               env:
                   HOMELAB_CONTRACT_BINARY: target/debug/homelab-backend
                   HOMELAB_AUTH_CONTRACT_BINARY: target/debug/homelab-auth
               run: cargo xtask-build contracts --check
             - name: Verify native database baselines
+              if: steps.inputs.outputs.docs != 'true'
               uses: ./.github/actions/check-database
               with:
                   binary: target/debug/homelab-db
@@ -142,6 +167,8 @@ jobs:
                       git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- backend/src/ops/dependencies/webview2/url.rs &&
                       git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- . \
                           ':(exclude)docs' ':(top,exclude,glob)*.md' \
+                          ':(exclude)deploy/README.md' ':(exclude)deploy/nut/README.md' \
+                          ':(exclude)backend/auth/README.md' ':(exclude)apps/dashboard/config/README.md' \
                           ':(exclude).github/ISSUE_TEMPLATE' ':(exclude).github/dependabot.yml' \
                           ':(exclude)apps/auth/src' ':(exclude)apps/mira/src/server' \
                           ':(exclude)backend/src' ':(exclude)backend/sql' \
