@@ -1,5 +1,11 @@
 import { describeFile } from "@homelab/contracts/files";
-import { Badge, CopyTextButton, fileTypeIcon, SyntaxSource } from "@homelab/ui";
+import {
+    Badge,
+    BreakableName,
+    CopyTextButton,
+    fileTypeIcon,
+    SyntaxSource,
+} from "@homelab/ui";
 
 import type { api } from "../../api/client";
 
@@ -34,8 +40,8 @@ export function CodeFiles({ files }: { readonly files: readonly FileEdit[] }) {
                                 aria-hidden="true"
                                 className="shrink-0 text-primary-400"
                             />
-                            <p className="w-full min-w-0 font-mono text-xs wrap-anywhere text-primary-200 sm:w-auto sm:flex-1">
-                                {file.path}
+                            <p className="min-w-0 flex-1 font-mono text-xs wrap-anywhere text-primary-200">
+                                <BreakableName>{file.path}</BreakableName>
                             </p>
                             <Badge
                                 tone={
@@ -55,7 +61,7 @@ export function CodeFiles({ files }: { readonly files: readonly FileEdit[] }) {
                             )}
                         </div>
                         {"splices" in file && (
-                            <div className="max-h-96 overflow-auto overscroll-contain">
+                            <div className="max-h-96 overflow-auto overscroll-x-contain">
                                 {file.splices.map(({ start, deleteCount, insert }) => (
                                     <div key={start}>
                                         <p className="px-3 py-2 font-mono text-xs text-primary-300">
@@ -83,7 +89,7 @@ export function CodeFiles({ files }: { readonly files: readonly FileEdit[] }) {
                                     This file will be deleted.
                                 </p>
                             ) : (
-                                <div className="max-h-96 overflow-auto overscroll-contain">
+                                <div className="max-h-96 overflow-auto overscroll-x-contain">
                                     <SyntaxSource
                                         source={file.content}
                                         language={

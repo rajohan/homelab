@@ -12,7 +12,13 @@ import {
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Download } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent } from "react";
+import {
+    type ReactNode,
+    useEffect,
+    useEffectEvent,
+    useLayoutEffect,
+    useRef,
+} from "react";
 
 import { attachmentUrl } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
@@ -44,6 +50,12 @@ export function AttachmentPreview({
     /** Further actions beside Download, such as showing the file in its chat. */
     readonly actions?: ReactNode;
 }) {
+    const body = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        // A file switch can remove the focused control or disable the last arrow.
+        body.current?.focus({ preventScroll: true });
+        body.current?.scrollTo(0, 0);
+    }, [file.id]);
     const image = describeFile(file).kind === "image" || isDrawing(file);
     const pdf = file.mediaType === "application/pdf";
     const text = useQuery({
@@ -90,6 +102,7 @@ export function AttachmentPreview({
     }, [stepping]);
     return (
         <Modal
+            contentRef={body}
             title={file.name}
             onClose={onClose}
             size={navigation ? "screen" : "detail"}
@@ -115,7 +128,7 @@ export function AttachmentPreview({
                 )
             }
         >
-            <div className="space-y-4">
+            <div key={file.id} className="space-y-4">
                 {image && (
                     <img
                         src={attachmentUrl(file.id, "inline")}

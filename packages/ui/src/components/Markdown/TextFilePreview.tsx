@@ -1,8 +1,9 @@
 import { describeFile, formatJsonPreview } from "@homelab/contracts/files";
+import { CodeXml, Eye } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "../Button/Button";
 import { CopyTextButton } from "../Button/CopyTextButton";
+import { ChoiceBar } from "../Select/ChoiceBar";
 import { Markdown } from "./Markdown";
 import { SyntaxSource } from "./SyntaxSource";
 
@@ -26,16 +27,29 @@ export function TextFilePreview({
     mediaType,
     text,
     truncated = false,
+    section = false,
+    hideFrontMatter = false,
 }: {
     readonly name: string;
     readonly mediaType: string;
     readonly text: string;
     readonly truncated?: boolean;
+    /** The caller already paged the original source. Preserve the entire section. */
+    readonly section?: boolean;
+    /** Omit leading skill metadata from rendered Markdown only. */
+    readonly hideFrontMatter?: boolean;
 }) {
-    const [source, setSource] = useState(false);
+    const [mode, setMode] = useState<"preview" | "source">("preview");
     const presentation = describeFile({ name, mediaType });
-    const formatted = previewText(text, presentation.kind === "json");
-    const content = formatted.slice(0, 32_000);
+    const formatted = section ? text : previewText(text, presentation.kind === "json");
+    const content = section ? formatted : formatted.slice(0, 32_000);
+    const markdown = presentation.kind === "markdown";
+    const rendered =
+        markdown && hideFrontMatter
+            ? content
+                  .replace(/^---\r?\nname:[^\n]*\n[\s\S]*?\n---\r?\n/, "")
+                  .trimStart() || content
+            : content;
     const shortened = truncated || content.length < formatted.length;
     if (!content)
         return (
@@ -46,40 +60,34 @@ export function TextFilePreview({
     return (
         <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-primary-400">
-                    {presentation.kind === "pdf" ? "PDF text" : presentation.label}
-                </span>
-                <div className="flex items-center gap-2">
-                    {presentation.kind === "markdown" && (
-                        <>
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                aria-pressed={!source}
-                                onClick={() => setSource(false)}
-                            >
-                                Preview
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                aria-pressed={source}
-                                onClick={() => setSource(true)}
-                            >
-                                Source
-                            </Button>
-                        </>
-                    )}
-                    <CopyTextButton text={content} label="Copy preview" iconOnly />
-                </div>
+                {markdown ? (
+                    <ChoiceBar
+                        label="Markdown view"
+                        value={mode}
+                        options={[
+                            { value: "preview", label: "Preview", icon: Eye },
+                            { value: "source", label: "Source", icon: CodeXml },
+                        ]}
+                        onChange={setMode}
+                    />
+                ) : (
+                    <span className="text-xs text-primary-400">
+                        {presentation.kind === "pdf" ? "PDF text" : presentation.label}
+                    </span>
+                )}
+                <CopyTextButton text={content} label="Copy preview" iconOnly />
             </div>
-            <div className="max-h-[60dvh] min-w-0 overflow-auto overscroll-contain rounded-lg border border-primary-700 bg-surface-card">
-                {presentation.kind === "markdown" && !source ? (
-                    <div className="p-4">
-                        <Markdown externalImages="ask">{content}</Markdown>
+            <div className="min-w-0 rounded-lg border border-primary-700 bg-surface-card">
+                {markdown && mode === "preview" ? (
+                    <div className="p-4 [--code-block-height:none]">
+                        <Markdown externalImages="ask">{rendered}</Markdown>
                     </div>
                 ) : (
-                    <SyntaxSource source={content} language={presentation.language} />
+                    <SyntaxSource
+                        wrap
+                        source={content}
+                        language={presentation.language}
+                    />
                 )}
             </div>
             {shortened && (

@@ -1,3 +1,5 @@
+import type { LucideIcon } from "lucide-react";
+
 import { cn } from "../../lib/classNames";
 
 /**
@@ -19,6 +21,7 @@ export function ChoiceBar<T extends string>({
     readonly options: readonly {
         value: T;
         label: string;
+        icon?: LucideIcon;
         /** How many items the choice shows, as quiet text beside its label. */
         count?: number | string;
         /** How many items wait under the choice, such as unread ones, in an accent pill. */
@@ -30,7 +33,7 @@ export function ChoiceBar<T extends string>({
         <fieldset
             aria-label={label}
             className={cn(
-                "max-w-full items-center gap-0.5 rounded-lg border border-primary-700 bg-primary-950 p-0.5",
+                "max-w-full min-w-0 items-center gap-0.5 rounded-lg border border-primary-700 bg-primary-950 p-0.5",
                 size === "field" && "min-h-form-control items-stretch",
                 fullWidth
                     ? "grid w-full auto-cols-fr grid-flow-col"
@@ -56,6 +59,7 @@ export function ChoiceBar<T extends string>({
                             : "text-primary-400 hover:bg-primary-800 hover:text-primary-50"
                     )}
                 >
+                    {item.icon && <item.icon size={16} aria-hidden="true" />}
                     {item.label}
                     {item.count !== undefined && (
                         <span className="text-xs tabular-nums opacity-80">
