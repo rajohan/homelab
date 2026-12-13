@@ -7,8 +7,8 @@ import {
 } from "@homelab/contracts/mira";
 import {
     DateTimePicker,
+    dateTimePickerDefault,
     dateTimePickerTimestamp,
-    dateTimePickerValue,
     ErrorNotice,
     Fieldset,
     FormField,
@@ -30,6 +30,32 @@ import { useAgents } from "./useAgents";
 import { useChatModels } from "./useChatModels";
 import { WorkSettings } from "./WorkSettings";
 
+// Tools can save commas or line breaks in a single label. Quote only those
+// labels that cannot round-trip through the ordinary comma-separated field.
+function displayLabel(label: string) {
+    return /[",\r\n]/.test(label) ? JSON.stringify(label) : label;
+}
+
+function parseLabels(text: string) {
+    const labels: string[] = [];
+    const field = /(?:\s*("(?:[^"\\]|\\.)*")\s*|([^,]*))(?:,|$)/y;
+    while (field.lastIndex < text.length) {
+        const match = field.exec(text);
+        if (!match) return null;
+        const value = (match[1] ?? match[2]!).trim();
+        if (!value) continue;
+        if (value.startsWith('"')) {
+            try {
+                const label = (JSON.parse(value) as string).trim();
+                if (label) labels.push(label);
+            } catch {
+                return null;
+            }
+        } else labels.push(value);
+    }
+    return labels;
+}
+
 /**
  * Create or edit a task using shared fields and explicit completion criteria.
  * @returns A viewport-bounded editor with optimistic concurrency on saved changes.
@@ -43,7 +69,7 @@ export function TaskEditor({
 }) {
     // Text already in a task that Mira or an automation has written is not the operator's.
     const externalImages = task && task.operatorAuthored !== true ? "ask" : "show";
-    const [value, setValue] = useState<MiraTaskInput>(() =>
+    const [value, setValue] = useState<Omit<MiraTaskInput, "labels" | "dueAt">>(() =>
         task
             ? {
                   title: task.title,
@@ -53,8 +79,6 @@ export function TaskEditor({
                   status: task.status,
                   assignee: task.assignee,
                   priority: task.priority,
-                  labels: task.labels,
-                  dueAt: task.dueAt,
                   completionCriteria: task.completionCriteria,
                   conversationId: task.conversationId,
               }
@@ -66,8 +90,6 @@ export function TaskEditor({
                   status: "todo",
                   assignee: "mira",
                   priority: "normal",
-                  labels: [],
-                  dueAt: null,
                   completionCriteria: "",
                   conversationId: null,
               }
@@ -88,11 +110,23 @@ export function TaskEditor({
         enabled: !!value.conversationId,
         select: (transcript) => transcript.conversation.settings,
     });
-    const [labels, setLabels] = useState(task?.labels.join(", ") ?? "");
+    const [labelText, setLabelText] = useState(
+        () => task?.labels.map(displayLabel).join(", ") ?? ""
+    );
+    const labels = parseLabels(labelText);
+    const limits = taskFields.labels;
+    let labelError: string | undefined;
+    if (!labels) labelError = "Check the quotation marks in the labels.";
+    else if (labels.length > limits.maxItems)
+        labelError = `Use at most ${limits.maxItems} labels.`;
+    else if (labels.some((label) => label.length > limits.items.maxLength))
+        labelError = `Use at most ${limits.items.maxLength} characters per label.`;
     const [hasDue, setHasDue] = useState(Boolean(task?.dueAt));
     const [due, setDue] = useState(() =>
-        dateTimePickerValue(task?.dueAt ?? Date.now() + 86_400_000)
+        dateTimePickerDefault(task?.dueAt, Date.now() + 86_400_000)
     );
+    const dueAt = hasDue ? dateTimePickerTimestamp(due) : null;
+    const invalidDue = dueAt !== null && !Number.isFinite(dueAt);
     const save = useOperation((input: MiraTaskInput) =>
         task
             ? api.mira.tasks.update.mutate({
@@ -124,19 +158,15 @@ export function TaskEditor({
                 className="flex flex-col gap-4"
                 onSubmit={(event) => {
                     event.preventDefault();
+                    if (invalidDue || !labels || labelError) return;
                     void save
                         .mutateAsync({
                             ...value,
                             ...(choose && hasWorkChoices(settings)
                                 ? { startSettings: settings }
                                 : {}),
-                            labels: labels
-                                .split(",")
-                                .map((label) => label.trim())
-                                .filter(Boolean),
-                            dueAt: hasDue
-                                ? new Date(dateTimePickerTimestamp(due)).toISOString()
-                                : null,
+                            labels,
+                            dueAt: dueAt === null ? null : new Date(dueAt).toISOString(),
                         })
                         .then(onClose)
                         .catch(() => {});
@@ -254,15 +284,22 @@ export function TaskEditor({
                         </>
                     )
                 )}
-                <FormField label="Labels, separated by commas">
+                <FormField label="Labels, separated by commas" error={labelError}>
                     <Input
-                        value={labels}
-                        onChange={(event) => setLabels(event.target.value)}
+                        value={labelText}
+                        onChange={(event) => setLabelText(event.target.value)}
                     />
                 </FormField>
                 <Switch label="Due date" checked={hasDue} onChange={setHasDue} />
                 {hasDue && (
-                    <DateTimePicker label="Due at" value={due} onChange={setDue} />
+                    <DateTimePicker
+                        label="Due at"
+                        value={due}
+                        onChange={setDue}
+                        error={
+                            invalidDue ? "Choose a valid local date and time." : undefined
+                        }
+                    />
                 )}
                 <EditorActions
                     label="Save task"
@@ -270,8 +307,9 @@ export function TaskEditor({
                     pending={save.isPending}
                     disabled={
                         !value.title.trim() ||
-                        value.description.length > 32_000 ||
-                        (hasDue && !Number.isFinite(dateTimePickerTimestamp(due)))
+                        Boolean(labelError) ||
+                        value.description.length > taskFields.description.maxLength ||
+                        invalidDue
                     }
                     error={save.error}
                 />

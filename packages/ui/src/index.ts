@@ -80,6 +80,7 @@ export { TimePicker } from "./components/TimePicker/TimePicker";
 export { DatePicker } from "./components/DatePicker/DatePicker";
 export { DateTimePicker } from "./components/DateTimePicker/DateTimePicker";
 export {
+    dateTimePickerDefault,
     dateTimePickerValue,
     dateTimePickerTimestamp,
     type DateTimePickerValue,

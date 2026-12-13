@@ -19,7 +19,6 @@ export type ReminderTiming = (typeof reminderChoices)[number]["value"];
 export interface ReminderSelection {
     timing: ReminderTiming;
     custom: DateTimePickerValue;
-    savedCustom?: number;
 }
 
 /** Resolve a preset in the event's time zone, or return an explicit custom instant.
@@ -53,7 +52,7 @@ export function reminderInstant(
             return previousCalendarDayTimestamp(start, timeZone);
         }
         case "custom": {
-            return selection.savedCustom ?? dateTimePickerTimestamp(selection.custom);
+            return dateTimePickerTimestamp(selection.custom);
         }
     }
 }
@@ -77,5 +76,5 @@ export function reminderSelection(
             timing !== "custom" &&
             reminderInstant({ timing, custom }, start, timeZone) === instant
     );
-    return { timing: preset?.value ?? "custom", custom, savedCustom: instant };
+    return { timing: preset?.value ?? "custom", custom };
 }

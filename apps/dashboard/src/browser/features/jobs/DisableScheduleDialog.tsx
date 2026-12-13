@@ -2,8 +2,8 @@ import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { ScheduleSummary } from "@homelab/contracts/operations";
 import {
     DateTimePicker,
+    dateTimePickerDefault,
     dateTimePickerTimestamp,
-    dateTimePickerValue,
     FieldsForm,
     Modal,
     Switch,
@@ -27,7 +27,7 @@ export function DisableScheduleDialog({
     const [timed, setTimed] = useState(schedule.disabledUntil !== null);
     const [openedAt] = useState(Date.now);
     const [until, setUntil] = useState(() =>
-        dateTimePickerValue(schedule.disabledUntil ?? openedAt + 3_600_000)
+        dateTimePickerDefault(schedule.disabledUntil, openedAt + 3_600_000)
     );
     const timestamp = dateTimePickerTimestamp(until);
     const invalidUntil = !Number.isFinite(timestamp) || timestamp <= openedAt;
