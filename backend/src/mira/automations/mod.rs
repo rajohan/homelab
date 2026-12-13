@@ -32,6 +32,8 @@ struct List {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Run {
     id: Uuid,
+    #[schemars(range(min = 1))]
+    version: i32,
     request_id: Uuid,
 }
 
@@ -108,7 +110,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Run>(
         "mira_automations_run",
-        "Run an owned automation once while preserving its recurring schedule and switches.",
+        "Run the selected automation version once without changing its schedule or switches.",
     ),
     Operation::operator::<Empty>(
         "mira_automations_presets",
@@ -243,11 +245,33 @@ async fn launch(
     actor: &str,
     id: Uuid,
     request: Uuid,
-    manual: bool,
+    manual_version: Option<i32>,
 ) -> Result<Value, Error> {
-    let config=sqlx::query("SELECT title,prompt,settings,kind,budget_seconds,schedule->>'event' AS event FROM mira_automations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
-       .bind(id).bind(owner).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Automation not found."))?;
-    if config.get::<Option<String>,_>("event").as_deref()==Some("agentmail")&&!sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_switches WHERE owner=$1 AND key='integration:agentmail' AND enabled)").bind(owner).fetch_one(&mut **tx).await?{return Err(Error::precondition("A required integration is disabled."))}
+    let config = sqlx::query(
+        "SELECT version,title,prompt,settings,kind,budget_seconds,schedule->>'event' AS event
+         FROM mira_automations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE",
+    )
+    .bind(id)
+    .bind(owner)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| Error::missing("Automation not found."))?;
+    if manual_version.is_some_and(|v| v != config.get::<i32, _>("version")) {
+        return Err(Error::conflict(
+            "The automation changed. Review it before running.",
+        ));
+    }
+    if config.get::<Option<String>, _>("event").as_deref() == Some("agentmail")
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM mira_switches
+             WHERE owner=$1 AND key='integration:agentmail' AND enabled)",
+        )
+        .bind(owner)
+        .fetch_one(&mut **tx)
+        .await?
+    {
+        return Err(Error::precondition("A required integration is disabled."));
+    }
     if config.get::<String, _>("kind") == "memory"
         && config.get::<Value, _>("settings")["useMemory"] == false
     {
@@ -279,7 +303,7 @@ async fn launch(
             text: &text,
             files: &[],
             device: None,
-            manual,
+            manual: manual_version.is_some(),
             task: None,
             existing_message: None,
             to: turns::To::Mentions,
@@ -317,10 +341,32 @@ pub(super) async fn call(
             let mut tx = pool.begin().await?;
             controls(&mut tx, owner).await?;
             let key = format!("{owner}:{}", q.request_id);
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:automation-request:'||$1,0))").bind(&key).execute(&mut *tx).await?;
-            if let Some((run,chat,a))=sqlx::query_as::<_,(Uuid,Uuid,Option<Uuid>)>("SELECT id,conversation_id,automation_id FROM mira_runs WHERE owner=$1 AND request_key=$2").bind(owner).bind(&key).fetch_optional(&mut *tx).await?{
-                if a!=Some(q.id){return Err(Error::conflict("This request belongs to another operation."))}
-                return Ok(json!(output::StartedRun { id:run, conversation_id:chat }))
+            sqlx::query(
+                "SELECT pg_advisory_xact_lock(hashtextextended('mira:automation-request:'||$1,0))",
+            )
+            .bind(&key)
+            .execute(&mut *tx)
+            .await?;
+            // A lost response can be retried after another edit. Only new runs need the version check.
+            if let Some((id, conversation_id, automation_id)) =
+                sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>)>(
+                    "SELECT id,conversation_id,automation_id FROM mira_runs
+                     WHERE owner=$1 AND request_key=$2",
+                )
+                .bind(owner)
+                .bind(&key)
+                .fetch_optional(&mut *tx)
+                .await?
+            {
+                if automation_id != Some(q.id) {
+                    return Err(Error::conflict(
+                        "This request belongs to another operation.",
+                    ));
+                }
+                return Ok(json!(output::StartedRun {
+                    id,
+                    conversation_id
+                }));
             }
             let out = launch(
                 &mut tx,
@@ -328,7 +374,7 @@ pub(super) async fn call(
                 &crate::actor(owner),
                 q.id,
                 q.request_id,
-                true,
+                Some(q.version),
             )
             .await?;
             tx.commit().await?;

@@ -33,12 +33,16 @@ export function AutomationRow({
     const [expanded, setExpanded] = useState(false);
     // Reuse the request ID until the server confirms the run, even on network failure.
     const requestId = useRef<string | null>(null);
-    const run = useOperation(async () => {
+    const run = useOperation(async (version: number, signal) => {
         requestId.current ??= crypto.randomUUID();
-        const result = await api.mira.automations.run.mutate({
-            id: automation.id,
-            requestId: requestId.current,
-        });
+        const result = await api.mira.automations.run.mutate(
+            {
+                id: automation.id,
+                version,
+                requestId: requestId.current,
+            },
+            { signal }
+        );
         requestId.current = null;
         return result;
     });
@@ -111,7 +115,7 @@ export function AutomationRow({
                         busy={run.isPending}
                         onClick={() =>
                             void run
-                                .mutateAsync(undefined)
+                                .mutateAsync(automation.version)
                                 .then((result) =>
                                     navigate({
                                         to: "/mira/$conversationId",

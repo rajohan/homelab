@@ -1,7 +1,7 @@
 import { EmptyState, ErrorNotice, LoadingState, PageHeader } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ShieldAlert, SquareTerminal } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
 
 import {
     type TerminalCatalog,
@@ -40,6 +40,12 @@ export function Terminal() {
     const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
     const [closing, setClosing] = useState<ReadonlySet<string>>(() => new Set());
     const [failure, setFailure] = useState<string>();
+    // Close responses can arrive out of order. Never resume an already closed or closing neighbour.
+    const available = useRef<readonly TerminalTab[]>([]);
+    useLayoutEffect(() => {
+        available.current = tabs.filter((item) => !closing.has(item.key));
+    }, [tabs, closing]);
+    const openButton = useRef<HTMLButtonElement>(null);
     const handles = useRef(new Map<string, TerminalHandle>());
     // The tab the operator opened or selected last. A close that finishes later keeps it.
     const choice = useRef<string>(undefined);
@@ -102,13 +108,14 @@ export function Terminal() {
         setSelected(key);
         show(key);
         handles.current.get(key)?.activate();
-        requestAnimationFrame(() => handles.current.get(key)?.focus());
+        requestAnimationFrame(() => {
+            if (choice.current === key) handles.current.get(key)?.focus();
+        });
     };
     // Closing a tab ends its shell, also when the tab is not attached. A shell that is
     // still opening ends once the host has reported it. The tab stays until the
     // terminal host confirms, so no shell keeps running without a tab.
     const close = async (tab: TerminalTab) => {
-        const index = tabs.findIndex((item) => item.key === tab.key);
         const current = active?.key === tab.key;
         const chosen = choice.current;
         setFailure(undefined);
@@ -126,10 +133,20 @@ export function Terminal() {
         // The neighbour follows only if the closed tab is still the operator's choice,
         // not when another tab was chosen while the shell was ending.
         if (choice.current === tab.key || (choice.current === chosen && current)) {
-            const rest = tabs.filter((item) => item.key !== tab.key);
-            const next = rest[Math.min(index, rest.length - 1)];
+            const remaining = available.current.filter((item) => item.key !== tab.key);
+            const right = tabs.slice(tabs.indexOf(tab) + 1);
+            const next =
+                remaining.find((item) => right.some((other) => other.key === item.key)) ??
+                remaining.at(-1);
             if (next) select(next.key);
-            else setSelected(undefined);
+            else {
+                choice.current = undefined;
+                setSelected(undefined);
+                requestAnimationFrame(() => {
+                    if (!choice.current && document.activeElement === document.body)
+                        openButton.current?.focus({ preventScroll: true });
+                });
+            }
         }
     };
     let content: ReactNode;
@@ -154,6 +171,7 @@ export function Terminal() {
                         tabs={tabs}
                         selected={active?.key}
                         targets={targets}
+                        openButton={openButton}
                         full={full}
                         closing={closing}
                         onSelect={select}

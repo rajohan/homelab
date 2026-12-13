@@ -53,8 +53,10 @@ export function MiraAutomations() {
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "automations"],
         initialPageParam: undefined as string | undefined,
-        queryFn: ({ pageParam }) =>
-            api.mira.automations.list.query(pageParam ? { before: pageParam } : {}),
+        queryFn: ({ pageParam, signal }) =>
+            api.mira.automations.list.query(pageParam ? { before: pageParam } : {}, {
+                signal,
+            }),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: 15_000,
     });
@@ -62,7 +64,7 @@ export function MiraAutomations() {
     const models = useChatModels();
     const controls = useQuery({
         queryKey: ["operations", "mira", "controls"],
-        queryFn: () => api.mira.controls.list.query(),
+        queryFn: ({ signal }) => api.mira.controls.list.query(undefined, { signal }),
         refetchInterval: 15_000,
     });
     const enable = useOperation((control: MiraSwitch) =>
@@ -336,7 +338,6 @@ export function MiraAutomations() {
             />
             {editing && (
                 <AutomationEditor
-                    agentMailAvailable
                     automation={editing === "new" ? undefined : editing}
                     onClose={() => setEditing(undefined)}
                 />
@@ -360,7 +361,11 @@ export function MiraAutomations() {
                         await remove.mutateAsync(deleting);
                         setDeleting(undefined);
                     }}
-                />
+                >
+                    <p className="text-sm font-semibold wrap-anywhere">
+                        {deleting.title}
+                    </p>
+                </ConfirmDialog>
             )}
         </div>
     );

@@ -182,11 +182,12 @@ export function connectTerminal(
                 );
         };
         socket.addEventListener("open", () => {
-            socket.send(JSON.stringify(request));
+            if (!finished) socket.send(JSON.stringify(request));
         });
         socket.addEventListener("message", (event: MessageEvent<unknown>) => {
+            if (finished) return;
             if (event.data instanceof ArrayBuffer) {
-                if (attached && !finished) handlers.output(new Uint8Array(event.data));
+                if (attached) handlers.output(new Uint8Array(event.data));
                 return;
             }
             let message: unknown;
