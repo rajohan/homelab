@@ -39,6 +39,15 @@ impl From<std::string::FromUtf8Error> for Fault {
     }
 }
 
+/// This tool's own file, or where it is installed when that file was replaced meanwhile.
+pub(crate) fn host_tool() -> String {
+    std::env::current_exe()
+        .ok()
+        .filter(|path| path.is_file())
+        .and_then(|path| path.to_str().map(str::to_owned))
+        .unwrap_or_else(|| "/usr/local/libexec/homelab-host".to_owned())
+}
+
 pub(crate) fn root() -> bool {
     // geteuid has no preconditions.
     unsafe { libc::geteuid() == 0 }

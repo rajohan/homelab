@@ -3,13 +3,10 @@
 //! The smartctl exporter owns the normal SMART metrics. This adds only the age of the
 //! last self-tests and the ZFS scan and error details. No test or repair is started.
 
+use crate::python_json::Node;
 use crate::{
     Result,
     monitoring::{self, Output},
-};
-use serde::{
-    Deserialize, Deserializer,
-    de::{MapAccess, Visitor},
 };
 use serde_json::Value;
 use std::{fmt, path::Path, time::Duration};
@@ -19,102 +16,25 @@ const TEXTFILE: &str = "/var/lib/node_exporter/textfile_collector/storage-detail
 const KERNEL_ROWS: usize = 2001;
 const ERROR: &str = "(?i)(?:I/O error|Buffer I/O|blk_update_request.*error|critical medium error|EXT4-fs (?:error|warning)|XFS.*(?:Corruption|corruption|metadata I/O error)|mmc[0-9].*(?:timeout|timed out|error)|nvme.*(?:I/O.*timeout|reset controller|Device not ready))";
 
-/// JSON with the objects in document order: the pools and their devices are written in
-/// the order `zpool` lists them.
-enum Tree {
-    Leaf(Value),
-    Object(Vec<(String, Tree)>),
+// Preserve the order of pools and devices reported by zpool.
+fn fields(node: &Node) -> Result<&[(String, Node)]> {
+    node.entries().ok_or_else(|| "unexpected_pool_data".into())
 }
 
-impl Tree {
-    fn get(&self, key: &str) -> Option<&Tree> {
-        match self {
-            Tree::Object(fields) => fields
-                .iter()
-                .rev()
-                .find(|field| field.0 == key)
-                .map(|field| &field.1),
-            Tree::Leaf(_) => None,
-        }
-    }
-    fn text(&self, key: &str) -> Option<&str> {
-        match self.get(key) {
-            Some(Tree::Leaf(Value::String(text))) => Some(text),
-            _ => None,
-        }
-    }
-    fn fields(&self) -> Result<&[(String, Tree)]> {
-        match self {
-            Tree::Object(fields) => Ok(fields),
-            Tree::Leaf(_) => Err("unexpected_pool_data".into()),
-        }
-    }
-    /// A count that is absent is zero where `absent` allows it.
-    fn count(&self, key: &str, absent: bool) -> Result<f64> {
-        match self.get(key) {
-            Some(Tree::Leaf(value)) => number(value),
-            None if absent => Ok(0.0),
-            _ => Err("invalid_native_number".into()),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for Tree {
-    fn deserialize<D: Deserializer<'de>>(
-        source: D,
-    ) -> std::result::Result<Self, D::Error> {
-        struct Ordered;
-        impl<'de> Visitor<'de> for Ordered {
-            type Value = Tree;
-            fn expecting(&self, out: &mut fmt::Formatter) -> fmt::Result {
-                out.write_str("JSON")
-            }
-            fn visit_map<A: MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> std::result::Result<Tree, A::Error> {
-                let mut fields = Vec::new();
-                while let Some(field) = map.next_entry()? {
-                    fields.push(field);
-                }
-                Ok(Tree::Object(fields))
-            }
-            fn visit_bool<E>(self, value: bool) -> std::result::Result<Tree, E> {
-                Ok(Tree::Leaf(value.into()))
-            }
-            fn visit_i64<E>(self, value: i64) -> std::result::Result<Tree, E> {
-                Ok(Tree::Leaf(value.into()))
-            }
-            fn visit_u64<E>(self, value: u64) -> std::result::Result<Tree, E> {
-                Ok(Tree::Leaf(value.into()))
-            }
-            fn visit_f64<E>(self, value: f64) -> std::result::Result<Tree, E> {
-                Ok(Tree::Leaf(value.into()))
-            }
-            fn visit_str<E>(self, value: &str) -> std::result::Result<Tree, E> {
-                Ok(Tree::Leaf(value.into()))
-            }
-            fn visit_unit<E>(self) -> std::result::Result<Tree, E> {
-                Ok(Tree::Leaf(Value::Null))
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut items: A,
-            ) -> std::result::Result<Tree, A::Error> {
-                let mut values = Vec::new();
-                while let Some(value) = items.next_element::<Value>()? {
-                    values.push(value);
-                }
-                Ok(Tree::Leaf(values.into()))
-            }
-        }
-        source.deserialize_any(Ordered)
+fn count(node: &Node, key: &str, optional: bool) -> Result<f64> {
+    match node.get(key) {
+        Some(Node::Number(value)) => non_negative(value.as_f64()),
+        None if optional => Ok(0.0),
+        _ => Err("invalid_native_number".into()),
     }
 }
 
 fn number(value: &Value) -> Result<f64> {
+    non_negative(value.as_f64())
+}
+
+fn non_negative(value: Option<f64>) -> Result<f64> {
     value
-        .as_f64()
         .filter(|number| number.is_finite() && *number >= 0.0)
         .ok_or_else(|| "invalid_native_number".into())
 }
@@ -278,17 +198,20 @@ async fn device(
     Ok(())
 }
 
-fn vdevs(lines: &mut Lines, pool: &str, tree: Option<&Tree>) -> Result<()> {
+fn vdevs(lines: &mut Lines, pool: &str, tree: Option<&Node>) -> Result<()> {
     let Some(tree) = tree else { return Ok(()) };
-    for (_, vdev) in tree.fields()? {
-        if vdev.text("vdev_type") == Some("disk") {
+    for (_, vdev) in fields(tree)? {
+        if vdev.get("vdev_type").and_then(Node::text) == Some("disk") {
+            let path = vdev
+                .get("path")
+                .and_then(Node::text)
+                .ok_or("unexpected_pool_data")?;
+            let device = Path::new(path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
             for kind in ["read", "write", "checksum"] {
-                let errors = vdev.count(&format!("{kind}_errors"), false)?;
-                let path = vdev.text("path").ok_or("unexpected_pool_data")?;
-                let device = Path::new(path)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("");
+                let errors = count(vdev, &format!("{kind}_errors"), false)?;
                 lines.metric(
                     "homelab_zfs_device_errors",
                     format!("{errors:?}"),
@@ -303,11 +226,8 @@ fn vdevs(lines: &mut Lines, pool: &str, tree: Option<&Tree>) -> Result<()> {
 
 async fn zfs(lines: &mut Lines, expected: &[Value]) -> Result<()> {
     let text = run(&["zpool", "status", "-j", "--json-int"], false).await?;
-    let status: Tree = serde_json::from_str(&text)?;
-    let pools = status
-        .get("pools")
-        .ok_or("unexpected_pool_data")?
-        .fields()?;
+    let status: Node = serde_json::from_str(&text)?;
+    let pools = fields(status.get("pools").ok_or("unexpected_pool_data")?)?;
     let mut found = pools.iter().map(|pool| pool.0.as_str()).collect::<Vec<_>>();
     let mut wanted = expected
         .iter()
@@ -320,34 +240,34 @@ async fn zfs(lines: &mut Lines, expected: &[Value]) -> Result<()> {
     if found != wanted {
         return Err("unexpected_pool_inventory".into());
     }
-    let empty = Tree::Object(Vec::new());
+    let empty = Node::Map(Vec::new());
     for (name, pool) in pools {
-        pool.fields()?;
+        fields(pool)?;
         let scan = pool.get("scan_stats").unwrap_or(&empty);
-        scan.fields()?;
-        let finished = scan.text("function") == Some("SCRUB")
-            && scan.text("state") == Some("FINISHED");
+        fields(scan)?;
+        let finished = scan.get("function").and_then(Node::text) == Some("SCRUB")
+            && scan.get("state").and_then(Node::text) == Some("FINISHED");
         let label = [("pool", name.as_str())];
         lines.metric("homelab_zfs_scrub_completed", u8::from(finished), &label);
         lines.metric(
             "homelab_zfs_scan_running",
-            u8::from(scan.text("state") == Some("SCANNING")),
+            u8::from(scan.get("state").and_then(Node::text) == Some("SCANNING")),
             &label,
         );
         let ended = if finished {
-            format!("{:?}", scan.count("end_time", true)?)
+            format!("{:?}", count(scan, "end_time", true)?)
         } else {
             "0".into()
         };
         lines.metric("homelab_zfs_scrub_end_timestamp_seconds", ended, &label);
         lines.metric(
             "homelab_zfs_scan_errors",
-            format!("{:?}", scan.count("errors", true)?),
+            format!("{:?}", count(scan, "errors", true)?),
             &label,
         );
         lines.metric(
             "homelab_zfs_data_errors",
-            format!("{:?}", pool.count("error_count", false)?),
+            format!("{:?}", count(pool, "error_count", false)?),
             &label,
         );
         vdevs(
