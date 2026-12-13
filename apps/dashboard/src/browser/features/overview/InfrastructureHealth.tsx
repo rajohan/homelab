@@ -5,16 +5,20 @@ import { useState } from "react";
 
 import { HostDetails } from "../infrastructure/HostDetails";
 import { HostShelf } from "../infrastructure/HostShelf";
-import { useInfrastructure } from "../infrastructure/useInfrastructure";
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { PhysicalHostHistory } from "./PhysicalHostHistory";
+import type { OverviewReadings } from "./useOverviewReadings";
 
 /**
  * Summarize monitoring without adding host and guest allocations or shared storage together.
- * @returns Physical resource visibility and application/probe health from the existing inventory.
+ * @returns Physical host readings and CPU history from the same inventory as the summary.
  */
-export function InfrastructureHealth() {
-    const { query, inventory, stale, configured } = useInfrastructure();
+export function InfrastructureHealth({
+    infra,
+}: {
+    readonly infra: OverviewReadings["infra"];
+}) {
+    const { query, inventory, stale, configured } = infra;
     const hosts =
         inventory?.hosts.filter((host) => host.kind === "node" || host.kind === "host") ??
         [];
@@ -25,6 +29,7 @@ export function InfrastructureHealth() {
             title="Physical hosts"
             badge={
                 <ObservationBadge
+                    unconfiguredLabel="Metrics not configured"
                     configured={configured}
                     available={Boolean(inventory)}
                     stale={stale}
@@ -34,7 +39,13 @@ export function InfrastructureHealth() {
             {query.isPending && <LoadingState label="Loading infrastructure…" />}
             {query.isError && <ErrorNotice error={query.error} />}
             {hosts.length > 0 && (
-                <div className="grid min-w-0 @min-[53rem]/overview:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+                <div
+                    className={
+                        configured
+                            ? "grid min-w-0 @min-[53rem]/overview:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+                            : "min-w-0"
+                    }
+                >
                     <HostShelf
                         compact
                         filesystems={inventory?.filesystems ?? []}
@@ -42,7 +53,7 @@ export function InfrastructureHealth() {
                         stale={stale}
                         onSelect={setSelected}
                     />
-                    <PhysicalHostHistory hosts={hosts} />
+                    {configured && <PhysicalHostHistory hosts={hosts} />}
                 </div>
             )}
             {selected && (

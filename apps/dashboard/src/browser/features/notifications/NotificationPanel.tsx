@@ -43,9 +43,10 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
             ])
         ).values(),
     ];
-    const input = latest?.through
-        ? { through: latest.through, ...(severity === "all" ? {} : { severity }) }
-        : undefined;
+    const input =
+        !query.isError && latest?.through
+            ? { through: latest.through, ...(severity === "all" ? {} : { severity }) }
+            : undefined;
     const countStatus = query.isError
         ? "Counts unavailable"
         : "Loading notification counts…";
@@ -104,11 +105,10 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                 <ErrorNotice error={actions.acknowledge.error ?? actions.bulk.error} />
             )}
             {query.isPending && <LoadingState label="Loading notifications…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
             {!query.isPending && !query.isError && rows.length === 0 && (
                 <EmptyState compact icon={Bell} title="No matching notifications." />
             )}
-            {rows.length > 0 && (
+            {(rows.length > 0 || query.isError) && (
                 <ScrollList
                     label="Notification history"
                     itemClassName="pb-0"
@@ -130,7 +130,7 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                             }
                         />
                     )}
-                    className="max-h-[min(30rem,50dvh)] min-h-0 shrink"
+                    className="min-h-0"
                     continuation={{
                         hasMore: query.hasNextPage,
                         loading: query.isFetchingNextPage,
@@ -138,7 +138,7 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                         error: query.isError ? query.error : undefined,
                         loadingLabel: "Loading older notifications…",
                         onLoadMore: () =>
-                            void (query.isRefetchError
+                            void (query.isError && !query.isFetchNextPageError
                                 ? query.refetch()
                                 : query.fetchNextPage()),
                     }}
@@ -147,7 +147,12 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
             <ActionGroup className="border-t border-primary-700 pt-3">
                 <Button
                     variant="secondary"
-                    disabled={actions.pending || !input || !latest?.readCount}
+                    disabled={
+                        state === "unread" ||
+                        actions.pending ||
+                        !input ||
+                        !latest?.readCount
+                    }
                     onClick={() => {
                         if (input) setClear({ ...input, action: "dismissRead" });
                     }}
@@ -161,7 +166,12 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                         actions.bulk.variables?.action === "read"
                     }
                     busyLabel="Marking as read…"
-                    disabled={actions.pending || !input || !latest?.unreadCount}
+                    disabled={
+                        state === "read" ||
+                        actions.pending ||
+                        !input ||
+                        !latest?.unreadCount
+                    }
                     onClick={() => {
                         if (input) actions.bulk.mutate({ ...input, action: "read" });
                     }}
@@ -175,7 +185,10 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                     title="Clear read notifications?"
                     description="Remove the read notifications matching this filter from your inbox. Other operators’ notifications are unchanged."
                     confirmLabel="Clear read"
-                    onClose={() => setClear(undefined)}
+                    onClose={() => {
+                        actions.bulk.reset();
+                        setClear(undefined);
+                    }}
                     onConfirm={async () => {
                         await actions.bulk.mutateAsync(clear);
                         setClear(undefined);

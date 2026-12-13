@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { taskByNumber } from "./taskByNumber";
-import { taskStates } from "./taskPresentation";
+import { taskOwner, taskStates } from "./taskPresentation";
 
 /** Summarize the owned task referenced in a Markdown document.
  * @returns Its title, status and assignment, or an explicit loading or unavailable state.
@@ -17,7 +17,7 @@ export function TaskReferencePreview({ number }: { number: number }) {
                     <p className="wrap-anywhere">{task.title}</p>
                     <p className="text-xs text-primary-300">
                         {taskStates[task.status].title} · {task.priority} ·{" "}
-                        {task.assignee === "mira" ? "Mira" : "You"}
+                        {taskOwner(task)}
                     </p>
                 </>
             ) : (

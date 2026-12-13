@@ -40,9 +40,9 @@ export function MiraBrowserControl() {
     const error = controls.error ?? enable.error;
     return (
         <SectionPanel
-            title="Browser"
+            title="Server browser"
             icon={Globe}
-            description="Mira opens the server browser for your requests and closes it when finished."
+            description="Mira closes each session when the task ends."
             badge={
                 control && (
                     <Badge tone={control.enabled ? "positive" : "neutral"}>
@@ -55,26 +55,31 @@ export function MiraBrowserControl() {
                     <Button
                         icon={control.enabled ? Pause : Play}
                         variant="secondary"
-                        className="w-full min-[30rem]:w-auto"
+                        size="sm"
                         disabled={Boolean(controls.error)}
                         busy={enable.isPending}
                         onClick={() =>
                             control.enabled ? setPaused(control) : enable.mutate(control)
                         }
                     >
-                        {control.enabled ? "Pause Browser" : "Enable Browser"}
+                        {control.enabled ? "Pause" : "Enable"}
                     </Button>
                 )
             }
         >
             {controls.isPending && <LoadingState label="Loading browser control…" />}
             {error && <ErrorNotice error={error} />}
-            {control && !control.enabled && control.reason && (
-                <p className="text-sm text-primary-400">
-                    {control.reason}
-                    {control.until ? ` · Resumes ${formatDateTime(control.until)}` : ""}
-                </p>
-            )}
+            {control &&
+                !control.enabled &&
+                (control.version > 1 || control.until) &&
+                control.reason && (
+                    <p className="text-sm text-primary-400">
+                        {control.reason}
+                        {control.until
+                            ? ` · Resumes ${formatDateTime(control.until)}`
+                            : ""}
+                    </p>
+                )}
             <BrowserProfileControls />
             {paused && (
                 <MiraDisableDialog

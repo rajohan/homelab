@@ -67,7 +67,7 @@ export function ChatFileRow({
                     href={attachmentUrl(file.id)}
                     download={file.name}
                     aria-label={`Download ${file.name}`}
-                    className={`${chatActivityRowHover} inline-flex size-6 shrink-0 items-center justify-center text-primary-300 hover:text-primary-100 pointer-coarse:size-9`}
+                    className={`${chatActivityRowHover} inline-flex size-11 shrink-0 items-center justify-center text-primary-300 hover:text-primary-100 sm:size-8 pointer-coarse:size-11`}
                 >
                     <Download size={15} aria-hidden="true" />
                 </a>

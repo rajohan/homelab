@@ -20,7 +20,7 @@ export function canvasAsPng(canvas: HTMLCanvasElement) {
  * @returns The PNG, or a rejection when the bytes are no picture this browser can draw.
  */
 export async function pagePictureAsPng(data: string) {
-    const bytes = Uint8Array.from(atob(data), (character) => character.codePointAt(0)!);
+    const bytes = Uint8Array.fromBase64(data);
     const bitmap = await createImageBitmap(new Blob([bytes]));
     try {
         if (bitmap.width > side || bitmap.height > side)

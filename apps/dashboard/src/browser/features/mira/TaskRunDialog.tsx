@@ -35,7 +35,7 @@ export function TaskRunDialog({
     return (
         <ConfirmDialog
             title={`Work on ${title}`}
-            description="Mira will use the linked conversation and record progress on this task."
+            description="Work uses the linked conversation’s agent and model. Progress is recorded on the task."
             confirmLabel="Start work"
             variant="primary"
             onClose={onClose}

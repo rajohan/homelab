@@ -30,15 +30,16 @@ export function SnapshotsPanel() {
     const group = groups.find((row) => row.id === selected);
     return (
         <SectionPanel
-            title="Backup snapshots"
-            description="Retained backups and their logical sizes."
+            title="Snapshots"
             icon={Layers}
             badge={
-                <ObservationBadge
-                    configured={data?.configured ?? true}
-                    available={Boolean(data?.inventory)}
-                    stale={stale}
-                />
+                data && (
+                    <ObservationBadge
+                        configured={data?.configured ?? true}
+                        available={Boolean(data?.inventory)}
+                        stale={stale}
+                    />
+                )
             }
         >
             {query.isPending && <LoadingState label="Loading backup snapshots…" />}

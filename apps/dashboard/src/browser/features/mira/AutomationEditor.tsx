@@ -5,12 +5,9 @@ import {
     type MiraSchedule,
 } from "@homelab/contracts/mira";
 import {
-    ActionGroup,
-    Button,
     DateTimePicker,
     dateTimePickerTimestamp,
     dateTimePickerValue,
-    ErrorNotice,
     Fieldset,
     FormField,
     Input,
@@ -19,15 +16,20 @@ import {
     Select,
     TimePicker,
 } from "@homelab/ui";
-import { CalendarClock, CircleX, Save } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
-import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
 import { useChatModels } from "./useChatModels";
+import { WorkSettings } from "./WorkSettings";
+
+const updateTitle = "Update report";
+const updatePrompt =
+    "Review the latest software inventory and source dependency checks. Use ops_updates_inventory and ops_releases_dependencies. Separate security updates, other host updates and source changes requiring a pull request. Flag missing, stale or unavailable checks. Recommend next steps only. Do not install, restart or publish changes.";
 
 /**
  * Edit a bounded Mira automation while preserving its independently saved pause state.
@@ -46,6 +48,7 @@ export function AutomationEditor({
         automation?.settings ?? miraDefaultChatSettings
     );
     const models = useChatModels();
+    const [report, setReport] = useState(false);
     const [fallbackModels, setFallbackModels] = useState<string[]>(
         automation?.fallbackModels ?? []
     );
@@ -88,7 +91,8 @@ export function AutomationEditor({
             kind:
                 schedule.kind === "event" && schedule.event === "chat_idle"
                     ? ("memory" as const)
-                    : (automation?.kind ?? ("custom" as const)),
+                    : (automation?.kind ??
+                      (report ? ("summary" as const) : ("custom" as const))),
         };
         return automation
             ? api.mira.automations.update.mutate({
@@ -116,6 +120,36 @@ export function AutomationEditor({
                         .catch(() => {});
                 }}
             >
+                {!automation && (
+                    <Fieldset legend="Automation type">
+                        <Select
+                            label="Automation type"
+                            value={report ? "report" : "custom"}
+                            options={[
+                                { value: "custom", label: "Custom" },
+                                { value: "report", label: "Update report" },
+                            ]}
+                            disabled={
+                                schedule.kind === "event" &&
+                                schedule.event === "chat_idle"
+                            }
+                            onChange={(type) => {
+                                const selected = type === "report";
+                                setReport(selected);
+                                if (!title || title === updateTitle)
+                                    setTitle(selected ? updateTitle : "");
+                                if (!prompt || prompt === updatePrompt)
+                                    setPrompt(selected ? updatePrompt : "");
+                            }}
+                        />
+                        {report && (
+                            <p className="text-xs text-primary-400">
+                                Reads existing checks with the connected account’s
+                                permissions. No installations or restarts.
+                            </p>
+                        )}
+                    </Fieldset>
+                )}
                 <FormField label="Title">
                     <Input
                         required
@@ -130,31 +164,6 @@ export function AutomationEditor({
                     maxLength={32_000}
                     value={prompt}
                     onChange={setPrompt}
-                />
-                <Fieldset legend="Model">
-                    <ModelSettings
-                        draft={settings}
-                        setDraft={setSettings}
-                        models={models.data?.models ?? []}
-                        fresh={models.data?.fresh === true}
-                        disabled={save.isPending}
-                        label="Automation model"
-                    />
-                    <FallbackModel
-                        agent={settings.agent}
-                        value={fallbackModels}
-                        onChange={setFallbackModels}
-                        models={models.data?.models ?? []}
-                        fresh={models.data?.fresh === true}
-                        disabled={save.isPending}
-                    />
-                    {models.error && <ErrorNotice error={models.error} />}
-                </Fieldset>
-                <RecallSettings
-                    settings={settings}
-                    onChange={setSettings}
-                    disabled={save.isPending}
-                    restricted={automation?.kind === "improvement"}
                 />
                 <Fieldset legend="Schedule">
                     <Select
@@ -237,9 +246,10 @@ export function AutomationEditor({
                                       ]
                                     : []),
                                 { value: "task_due", label: "Task due" },
-                                ...(!automation ||
-                                automation.kind === "custom" ||
-                                automation.kind === "memory"
+                                ...(!report &&
+                                (!automation ||
+                                    automation.kind === "custom" ||
+                                    automation.kind === "memory")
                                     ? [
                                           {
                                               value: "chat_idle" as const,
@@ -261,7 +271,7 @@ export function AutomationEditor({
                         label="Report notifications"
                         value={delivery}
                         options={[
-                            { value: "changes", label: "When recorded state changes" },
+                            { value: "changes", label: "On state changes" },
                             { value: "reports", label: "Every new report" },
                             { value: "silent", label: "Silent" },
                         ]}
@@ -272,6 +282,29 @@ export function AutomationEditor({
                         automation&apos;s failure notifications.
                     </p>
                 </Fieldset>
+                <WorkSettings
+                    scope="Automation"
+                    settings={settings}
+                    onChange={setSettings}
+                    disabled={save.isPending}
+                    fallback={fallbackModels.length > 0}
+                >
+                    <FallbackModel
+                        agent={settings.agent}
+                        value={fallbackModels}
+                        onChange={setFallbackModels}
+                        models={models.data?.models ?? []}
+                        fresh={models.isSuccess && models.data.fresh}
+                        disabled={save.isPending}
+                    />
+
+                    <RecallSettings
+                        settings={settings}
+                        onChange={setSettings}
+                        disabled={save.isPending}
+                        restricted={automation?.kind === "improvement"}
+                    />
+                </WorkSettings>
                 <FormField label="Maximum run time in seconds">
                     <Input
                         required
@@ -282,25 +315,13 @@ export function AutomationEditor({
                         onChange={(event) => setBudget(event.target.value)}
                     />
                 </FormField>
-                {save.error && <ErrorNotice error={save.error} />}
-                <ActionGroup>
-                    <Button
-                        icon={CircleX}
-                        variant="secondary"
-                        onClick={onClose}
-                        disabled={save.isPending}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        icon={Save}
-                        type="submit"
-                        busy={save.isPending}
-                        disabled={!title.trim() || !prompt.trim()}
-                    >
-                        Save automation
-                    </Button>
-                </ActionGroup>
+                <EditorActions
+                    label="Save automation"
+                    onClose={onClose}
+                    pending={save.isPending}
+                    disabled={!title.trim() || !prompt.trim()}
+                    error={save.error}
+                />
             </form>
         </Modal>
     );

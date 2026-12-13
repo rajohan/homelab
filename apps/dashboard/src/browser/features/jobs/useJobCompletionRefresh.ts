@@ -2,6 +2,8 @@ import type { JobSummary } from "@homelab/contracts/operations";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
+import { dependencyQueryKey } from "../releases/useSourceDependencies";
+
 type ObservedRuns = readonly Pick<JobSummary, "id" | "action" | "finishedAt">[];
 
 function synchronizeUpdateCache(
@@ -10,12 +12,12 @@ function synchronizeUpdateCache(
     seen: Set<string>
 ): Set<string> {
     if (!runs) return seen;
-    const completed = runs.filter(
-        (run) => run.action.startsWith("updates.") && run.finishedAt !== null
-    );
-    if (completed.some((run) => !seen.has(run.id)))
+    const completed = runs.filter((run) => run.finishedAt !== null && !seen.has(run.id));
+    if (completed.some((run) => run.action === "homelab.dependencies"))
+        void client.invalidateQueries({ queryKey: dependencyQueryKey });
+    if (completed.some((run) => run.action.startsWith("updates.")))
         void client.invalidateQueries({ queryKey: ["operations", "updates"] });
-    return new Set(completed.map((run) => run.id));
+    return new Set(runs.filter((run) => run.finishedAt !== null).map((run) => run.id));
 }
 
 /**

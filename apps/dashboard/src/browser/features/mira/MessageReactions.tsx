@@ -1,8 +1,7 @@
-import type { MiraReaction } from "@homelab/contracts/mira";
+import type { MiraAgent, MiraReaction } from "@homelab/contracts/mira";
 
 import { MIRA, type PicturedAgent } from "./agentAppearance";
 import { AgentFaces } from "./AgentFaces";
-import { useAgents } from "./useAgents";
 
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 
@@ -15,12 +14,13 @@ const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
  */
 export function MessageReactions({
     reactions,
+    agents,
     onToggle,
 }: {
     readonly reactions: readonly MiraReaction[];
+    readonly agents: ReadonlyMap<string, MiraAgent>;
     readonly onToggle?: ((emoji: string) => void) | undefined;
 }) {
-    const agents = useAgents().data;
     if (reactions.length === 0) return null;
     return (
         <ul aria-label="Reactions" className="flex max-w-full flex-wrap gap-1.5">
@@ -33,10 +33,8 @@ export function MessageReactions({
                 const label = `${list.format(mine ? ["You", ...names] : names)} reacted with ${reaction.emoji}`;
                 const faces = others.flatMap<PicturedAgent | "mira">((who) => {
                     if (who.kind === "mira") return ["mira" as const];
-                    const name = who.name?.toLowerCase();
-                    return (
-                        agents?.filter((agent) => agent.name.toLowerCase() === name) ?? []
-                    );
+                    const agent = who.name && agents.get(who.name.toLowerCase());
+                    return agent ? [agent] : [];
                 });
                 const content = (
                     <>

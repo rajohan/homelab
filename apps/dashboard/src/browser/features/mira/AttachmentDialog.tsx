@@ -1,6 +1,8 @@
 import { ActionGroup, Button, FileDropZone, Modal } from "@homelab/ui";
 import { Check, Files, FolderOpen, Upload } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
+
+import { attachmentSizeLabel, messageFileLimit } from "./uploadChatAttachment";
 
 /**
  * Present local uploads and previously stored files in a scrollable attachment chooser.
@@ -12,6 +14,7 @@ export function AttachmentDialog({
     children,
     onFiles,
     onChoose,
+    chooseRef,
     onBrowse,
     onClose,
 }: {
@@ -19,6 +22,7 @@ export function AttachmentDialog({
     readonly count: number;
     readonly children: ReactNode;
     readonly onFiles: (files: File[]) => void;
+    readonly chooseRef: Ref<HTMLButtonElement>;
     readonly onChoose: () => void;
     readonly onBrowse?: (() => void) | undefined;
     readonly onClose: () => void;
@@ -26,7 +30,7 @@ export function AttachmentDialog({
     return (
         <Modal
             title="Attach files"
-            description="Up to 8 files, 25 MiB each. Images, PDF and text."
+            description={`Up to ${messageFileLimit} files, ${attachmentSizeLabel} each. Images, PDF and text.`}
             onClose={onClose}
         >
             <div className="space-y-4">
@@ -41,6 +45,7 @@ export function AttachmentDialog({
                             Drop files here or choose from your device
                         </p>
                         <Button
+                            ref={chooseRef}
                             icon={FolderOpen}
                             variant="secondary"
                             disabled={disabled}
@@ -52,7 +57,9 @@ export function AttachmentDialog({
                 </FileDropZone>
                 <div className="flex items-center justify-between gap-2 text-sm">
                     <span className="font-medium">Selected files</span>
-                    <span className="text-primary-400">{count}/8</span>
+                    <span className="text-primary-400">
+                        {count}/{messageFileLimit}
+                    </span>
                 </div>
                 {children}
                 <ActionGroup>

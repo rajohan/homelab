@@ -14,7 +14,13 @@ import { useOperation } from "../operations/useOperation";
 import { AttachmentDialog } from "./AttachmentDialog";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { AttachmentRow } from "./AttachmentRow";
-import { chatAttachmentAccept, uploadChatAttachment } from "./uploadChatAttachment";
+import {
+    attachmentSizeLabel,
+    chatAttachmentAccept,
+    fitsAttachmentLimit,
+    messageFileLimit,
+    uploadChatAttachment,
+} from "./uploadChatAttachment";
 
 export interface AttachmentPickerHandle {
     /** Upload files as dropped ones are. False when the picker takes none now. */
@@ -50,6 +56,9 @@ export function AttachmentPicker({
     readonly onBusyChange?: (busy: boolean) => void;
 }) {
     const input = useRef<HTMLInputElement>(null);
+    const list = useRef<HTMLUListElement>(null);
+    const attach = useRef<HTMLButtonElement>(null);
+    const choose = useRef<HTMLButtonElement>(null);
     const uploading = useRef(false);
     const [open, setOpen] = useState(false);
     const [preview, setPreview] = useState<MiraAttachment>();
@@ -58,10 +67,12 @@ export function AttachmentPicker({
         const accepted = [...value];
         onBusyChange?.(true);
         try {
-            if (accepted.length + files.length > 8)
-                throw new Error("Attach up to 8 files per message.");
-            if (files.some(({ file }) => file.size === 0 || file.size > 26_214_400))
-                throw new Error("Each file must be between 1 byte and 25 MiB.");
+            if (accepted.length + files.length > messageFileLimit)
+                throw new Error(`Attach up to ${messageFileLimit} files per message.`);
+            if (files.some(({ file }) => !fitsAttachmentLimit(file)))
+                throw new Error(
+                    `Each file must be between 1 byte and ${attachmentSizeLabel}.`
+                );
             setRemaining(files);
             for (const [index, entry] of files.entries()) {
                 const { file, id } = entry;
@@ -75,7 +86,10 @@ export function AttachmentPicker({
         }
     });
     const blocked =
-        disabled || upload.isPending || remaining.length > 0 || value.length >= 8;
+        disabled ||
+        upload.isPending ||
+        remaining.length > 0 ||
+        value.length >= messageFileLimit;
     const addFiles = (files: File[]) => {
         if (blocked || uploading.current || files.length === 0) return false;
         uploading.current = true;
@@ -83,25 +97,32 @@ export function AttachmentPicker({
         return true;
     };
     useImperativeHandle(handle, () => ({ add: addFiles }));
+    function remove(index: number) {
+        const buttons = list.current?.querySelectorAll<HTMLButtonElement>(
+            "[data-remove-attachment]"
+        );
+        const fallback = open ? choose.current : attach.current;
+        (buttons?.[index + 1] ?? buttons?.[index - 1] ?? fallback)?.focus();
+        onChange(value.filter((_, position) => position !== index));
+    }
     const files = (
         <>
             {value.length > 0 && (
                 <ul
+                    ref={list}
                     className={
                         open
                             ? "max-h-[min(42dvh,24rem)] scroll-frame space-y-2 p-2"
                             : "grid max-h-36 scroll-frame grid-cols-1 gap-2 p-2 sm:grid-cols-2"
                     }
                 >
-                    {value.map((file) => (
+                    {value.map((file, index) => (
                         <AttachmentRow
                             key={file.id}
                             file={file}
                             disabled={disabled || upload.isPending}
                             onPreview={() => setPreview(file)}
-                            onRemove={() =>
-                                onChange(value.filter((entry) => entry.id !== file.id))
-                            }
+                            onRemove={() => remove(index)}
                         />
                     ))}
                 </ul>
@@ -165,7 +186,7 @@ export function AttachmentPicker({
                     event.target.value = "";
                     addFiles(files);
                 }}
-                disabled={disabled || upload.isPending || remaining.length > 0}
+                disabled={blocked}
             />
             <div
                 className={
@@ -176,17 +197,19 @@ export function AttachmentPicker({
             >
                 {compact ? (
                     <IconButton
+                        ref={attach}
                         icon={Paperclip}
                         label="Attach files"
                         busy={upload.isPending}
-                        disabled={disabled || value.length >= 8 || remaining.length > 0}
+                        disabled={blocked}
                         onClick={() => setOpen(true)}
                     />
                 ) : (
                     <Button
+                        ref={attach}
                         variant="secondary"
                         busy={upload.isPending}
-                        disabled={disabled || value.length >= 8 || remaining.length > 0}
+                        disabled={blocked}
                         onClick={() => setOpen(true)}
                     >
                         <Paperclip size={16} aria-hidden="true" />
@@ -212,6 +235,7 @@ export function AttachmentPicker({
                     disabled={blocked}
                     count={value.length}
                     onFiles={addFiles}
+                    chooseRef={choose}
                     onChoose={() => input.current?.click()}
                     onBrowse={
                         onBrowse

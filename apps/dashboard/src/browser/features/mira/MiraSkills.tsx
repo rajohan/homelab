@@ -3,9 +3,11 @@ import {
     Badge,
     Button,
     CatalogRow,
+    EmptyState,
     ErrorNotice,
     formatDateTime,
     LoadingState,
+    Notice,
     SectionPanel,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -38,28 +40,29 @@ export function MiraSkills() {
             until: null,
         })
     );
-    const error = query.error ?? enable.error;
+    const error = query.error;
     return (
-        <SectionPanel
-            title="Skills"
-            icon={BookOpen}
-            description="Installed guidance for Mira. Each skill can be reviewed and paused independently."
-        >
+        <SectionPanel icon={BookOpen} title="Skills">
             {error && <ErrorNotice error={error} />}
             {query.isPending && <LoadingState label="Loading skills…" />}
             {query.data?.[0]?.compatibility === "offline" && (
-                <p className="text-sm text-primary-400">
-                    Connect Mira to enable these skills.
-                </p>
+                <Notice tone="warning">Connect Mira to enable these skills.</Notice>
             )}
             {query.data?.[0]?.compatibility === "update_required" && (
-                <p className="text-sm text-primary-400">
+                <Notice tone="warning">
                     Update Mira to the same skill catalog before enabling guidance.
-                </p>
+                </Notice>
             )}
-            <ul className="divide-y divide-primary-700/70">
+            {query.isSuccess && query.data.length === 0 && (
+                <EmptyState message="No skills available." />
+            )}
+            <ul className="divide-y divide-primary-700/70 empty:hidden">
                 {query.data?.map((skill) => (
                     <CatalogRow
+                        feedback={
+                            enable.variables?.id === skill.id &&
+                            enable.error && <ErrorNotice error={enable.error} />
+                        }
                         key={skill.id}
                         icon={BookOpen}
                         meta={`v${skill.version}`}

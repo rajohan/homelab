@@ -3,6 +3,7 @@ import { DetailFacts, DetailSection, formatDateTime, Modal } from "@homelab/ui";
 import { BellRing, Radio } from "lucide-react";
 
 import { IncidentStatus } from "./IncidentStatus";
+import { incidentTitle } from "./incidentTitle";
 
 /**
  * Display monitoring-owned incident state without controls that could silence or resolve it.
@@ -20,9 +21,8 @@ export function IncidentDetails({
     const unresolved = unavailable ? "Unknown" : "Not resolved";
     return (
         <Modal
-            title={incident.name}
+            title={incidentTitle(incident.name)}
             icon={Radio}
-            description="Monitoring incident"
             onClose={onClose}
             titleAccessory={
                 <IncidentStatus incident={incident} unavailable={unavailable} />
@@ -31,6 +31,7 @@ export function IncidentDetails({
             <DetailSection icon={BellRing} title="Incident details">
                 <DetailFacts
                     items={[
+                        { label: "Rule", value: incident.name },
                         { label: "Host", value: incident.host ?? "Not reported" },
                         { label: "Service", value: incident.service ?? "Not reported" },
                         { label: "Started", value: formatDateTime(incident.startedAt) },

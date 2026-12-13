@@ -65,6 +65,10 @@ export function DisableScheduleDialog({
                 onCancel={onClose}
                 isSubmitDisabled={() => timed && invalidUntil}
                 onSubmit={async (values) => {
+                    if (timed && timestamp <= Date.now())
+                        throw new Error(
+                            "The resume time has passed. Choose a later time."
+                        );
                     await update.mutateAsync({
                         reason: values.reason ?? "",
                         until: timed ? timestamp : null,
@@ -76,6 +80,7 @@ export function DisableScheduleDialog({
                     <Switch
                         label="Resume automatically"
                         checked={timed}
+                        disabled={update.isPending}
                         onChange={setTimed}
                         description="Otherwise, the schedule stays disabled until you enable it."
                     />

@@ -24,7 +24,7 @@ export function UpdateBatchAction({
             {source && label ? (
                 <IconButton
                     icon={ArrowUpCircle}
-                    label={`Update all on ${label}`}
+                    label={`Review updates on ${label}`}
                     variant="ghost"
                     disabled={disabled}
                     onClick={() => setOpen(true)}
@@ -33,11 +33,10 @@ export function UpdateBatchAction({
                 <Button
                     variant="secondary"
                     disabled={disabled}
-                    aria-label={label ? `Update all on ${label}` : "Update all hosts"}
                     onClick={() => setOpen(true)}
                 >
                     <ArrowUpCircle className="size-4 shrink-0" aria-hidden="true" />{" "}
-                    Update all
+                    {label ? `Review updates on ${label}` : "Review all hosts"}
                 </Button>
             )}
             {open && (

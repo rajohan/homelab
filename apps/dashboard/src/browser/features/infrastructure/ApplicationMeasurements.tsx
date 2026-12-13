@@ -1,5 +1,5 @@
 import type { ApplicationMetric } from "@homelab/contracts/infrastructure";
-import { DetailSection, formatDateTime, formatMetric } from "@homelab/ui";
+import { DetailSection, formatDateTime, formatMetric, Notice } from "@homelab/ui";
 import { Gauge } from "lucide-react";
 
 import { ApplicationHistory } from "./ApplicationHistory";
@@ -44,9 +44,9 @@ export function ApplicationMeasurements({
     return (
         <>
             {stale && (
-                <p className="text-sm text-amber-300">
+                <Notice tone="warning">
                     Last reported values · Current readings unavailable
-                </p>
+                </Notice>
             )}
             <DetailSection icon={Gauge} title="Resource usage" anchor={prefix + "-usage"}>
                 <ApplicationReadings

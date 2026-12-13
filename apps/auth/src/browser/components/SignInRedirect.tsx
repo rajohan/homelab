@@ -1,6 +1,7 @@
 import type { OidcConsent } from "@homelab/contracts";
 import { Button, ErrorNotice, LoadingState, Redirect } from "@homelab/ui";
 import { type IdentityClient, IdentityError } from "@homelab/ui/identity/client";
+import { LogIn, RotateCcw } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { AuthLayout } from "../layout/AuthLayout";
@@ -114,6 +115,7 @@ export function SignInRedirect({
                     {failure instanceof IdentityError &&
                     ["INTERACTION_EXPIRED", "CONSENT_CONFLICT"].includes(failure.code) ? (
                         <Button
+                            icon={LogIn}
                             fullWidth
                             onClick={() => {
                                 setFailure(undefined);
@@ -127,6 +129,7 @@ export function SignInRedirect({
                         </Button>
                     ) : (
                         <Button
+                            icon={RotateCcw}
                             fullWidth
                             onClick={() => {
                                 pending.current = undefined;

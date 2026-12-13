@@ -38,7 +38,7 @@ export function AutomationAccountCard({
                     <Badge key={capability}>{capability}</Badge>
                 ))}
             </div>
-            <div className="max-h-72 scroll-frame divide-y divide-primary-700 bg-surface-panel">
+            <div className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-panel">
                 {credentials.map((credential) => (
                     <div
                         key={credential.id}

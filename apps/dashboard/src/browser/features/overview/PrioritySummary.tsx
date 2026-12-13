@@ -51,7 +51,7 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
                         <h2 className="text-2xl leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-3xl">
                             <BreakableName>{priority.title}</BreakableName>
                         </h2>
-                        <p className="mt-2 max-w-prose text-sm leading-relaxed text-primary-300">
+                        <p className="mt-2 max-w-prose text-sm leading-relaxed wrap-anywhere text-primary-300">
                             {priority.detail}
                         </p>
                         {priority.tone !== "clear" && (
@@ -63,14 +63,29 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
                                 {priority.action}
                             </OverviewLink>
                         )}
-                        {priority.tone === "clear" && readings.available > 0 && (
-                            <div className="mt-1 flex items-center gap-2 text-accent-300">
-                                <PackageOpen size={15} aria-hidden="true" />
-                                <OverviewLink to="/updates">
-                                    {readings.available} updates available
-                                </OverviewLink>
-                            </div>
-                        )}
+                        {priority.tone === "clear" &&
+                            (readings.available > 0 ||
+                                readings.dependencies.available.length > 0) && (
+                                <div className="mt-1 flex flex-wrap items-center gap-x-3 text-accent-300">
+                                    <PackageOpen size={15} aria-hidden="true" />
+                                    {readings.available > 0 && (
+                                        <OverviewLink to="/updates">
+                                            {readings.available} software{" "}
+                                            {readings.available === 1
+                                                ? "update"
+                                                : "updates"}
+                                        </OverviewLink>
+                                    )}
+                                    {readings.dependencies.available.length > 0 && (
+                                        <OverviewLink to="/updates" hash="dependencies">
+                                            {readings.dependencies.available.length}{" "}
+                                            {readings.dependencies.available.length === 1
+                                                ? "dependency update"
+                                                : "dependency updates"}
+                                        </OverviewLink>
+                                    )}
+                                </div>
+                            )}
                     </div>
                 </div>
             </div>
@@ -81,7 +96,7 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
                     className="flex flex-wrap gap-x-5 border-t border-primary-700 @min-[47rem]/overview:col-span-2"
                 >
                     {others.map((item) => (
-                        <li key={item.title}>
+                        <li key={JSON.stringify([item.to, item.hash, item.title])}>
                             <OverviewLink
                                 to={item.to}
                                 hash={item.hash}

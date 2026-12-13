@@ -14,8 +14,9 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { History, Play, Wrench } from "lucide-react";
 
 import { api } from "../../api/client";
+import { AgentRunStatus } from "./AgentRunStatus";
 import { unavailableReasons } from "./fallbackText";
-import { miraStatusTone } from "./statusTone";
+import { toolOutcome } from "./statusTone";
 import { useChatModels } from "./useChatModels";
 
 /**
@@ -32,8 +33,11 @@ export function MiraRunDetails({
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "run", id],
         initialPageParam: undefined as string | undefined,
-        queryFn: ({ pageParam }) =>
-            api.mira.runs.read.query({ id, ...(pageParam ? { before: pageParam } : {}) }),
+        queryFn: ({ pageParam, signal }) =>
+            api.mira.runs.read.query(
+                { id, ...(pageParam ? { before: pageParam } : {}) },
+                { signal }
+            ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: 5000,
     });
@@ -48,13 +52,7 @@ export function MiraRunDetails({
             size="detail"
             keepTitleAccessoryInline
             onClose={onClose}
-            titleAccessory={
-                run && (
-                    <Badge tone={miraStatusTone(run.state)}>
-                        {run.state.replaceAll("_", " ")}
-                    </Badge>
-                )
-            }
+            titleAccessory={run && <AgentRunStatus run={run} />}
         >
             <div className="space-y-4">
                 {query.isPending && <LoadingState label="Loading run details…" />}
@@ -64,6 +62,10 @@ export function MiraRunDetails({
                         <DetailSection icon={Play} title="Execution">
                             <DetailFacts
                                 items={[
+                                    {
+                                        label: "Agent",
+                                        value: run.agent ?? "Unknown",
+                                    },
                                     {
                                         label: "Queued",
                                         value: formatDateTime(run.createdAt),
@@ -114,19 +116,13 @@ export function MiraRunDetails({
                                 <EventTimeline
                                     presentation="feed"
                                     events={rows.map((tool) => {
-                                        const tone = miraStatusTone(tool.state);
+                                        const { label, tone } = toolOutcome(tool);
                                         return {
                                             id: tool.id,
                                             time: new Date(tool.createdAt).toISOString(),
                                             title: toolLabel(tool.tool),
                                             tone: tone === "info" ? "neutral" : tone,
-                                            badge: (
-                                                <Badge tone={tone}>
-                                                    {tool.state === "unknown"
-                                                        ? "Outcome unknown"
-                                                        : tool.state.replaceAll("_", " ")}
-                                                </Badge>
-                                            ),
+                                            badge: <Badge tone={tone}>{label}</Badge>,
                                             detail: tool.message,
                                         };
                                     })}

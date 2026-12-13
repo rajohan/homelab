@@ -5,8 +5,9 @@ import type { UpsMetric } from "@homelab/contracts/infrastructure";
  * @returns The operator-facing line state.
  */
 export function upsLineState(unit: UpsMetric): string {
-    if (unit.onBattery === null) return "Not reported";
-    const source = unit.onBattery ? "Battery" : "Mains";
-    if (unit.forcedShutdown) return `${source}, forced shutdown`;
-    return unit.onBattery && unit.lowBattery ? "Battery, low" : source;
+    const status = [];
+    if (unit.onBattery !== null) status.push(unit.onBattery ? "Battery" : "Mains");
+    if (unit.lowBattery) status.push("Low battery");
+    if (unit.forcedShutdown) status.push("Forced shutdown");
+    return status.join(" · ") || "Not reported";
 }

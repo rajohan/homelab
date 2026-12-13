@@ -7,6 +7,8 @@ import { linkOptions } from "@tanstack/react-router";
  */
 export function notificationTarget(notice: NotificationRecord) {
     if (!notice.destination) return null;
+    if (notice.destination === "applications")
+        return linkOptions({ to: "/infrastructure", hash: "applications" });
     if (notice.source === "maintenance" && notice.destination === "jobs")
         return linkOptions({
             to: "/updates",
@@ -17,6 +19,12 @@ export function notificationTarget(notice: NotificationRecord) {
         return linkOptions({
             to: "/calendar",
             search: { event: notice.calendarEventId },
+        });
+    if (notice.source === "mira" && notice.agentRunId)
+        return linkOptions({
+            to: "/jobs",
+            hash: "mira-runs",
+            search: { agentRun: notice.agentRunId },
         });
     if (notice.destination === "jobs" && notice.jobRunId)
         return linkOptions({ to: "/jobs", search: { run: notice.jobRunId } });

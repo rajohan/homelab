@@ -1,5 +1,5 @@
 import type { ScheduleSummary } from "@homelab/contracts/operations";
-import { DropdownMenu, ErrorNotice } from "@homelab/ui";
+import { DropdownMenu } from "@homelab/ui";
 import { CalendarClock, Pause, Pencil, Play } from "lucide-react";
 import { useState } from "react";
 
@@ -13,7 +13,13 @@ import { useJobOperation } from "./useJobOperation";
  * Group a schedule's manual run, editing and disable intent actions.
  * @returns A compact menu with version-stable dialogs and idempotent manual submissions.
  */
-export function ScheduleActions({ schedule }: { readonly schedule: ScheduleSummary }) {
+export function ScheduleActions({
+    schedule,
+    onError,
+}: {
+    readonly schedule: ScheduleSummary;
+    readonly onError: (error: Error) => void;
+}) {
     const [dialog, setDialog] = useState<{
         kind: "edit" | "disable";
         schedule: ScheduleSummary;
@@ -42,6 +48,7 @@ export function ScheduleActions({ schedule }: { readonly schedule: ScheduleSumma
                             !schedule.manualRunAvailable || Boolean(schedule.activeRun),
                         onSelect: () =>
                             run.mutate(requestId, {
+                                onError,
                                 onSuccess: () => setRequestId(crypto.randomUUID()),
                             }),
                     },
@@ -58,7 +65,7 @@ export function ScheduleActions({ schedule }: { readonly schedule: ScheduleSumma
                         onSelect: () => {
                             if (schedule.enabled)
                                 setDialog({ kind: "disable", schedule });
-                            else enable.mutate(schedule.version);
+                            else enable.mutate(schedule.version, { onError });
                         },
                     },
                     ...(schedule.enabled
@@ -74,8 +81,6 @@ export function ScheduleActions({ schedule }: { readonly schedule: ScheduleSumma
                           ]),
                 ]}
             />
-            {run.isError && <ErrorNotice error={run.error} />}
-            {enable.isError && <ErrorNotice error={enable.error} />}
             {dialog?.kind === "edit" && (
                 <ScheduleDialog
                     schedule={dialog.schedule}

@@ -19,7 +19,8 @@ export function MiraRunContext({
 }) {
     return (
         <div className={withQueuedTime ? "@3xl:hidden" : "hidden @3xl:block"}>
-            <p className="text-xs leading-4 text-primary-400">
+            <p className="text-xs leading-4 wrap-anywhere text-primary-400">
+                {run.agent && `${run.agent} · `}
                 {runSource(run)}
                 {withQueuedTime && (
                     <>

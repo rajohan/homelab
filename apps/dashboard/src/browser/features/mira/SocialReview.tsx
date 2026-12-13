@@ -43,7 +43,11 @@ export function SocialReview({
         })
     );
     const verify = useOperation(() =>
-        api.mira.social.verify.mutate({ id: draft.id, version: draft.version, answer })
+        api.mira.social.verify.mutate({
+            id: draft.id,
+            version: draft.version,
+            answer: answer.replace(",", "."),
+        })
     );
     const busy = approve.isPending || verify.isPending || cancel.isPending;
     const title =
@@ -111,7 +115,7 @@ export function SocialReview({
                         )}
                         <FormField
                             label="Answer"
-                            description="Numeric answer with two decimal places, for example 15.00. One submission only; errors do not create another post."
+                            description="Use two decimal places, for example 15.00 or 15,00. You can submit once. An error will not create another post."
                         >
                             <Input
                                 value={answer}
@@ -165,6 +169,7 @@ export function SocialReview({
                     )}
                     {draft.state === "draft" && (
                         <Button
+                            icon={Send}
                             busy={approve.isPending}
                             disabled={cancel.isPending}
                             onClick={() =>
@@ -174,7 +179,6 @@ export function SocialReview({
                                     .catch(() => {})
                             }
                         >
-                            <Send size={16} aria-hidden="true" />
                             Send publicly
                         </Button>
                     )}
@@ -183,7 +187,7 @@ export function SocialReview({
                             icon={Send}
                             busy={verify.isPending}
                             disabled={
-                                cancel.isPending || !/^-?\d{1,12}\.\d{2}$/.test(answer)
+                                cancel.isPending || !/^-?\d{1,12}[.,]\d{2}$/.test(answer)
                             }
                             onClick={() =>
                                 void verify

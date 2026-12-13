@@ -42,7 +42,7 @@ export function VoiceStatus({
                 <Button
                     icon={Trash2}
                     size="sm"
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => voice.discardPending()}
                 >
                     Discard unsent

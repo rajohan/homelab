@@ -91,6 +91,9 @@ export function MaintenancePanel() {
             {query.isPending && <LoadingState label="Loading restart status…" />}
             {query.isError && <ErrorNotice error={query.error} />}
             {refresh.isError && <ErrorNotice error={refresh.error} />}
+            {query.isSuccess && plans.length === 0 && !refresh.error && (
+                <EmptyState message="No hosts are configured for restart monitoring." />
+            )}
             {plans.length > 0 && (
                 <>
                     <SummaryStrip
@@ -166,9 +169,7 @@ export function MaintenancePanel() {
             {workload.eligible.length > 0 && batch.isError && (
                 <ErrorNotice error={batch.error} />
             )}
-            {query.data && !query.isError && plans.length === 0 && (
-                <EmptyState message="No hosts are configured for restart monitoring." />
-            )}
+
             {plans.length > 0 && groups.length === 0 && (
                 <EmptyState
                     message={

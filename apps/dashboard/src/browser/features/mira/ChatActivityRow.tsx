@@ -6,27 +6,22 @@ import { useState } from "react";
 import type { api } from "../../api/client";
 import { chatActivityAction, chatActivityRowHover } from "./chatActivityStyles";
 import { ChatCommandOutput } from "./ChatCommandOutput";
-import { miraStatusTone } from "./statusTone";
+import { toolOutcome } from "./statusTone";
 
 export type ActivityRow = Awaited<
     ReturnType<typeof api.mira.activity.query>
 >["rows"][number];
 
-const toolStates: Record<string, string> = {
-    succeeded: "Completed",
-    awaiting_approval: "Awaiting approval",
-    approved: "Approved",
-    rejected: "Rejected",
-    expired: "Expired",
-    unknown: "Outcome unknown",
-    running: "Running",
-    failed: "Failed",
-};
-
 /** Keep notes and tool receipts compact, with an inspectable command when one was recorded.
  * @returns A single timeline entry and its on-demand command transcript.
  */
-export function ChatActivityRow({ row }: { readonly row: ActivityRow }) {
+export function ChatActivityRow({
+    row,
+    progress,
+}: {
+    readonly row: ActivityRow;
+    readonly progress: string | undefined;
+}) {
     const [open, setOpen] = useState(false);
     const time = formatDateTimeParts(row.createdAt).join(" · ");
     const iconStyle = "mt-0.5 shrink-0 text-primary-400";
@@ -42,10 +37,10 @@ export function ChatActivityRow({ row }: { readonly row: ActivityRow }) {
                 </span>
             </li>
         );
-    const state = toolStates[row.state] ?? row.state;
+    const { label: state, tone } = toolOutcome(row);
     const badge =
-        row.state === "succeeded" ? null : (
-            <Badge tone={miraStatusTone(row.state)}>{state}</Badge>
+        !row.jobStatus && row.state === "succeeded" ? null : (
+            <Badge tone={tone}>{state}</Badge>
         );
     const kind = row.command ? (row.command.kind ?? "command") : "tool";
     const Icon = { search: Search, tool: Wrench, command: Terminal }[kind];
@@ -56,11 +51,11 @@ export function ChatActivityRow({ row }: { readonly row: ActivityRow }) {
                 aria-haspopup="dialog"
                 title={time}
                 onClick={() => setOpen(true)}
-                className={`${chatActivityAction} w-full cursor-pointer focus-visible:outline-accent-300`}
+                className={`${chatActivityAction} w-full cursor-pointer flex-wrap focus-visible:outline-accent-300`}
             >
                 <Icon size={14} aria-hidden="true" className="shrink-0 text-accent-300" />
                 <span
-                    className={`min-w-0 flex-1 truncate text-primary-100 ${kind === "command" ? "font-mono" : ""}`}
+                    className={`min-w-0 flex-[1_1_6rem] truncate text-primary-100 ${kind === "command" ? "font-mono" : ""}`}
                 >
                     {row.command?.text ?? toolLabel(row.tool)}
                 </span>
@@ -89,9 +84,15 @@ export function ChatActivityRow({ row }: { readonly row: ActivityRow }) {
                     {kind === "command" ? "View command output" : "View details"}
                 </span>
             </button>
+            {progress && (
+                <span className="block px-6 pb-1 text-xs wrap-anywhere text-primary-300">
+                    {progress}
+                </span>
+            )}
             {open && (
                 <ChatCommandOutput
                     row={row}
+                    progress={progress}
                     stateLabel={state}
                     onClose={() => setOpen(false)}
                 />

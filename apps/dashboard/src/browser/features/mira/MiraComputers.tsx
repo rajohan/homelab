@@ -54,11 +54,7 @@ export function MiraComputers() {
     return (
         <Card className="@container/computers space-y-4">
             <div className="grid gap-3 @min-[48rem]/computers:grid-cols-[minmax(0,1fr)_auto] @min-[48rem]/computers:items-center">
-                <SectionHeader
-                    title="Computers"
-                    icon={Monitor}
-                    description="Manage the computers connected to your account."
-                />
+                <SectionHeader title="Computers" icon={Monitor} />
                 <div
                     className={`grid gap-2 ${download ? "@min-[48rem]/computers:grid-cols-2" : ""}`}
                 >
@@ -116,7 +112,7 @@ export function MiraComputers() {
                     No computers paired yet.
                 </p>
             )}
-            <div className="max-h-120 scroll-frame divide-y divide-primary-700 overscroll-contain bg-surface-card">
+            <div className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
                 {query.data?.map((computer) => {
                     const status = computerStatus(computer, query.dataUpdatedAt);
                     return (

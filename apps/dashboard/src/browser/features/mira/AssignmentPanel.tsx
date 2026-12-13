@@ -33,7 +33,7 @@ export function AssignmentPanel({
     }
     const given = nested.get(conversationId) ?? [];
     return (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
             {query.isPending && <LoadingState label="Loading delegated work…" />}
             {query.error && <ErrorNotice error={query.error} />}
             {query.isSuccess && given.length === 0 && (

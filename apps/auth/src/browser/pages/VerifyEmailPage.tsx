@@ -1,5 +1,6 @@
 import { authVerifyEmail } from "@homelab/contracts/generated/httpValidators";
 import { buttonStyles, ErrorNotice, LoadingState } from "@homelab/ui";
+import { Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { AuthLayout } from "../layout/AuthLayout";
@@ -63,6 +64,7 @@ export function VerifyEmailPage({ client, token }: AuthPageProps) {
                         }
                     />
                     <a href="/account" className={buttonStyles({ fullWidth: true })}>
+                        <Settings size={16} aria-hidden="true" className="shrink-0" />
                         Account settings
                     </a>
                 </div>

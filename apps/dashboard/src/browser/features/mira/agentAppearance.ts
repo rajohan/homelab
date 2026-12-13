@@ -3,7 +3,6 @@ import {
     Bot,
     Brain,
     Compass,
-    Crown,
     FlaskConical,
     Hammer,
     type LucideIcon,
@@ -52,7 +51,7 @@ export const MIRA = {
     name: "Mira",
     title: "Team lead",
     className: "bg-accent-600",
-    icon: Crown,
+    icon: Bot,
 } as const;
 
 /** How the operator's own messages are signed: "You", the manager Mira's team works for,

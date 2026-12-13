@@ -1,13 +1,13 @@
 import type { UpsMetric } from "@homelab/contracts/infrastructure";
 import {
+    Badge,
     CapacityReading,
-    Card,
     DetailFacts,
     formatMetric,
     MetricStat,
+    SectionPanel,
 } from "@homelab/ui";
-import { BatteryCharging, BatteryWarning, Plug } from "lucide-react";
-import { useId } from "react";
+import { Battery, BatteryWarning, Plug } from "lucide-react";
 
 import { PowerHistory } from "./PowerHistory";
 import { ResourceStatus } from "./ResourceStatus";
@@ -23,7 +23,6 @@ export function PowerUnit({
     readonly row: UpsMetric;
     readonly stale: boolean;
 }) {
-    const heading = useId();
     // A stale inventory still names the UPS and its fixed limits, but not what it reads now.
     const current = (value: number | null) => (stale ? null : value);
     const load = current(row.load);
@@ -32,35 +31,28 @@ export function PowerUnit({
             ? null
             : (load / 100) * row.nominalPower;
     const battery = !stale && row.onBattery === true;
+    const critical = !stale && (row.forcedShutdown || row.lowBattery);
+    const sourceTone = battery ? "warning" : "neutral";
     let Icon = Plug;
-    if (battery) Icon = row.lowBattery ? BatteryWarning : BatteryCharging;
+    if (critical) Icon = BatteryWarning;
+    else if (battery || stale || row.onBattery === null) Icon = Battery;
     return (
-        <Card
-            aria-labelledby={heading}
-            className="space-y-4"
-            header={
-                <div className="flex items-center gap-3">
-                    <div
-                        className={`flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-800 ${battery ? "text-amber-300" : "text-accent-300"}`}
-                    >
-                        <Icon size={23} aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <h3
-                            id={heading}
-                            className="text-lg font-semibold tracking-tight wrap-anywhere"
-                        >
-                            UPS
-                        </h3>
-                        <p className="text-xs text-primary-400">
-                            {stale
-                                ? `${row.host} · Power source not reported`
-                                : `${row.host} · Power source: ${upsLineState(row)}`}
-                        </p>
-                    </div>
+        <SectionPanel
+            title={`UPS · ${row.host}`}
+            icon={Icon}
+            badge={
+                <>
                     <ResourceStatus state={stale ? "unknown" : row.state} />
-                </div>
+                    {!stale && (row.onBattery !== null || critical) && (
+                        <Badge tone={critical ? "danger" : sourceTone}>
+                            {upsLineState(row)}
+                        </Badge>
+                    )}
+                </>
             }
+            {...(stale || row.onBattery === null
+                ? { description: "Power source not reported" }
+                : {})}
         >
             <div className="@container/readings">
                 <div className="grid min-w-0 gap-x-5 gap-y-3 @min-[58rem]/readings:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -142,6 +134,6 @@ export function PowerUnit({
                 />
             )}
             <PowerHistory unit={row} />
-        </Card>
+        </SectionPanel>
     );
 }

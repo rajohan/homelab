@@ -3,7 +3,7 @@ import type {
     InfrastructureInventory,
 } from "@homelab/contracts/infrastructure";
 import { SectionPanel, Select } from "@homelab/ui";
-import { History } from "lucide-react";
+import { ChartNoAxesCombined } from "lucide-react";
 import { useState } from "react";
 
 import { AvailabilityReadings } from "./AvailabilityReadings";
@@ -127,7 +127,7 @@ export function AvailabilityBrowser({
             .toSorted((a, b) => a.label.localeCompare(b.label)) ?? [];
     const current = options.find((row) => row.id === id) ?? options[0];
     return (
-        <SectionPanel icon={History} title="Availability">
+        <SectionPanel icon={ChartNoAxesCombined} title="Availability">
             {selected && current ? (
                 <>
                     <div className="grid min-w-0 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
@@ -158,15 +158,21 @@ export function AvailabilityBrowser({
                                 }}
                             />
                         )}
-                        <Select
-                            label="Monitored resource"
-                            options={options.map((row) => ({
-                                value: row.id,
-                                label: row.label,
-                            }))}
-                            value={current.id}
-                            onChange={setId}
-                        />
+                        {options.length > 1 ? (
+                            <Select
+                                label="Monitored resource"
+                                options={options.map((row) => ({
+                                    value: row.id,
+                                    label: row.label,
+                                }))}
+                                value={current.id}
+                                onChange={setId}
+                            />
+                        ) : (
+                            <span className="self-center text-sm font-medium wrap-anywhere">
+                                {current.label}
+                            </span>
+                        )}
                     </div>
                     <AvailabilityReadings kind={selected.kind} id={current.id} />
                 </>

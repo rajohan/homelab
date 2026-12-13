@@ -1,7 +1,7 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
+import { type MiraChatSettings, miraDefaultChatSettings } from "@homelab/contracts/mira";
 import {
     type AvailableSourceUpdate,
-    availableSourceUpdates,
     matchSourceUpdates,
     type PrepareSourceUpdates,
 } from "@homelab/contracts/sourceDependencies";
@@ -9,24 +9,25 @@ import {
     ActionGroup,
     Badge,
     Button,
-    Card,
     ConfirmDialog,
     DataTable,
     ErrorNotice,
     LoadingState,
-    queryRefresh,
+    Notice,
     RefreshButton,
-    SectionHeader,
+    SectionPanel,
 } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, GitPullRequest, PackageSearch } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { nonEmpty } from "../../api/nonEmpty";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { hasWorkChoices } from "../mira/modelChoices";
+import { WorkSettings } from "../mira/WorkSettings";
 import { useOperation } from "../operations/useOperation";
 import { SourcePreparationResult } from "./SourcePreparationResult";
+import { useSourceDependencies } from "./useSourceDependencies";
 
 const statuses = {
     available: { label: "Update available", tone: "warning" },
@@ -42,17 +43,14 @@ const statuses = {
  * @returns Manifest pins, available upstream versions and source-check freshness.
  */
 export function BuildDependencies() {
-    const query = useQuery({
-        queryKey: ["operations", "releases", "dependencies"],
-        queryFn: ({ signal }) => api.releases.dependencies.query(undefined, { signal }),
-        ...queryRefresh("normal"),
-        retry: false,
-    });
+    const { query, snapshot, items, fresh, available, unknown, summary } =
+        useSourceDependencies();
     const refresh = useJobOperation(
         (input: ToolContracts["ops_jobs_run"]["input"], signal) =>
             api.jobs.run.mutate(input, { signal }),
         true
     );
+    const [settings, setSettings] = useState<MiraChatSettings>(miraDefaultChatSettings);
     const [selection, setSelection] = useState<{
         request: PrepareSourceUpdates;
         items: AvailableSourceUpdate[];
@@ -60,9 +58,6 @@ export function BuildDependencies() {
     const prepare = useOperation((input: PrepareSourceUpdates, signal) =>
         api.mira.tasks.prepareDependency.mutate(input, { signal })
     );
-    const snapshot = query.data?.snapshot;
-    const items = snapshot?.value.items ?? query.data?.pending ?? [];
-    const fresh = Boolean(snapshot?.fresh && !query.isError);
     function statusFor(item: (typeof items)[number]) {
         if (!snapshot) return query.data?.configured ? "pending" : "disabled";
         return fresh ? item.status : "stale";
@@ -71,8 +66,10 @@ export function BuildDependencies() {
         const status = statuses[statusFor(item)];
         return <Badge tone={status.tone}>{status.label}</Badge>;
     }
-    const available =
-        fresh && snapshot ? availableSourceUpdates(snapshot.value.items) : [];
+    function priority(item: (typeof items)[number]) {
+        if (item.status === "available") return 0;
+        return item.status === "unknown" ? 1 : 2;
+    }
     function review(items: AvailableSourceUpdate[], all: boolean) {
         const versions = items.map(({ dependency, pinned, available: version }) => ({
             dependency,
@@ -80,58 +77,71 @@ export function BuildDependencies() {
             available: version,
         }));
         const selected = nonEmpty(versions);
+        setSettings(miraDefaultChatSettings);
         setSelection({ request: all ? { all: selected } : selected[0], items });
     }
     const selectionChanged =
         selection && !matchSourceUpdates(selection.request, available);
+    const freshTone = available.length > 0 ? "info" : "positive";
+    const tone = !fresh || unknown > 0 ? "warning" : freshTone;
     return (
-        <Card className="space-y-4">
-            <SectionHeader
-                title="Homelab source dependencies"
-                description="Mira can prepare verified updates in a pull request."
-                icon={PackageSearch}
-                badge={
-                    snapshot && !fresh && <Badge tone="warning">Status outdated</Badge>
-                }
-                actions={
-                    <ActionGroup>
-                        <RefreshButton
-                            pendingLabel="Checking"
-                            pending={refresh.isPending}
-                            disabled={!query.data?.configured}
-                            onClick={() =>
-                                void refresh
-                                    .mutateAsync({
-                                        action: "homelab.dependencies",
-                                        requestId: crypto.randomUUID(),
-                                    })
-                                    .then(() => query.refetch())
-                                    .catch(() => {})
-                            }
+        <SectionPanel
+            tableSort
+            title="Source dependencies"
+            icon={PackageSearch}
+            badge={
+                !query.isPending &&
+                !query.isError && (
+                    <Badge tone={tone}>
+                        {summary}
+                        {unknown > 0 && ` · ${unknown} unavailable`}
+                    </Badge>
+                )
+            }
+            actions={
+                <ActionGroup>
+                    <RefreshButton
+                        pendingLabel="Checking"
+                        pending={refresh.isPending}
+                        disabled={!query.data?.configured || prepare.isPending}
+                        onClick={() =>
+                            void refresh
+                                .mutateAsync({
+                                    action: "homelab.dependencies",
+                                    requestId: crypto.randomUUID(),
+                                })
+                                .then(() => query.refetch())
+                                .catch(() => {})
+                        }
+                    >
+                        Check updates
+                    </RefreshButton>
+                    {available.length > 1 && (
+                        <Button
+                            icon={GitPullRequest}
+                            disabled={refresh.isPending || prepare.isPending}
+                            onClick={() => review(available, true)}
                         >
-                            Check updates
-                        </RefreshButton>
-                        {available.length > 1 && (
-                            <Button
-                                icon={GitPullRequest}
-                                onClick={() => review(available, true)}
-                            >
-                                Prepare all ({available.length})
-                            </Button>
-                        )}
-                    </ActionGroup>
-                }
-            />
+                            Prepare all ({available.length})
+                        </Button>
+                    )}
+                </ActionGroup>
+            }
+        >
             {prepare.data && <SourcePreparationResult task={prepare.data} />}
             {query.isPending && <LoadingState label="Loading dependency updates…" />}
             {query.isError && <ErrorNotice error={query.error} />}
             {refresh.isError && <ErrorNotice error={refresh.error} />}
             {items.length > 0 && (
                 <DataTable
-                    label="Homelab source dependencies"
+                    label="Source dependencies"
                     className="@max-3xl:[&_[data-slot=status]]:justify-self-start"
                     compact
-                    rows={items}
+                    rows={
+                        fresh
+                            ? items.toSorted((a, b) => priority(a) - priority(b))
+                            : items
+                    }
                     getKey={(item) => item.id}
                     columns={[
                         {
@@ -191,10 +201,14 @@ export function BuildDependencies() {
                                               update && (
                                                   <Button
                                                       icon={GitPullRequest}
+                                                      disabled={
+                                                          refresh.isPending ||
+                                                          prepare.isPending
+                                                      }
                                                       size="sm"
                                                       variant="secondary"
                                                       className="@max-3xl:w-full"
-                                                      aria-label={`Prepare ${item.name} ${update.available} with Mira`}
+                                                      aria-label={`Prepare ${item.name} ${update.available}`}
                                                       onClick={() =>
                                                           review([update], false)
                                                       }
@@ -217,13 +231,17 @@ export function BuildDependencies() {
                             ? `Prepare ${selection.items[0]!.name}?`
                             : `Prepare all ${selection.items.length} updates?`
                     }
-                    description="Mira will verify the listed versions and open one pull request for you to review."
-                    confirmLabel="Start Mira task"
+                    description="The selected agent will verify the versions and open one pull request for review."
+                    confirmLabel="Start task"
                     variant="primary"
-                    confirmDisabled={Boolean(selectionChanged)}
+                    confirmDisabled={refresh.isPending || Boolean(selectionChanged)}
                     onClose={() => setSelection(undefined)}
                     onConfirm={async () => {
-                        await prepare.mutateAsync(selection.request);
+                        await prepare.mutateAsync(
+                            hasWorkChoices(settings)
+                                ? { ...selection.request, settings }
+                                : selection.request
+                        );
                         setSelection(undefined);
                     }}
                 >
@@ -244,14 +262,20 @@ export function BuildDependencies() {
                             </li>
                         ))}
                     </ul>
+                    <WorkSettings
+                        scope="Task"
+                        settings={settings}
+                        onChange={setSettings}
+                        disabled={prepare.isPending}
+                    />
                     {selectionChanged && (
-                        <p className="text-sm text-amber-300">
+                        <Notice tone="warning">
                             The available updates changed. Close this dialog and review
                             the current versions.
-                        </p>
+                        </Notice>
                     )}
                 </ConfirmDialog>
             )}
-        </Card>
+        </SectionPanel>
     );
 }

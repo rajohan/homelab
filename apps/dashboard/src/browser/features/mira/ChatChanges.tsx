@@ -56,6 +56,7 @@ export function ChatChanges({
             >
                 <ScrollList
                     label="Files and changes"
+                    bounded
                     framed
                     rows={entries}
                     getKey={(entry) => entry.id}

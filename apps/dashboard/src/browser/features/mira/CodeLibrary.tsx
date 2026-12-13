@@ -1,14 +1,13 @@
 import type { MiraCodePublication } from "@homelab/contracts/miraCode";
 import {
     Badge,
-    Card,
     ConfirmDialog,
+    EmptyState,
     formatDateTime,
     HistoryEntry,
     LoadingState,
-    Modal,
     ScrollList,
-    SectionHeader,
+    SectionPanel,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Eye, GitPullRequest, Trash2 } from "lucide-react";
@@ -19,27 +18,17 @@ import { useOperation } from "../operations/useOperation";
 import { CodeReview } from "./CodeReview";
 import { miraStatusTone } from "./statusTone";
 
-/**
- * Show local publication drafts and durable delivery outcomes alongside the conversation.
- * @returns A bounded owner-scoped library with explicit review and cancellation actions.
+/** Show publication drafts and delivery outcomes in Jobs.
+ * @returns Owner-scoped history with review and cancellation actions.
  */
-export function CodeLibrary({
-    onClose,
-    conversationId,
-}: {
-    readonly onClose?: (() => void) | undefined;
-    readonly conversationId?: string | undefined;
-}) {
+export function CodeLibrary() {
     const [reviewing, setReviewing] = useState<MiraCodePublication>();
     const [cancelling, setCancelling] = useState<MiraCodePublication>();
     const query = useInfiniteQuery({
-        queryKey: ["operations", "mira", "code", conversationId],
+        queryKey: ["operations", "mira", "code"],
         initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam }) =>
-            api.mira.code.list.query({
-                ...(conversationId ? { conversationId } : {}),
-                ...(pageParam ? { before: pageParam } : {}),
-            }),
+            api.mira.code.list.query(pageParam ? { before: pageParam } : {}),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: 5000,
     });
@@ -47,25 +36,17 @@ export function CodeLibrary({
         api.mira.code.cancel.mutate({ id: draft.id, version: draft.version })
     );
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
-    const content = (
-        <div className="space-y-4">
-            <SectionHeader
-                title={conversationId ? "Conversation proposals" : "Code changes"}
-                icon={GitPullRequest}
-            />
+    return (
+        <SectionPanel title="Code changes" icon={GitPullRequest}>
             {query.isPending && <LoadingState label="Loading code proposals…" />}
             {!query.isPending && !query.error && rows.length === 0 && (
-                <p className="text-sm text-primary-400">
-                    No code proposals yet. Complete a structured-edit check, then create a
-                    proposal by asking Mira in Chat.
-                </p>
+                <EmptyState message="No code changes yet." />
             )}
             <ScrollList
                 label="Code change history"
                 rows={rows}
                 getKey={(draft) => draft.id}
                 framed
-                className="max-h-128"
                 renderItem={(draft) => (
                     <HistoryEntry
                         title={draft.content.title}
@@ -136,13 +117,6 @@ export function CodeLibrary({
                     }}
                 />
             )}
-        </div>
-    );
-    return onClose ? (
-        <Modal title="Code changes" onClose={onClose} size="wide">
-            {content}
-        </Modal>
-    ) : (
-        <Card>{content}</Card>
+        </SectionPanel>
     );
 }

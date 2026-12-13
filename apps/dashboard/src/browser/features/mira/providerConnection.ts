@@ -31,8 +31,8 @@ export function describeConnection(
         let description = "The connection could not be checked. Retrying automatically.";
         if (online === false)
             description = account?.signIn
-                ? "Mira is offline. Sign-in will be available when it reconnects."
-                : "Mira is offline. The connection is checked again when it reconnects.";
+                ? "Sign-in will be available when Mira reconnects."
+                : "The connection will be checked again when Mira reconnects.";
         else if (account)
             description = `${account.name} status could not be verified. Retrying automatically.`;
         return { label: "Unavailable", tone: "warning", description, attention: true };

@@ -5,6 +5,7 @@ import {
     Button,
     Card,
     ErrorNotice,
+    formatMetric,
     Modal,
     SectionHeader,
 } from "@homelab/ui";
@@ -44,7 +45,7 @@ export function MailReview({
                 draft.state === "draft" ? "Review email before sending" : "Email delivery"
             }
             onClose={onClose}
-            dismissible={!approve.isPending}
+            dismissible={!approve.isPending && !cancel.isPending}
             size="wide"
         >
             <div className="space-y-4">
@@ -58,17 +59,17 @@ export function MailReview({
                             </Badge>
                         }
                     />
-                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                    <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-2 max-sm:[&>dd]:mb-1 [&>dt]:text-primary-400">
                         <dt className="whitespace-nowrap text-primary-400">From</dt>
-                        <dd className="wrap-break-word">{draft.inboxId}</dd>
+                        <dd className="wrap-anywhere">{draft.inboxId}</dd>
                         <dt className="whitespace-nowrap text-primary-400">To</dt>
-                        <dd className="wrap-break-word">{draft.content.to.join(", ")}</dd>
+                        <dd className="wrap-anywhere">{draft.content.to.join(", ")}</dd>
                         <dt className="whitespace-nowrap text-primary-400">Cc</dt>
-                        <dd className="wrap-break-word">
+                        <dd className="wrap-anywhere">
                             {draft.content.cc.join(", ") || "None"}
                         </dd>
                         <dt className="whitespace-nowrap text-primary-400">Bcc</dt>
-                        <dd className="wrap-break-word">
+                        <dd className="wrap-anywhere">
                             {draft.content.bcc.join(", ") || "None"}
                         </dd>
                         {draft.content.reply && (
@@ -76,13 +77,13 @@ export function MailReview({
                                 <dt className="whitespace-nowrap text-primary-400">
                                     Thread
                                 </dt>
-                                <dd className="wrap-break-word">
+                                <dd className="wrap-anywhere">
                                     {draft.content.reply.subject || "(no subject)"}
                                 </dd>
                                 <dt className="whitespace-nowrap text-primary-400">
                                     Original sender
                                 </dt>
-                                <dd className="wrap-break-word">
+                                <dd className="wrap-anywhere">
                                     {draft.content.reply.from}
                                 </dd>
                                 {(draft.content.reply.replyTo?.length ?? 0) > 0 && (
@@ -90,7 +91,7 @@ export function MailReview({
                                         <dt className="whitespace-nowrap text-primary-400">
                                             Original Reply-To
                                         </dt>
-                                        <dd className="wrap-break-word">
+                                        <dd className="wrap-anywhere">
                                             {draft.content.reply.replyTo!.join(", ")}
                                         </dd>
                                     </>
@@ -109,7 +110,7 @@ export function MailReview({
                                     <span className="min-w-0 flex-1 wrap-anywhere">
                                         {file.name}{" "}
                                         <span className="text-primary-400">
-                                            ({(file.bytes / 1024).toFixed(1)} KiB ·{" "}
+                                            ({formatMetric(file.bytes, "bytes")} ·{" "}
                                             {file.mediaType})
                                         </span>
                                     </span>
@@ -142,12 +143,7 @@ export function MailReview({
                 {approve.error && <ErrorNotice error={approve.error} />}
                 {cancel.error && <ErrorNotice error={cancel.error} />}
                 <ActionGroup>
-                    {[
-                        "draft",
-                        "queued",
-                        "verification_required",
-                        "queued_verification",
-                    ].includes(draft.state) && (
+                    {(draft.state === "draft" || draft.state === "queued") && (
                         <Button
                             icon={CircleX}
                             variant="danger"
@@ -165,6 +161,7 @@ export function MailReview({
                     )}
                     {draft.state === "draft" && (
                         <Button
+                            icon={Send}
                             busy={approve.isPending}
                             disabled={cancel.isPending}
                             onClick={() =>
@@ -174,7 +171,6 @@ export function MailReview({
                                     .catch(() => {})
                             }
                         >
-                            <Send size={16} aria-hidden="true" />
                             Confirm and send
                         </Button>
                     )}

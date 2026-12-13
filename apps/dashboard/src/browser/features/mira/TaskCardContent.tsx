@@ -3,7 +3,9 @@ import { markdownPreview } from "@homelab/markdown/preview";
 import { Badge, formatDateTime } from "@homelab/ui";
 import { Bot, CalendarDays, GripVertical, UserRound } from "lucide-react";
 
-import { taskPriorityTone } from "./taskPresentation";
+import { taskOwner, taskPriorityTone } from "./taskPresentation";
+
+const taskDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 
 /**
  * Present task metadata consistently in the board and its drag preview.
@@ -59,16 +61,13 @@ export function TaskCardContent({ task }: { readonly task: MiraTask }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5">
                         <AssigneeIcon size={14} aria-hidden="true" />
-                        {task.assignee === "mira" ? "Mira" : "You"}
+                        {taskOwner(task)}
                     </span>
                     <time
                         dateTime={timestamp}
                         title={`${completed ? "Completed" : "Updated"} ${formatDateTime(timestamp)}`}
                     >
-                        {new Intl.DateTimeFormat("en-GB", {
-                            day: "numeric",
-                            month: "short",
-                        }).format(new Date(timestamp))}
+                        {taskDate.format(new Date(timestamp))}
                     </time>
                 </div>
             </div>

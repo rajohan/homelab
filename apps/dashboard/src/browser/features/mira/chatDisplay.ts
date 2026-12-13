@@ -21,19 +21,7 @@ export function readChatDisplay(): ChatDisplaySettings {
             schema,
             JSON.parse(globalThis.localStorage.getItem(key) ?? "null")
         );
-        if (parsed.success) return parsed.output;
-        const legacy = v.safeParse(
-            v.object({ showThinking: v.boolean(), showTools: v.boolean() }),
-            JSON.parse(
-                globalThis.localStorage.getItem("homelab:mira:chat-display:v2") ?? "null"
-            )
-        );
-        return legacy.success
-            ? {
-                  ...defaults,
-                  showActivity: legacy.output.showThinking || legacy.output.showTools,
-              }
-            : defaults;
+        return parsed.success ? parsed.output : defaults;
     } catch {
         return defaults;
     }

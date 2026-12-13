@@ -75,7 +75,7 @@ export function TaskExecution({
                 <p className="text-sm text-primary-400">
                     {canStart
                         ? "No work has been started for this task."
-                        : "Assign an unfinished task to Mira to start work."}
+                        : "Assign an unfinished task to an agent to start work."}
                 </p>
             )}
         </DetailSection>

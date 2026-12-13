@@ -34,7 +34,7 @@ export function ChatActivityDisclosure({
         >
             <summary
                 title={open ? undefined : summary}
-                className="flex min-h-8 cursor-pointer list-none items-center gap-2 px-2.5 py-1 text-xs hover:bg-primary-800/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden"
+                className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-2.5 py-1 text-xs hover:bg-primary-800/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 sm:min-h-8 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden"
             >
                 <Icon
                     size={14}

@@ -10,6 +10,7 @@ import {
     ErrorNotice,
     formatDateTime,
     InfiniteScrollTrigger,
+    LoadingState,
     Markdown,
     MarkdownField,
     Modal,
@@ -37,10 +38,11 @@ import { useOperation } from "../operations/useOperation";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
 import { miraStatusTone } from "./statusTone";
 import { TaskExecution } from "./TaskExecution";
-import { taskPriorityTone, taskStates } from "./taskPresentation";
+import { taskOwner, taskPriorityTone, taskStates } from "./taskPresentation";
 import { TaskRunDialog } from "./TaskRunDialog";
 
 function progressAuthor(actor: string) {
+    if (actor.startsWith("system:jobs:")) return "Homelab";
     if (actor.startsWith("automation:")) return "Automation";
     return actor.startsWith("mira:") ? "Mira" : "You";
 }
@@ -51,10 +53,12 @@ function progressAuthor(actor: string) {
  */
 export function TaskDetail({
     task: initialTask,
+    comment = false,
     onEdit,
     onClose,
 }: {
     readonly task: MiraTask;
+    readonly comment?: boolean;
     readonly onEdit: (task: MiraTask) => void;
     readonly onClose: () => void;
 }) {
@@ -121,6 +125,79 @@ export function TaskDetail({
                 }}
             />
         );
+    const done = task.status === "done";
+    const composer = (
+        <form
+            className="space-y-3"
+            onSubmit={(event) => {
+                event.preventDefault();
+                if (canAddProgress) add.mutate(undefined);
+            }}
+        >
+            <MarkdownField
+                label={comment ? "Add comment" : "Add progress"}
+                focusOnOpen={comment}
+                hideLabel
+                value={progress}
+                maxLength={miraProgressMaxLength}
+                required
+                disabled={add.isPending}
+                onChange={setProgress}
+            />
+            {add.error && <ErrorNotice error={add.error} />}
+            <ActionGroup stretch={false}>
+                <Button
+                    icon={Plus}
+                    type="submit"
+                    disabled={!canAddProgress}
+                    busy={add.isPending}
+                >
+                    {comment ? "Add comment" : "Add progress"}
+                </Button>
+            </ActionGroup>
+        </form>
+    );
+    const progressSection = (
+        <DetailSection icon={Activity} title={done ? "Latest progress" : "Progress"}>
+            {comment && composer}
+            {query.isPending && <LoadingState label="Loading progress…" />}
+            {done && query.isSuccess && !query.data.pages[0]?.rows.length && (
+                <p className="text-sm text-primary-400">No progress recorded.</p>
+            )}
+            {query.data?.pages
+                .flatMap((page) => page.rows)
+                .map((entry) => (
+                    <article
+                        key={entry.id}
+                        className="space-y-2 border-b border-primary-700 pb-3"
+                    >
+                        <p className="text-xs text-primary-400">
+                            {progressAuthor(entry.actor)} ·{" "}
+                            {formatDateTime(entry.createdAt)}
+                        </p>
+                        <Markdown
+                            externalImages={
+                                progressAuthor(entry.actor) === "You" ? "show" : "ask"
+                            }
+                        >
+                            {entry.content}
+                        </Markdown>
+                    </article>
+                ))}
+            <InfiniteScrollTrigger
+                itemCount={query.data?.pages.length ?? 0}
+                hasMore={query.hasNextPage}
+                loading={query.isFetchingNextPage}
+                refreshing={query.isRefetching}
+                error={query.isError ? query.error : undefined}
+                onLoadMore={() =>
+                    void (query.isRefetchError ? query.refetch() : query.fetchNextPage())
+                }
+            />
+
+            {!comment && composer}
+        </DetailSection>
+    );
     return (
         <Modal
             title={`#${task.number} ${task.title}`}
@@ -136,6 +213,20 @@ export function TaskDetail({
             size="detail"
         >
             <div className="space-y-4">
+                {current.error && <ErrorNotice error={current.error} />}
+                {(done || comment) && progressSection}
+                <DetailSection icon={FileText} title="Description">
+                    <Markdown externalImages={externalImages}>
+                        {task.description || "No description."}
+                    </Markdown>
+                </DetailSection>
+                {task.completionCriteria && (
+                    <DetailSection icon={ListChecks} title="Completion criteria">
+                        <Markdown externalImages={externalImages}>
+                            {task.completionCriteria}
+                        </Markdown>
+                    </DetailSection>
+                )}
                 <DetailSection
                     icon={ListTodo}
                     title="Task details"
@@ -160,7 +251,7 @@ export function TaskDetail({
                             {
                                 label: "Assigned to",
                                 icon: task.assignee === "mira" ? Bot : UserRound,
-                                value: task.assignee === "mira" ? "Mira" : "You",
+                                value: taskOwner(task),
                             },
                             {
                                 label: "Priority",
@@ -195,14 +286,6 @@ export function TaskDetail({
                         ]}
                     />
                     <ActionGroup className="pt-1">
-                        <Button
-                            variant="danger"
-                            onClick={() => setDeleting(task.version)}
-                            disabled={current.isError}
-                        >
-                            <Trash2 size={16} aria-hidden="true" />
-                            Delete task
-                        </Button>
                         {task.conversationId && (
                             <Link
                                 to="/mira/$conversationId"
@@ -223,19 +306,6 @@ export function TaskDetail({
                         </Button>
                     </ActionGroup>
                 </DetailSection>
-                {current.error && <ErrorNotice error={current.error} />}
-                <DetailSection icon={FileText} title="Description">
-                    <Markdown externalImages={externalImages}>
-                        {task.description || "No description."}
-                    </Markdown>
-                </DetailSection>
-                {task.completionCriteria && (
-                    <DetailSection icon={ListChecks} title="Completion criteria">
-                        <Markdown externalImages={externalImages}>
-                            {task.completionCriteria}
-                        </Markdown>
-                    </DetailSection>
-                )}
                 {task.status !== "done" && task.assignee === "mira" && (
                     <SourceTaskRefresh id={task.id} />
                 )}
@@ -248,70 +318,23 @@ export function TaskDetail({
                     }
                     onStart={setStarting}
                 />
-                <DetailSection icon={Activity} title="Progress">
-                    {query.data?.pages
-                        .flatMap((page) => page.rows)
-                        .map((entry) => (
-                            <article
-                                key={entry.id}
-                                className="space-y-2 border-b border-primary-700 pb-3"
-                            >
-                                <p className="text-xs text-primary-400">
-                                    {progressAuthor(entry.actor)} ·{" "}
-                                    {formatDateTime(entry.createdAt)}
-                                </p>
-                                <Markdown
-                                    externalImages={
-                                        progressAuthor(entry.actor) === "You"
-                                            ? "show"
-                                            : "ask"
-                                    }
-                                >
-                                    {entry.content}
-                                </Markdown>
-                            </article>
-                        ))}
-                    <InfiniteScrollTrigger
-                        itemCount={query.data?.pages.length ?? 0}
-                        hasMore={query.hasNextPage}
-                        loading={query.isFetchingNextPage}
-                        refreshing={query.isRefetching}
-                        error={query.isError ? query.error : undefined}
-                        onLoadMore={() =>
-                            void (query.isRefetchError
-                                ? query.refetch()
-                                : query.fetchNextPage())
-                        }
-                    />
-                    <form
-                        className="space-y-3"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            if (canAddProgress) add.mutate(undefined);
-                        }}
-                    >
-                        <MarkdownField
-                            label="Add progress"
-                            hideLabel
-                            value={progress}
-                            maxLength={miraProgressMaxLength}
-                            required
-                            disabled={add.isPending}
-                            onChange={setProgress}
-                        />
-                        {add.error && <ErrorNotice error={add.error} />}
-                        <ActionGroup stretch={false}>
-                            <Button
-                                icon={Plus}
-                                type="submit"
-                                disabled={!canAddProgress}
-                                busy={add.isPending}
-                            >
-                                Add progress
-                            </Button>
-                        </ActionGroup>
-                    </form>
-                </DetailSection>
+
+                {!done && !comment && progressSection}
+                <details className="rounded-lg border border-primary-700 p-3">
+                    <summary className="cursor-pointer text-sm text-primary-300 focus-visible:outline-2 focus-visible:outline-accent-300">
+                        More actions
+                    </summary>
+                    <div className="mt-3">
+                        <Button
+                            variant="danger"
+                            onClick={() => setDeleting(task.version)}
+                            disabled={current.isError}
+                        >
+                            <Trash2 size={16} aria-hidden="true" />
+                            Delete task
+                        </Button>
+                    </div>
+                </details>
             </div>
         </Modal>
     );

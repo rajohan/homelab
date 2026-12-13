@@ -13,9 +13,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Cog } from "lucide-react";
 import { type Ref, useState } from "react";
 
-import { api } from "../../api/client";
 import { RestartActivityDialog } from "../maintenance/RestartActivityDialog";
 import { JobActivityItem } from "./JobActivityItem";
+import { jobActivityQuery } from "./jobActivityQuery";
 import { RunDetailDialog } from "./RunDetailDialog";
 import { useJobCompletionRefresh } from "./useJobCompletionRefresh";
 
@@ -59,7 +59,8 @@ export function JobActivity({
     const [selected, setSelected] = useState<ActivitySelection>();
     const [dismissed, setDismissed] = useState(readDismissed);
     function dismiss(id: string) {
-        const next = new Set([...readDismissed(), ...dismissed, id].slice(-1000));
+        const merged = new Set([...dismissed, ...readDismissed(), id]);
+        const next = new Set([...merged].slice(-1000));
         setDismissed(next);
         try {
             // Store only opaque completed-run IDs, never messages or job payloads.
@@ -69,8 +70,7 @@ export function JobActivity({
         }
     }
     const query = useQuery({
-        queryKey: ["operations", "jobs", "activity"],
-        queryFn: ({ signal }) => api.jobs.activity.query(undefined, { signal }),
+        ...jobActivityQuery,
         ...queryRefresh("fast"),
         refetchInterval: (current) =>
             queryRefresh(
@@ -79,7 +79,6 @@ export function JobActivity({
                     ? "progress"
                     : "fast"
             ).refetchInterval,
-        retry: false,
     });
     useJobCompletionRefresh(query.data?.runs);
     const runs = [
@@ -154,7 +153,7 @@ export function JobActivity({
                         onClose={close}
                         summary={query.isError ? "Status unavailable" : summary}
                     >
-                        {query.data && !query.isError && (
+                        {query.data && !query.isError && active > 0 && (
                             <SummaryStrip
                                 label="Your job counts"
                                 items={[
@@ -183,7 +182,7 @@ export function JobActivity({
                                 label="Your job activity"
                                 rows={runs}
                                 getKey={(run) => run.key}
-                                className="max-h-[min(26rem,60dvh)] rounded-none"
+                                className="rounded-none"
                                 itemClassName="pb-0"
                                 renderItem={(run) => (
                                     <JobActivityItem

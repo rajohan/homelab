@@ -247,8 +247,8 @@ export function Terminal() {
         ) : (
             <EmptyState
                 icon={SquareTerminal}
-                title="The terminal is not configured"
-                description="This dashboard has no terminal host to open shells with."
+                title="Terminal not configured"
+                description="Configure a terminal host to open a shell."
             />
         );
     return (
@@ -256,7 +256,11 @@ export function Terminal() {
             <PageHeader
                 icon={SquareTerminal}
                 title="Terminal"
-                description="Operator shells on configured hosts. Reach containers and guests from their host's shell."
+                description={
+                    granted
+                        ? "Reach containers and guests from their host's shell."
+                        : undefined
+                }
             />
             {content}
         </div>

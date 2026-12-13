@@ -1,5 +1,5 @@
 import type { MiraAutomation } from "@homelab/contracts/mira";
-import { miraImprovementPolicy } from "@homelab/contracts/miraImprovement";
+import { miraImprovementPolicy as policy } from "@homelab/contracts/miraImprovement";
 import {
     ActionGroup,
     Badge,
@@ -51,7 +51,7 @@ export function ImprovementPermission({
             automationVersion: automation.version,
             version: grant.version,
             enabled,
-            policyVersion: miraImprovementPolicy.version,
+            policyVersion: policy.version,
         });
     });
     const apply = (enabled: boolean) => {
@@ -76,32 +76,36 @@ export function ImprovementPermission({
                     </Badge>
                 </div>
                 <p className="text-sm leading-6 text-primary-300">
-                    Allow this automation to test a small Homelab improvement and open a
-                    draft PR with Mira. Each change still needs GitHub reviews and your
-                    approval before merge.
+                    Allow this automation to check a change on Main and open a draft PR
+                    after the check passes and cleanup is confirmed. You still control
+                    merge and deployment.
                 </p>
                 <Fieldset legend="Scope and limits">
                     <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-primary-300">
                         <li>
-                            The whole Homelab repository: web, Windows app, backend,
-                            shared packages, tests, CI workflows, configuration and
-                            documentation. Up to ten text files, 64 KiB each and 256 KiB
-                            total.
+                            Any repository path. Changes to workflows or local actions
+                            need your approval in Jobs before publication.
                         </li>
                         <li>
-                            One fixed Main check per run, up to ten minutes. At most two
-                            attempts per rolling 24 hours and one workflow at a time.
+                            Up to {policy.maximumFiles} text files,{" "}
+                            {policy.maximumFileBytes / 1024} KiB each. The edit plan must
+                            fit within {policy.maximumPlanBytes / 1024} KiB.
                         </li>
                         <li>
-                            Uses an isolated container on Main with 4 CPU and 8 GiB RAM,
-                            without access to production files or credentials. No
-                            automatic retry of a failed check or uncertain provider
-                            action.
+                            One {policy.minutesPerCheck}-minute check per run. Up to{" "}
+                            {policy.attemptsPerDay} attempts per rolling 24 hours, one at
+                            a time.
                         </li>
+                        {grant && (
+                            <li>
+                                Main limits the container to {grant.cpus} CPUs and{" "}
+                                {grant.memoryGib} GiB of memory, including up to{" "}
+                                {grant.temporaryGib} GiB for temporary files.
+                            </li>
+                        )}
                         <li>
-                            A draft PR is opened only after successful tests and confirmed
-                            sandbox cleanup. No merge, deployment, host restart or
-                            credential access.
+                            No production files or credentials. Failed checks and
+                            uncertain provider actions are never retried automatically.
                         </li>
                     </ul>
                 </Fieldset>

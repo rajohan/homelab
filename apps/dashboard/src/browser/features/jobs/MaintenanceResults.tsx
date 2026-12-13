@@ -9,22 +9,25 @@ import { BadgeCheck } from "lucide-react";
  */
 export function MaintenanceResults({
     results,
+    succeeded,
 }: {
+    readonly succeeded: boolean;
     readonly results: readonly MaintenanceResult[];
 }) {
     if (results.length === 0) return null;
     return (
         <DetailSection icon={BadgeCheck} title="Recorded results">
-            {results.some((item) => item.operation !== "restart-not-started") && (
-                <p className="text-sm text-primary-400">
-                    A failed or cancelled run can leave other changes unverified. Check
-                    its last progress before retrying.
-                </p>
-            )}
+            {!succeeded &&
+                results.some((item) => item.operation !== "restart-not-started") && (
+                    <p className="text-sm text-primary-400">
+                        A failed or cancelled run can leave other changes unverified.
+                        Check its last progress before retrying.
+                    </p>
+                )}
             {results.map((result, index) => (
                 <div
                     key={`${index}:${result.label}`}
-                    className="space-y-1 border-b border-primary-700 pb-2 text-sm"
+                    className="space-y-1 border-b border-primary-700 pb-2 text-sm wrap-anywhere"
                 >
                     <p className="font-medium">{result.label}</p>
                     {result.installed && (
@@ -33,13 +36,15 @@ export function MaintenanceResults({
                     {result.operation === "restart-not-started" ? (
                         <p>Restart did not start.</p>
                     ) : (
-                        <>
-                            <p>Health: {healthLabels[result.health]}</p>
-                            <p>Host restart: {restartLabel(result.rebootRequired)}</p>
-                        </>
+                        result.operation !== "version-check" && (
+                            <>
+                                <p>Health: {healthLabels[result.health]}</p>
+                                <p>Host restart: {restartLabel(result.rebootRequired)}</p>
+                            </>
+                        )
                     )}
                     {result.warnings.map((warning) => (
-                        <p key={warning} className="text-primary-300">
+                        <p key={warning} className="text-amber-300">
                             {warning}
                         </p>
                     ))}
@@ -51,7 +56,7 @@ export function MaintenanceResults({
 
 const healthLabels = {
     passed: "Passed",
-    "preserved-stopped": "Previously stopped; left stopped",
+    "preserved-stopped": "Left stopped as before",
     "not-checked": "Not checked",
 };
 function restartLabel(required: boolean | null): string {

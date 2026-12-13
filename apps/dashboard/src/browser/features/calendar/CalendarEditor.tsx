@@ -15,6 +15,7 @@ import {
     FormField,
     Input,
     Modal,
+    Notice,
     Switch,
     Textarea,
 } from "@homelab/ui";
@@ -233,9 +234,9 @@ export function CalendarEditor({
                         </div>
                     )}
                     {!validInterval && (
-                        <p role="alert" className="text-sm text-amber-300">
+                        <Notice tone="danger" urgent>
                             Choose an end after the start.
-                        </p>
+                        </Notice>
                     )}
                     <Fieldset legend="Reminders">
                         <div className="grid gap-3 sm:grid-cols-2">

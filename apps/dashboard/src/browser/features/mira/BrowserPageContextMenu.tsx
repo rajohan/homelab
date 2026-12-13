@@ -5,6 +5,7 @@ import { type RefObject, useEffect, useState } from "react";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import type { BrowserClipboardControls } from "./BrowserClipboard";
 import { BrowserPageActions, type PageNavigation } from "./BrowserPageActions";
+import { desktopPagePoint } from "./desktopBrowserInput";
 import { type DesktopPageFrame, verifiedViewerRequest } from "./desktopBrowserPreview";
 
 /** Show page actions at the operator's pointer in a streamed Windows tab.
@@ -61,20 +62,7 @@ export function BrowserPageContextMenu({
                     kind: "context",
                     tabId: frame.tabId,
                     documentId: frame.documentId,
-                    x: Math.max(
-                        0,
-                        Math.min(
-                            frame.width - 1,
-                            Math.floor(((x - rect.left) * frame.width) / rect.width)
-                        )
-                    ),
-                    y: Math.max(
-                        0,
-                        Math.min(
-                            frame.height - 1,
-                            Math.floor(((y - rect.top) * frame.height) / rect.height)
-                        )
-                    ),
+                    ...desktopPagePoint(element, x, y),
                 },
                 signal
             )
@@ -83,8 +71,7 @@ export function BrowserPageContextMenu({
                     const hit: unknown = await response.json();
                     if (!checkBrowserViewerContextOutput(hit))
                         throw new Error("Invalid browser context.");
-                    if (!signal.aborted)
-                        setHit({ link: hit.link, image: hit.image ?? null });
+                    if (!signal.aborted) setHit(hit);
                     return;
                 })
                 .catch(() => {});

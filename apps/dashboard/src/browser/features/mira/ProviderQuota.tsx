@@ -102,7 +102,7 @@ export function ProviderQuota({
         <Popover
             label={`${title} · ${summary}`}
             triggerStyle="label"
-            triggerClassName="min-h-8 px-1.5 py-1 sm:min-h-8 @max-[36rem]/chat-tools:min-w-8 @max-[36rem]/chat-tools:justify-center"
+            triggerClassName="min-h-11 px-1.5 py-1 sm:min-h-11 @max-[36rem]/chat-tools:min-w-11 @max-[36rem]/chat-tools:justify-center"
             layout="feed"
             panelClassName="w-[min(21rem,calc(100vw-1rem))]"
             trigger={

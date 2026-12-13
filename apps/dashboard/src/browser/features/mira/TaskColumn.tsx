@@ -130,7 +130,7 @@ export function TaskColumn({
                 ))}
                 {position === rows.length && marker}
                 {!targeted && !query.isPending && !query.isError && rows.length === 0 && (
-                    <p className="grid min-h-16 flex-1 place-items-center rounded-lg border border-dashed border-primary-700 px-3 py-4 text-center text-sm text-primary-400">
+                    <p className="grid min-h-12 flex-1 place-items-center rounded-lg border border-dashed border-primary-700 px-3 py-2 text-center text-sm text-primary-400 @min-[55rem]/task-board:min-h-16 @min-[55rem]/task-board:py-4">
                         {emptyMessage}
                     </p>
                 )}

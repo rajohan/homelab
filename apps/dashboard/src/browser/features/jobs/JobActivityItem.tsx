@@ -4,14 +4,10 @@ import { CheckCircle2, CircleAlert, Clock3, LoaderCircle, X } from "lucide-react
 
 import { JobStatus } from "./JobStatus";
 
-const descriptions = {
-    queued: "Queued for execution.",
-    running: "Execution is in progress.",
-    succeeded: "Completed successfully.",
-    failed: "Execution failed. Open the run for details.",
+const descriptions: Partial<Record<JobSummary["state"], string>> = {
+    failed: "Open the run for details.",
     timed_out: "Execution exceeded its time limit.",
-    cancelled: "Execution was cancelled.",
-} as const;
+};
 
 const presentation = {
     queued: { icon: Clock3, color: "text-accent-400" },
@@ -36,15 +32,22 @@ export function JobActivityItem({
         JobSummary,
         "label" | "state" | "message" | "createdAt" | "finishedAt"
     > &
-        Partial<Pick<JobSummary, "startedAt" | "cancelRequested">>;
+        Partial<
+            Pick<JobSummary, "startedAt" | "cancelRequested" | "hasWarnings" | "action">
+        >;
     readonly unavailable: boolean;
     readonly onSelect: () => void;
     readonly onDismiss: () => void;
 }) {
     const active = run.state === "queued" || run.state === "running";
-    const { icon: Icon, color } = unavailable
-        ? { icon: CircleAlert, color: "text-amber-400" }
-        : presentation[run.state];
+    const detail =
+        run.cancelRequested && active
+            ? "Cancellation requested."
+            : (run.message ?? descriptions[run.state]);
+    const { icon: Icon, color } =
+        unavailable || (run.state === "succeeded" && run.hasWarnings)
+            ? { icon: CircleAlert, color: "text-amber-400" }
+            : presentation[run.state];
     return (
         <div className="relative flex items-center gap-1 border-t border-primary-700 pe-scrollbar-inset transition-colors hover:bg-primary-800">
             <button
@@ -62,18 +65,18 @@ export function JobActivityItem({
                         {unavailable ? (
                             <Badge tone="warning">Status unavailable</Badge>
                         ) : (
-                            <JobStatus state={run.state} />
+                            <JobStatus run={run} />
                         )}
                     </span>
-                    <span
-                        aria-live="polite"
-                        aria-atomic="true"
-                        className="mt-1 block text-xs wrap-anywhere text-primary-400"
-                    >
-                        {run.cancelRequested && active
-                            ? "Cancellation requested."
-                            : (run.message ?? descriptions[run.state])}
-                    </span>
+                    {detail && (
+                        <span
+                            aria-live="polite"
+                            aria-atomic="true"
+                            className="mt-1 block text-xs wrap-anywhere text-primary-400"
+                        >
+                            {detail}
+                        </span>
+                    )}
                     <span className="mt-1 block text-xs text-primary-400 tabular-nums">
                         {formatDateTime(run.finishedAt ?? run.startedAt ?? run.createdAt)}
                     </span>

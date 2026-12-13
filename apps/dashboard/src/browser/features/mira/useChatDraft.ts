@@ -2,6 +2,8 @@ import type { MiraAttachment, MiraChatSettings } from "@homelab/contracts/mira";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { messageFileLimit } from "./uploadChatAttachment";
+
 type Draft = { text: string; attachments: MiraAttachment[]; settings?: MiraChatSettings };
 const empty: Draft = { text: "", attachments: [] };
 
@@ -35,7 +37,10 @@ export function useChatDraft(id: string) {
         addFile: (file: MiraAttachment) => {
             const files =
                 client.getQueryData<Draft>(key)?.attachments ?? draft.attachments;
-            if (files.length < 8 && !files.some((entry) => entry.id === file.id))
+            if (
+                files.length < messageFileLimit &&
+                !files.some((entry) => entry.id === file.id)
+            )
                 update({ attachments: [...files, file] });
         },
         clear: () => {

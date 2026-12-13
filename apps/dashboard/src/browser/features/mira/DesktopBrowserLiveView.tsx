@@ -8,7 +8,6 @@ import {
 import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
 import type { DesktopBrowserWindowAction } from "@homelab/contracts/miraDesktopBrowserView";
 import { Button, ErrorNotice, IconButton } from "@homelab/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { Keyboard, KeyRound, Monitor, RotateCw } from "lucide-react";
 import {
     Fragment,
@@ -70,7 +69,6 @@ export function DesktopBrowserLiveView({
     readonly tabs: MiraBrowserTabs | null;
     readonly navigate: PageNavigation;
 }) {
-    const queries = useQueryClient();
     const identity = useIdentityClient();
     const viewport = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -89,7 +87,6 @@ export function DesktopBrowserLiveView({
         ((action: DesktopBrowserWindowAction) => Promise<void>) | null
     >(null);
     const wakePreview = useRef<(() => void) | null>(null);
-    const allowForeground = useRef<(() => Promise<void>) | null>(null);
     const display = useRef<ReturnType<typeof watchDesktopBrowserPreview> | null>(null);
     const picture = useRef<(() => Promise<ImageBitmap>) | null>(null);
     const { scale, changeZoom } = useBrowserViewControls(
@@ -97,17 +94,10 @@ export function DesktopBrowserLiveView({
         onControlsChange,
         picture,
         control ? openWindow : null,
-        wakePreview,
-        allowForeground
+        wakePreview
     );
-    const { surface, renew, detached, takeSurface } = useNativeBrowserSurface(
-        viewport,
-        control,
-        observed,
-        scale,
-        url,
-        allowForeground
-    );
+    const { surface, renew, detached, takeSurface, allowForeground } =
+        useNativeBrowserSurface(viewport, control, observed, scale, url);
     const native = !!surface;
     useEffect(() => {
         onPresentationChange(native);
@@ -194,22 +184,13 @@ export function DesktopBrowserLiveView({
                     request,
                     lifetime.signal
                 );
-                if (kind === "foreground" && response.status === 202) {
-                    const challenge: unknown = await response.json();
-                    if (
-                        !checkBrowserViewerForegroundOutput(challenge) ||
-                        !("status" in challenge)
-                    )
-                        throw new Error("Invalid browser verification response.");
-                    void queries.invalidateQueries({
-                        queryKey: ["operations", "mira", "browser-console"],
-                    });
-                    return;
-                }
                 if (!response.ok) throw new Error("The browser could not be opened.");
                 const result: unknown = await response.json();
-                if (!checkBrowserViewerDevtoolsOutput(result))
-                    throw new Error("Invalid browser window response.");
+                const check =
+                    kind === "foreground"
+                        ? checkBrowserViewerForegroundOutput
+                        : checkBrowserViewerDevtoolsOutput;
+                if (!check(result)) throw new Error("Invalid browser window response.");
                 if (kind === "foreground") {
                     if (!lifetime.signal.aborted && result.focused === false)
                         setBackgroundDocument(frame.documentId);
@@ -234,7 +215,7 @@ export function DesktopBrowserLiveView({
             lifetime.abort();
             openWindow.current = null;
         };
-    }, [control, frame, queries, url, renew, allowForeground, identity]);
+    }, [control, frame, url, renew, allowForeground, identity]);
     useEffect(() => {
         if (native) {
             wakePreview.current = () => renew.current?.();
@@ -350,7 +331,7 @@ export function DesktopBrowserLiveView({
                 <ErrorNotice error={windowError.error} />
             )}
             {control && detached && (
-                <div className="flex items-center justify-between gap-2 border-b border-primary-700 bg-surface-panel px-3 py-1 text-xs text-primary-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-700 bg-surface-panel px-3 py-1 text-xs text-primary-200">
                     <span>Open in the separate browser window</span>
                     <Button
                         icon={Monitor}
@@ -471,6 +452,7 @@ export function DesktopBrowserLiveView({
                         accessId={accessId}
                         epoch={epoch}
                         target={canvas}
+                        keyboard={keyboard}
                         onControlsChange={setClipboard}
                     />
                 </Fragment>

@@ -2,7 +2,7 @@ import type { MiraModel } from "@homelab/contracts/mira";
 import { FormField, Select } from "@homelab/ui";
 
 import { FallbackModel } from "./FallbackModel";
-import { keptChoice, ownThinking, thinkingName } from "./modelChoices";
+import { keptChoice, ownThinking, thinkingOptions } from "./modelChoices";
 
 /** Mira's defaults: the model, thinking level and fallback model work uses when it
  * chooses none. */
@@ -77,10 +77,7 @@ export function MiraDefaults({
                                 selected.defaultReasoningEffort
                                     ? keptChoice(ownThinking(selected), "model's own")
                                     : { value: "", label: ownThinking(selected) },
-                                ...selected.supportedReasoningEfforts.map((entry) => ({
-                                    value: entry.reasoningEffort,
-                                    label: thinkingName(entry.reasoningEffort),
-                                })),
+                                ...thinkingOptions(selected),
                             ]}
                             onChange={(next) =>
                                 onChange({ ...value, effort: next || null })

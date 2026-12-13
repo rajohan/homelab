@@ -1,4 +1,5 @@
 import type { MiraLibraryFile } from "@homelab/contracts/mira";
+import { formatDateTime } from "@homelab/ui";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -46,7 +47,10 @@ export function FileLibraryCard({
                     <span className="block truncate text-xs text-primary-400">
                         {fileOrigin(file)}
                     </span>
-                    <span className="block truncate text-xs text-primary-500">
+                    <span
+                        title={formatDateTime(file.createdAt)}
+                        className="block text-xs text-primary-400 tabular-nums"
+                    >
                         {fileFacts(file)}
                     </span>
                 </span>

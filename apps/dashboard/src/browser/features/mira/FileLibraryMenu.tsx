@@ -5,6 +5,7 @@ import { Download, Eye, MessageSquare, Paperclip, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { attachmentUrl } from "./attachmentUrl";
+import { fileChatLabel } from "./libraryFile";
 
 /**
  * Offer one library file's actions: open, download, show in its chat, attach and delete.
@@ -44,7 +45,7 @@ export function FileLibraryMenu({
             ? [
                   {
                       id: "chat",
-                      label: "Show in chat",
+                      label: fileChatLabel(chat),
                       icon: MessageSquare,
                       renderLink: (content: ReactNode) => (
                           <Link

@@ -3,15 +3,8 @@ import { Badge, formatDateTime, IconButton } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import { CheckCheck, Mail, Trash2 } from "lucide-react";
 
-import { describeNotification } from "./describeNotification";
+import { describeNotification, notificationTones } from "./describeNotification";
 import { notificationTarget } from "./notificationTarget";
-
-const tones = {
-    info: "neutral",
-    success: "positive",
-    warning: "warning",
-    error: "danger",
-} as const;
 
 /**
  * Present one plain-text notification with personal acknowledgement controls.
@@ -34,11 +27,13 @@ export function NotificationItem({
     const target = notificationTarget(notification);
     let destination: string | null = notification.destination;
     if (notification.restartBatchId) destination = "restart details";
+    else if (notification.agentRunId) destination = "agent run";
     else if (notification.jobRunId) destination = "job details";
     const display = describeNotification(notification);
-    const source = notification.source.startsWith("automation:")
-        ? "Automation"
-        : notification.source;
+    let source = notification.source;
+    if (notification.agentRunId) source = "Agent runs";
+    else if (source.startsWith("automation:")) source = "Automation";
+    else if (source === "mira") source = "Mira";
     const titleClass = unread
         ? "text-primary-50 font-semibold"
         : "text-primary-300 font-medium";
@@ -48,10 +43,15 @@ export function NotificationItem({
             className="border-t border-primary-700 py-3 ps-1 pe-scrollbar-inset"
         >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-primary-400">
-                <Badge tone={tones[notification.severity]} className="capitalize">
+                <Badge
+                    tone={notificationTones[notification.severity]}
+                    className="capitalize"
+                >
                     {display.label === "Resolved" ? display.label : notification.severity}
                 </Badge>
-                <span className="sr-only">{notification.severity}</span>
+                {display.label === "Resolved" && (
+                    <span className="sr-only">{notification.severity}</span>
+                )}
                 {unread && <span className="font-medium text-accent-300">Unread</span>}
                 <time dateTime={notification.createdAt} className="ml-auto tabular-nums">
                     {formatDateTime(notification.createdAt)}
@@ -96,7 +96,7 @@ export function NotificationItem({
                         label={`Delete notification: ${notification.title}`}
                         disabled={pending}
                         onClick={() => onAction(notification.id, "dismiss")}
-                        className="text-primary-400 hover:text-red-300"
+                        variant="danger"
                     />
                 </div>
             </div>

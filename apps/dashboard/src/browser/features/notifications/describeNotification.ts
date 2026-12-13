@@ -1,5 +1,14 @@
 import type { NotificationRecord } from "@homelab/contracts/notifications";
 
+import { incidentTitle } from "../alerts/incidentTitle";
+
+export const notificationTones = {
+    info: "neutral",
+    success: "positive",
+    warning: "warning",
+    error: "danger",
+} as const;
+
 /** Present a first-party monitoring transition or keep the original publisher's wording.
  * @param notice - The inbox record including its source, title and full message.
  * @returns A readable title, an optional transition label and the affected host or message.
@@ -22,9 +31,7 @@ export function describeNotification(notice: NotificationRecord) {
                 notice.message.endsWith(suffix))
         ) {
             const host = notice.message.slice(prefix.length + 4, -suffix.length);
-            const title = rule
-                .replaceAll(/([A-Z])([A-Z][a-z])/g, "$1 $2")
-                .replaceAll(/([a-z\d])([A-Z])/g, "$1 $2");
+            const title = incidentTitle(rule);
             return { title, label: resolved ? "Resolved" : "Reported", detail: host };
         }
     }

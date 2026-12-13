@@ -13,7 +13,7 @@ import { Link } from "@tanstack/react-router";
 import { History, Play } from "lucide-react";
 
 import { api } from "../../api/client";
-import { formatJobActor } from "./formatJobActor";
+import { formatJobActor } from "./jobPresentation";
 import { JobStatus } from "./JobStatus";
 import { MaintenanceResults } from "./MaintenanceResults";
 import { RunEvent } from "./RunEvent";
@@ -52,19 +52,24 @@ export function RunDetailDialog({
     return (
         <Modal
             title={run?.label ?? "Run details"}
-            titleAccessory={run && <JobStatus state={run.state} />}
+            titleAccessory={run && <JobStatus run={run} />}
             keepTitleAccessoryInline
             size="detail"
-            description="Execution status and recorded events."
             onClose={onClose}
         >
             <div className="space-y-4">
                 {query.isPending && <LoadingState label="Loading run…" />}
-                {query.isError && !run && <ErrorNotice error={query.error} />}
+                {query.isError && !query.isFetchNextPageError && (
+                    <ErrorNotice error={query.error} />
+                )}
                 {run && (
                     <>
+                        <RunProgress run={run} />
+                        <MaintenanceResults
+                            succeeded={run.state === "succeeded"}
+                            results={run.results}
+                        />
                         <DetailSection icon={Play} title="Execution">
-                            <RunProgress run={run} />
                             <DetailFacts
                                 items={[
                                     { label: "Run ID", value: run.id },
@@ -120,11 +125,11 @@ export function RunDetailDialog({
                                 ]}
                             />
                         </DetailSection>
-                        <MaintenanceResults results={run.results ?? []} />
+
                         <DetailSection icon={History} title="Run events">
                             <ScrollList
                                 label="Run events"
-                                className="max-h-72 space-y-3 overflow-y-auto text-sm"
+                                className="space-y-3 text-sm"
                                 rows={
                                     query.data?.pages.flatMap((page) => page.events) ?? []
                                 }
@@ -133,7 +138,9 @@ export function RunDetailDialog({
                                     hasMore: query.hasNextPage,
                                     loading: query.isFetchingNextPage,
                                     refreshing: query.isRefetching,
-                                    error: query.isError ? query.error : undefined,
+                                    error: query.isFetchNextPageError
+                                        ? query.error
+                                        : undefined,
                                     loadingLabel: "Loading older events…",
                                     onLoadMore: () =>
                                         void (query.isRefetchError

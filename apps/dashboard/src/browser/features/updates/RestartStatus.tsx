@@ -19,13 +19,13 @@ export function RestartStatus({
     readonly unavailable: boolean;
 }) {
     if (unavailable || !observation || observation.stale || observation.required === null)
-        return <Badge tone="neutral">Unknown</Badge>;
+        return <Badge tone="neutral">Restart unknown</Badge>;
     return (
         <span title={`Checked ${formatDateTime(observation.observedAt)}`}>
             {observation.required ? (
                 <Badge tone="warning">Restart required</Badge>
             ) : (
-                <span className="text-sm text-primary-300">No restart required</span>
+                <Badge tone="neutral">No restart required</Badge>
             )}
         </span>
     );

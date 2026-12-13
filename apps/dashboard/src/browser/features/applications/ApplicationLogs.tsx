@@ -120,7 +120,7 @@ export function ApplicationLogs({
                 {rows.length > 0 && (
                     <ScrollList
                         label="Application logs"
-                        className="max-h-[min(30rem,55dvh)] overflow-y-auto rounded-lg border border-primary-700 bg-primary-950"
+                        className="rounded-lg border border-primary-700 bg-primary-950"
                         itemClassName="border-b border-primary-700/70 pb-0"
                         rows={rows}
                         getKey={(entry) => entry.id}

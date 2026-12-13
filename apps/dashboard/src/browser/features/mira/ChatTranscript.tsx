@@ -1,4 +1,4 @@
-import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
+import type { MiraAgent, MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import {
     Button,
     type InfiniteScrollContinuation,
@@ -31,6 +31,7 @@ const READER_SCROLL = ["wheel", "touchmove", "keydown"] as const;
  */
 export function ChatTranscript({
     messages,
+    agents,
     reactions,
     onReact,
     continuation,
@@ -53,6 +54,7 @@ export function ChatTranscript({
     /** The conversation's one Activity and Files and changes, below every message. */
     readonly activity?: ReactNode;
     readonly messages: MiraMessage[];
+    readonly agents: readonly MiraAgent[] | undefined;
     /** The reactions of each message, by its id. */
     readonly reactions: ReadonlyMap<string, readonly MiraReaction[]>;
     /** Give the operator's reaction to a message, or take it back. */
@@ -68,6 +70,7 @@ export function ChatTranscript({
     /** The operator scrolled with a wheel, touch or keys. */
     readonly onReaderScroll?: () => void;
 }) {
+    const byName = new Map(agents?.map((agent) => [agent.name.toLowerCase(), agent]));
     const viewport = useRef<HTMLDivElement>(null);
     useOverlayScrollbars(viewport);
     const content = useRef<HTMLDivElement>(null);
@@ -122,7 +125,10 @@ export function ChatTranscript({
     const sought = useRef<{ id: string; pages: number; found: boolean }>(null);
     const loadEarlier = useEffectEvent(() => continuation.onLoadMore());
     useLayoutEffect(() => {
-        if (!focus) return;
+        if (!focus) {
+            sought.current = null;
+            return;
+        }
         if (sought.current?.id !== focus)
             sought.current = { id: focus, pages: 0, found: false };
         const search = sought.current;
@@ -133,7 +139,6 @@ export function ChatTranscript({
         if (element) {
             search.found = true;
             following.current = false;
-            element.dataset.focused = "true";
             element.scrollIntoView({ block: "center" });
         } else if (
             continuation.hasMore &&
@@ -229,6 +234,7 @@ export function ChatTranscript({
                         <div
                             key={message.id}
                             data-message-id={message.id}
+                            data-focused={message.id === focus ? "true" : undefined}
                             className="rounded-xl data-focused:outline-2 data-focused:outline-offset-8 data-focused:outline-accent-400/50"
                         >
                             {message.id === divider && (
@@ -247,6 +253,7 @@ export function ChatTranscript({
                                 </p>
                             )}
                             <ChatMessage
+                                agents={byName}
                                 message={message}
                                 reactions={reactions.get(message.id) ?? NO_REACTIONS}
                                 onReact={

@@ -11,7 +11,7 @@ import {
     SectionPanel,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { PackageCheck, Tag } from "lucide-react";
+import { ExternalLink, PackageCheck, Tag } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
@@ -49,8 +49,7 @@ export function ReleasesPanel() {
         <SectionPanel
             id="homelab-release"
             className="@container"
-            title="Homelab release"
-            description="Current app versions and the latest published release."
+            title="Releases"
             icon={PackageCheck}
             actions={
                 <RefreshButton
@@ -143,6 +142,11 @@ export function ReleasesPanel() {
                                             target="_blank"
                                             rel="noreferrer"
                                         >
+                                            <ExternalLink
+                                                size={16}
+                                                aria-hidden="true"
+                                                className="shrink-0"
+                                            />
                                             View release
                                         </a>
                                         {release.value.buildUrl && (
@@ -155,6 +159,11 @@ export function ReleasesPanel() {
                                                 target="_blank"
                                                 rel="noreferrer"
                                             >
+                                                <ExternalLink
+                                                    size={16}
+                                                    aria-hidden="true"
+                                                    className="shrink-0"
+                                                />
                                                 View release build
                                             </a>
                                         )}

@@ -1,8 +1,55 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { Badge } from "@homelab/ui";
 import type { ComponentProps } from "react";
 
 type Tone = NonNullable<ComponentProps<typeof Badge>["tone"]>;
+type JobStatus = NonNullable<
+    ToolContracts["mira_activity_list"]["output"]["rows"][number]["jobStatus"]
+>;
+
+/** Present the job outcome separately from the tool that submitted the work. */
+export const jobStatusLabels = {
+    waiting: "Waiting for job",
+    verified: "Verified",
+    review: "Needs review",
+    stopped: "Job stopped",
+    unavailable: "Tracking unavailable",
+} satisfies Record<JobStatus, string>;
+
+const toolStates: Record<string, string> = {
+    succeeded: "Succeeded",
+    awaiting_approval: "Awaiting approval",
+    approved: "Approved",
+    rejected: "Rejected",
+    expired: "Expired",
+    unknown: "Outcome unknown",
+    running: "Running",
+    failed: "Failed",
+};
+
+/**
+ * Show the eventual job outcome when available, otherwise the recorded tool state.
+ * @param receipt - Tool submission and optional job outcome from a run or activity.
+ * @returns A consistent status label and badge color for both views.
+ */
+export function toolOutcome(receipt: { state: string; jobStatus?: JobStatus }) {
+    const { state, jobStatus } = receipt;
+    return {
+        label: jobStatus
+            ? jobStatusLabels[jobStatus]
+            : (toolStates[state] ?? state.replaceAll("_", " ")),
+        tone:
+            jobStatus === "stopped"
+                ? ("danger" as const)
+                : miraStatusTone(jobStatus ?? state),
+    };
+}
+
 const tones: Readonly<Record<string, Tone>> = {
+    waiting: "info",
+    verified: "positive",
+    review: "warning",
+    unavailable: "warning",
     queued: "info",
     queued_verification: "info",
     running: "info",

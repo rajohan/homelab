@@ -1,6 +1,8 @@
 import type { JobState } from "@homelab/contracts/operations";
 import { Badge } from "@homelab/ui";
 
+import { jobStateLabels } from "./jobPresentation";
+
 const tones = {
     queued: "info",
     running: "info",
@@ -14,10 +16,24 @@ const tones = {
  * Keep run state presentation consistent across tables and details.
  * @returns A compact semantic status badge that never stretches in mobile rows.
  */
-export function JobStatus({ state }: { readonly state: JobState }) {
-    return (
-        <Badge tone={tones[state]}>
-            <span className="capitalize">{state.replaceAll("_", " ")}</span>
-        </Badge>
-    );
+export function JobStatus({
+    run,
+}: {
+    readonly run: {
+        readonly state: JobState;
+        readonly hasWarnings?: boolean;
+        readonly action?: string;
+    };
+}) {
+    const { state, hasWarnings } = run;
+    if (state === "succeeded" && hasWarnings)
+        return (
+            <Badge tone="warning">
+                {run.action === "updates.releases" ||
+                run.action === "homelab.dependencies"
+                    ? "Incomplete"
+                    : "Warnings"}
+            </Badge>
+        );
+    return <Badge tone={tones[state]}>{jobStateLabels[state]}</Badge>;
 }

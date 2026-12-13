@@ -14,7 +14,7 @@ import {
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FolderOpen, ListChecks, MessageSquare, Paperclip } from "lucide-react";
-import { type RefObject, useDeferredValue, useState } from "react";
+import { useDeferredValue, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -29,6 +29,7 @@ import {
     deleteLibraryFiles,
     downloadFiles,
     fileCategories,
+    fileChatLabel,
     type FileScope,
     scopeFilter,
     scopeTitle,
@@ -36,6 +37,11 @@ import {
 import { useAgents } from "./useAgents";
 
 const viewKey = "homelab.files.view";
+const fileLayouts: Record<FileLibraryView, string> = {
+    list: "divide-y divide-primary-700 overflow-hidden rounded-lg border border-primary-700 bg-surface-card",
+    masonry: "columns-[9.5rem] gap-3",
+    grid: "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3",
+};
 function readView(): FileLibraryView {
     try {
         const saved = localStorage.getItem(viewKey);
@@ -52,12 +58,9 @@ function readView(): FileLibraryView {
  * @returns The library with its source rail, type tabs, layouts and file viewer.
  */
 export function FileLibrary({
-    scrollRef,
     picker,
     onNavigate,
 }: {
-    /** The scrolling element that holds the library, when it is not the page. */
-    readonly scrollRef?: RefObject<HTMLElement | null>;
     /** Attach files to a message draft, which can carry `room` more. */
     readonly picker?:
         | {
@@ -102,6 +105,7 @@ export function FileLibrary({
     );
     const agents = useAgents().data;
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
+    const selectedIds = new Set(selected.map((file) => file.id));
     const counts = query.data?.pages[0]?.counts ?? undefined;
     const total = counts?.types[category] ?? rows.length;
     const index = rows.findIndex((file) => file.id === opened);
@@ -135,12 +139,13 @@ export function FileLibrary({
             setOpened(next.id);
             return;
         }
-        const loaded = await query.fetchNextPage();
+        const loaded = await query.fetchNextPage({ cancelRefetch: false });
         const following = loaded.data?.pages.flatMap((page) => page.rows)[index + 1];
-        if (following) setOpened(following.id);
+        // Closing or stepping back during the request cancels navigation.
+        if (following) setOpened((id) => (id === opened ? following.id : id));
     }
     const hasNext = index !== -1 && (index < rows.length - 1 || query.hasNextPage);
-    // A message carries at most 8 files; a full draft offers no single-file Attach.
+    // A full draft cannot accept individual files either.
     const attach = picker && picker.room > 0 ? picker.onAttach : undefined;
     const menu = (file: MiraLibraryFile) => (
         <FileLibraryMenu
@@ -154,6 +159,41 @@ export function FileLibrary({
     const activate = (file: MiraLibraryFile) =>
         selecting ? toggle(file) : setOpened(file.id);
     const searching = filter.search.length > 0;
+    if (
+        !picker &&
+        !selecting &&
+        !opened &&
+        !deleting &&
+        scope === "all" &&
+        category === "all" &&
+        !search &&
+        !searching
+    ) {
+        if (query.isPending) return <LoadingState label="Loading files…" />;
+        if (
+            query.isSuccess &&
+            !query.isPlaceholderData &&
+            !query.hasNextPage &&
+            total === 0 &&
+            rows.length === 0
+        )
+            return (
+                <EmptyState
+                    icon={FolderOpen}
+                    title="No files yet"
+                    description="Files you attach in chat and files created by agents appear here."
+                    action={
+                        <Link
+                            to="/mira"
+                            className={buttonStyles({ variant: "secondary" })}
+                        >
+                            <MessageSquare size={16} aria-hidden="true" />
+                            Open chat
+                        </Link>
+                    }
+                />
+            );
+    }
     let emptyDescription = "Files you upload or that agents make appear here.";
     if (searching) emptyDescription = "No file name contains that text.";
     else if (scope !== "all" || category !== "all")
@@ -171,6 +211,7 @@ export function FileLibrary({
     const typeSelect = (
         <Select
             label="File type"
+            className="h-auto [&>span]:wrap-anywhere [&>span]:whitespace-normal"
             value={category}
             onChange={changeCategory}
             options={categories.map((entry) => {
@@ -190,7 +231,7 @@ export function FileLibrary({
         <div className="@container/library">
             <div className="grid gap-4 @4xl/library:grid-cols-[15rem_minmax(0,1fr)] @4xl/library:gap-6">
                 <Surface
-                    className={`@4xl/library:sticky @4xl/library:self-start ${scrollRef ? "@4xl/library:top-0" : "@4xl/library:top-20"} ${picker ? "" : "@4xl/library:p-3"}`}
+                    className={`@4xl/library:sticky @4xl/library:self-start ${picker ? "@4xl/library:top-0" : "@4xl/library:top-20 @4xl/library:p-3"}`}
                 >
                     <FileLibraryRail
                         scope={scope}
@@ -198,6 +239,7 @@ export function FileLibrary({
                         search={search}
                         onSearch={setSearch}
                         counts={counts}
+                        profiles={agents}
                     >
                         {typeSelect}
                     </FileLibraryRail>
@@ -208,7 +250,9 @@ export function FileLibrary({
                         controls. The types are a bar where it fits on this line, a select
                         here where the rail stands beside the files, and below that a
                         select in the rail. */}
-                    <div className="flex items-center justify-between gap-3">
+                    <div
+                        className={`flex items-center justify-between gap-3 ${rows.length === 0 && !selecting ? "@max-4xl/library:hidden" : ""}`}
+                    >
                         <div className="hidden w-56 @4xl/library:block @7xl/library:hidden">
                             {typeSelect}
                         </div>
@@ -220,21 +264,26 @@ export function FileLibrary({
                                 options={categories}
                             />
                         </div>
-                        <div className="ml-auto flex shrink-0 items-center gap-2">
-                            <FileLibraryViewSwitch value={view} onChange={changeView} />
-                            {/* Select stands as tall as the layout switch beside it. */}
-                            {!selecting && (
-                                <Button
-                                    icon={ListChecks}
-                                    variant="secondary"
-                                    size="sm"
-                                    className="min-h-9.5 sm:min-h-9.5 pointer-coarse:min-h-12.5"
-                                    onClick={() => setSelecting(true)}
-                                >
-                                    Select
-                                </Button>
-                            )}
-                        </div>
+                        {(rows.length > 0 || selecting) && (
+                            <div className="ml-auto flex shrink-0 items-center gap-2">
+                                <FileLibraryViewSwitch
+                                    value={view}
+                                    onChange={changeView}
+                                />
+                                {/* Select stands as tall as the layout switch beside it. */}
+                                {!selecting && (
+                                    <Button
+                                        icon={ListChecks}
+                                        variant="secondary"
+                                        size="sm"
+                                        className="min-h-9.5 sm:min-h-9.5 pointer-coarse:min-h-12.5"
+                                        onClick={() => setSelecting(true)}
+                                    >
+                                        Select
+                                    </Button>
+                                )}
+                            </div>
+                        )}
                     </div>
                     {selecting && (
                         <FileLibrarySelection
@@ -248,6 +297,12 @@ export function FileLibrary({
                             onCancel={stopSelecting}
                         />
                     )}
+                    {scope === "work" && rows.length > 0 && (
+                        <p className="text-sm text-primary-300">
+                            Run and job files outside chat messages. Checks and reviews
+                            may still need them.
+                        </p>
+                    )}
                     {query.isPending && <LoadingState label="Loading files…" />}
                     {query.isError && !query.data && <ErrorNotice error={query.error} />}
                     {query.data && rows.length === 0 && (
@@ -257,53 +312,33 @@ export function FileLibrary({
                             description={emptyDescription}
                         />
                     )}
-                    {rows.length > 0 && view === "list" && (
+                    {rows.length > 0 && (
                         <ul
                             aria-label="Files"
                             aria-busy={query.isPlaceholderData || undefined}
-                            className="divide-y divide-primary-700 overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
+                            className={fileLayouts[view]}
                         >
-                            {rows.map((file) => (
-                                <FileLibraryRow
-                                    key={file.id}
-                                    file={file}
-                                    selecting={selecting}
-                                    selected={selected.some(
-                                        (entry) => entry.id === file.id
-                                    )}
-                                    onActivate={() => activate(file)}
-                                    menu={menu(file)}
-                                />
-                            ))}
-                        </ul>
-                    )}
-                    {rows.length > 0 && view !== "list" && (
-                        <ul
-                            aria-label="Files"
-                            aria-busy={query.isPlaceholderData || undefined}
-                            className={
-                                view === "masonry"
-                                    ? "columns-[9.5rem] gap-3"
-                                    : "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3"
-                            }
-                        >
-                            {rows.map((file) => (
-                                <FileLibraryCard
-                                    key={file.id}
-                                    file={file}
-                                    masonry={view === "masonry"}
-                                    selecting={selecting}
-                                    selected={selected.some(
-                                        (entry) => entry.id === file.id
-                                    )}
-                                    onActivate={() => activate(file)}
-                                    menu={menu(file)}
-                                />
-                            ))}
+                            {rows.map((file) => {
+                                const item = {
+                                    file,
+                                    selecting,
+                                    selected: selectedIds.has(file.id),
+                                    onActivate: () => activate(file),
+                                    menu: menu(file),
+                                };
+                                return view === "list" ? (
+                                    <FileLibraryRow key={file.id} {...item} />
+                                ) : (
+                                    <FileLibraryCard
+                                        key={file.id}
+                                        {...item}
+                                        masonry={view === "masonry"}
+                                    />
+                                );
+                            })}
                         </ul>
                     )}
                     <InfiniteScrollTrigger
-                        {...(scrollRef ? { rootRef: scrollRef } : {})}
                         itemCount={rows.length}
                         hasMore={query.hasNextPage}
                         loading={query.isFetchingNextPage}
@@ -345,7 +380,7 @@ export function FileLibrary({
                                     })}
                                 >
                                     <MessageSquare size={16} aria-hidden="true" />
-                                    Show in chat
+                                    {fileChatLabel(current.conversation)}
                                 </Link>
                             )}
                             {attach && (

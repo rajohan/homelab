@@ -31,6 +31,25 @@ const modifiersFor = (event: MouseEvent | KeyboardEvent) =>
             })[modifier]
     );
 
+const pixel = (position: number, size: number, extent: number) =>
+    size > 0
+        ? Math.max(0, Math.min(extent - 1, Math.floor((position * extent) / size)))
+        : 0;
+
+/** Convert viewport coordinates to a pixel on the streamed page.
+ * @param canvas - Displayed remote image, possibly scaled or zoomed.
+ * @param x - Horizontal pointer position in the viewport.
+ * @param y - Vertical pointer position in the viewport.
+ * @returns The image pixel, clamped when pointer capture takes the cursor outside.
+ */
+export function desktopPagePoint(canvas: HTMLCanvasElement, x: number, y: number) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: pixel(x - rect.left, rect.width, canvas.width),
+        y: pixel(y - rect.top, rect.height, canvas.height),
+    };
+}
+
 /** Route gestures to one displayed page. Changing documents detaches this entire input surface.
  * @param canvas - Canvas containing only the WebView page pixels.
  * @param keyboard - Local input for composed text and the on-screen keyboard.
@@ -44,25 +63,8 @@ export function attachDesktopBrowserInput(
     send: (input: DesktopBrowserPageInput) => void,
     signal: AbortSignal
 ) {
-    const coordinates = (event: MouseEvent) => {
-        const rect = canvas.getBoundingClientRect();
-        return {
-            x: Math.max(
-                0,
-                Math.min(
-                    canvas.width - 1,
-                    Math.floor(((event.clientX - rect.left) * canvas.width) / rect.width)
-                )
-            ),
-            y: Math.max(
-                0,
-                Math.min(
-                    canvas.height - 1,
-                    Math.floor(((event.clientY - rect.top) * canvas.height) / rect.height)
-                )
-            ),
-        };
-    };
+    const coordinates = (event: MouseEvent) =>
+        desktopPagePoint(canvas, event.clientX, event.clientY);
     const on = { signal };
     type Point = { x: number; y: number };
     let down:

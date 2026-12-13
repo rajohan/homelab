@@ -41,8 +41,10 @@ export function Tasks() {
         ...taskByNumber(number ?? 0),
         enabled: number !== undefined,
     });
+    const [commentOn, setCommentOn] = useState<number>();
     const [editing, setEditing] = useState<MiraTask | "new">();
     const close = () => {
+        setCommentOn(undefined);
         setEditing(undefined);
         if (number) void navigate({ search: {}, replace: true, resetScroll: false });
     };
@@ -52,22 +54,21 @@ export function Tasks() {
                 icon={ListTodo}
                 actions={
                     <Button
+                        icon={Plus}
                         onClick={() => {
                             setEditing("new");
                         }}
                     >
-                        <Plus size={16} aria-hidden="true" />
                         New task
                     </Button>
                 }
                 title="Tasks"
-                description="Plan work, agree on completion criteria and follow progress."
             />
             <FilterBar
                 search={
                     <SearchInput
                         label="Search tasks"
-                        placeholder="Search by #number, text or label…"
+                        placeholder="Search #, text or label…"
                         value={search}
                         onChange={setSearch}
                         maxLength={160}
@@ -81,7 +82,7 @@ export function Tasks() {
                     onChange={setAssignee}
                     options={[
                         { value: "all", label: "All assignees" },
-                        { value: "mira", label: "Mira" },
+                        { value: "mira", label: "Mira and specialists" },
                         { value: "operator", label: "You" },
                     ]}
                 />
@@ -90,9 +91,17 @@ export function Tasks() {
                 columns={columns}
                 search={search}
                 assignee={assignee}
+                onComment={(target) => {
+                    setCommentOn(target);
+                    void navigate({ search: { task: target }, resetScroll: false });
+                }}
                 onSelect={(task) => {
+                    setCommentOn(undefined);
                     client.setQueryData(taskByNumber(task.number).queryKey, task);
-                    void navigate({ search: { task: task.number }, resetScroll: false });
+                    void navigate({
+                        search: { task: task.number },
+                        resetScroll: false,
+                    });
                 }}
             />
             {editing && (editing === "new" || editing.number === number) ? (
@@ -106,6 +115,7 @@ export function Tasks() {
                     <TaskDetail
                         key={linked.data.id}
                         task={linked.data}
+                        comment={commentOn === number}
                         onClose={close}
                         onEdit={setEditing}
                     />

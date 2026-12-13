@@ -6,7 +6,6 @@ const scales = [1, 1.25, 1.5, 2, 3] as const;
 export interface BrowserViewControls {
     readonly refreshPreview?: () => void;
     readonly openOnPc: (() => void) | null;
-    readonly allowForeground?: () => Promise<void> | undefined;
     readonly devtools: (() => void) | null;
     /** The scale of the picture in percent. */
     readonly zoom: number;
@@ -23,7 +22,6 @@ export interface BrowserViewControls {
  * @param picture - Copies the picture the viewport shows now.
  * @param openWindow - Open the browser window or the selected tab's developer tools on the paired PC.
  * @param wakePreview - Wake a polling viewport after an operator navigation.
- * @param allowForeground - Grant local window focus for the operator's explicit opening confirmation.
  * @returns The current scale and zoom dispatcher for keyboard interactions.
  */
 export function useBrowserViewControls(
@@ -33,8 +31,7 @@ export function useBrowserViewControls(
     openWindow: RefObject<
         ((action: DesktopBrowserWindowAction) => Promise<void>) | null
     > | null = null,
-    wakePreview?: RefObject<(() => void) | null>,
-    allowForeground?: RefObject<(() => Promise<void>) | null>
+    wakePreview?: RefObject<(() => void) | null>
 ) {
     const [level, changeZoom] = useReducer(
         (current: number, action: "in" | "out" | "fit") =>
@@ -54,9 +51,6 @@ export function useBrowserViewControls(
                       ...(wakePreview
                           ? { refreshPreview: () => wakePreview.current?.() }
                           : {}),
-                      ...(allowForeground
-                          ? { allowForeground: () => allowForeground.current?.() }
-                          : {}),
                       openOnPc: openWindow
                           ? () => void openWindow.current?.("foreground")
                           : null,
@@ -74,7 +68,7 @@ export function useBrowserViewControls(
                       },
                   }
                 : null,
-        [ready, level, picture, openWindow, wakePreview, allowForeground]
+        [ready, level, picture, openWindow, wakePreview]
     );
     return { scale: scales[level] ?? 1, changeZoom };
 }
