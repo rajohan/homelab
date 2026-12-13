@@ -91,7 +91,7 @@ ARG PACKAGES_WEEK
 RUN echo "$PACKAGES_WEEK" >/dev/null && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libssl3 && rm -rf /var/lib/apt/lists/*
 COPY --from=release-binaries /homelab-auth /homelab-db /usr/local/bin/
 COPY --from=identity-ui /output/ /app/web/
-ENV NODE_ENV=production HOMELAB_AUTH_UI_DIR=/app/web
+ENV NODE_ENV=production HOMELAB_SIGNIN_WEB_DIST=/app/web
 WORKDIR /app
 USER 1000:1000
 ENTRYPOINT ["homelab-auth"]

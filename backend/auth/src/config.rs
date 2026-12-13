@@ -180,7 +180,7 @@ impl Configuration {
         const RP_ID: &str = "HOMELAB_AUTH_RP_ID";
         const JWKS: &str = "HOMELAB_AUTH_JWKS";
         const POLICY: &str = "HOMELAB_AUTH_POLICY_FILE";
-        const UI: &str = "HOMELAB_AUTH_UI_DIR";
+        const UI: &str = "HOMELAB_SIGNIN_WEB_DIST";
         const DEVELOPMENT_MAIL: &str = "HOMELAB_AUTH_DEVELOPMENT_MAIL_ORIGIN";
         const FROM: &str = "HOMELAB_AUTH_EMAIL_FROM";
         const RESEND: &str = "HOMELAB_AUTH_RESEND_API_KEY";

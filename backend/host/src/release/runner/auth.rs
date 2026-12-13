@@ -11,19 +11,20 @@ impl std::fmt::Display for Refused {
 }
 impl std::error::Error for Refused {}
 
-/// Auth's reason from `check-config`, when it has the expected form: a `HOMELAB_AUTH_`
-/// setting followed by printable text. Anything else is not recorded.
+/// Record only a recognized setting name and a short printable diagnostic from
+/// Auth's `check-config` command. Other output stays on the host.
 fn reason(output: &str) -> Option<String> {
     let reason = output
         .lines()
         .find_map(|line| line.strip_prefix("Invalid configuration: "))?;
     let (setting, _) = reason.split_once(' ')?;
-    let named = setting.strip_prefix("HOMELAB_AUTH_").is_some_and(|rest| {
-        !rest.is_empty()
-            && rest
-                .bytes()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-    });
+    let named = setting == "HOMELAB_SIGNIN_WEB_DIST"
+        || setting.strip_prefix("HOMELAB_AUTH_").is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        });
     (named && reason.len() <= 300 && reason.bytes().all(|b| (b' '..=b'~').contains(&b)))
         .then(|| reason.to_owned())
 }
