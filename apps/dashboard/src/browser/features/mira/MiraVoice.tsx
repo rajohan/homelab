@@ -12,20 +12,15 @@ import {
 } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-import { api } from "../../api/client";
 import type { MiraVoiceConnection } from "./voiceConnection";
+import { voiceModels } from "./voiceModels";
 
 /** Keep independent microphone and playback actions inside the composer.
  * @returns Compact controls with accessible capture and connection state.
  */
 export function MiraVoice({ voice }: { readonly voice: MiraVoiceConnection }) {
     const state = useSyncExternalStore(voice.subscribe, voice.snapshot);
-    const catalog = useQuery({
-        queryKey: ["operations", "mira", "voice-models"],
-        queryFn: () => api.mira.voice.models.query(),
-        staleTime: 60_000,
-        refetchInterval: 300_000,
-    });
+    const catalog = useQuery({ ...voiceModels, refetchInterval: 300_000 });
     const available =
         catalog.data?.configured === true && catalog.data.models.includes(state.model);
     const connecting =
@@ -61,7 +56,7 @@ export function MiraVoice({ voice }: { readonly voice: MiraVoiceConnection }) {
                 disabled={!state.speech && !available}
                 onClick={() => voice.speech(!state.speech)}
             />
-            {state.speaking && (
+            {state.readingId && (
                 <IconButton
                     icon={Square}
                     label="Stop reading"

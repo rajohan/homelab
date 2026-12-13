@@ -52,6 +52,7 @@ export class MiraVoiceConnection {
         connection: "off",
         transcript: "",
         error: "",
+        deliveryError: "",
         pending: 0,
         model: "gpt-realtime-2.1-mini",
         voice: "marin" as MiraVoiceName,
@@ -77,7 +78,6 @@ export class MiraVoiceConnection {
     private spoken = new Set<string>();
     private initialized = false;
     private speechQueue: { id: string; text: string }[] = [];
-    private reading = false;
     private outbox: { id: string; text: string }[] = [];
     private sending = false;
     private verification = new AbortController();
@@ -257,7 +257,6 @@ export class MiraVoiceConnection {
         this.reconcile();
     }
     private cancelSpeech() {
-        this.reading = false;
         this.speechQueue = [];
         this.audio.muted = true;
         if (this.responseId && !this.responseDone)
@@ -296,8 +295,12 @@ export class MiraVoiceConnection {
             return;
         }
         this.cancelSpeech();
-        this.reading = true;
         this.queueSpeech(message);
+        if (this.speechQueue.length === 0) {
+            this.reconcile();
+            return;
+        }
+        this.update({ readingId: message.id, error: "" });
         this.reconcile();
         this.pumpSpeech();
     }
@@ -305,11 +308,13 @@ export class MiraVoiceConnection {
         const text = message.content
             .replaceAll(/```[\s\S]*?```/g, " Code is shown in the conversation. ")
             .replaceAll(/\[([^\]]+)\]\([^)]+\)/g, "$1");
-        for (let start = 0; start < text.length; start += 1600)
-            this.speechQueue.push({
-                id: message.id,
-                text: text.slice(start, start + 1600),
-            });
+        for (let start = 0; start < text.length;) {
+            let end = Math.min(start + 1600, text.length);
+            // Never split a UTF-16 surrogate pair between playback requests.
+            if (end < text.length && text.codePointAt(end - 1)! > 0xff_ff) end--;
+            this.speechQueue.push({ id: message.id, text: text.slice(start, end) });
+            start = end;
+        }
     }
     /** Retry an unavailable connection or an unacknowledged text submission. */
     retry() {
@@ -318,7 +323,7 @@ export class MiraVoiceConnection {
         this.sendTimer = undefined;
         void this.audio.play().catch(() => {});
         this.attempts = 0;
-        this.update({ error: "" });
+        this.update({ error: "", deliveryError: "" });
         this.reconcile();
         void this.sendPending();
     }
@@ -328,6 +333,9 @@ export class MiraVoiceConnection {
         this.verification = new AbortController();
         this.verificationPaused = false;
         this.outbox = [];
+        clearTimeout(this.sendTimer);
+        this.sendTimer = undefined;
+        this.update({ transcript: "", deliveryError: "" });
         this.persist();
     }
     /** Attach lifecycle ownership, including React development remounts. */
@@ -394,12 +402,15 @@ export class MiraVoiceConnection {
     }
     private reconcile() {
         if (this.destroyed) return;
-        if (!this.value.microphone && !this.value.speech && !this.reading) {
+        if (!this.value.microphone && !this.value.speech && !this.value.readingId) {
             this.closeConnection();
             this.update({ connection: "off" });
             return;
         }
-        if (!this.pc) void this.connect();
+        if (!this.pc) {
+            clearTimeout(this.reconnectTimer);
+            void this.connect();
+        }
     }
     private closeConnection() {
         this.generation++;
@@ -437,11 +448,12 @@ export class MiraVoiceConnection {
             pc.ontrack = (event) => {
                 if (!current()) return;
                 this.audio.srcObject = new MediaStream([event.track]);
-                void this.audio.play().catch(() =>
-                    this.update({
-                        error: "Your browser paused audio playback. Press Retry to allow spoken replies.",
-                    })
-                );
+                void this.audio.play().catch(() => {
+                    if (current())
+                        this.update({
+                            error: "Your browser paused audio playback. Press Retry to allow spoken replies.",
+                        });
+                });
             };
             const channel = pc.createDataChannel("oai-events");
             this.channel = channel;
@@ -465,19 +477,10 @@ export class MiraVoiceConnection {
                 }, 55 * 60_000);
             });
             const disconnected = () => {
-                if (!current()) return;
-                this.closeConnection();
-                this.update({
-                    connection: "reconnecting",
-                    transcript: "",
-                    error: "Voice disconnected. Completed messages are saved; please repeat any unfinished speech.",
-                });
-                if (++this.attempts <= 6)
-                    this.reconnectTimer = setTimeout(
-                        () => this.reconcile(),
-                        Math.min(15_000, 1000 * 2 ** (this.attempts - 1))
+                if (current())
+                    this.connectionFailed(
+                        "Voice disconnected. Completed messages are saved. Please repeat any unfinished speech."
                     );
-                else this.update({ connection: "error" });
             };
             this.connectionTimer = setTimeout(disconnected, 60_000);
             channel.addEventListener("close", disconnected);
@@ -486,7 +489,9 @@ export class MiraVoiceConnection {
                     disconnected();
             };
             const offer = await pc.createOffer();
+            if (!current()) return;
             await pc.setLocalDescription(offer);
+            if (!current()) return;
             const offerInput = {
                 model: this.value.model,
                 voice: this.value.voice,
@@ -502,20 +507,25 @@ export class MiraVoiceConnection {
             await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
         } catch (error) {
             if (!current()) return;
-            this.closeConnection();
-            this.update({
-                connection: "error",
-                error:
-                    error instanceof Error
-                        ? error.message
-                        : "Voice could not connect. Retry when the network is available.",
-            });
-            if (++this.attempts <= 6)
-                this.reconnectTimer = setTimeout(
-                    () => this.reconcile(),
-                    Math.min(15_000, 1000 * 2 ** (this.attempts - 1))
-                );
+            this.connectionFailed(
+                error instanceof Error
+                    ? error.message
+                    : "Voice could not connect. Retry when the network is available."
+            );
         }
+    }
+    private connectionFailed(error: string) {
+        this.closeConnection();
+        // A one-off preview or earlier reply is never replayed after a disconnect.
+        if (!(this.value.microphone || this.value.speech) || ++this.attempts > 6) {
+            this.update({ connection: "error", error });
+            return;
+        }
+        this.update({ connection: "reconnecting", error });
+        this.reconnectTimer = setTimeout(
+            () => this.reconcile(),
+            Math.min(15_000, 1000 * 2 ** (this.attempts - 1))
+        );
     }
     private capturing() {
         const track = this.stream?.getAudioTracks()[0];
@@ -605,7 +615,10 @@ export class MiraVoiceConnection {
             this.flushTranscripts();
         }
         if (event.type === "response.created" && event.response) {
-            if (event.response.metadata?.speechId !== this.speechRequestId) {
+            if (
+                !this.speechRequestId ||
+                event.response.metadata?.speechId !== this.speechRequestId
+            ) {
                 this.emit({ type: "response.cancel", response_id: event.response.id });
                 return;
             }
@@ -613,12 +626,14 @@ export class MiraVoiceConnection {
         }
         if (
             event.type === "output_audio_buffer.started" &&
+            this.responseId &&
             event.response_id === this.responseId &&
-            (this.value.speech || this.reading)
+            (this.value.speech || this.value.readingId)
         )
             this.audio.muted = false;
         if (
             event.type === "output_audio_buffer.stopped" &&
+            this.responseId &&
             event.response_id === this.responseId
         ) {
             this.playbackDone = true;
@@ -690,6 +705,7 @@ export class MiraVoiceConnection {
                     requiresStepUp,
                     lifetime
                 );
+                this.update({ deliveryError: "" });
                 this.outbox = this.outbox.filter((item) => item.id !== next.id);
                 this.persist();
                 if (this.value.transcript === next.text) this.update({ transcript: "" });
@@ -703,12 +719,13 @@ export class MiraVoiceConnection {
             ) {
                 this.verificationPaused = true;
                 this.update({
-                    error: "Verify your identity to send the waiting voice transcript. Choose Retry when ready.",
+                    deliveryError:
+                        "Verify your identity to send the waiting voice transcript. Choose Retry when ready.",
                 });
                 return;
             }
             this.update({
-                error: "A voice transcript is waiting to send. Retry or discard it below; retrying cannot duplicate an accepted message.",
+                deliveryError: "Could not send. Retrying automatically.",
             });
             this.sendTimer = setTimeout(() => {
                 this.sendTimer = undefined;
@@ -723,7 +740,7 @@ export class MiraVoiceConnection {
     private speechRequestId: string | undefined;
     private pumpSpeech() {
         if (
-            (!this.value.speech && !this.reading) ||
+            (!this.value.speech && !this.value.readingId) ||
             this.value.speaking ||
             this.channel?.readyState !== "open" ||
             !this.sessionReady
@@ -755,9 +772,8 @@ export class MiraVoiceConnection {
         if (!this.responseDone || !this.playbackDone) return;
         this.responseId = undefined;
         this.speechRequestId = undefined;
-        this.update({ speaking: false, readingId: null });
+        this.update({ speaking: false, readingId: this.speechQueue[0]?.id ?? null });
         if (this.speechQueue.length === 0) {
-            this.reading = false;
             this.reconcile();
         }
         this.pumpSpeech();
