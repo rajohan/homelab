@@ -291,55 +291,59 @@ fn read_bytes(stream: &IStream, len: usize) -> Result<Vec<u8>> {
         Ok(bytes)
     }
 }
+struct Frame {
+    tab: Uuid,
+    document: Uuid,
+    size: (u32, u32),
+    digest: [u8; 32],
+    id: Uuid,
+}
+
 #[derive(Default)]
 pub struct Preview {
-    displayed: Option<(Uuid, Uuid, u32, u32)>,
+    displayed: Option<Frame>,
     reader: Reader,
-    previous: Option<(Uuid, Uuid, Vec<u8>, Uuid)>,
 }
 impl Preview {
-    pub fn size(&self, page: &Page) -> Result<(u32, u32)> {
+    fn current(&self, page: &Page) -> Option<&Frame> {
         self.displayed
-            .filter(|(id, doc, ..)| *id == page.id && *doc == page.document.get())
-            .map(|(_, _, w, h)| (w, h))
+            .as_ref()
+            .filter(|f| f.tab == page.id && f.document == page.document.get())
+    }
+    pub fn size(&self, page: &Page) -> Result<(u32, u32)> {
+        self.current(page)
+            .map(|f| f.size)
             .ok_or_else(|| "No matching preview".into())
     }
     pub fn poll(&mut self, page: &Page, args: &Value, prompt: bool) -> Result<Value> {
         let doc = page.document.get();
         let picture = self.reader.collect(page, Duration::from_millis(24))?;
-        if page.document.get() != doc {
+        let Some(picture) = picture.filter(|_| page.document.get() == doc) else {
             return Ok(
                 json!({"pending":true,"tabId":page.id,"documentId":page.document.get(),"securityPrompt":prompt}),
             );
-        }
-        let Some(picture) = picture else {
-            return Ok(
-                json!({"pending":true,"tabId":page.id,"documentId":doc,"securityPrompt":prompt}),
-            );
         };
         let (w, h, bytes) = picture.jpeg(LIMIT)?;
-        self.displayed = Some((page.id, doc, w, h));
-        let digest = Sha256::digest(&bytes).to_vec();
-        let id = match &self.previous {
-            Some((tab, old, hash, key))
-                if *tab == page.id && *old == doc && *hash == digest =>
-            {
-                *key
-            }
-            _ => Uuid::new_v4(),
-        };
-        self.previous = Some((page.id, doc, digest, id));
-        if args["previousFrame"].as_str() == Some(&id.to_string()) {
-            return Ok(
-                json!({"unchanged":true,"frameId":id,"tabId":page.id,"documentId":doc,"securityPrompt":prompt}),
-            );
-        }
-        let mut frame = json!({"data":STANDARD.encode(bytes),"mediaType":"image/jpeg","width":w,"height":h,"tabId":page.id,"documentId":doc});
-        if args.get("previousFrame").is_some() {
-            frame["frameId"] = id.to_string().into();
-        }
-        if prompt || args.get("previousFrame").is_some() {
-            frame["securityPrompt"] = prompt.into();
+        let digest = Sha256::digest(&bytes).into();
+        let id = self
+            .current(page)
+            .filter(|f| f.digest == digest)
+            .map_or_else(Uuid::new_v4, |f| f.id);
+        self.displayed = Some(Frame {
+            tab: page.id,
+            document: doc,
+            size: (w, h),
+            digest,
+            id,
+        });
+        let mut frame = json!({"frameId":id,"tabId":page.id,"documentId":doc,"securityPrompt":prompt});
+        if args["previousFrame"] == frame["frameId"] {
+            frame["unchanged"] = true.into();
+        } else {
+            frame["data"] = STANDARD.encode(bytes).into();
+            frame["mediaType"] = "image/jpeg".into();
+            frame["width"] = w.into();
+            frame["height"] = h.into();
         }
         Ok(frame)
     }

@@ -2,14 +2,14 @@ use super::viewer::Viewport;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(PartialEq, Deserialize, Serialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Tab {
     pub id: Uuid,
     pub url: Option<String>,
     pub title: String,
 }
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(deny_unknown_fields)]
 pub struct Tabs {

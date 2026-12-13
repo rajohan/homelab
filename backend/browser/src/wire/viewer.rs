@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error};
 use std::borrow::Cow;
 use uuid::Uuid;
 
-pub(crate) type Coord = Integer<0, 8191>;
+pub type Coord = Integer<0, 8191>;
 type Delta = Integer<-2400, 2400>;
 /// Maximum UTF-16 code units in one operator text transfer, matching JS string length.
 pub const CLIPBOARD_UNITS: usize = 8192;
@@ -296,16 +296,16 @@ pub enum Input {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Pointer {
-    gesture_id: Uuid,
-    x: Coord,
-    y: Coord,
+    pub gesture_id: Uuid,
+    pub x: Coord,
+    pub y: Coord,
     #[serde(
         default,
         deserialize_with = "defined",
         skip_serializing_if = "Option::is_none"
     )]
     #[schemars(with = "Vec<Modifier>", length(max = 4))]
-    modifiers: Option<Vec<Modifier>>,
+    pub modifiers: Option<Vec<Modifier>>,
 }
 impl Input {
     pub fn valid(&self) -> bool {

@@ -5,7 +5,7 @@
 //! Each host supplies the connection and what only it can know: where a pointer is drawn
 //! and which page waits in a dialog.
 use crate::wire::viewer::{
-    Button, CLIPBOARD_UNITS, Clipboard, Context, Coord, Input, Modifier,
+    Button, CLIPBOARD_UNITS, Clipboard, Context, Coord, Input, Key, Modifier,
 };
 use serde_json::{Value, json};
 use std::{
@@ -146,6 +146,21 @@ pub fn focused_choices<E: Engine + ?Sized>(
     Some(text)
 }
 
+/// Chromium's button name and held-button bit for a pointer event.
+pub fn mouse_button(button: Button) -> (&'static str, u8) {
+    match button {
+        Button::Left => ("left", 1),
+        Button::Right => ("right", 2),
+        Button::Middle => ("middle", 4),
+    }
+}
+
+/// The Windows viewer sends text separately and uses the unmodified key name.
+pub fn virtual_key(input: &Key) -> io::Result<(String, u16)> {
+    let (name, _, number, _) = key(&input.0, false).ok_or_else(invalid)?;
+    Ok((name, number))
+}
+
 /// A key the model may name, as Chromium wants it: key, code, virtual key and its text.
 fn key(name: &str, shift: bool) -> Option<(String, String, u16, Option<String>)> {
     if let [c] = name.as_bytes() {
@@ -266,11 +281,7 @@ fn gesture<E: Scene + ?Sized>(
             let count = count.map_or(1, |n| n.0);
             let button = button.unwrap_or(Button::Left);
             let (x, y) = point(x, y)?;
-            let (name, held) = match button {
-                Button::Left => ("left", 1),
-                Button::Right => ("right", 2),
-                Button::Middle => ("middle", 4),
-            };
+            let (name, held) = mouse_button(button);
             let before = loader(engine, session);
             engine.pointed(session, x, y);
             mouse(engine, "mouseMoved", x, y, json!({}))?;

@@ -202,12 +202,6 @@ impl Session {
         self.foreground
             .or_else(|| self.embed.as_ref().filter(|e| e.active()).map(|e| e.epoch))
     }
-    // Streamed commands are bound to the server's operator grant. A local presentation
-    // is required only for older hosts that did not send the grant's epoch.
-    fn input_epoch(&self) -> Option<Uuid> {
-        self.operator_epoch
-            .or_else(|| self.epoch().filter(|_| self.window.visible_page()))
-    }
     fn auth_pending(&mut self) -> bool {
         self.prompt.as_mut().is_some_and(Authenticator::pending)
     }
@@ -543,7 +537,7 @@ impl Session {
         Ok(Tabs {
             detached: Some(self.foreground.is_some()),
             selected_id: page.id,
-            viewport: Some(serde_json::from_value(self.viewport.value())?),
+            viewport: Some(self.viewport.value()),
             can_go_back: Some(back.as_bool()),
             can_go_forward: Some(forward.as_bool()),
             items,
@@ -599,10 +593,15 @@ impl Session {
             .iter()
             .position(|p| p.id == id)
             .ok_or(UNAVAILABLE)?;
-        if !close {
-            return self.select(index);
+        if close {
+            self.close_tab(index)
+        } else {
+            self.select(index)
         }
+    }
+    fn close_tab(&mut self, index: usize) -> Result<()> {
         if self.pages.len() > 1 {
+            self.operator.cancel()?;
             let previous = self.selected()?.id;
             self.pages.remove(index);
             let next = self
@@ -1293,7 +1292,7 @@ impl Session {
             "operatorInput" => {
                 self.same(data)?;
                 let epoch = guid(&data["epoch"])?;
-                if self.input_epoch() != Some(epoch)
+                if self.operator_epoch != Some(epoch)
                     || self.auth_pending()
                     || self.picking()
                 {
@@ -1313,9 +1312,7 @@ impl Session {
                     page.document.get() == doc
                         && self.changes.load(std::sync::atomic::Ordering::Acquire)
                             == version
-                        && (self.operator_epoch == Some(epoch)
-                            || self.window.visible_page()
-                                && self.embed.as_ref().is_none_or(|e| !e.expired()))
+                        && self.operator_epoch == Some(epoch)
                         && ready_desktop().ok() == Some(self.desktop)
                 };
                 let mut result = self.operator.input(
@@ -1656,7 +1653,7 @@ impl Session {
         let files_free = self
             .files_blocked
             .is_none_or(|until| Instant::now() >= until);
-        let scope = self.input_epoch().filter(|_| {
+        let scope = self.operator_epoch.filter(|_| {
             self.granted().is_ok() && !self.auth_pending() && !self.picking()
         });
         self.operator.revalidate(scope.map(|epoch| {
@@ -1770,19 +1767,8 @@ impl Session {
                     drop(ready);
                 }
                 page::WindowRequest::Close(id) => {
-                    if self.pages.len() > 1
-                        && !busy
-                        && let Some(i) = self.pages.iter().position(|p| p.id == id)
-                    {
-                        let selected = self.pages[self.selected].id;
-                        self.operator.cancel()?;
-                        self.pages.remove(i);
-                        let next = self
-                            .pages
-                            .iter()
-                            .position(|p| p.id == selected)
-                            .unwrap_or(self.pages.len() - 1);
-                        self.select(next)?;
+                    if !busy && let Some(i) = self.pages.iter().position(|p| p.id == id) {
+                        self.close_tab(i)?;
                     }
                 }
             }
@@ -1863,7 +1849,7 @@ impl Session {
                 focus_address: self.focus.into(),
             };
             if let Some(chrome) = &mut self.chrome {
-                chrome.render(&state)?;
+                chrome.render(state)?;
             }
             while let Some(command) = self
                 .chrome
@@ -1874,7 +1860,7 @@ impl Session {
                     == unsafe { GetAncestor(self.window.host, GA_ROOT) }
                     && self.local_command(&command).is_err()
                 {
-                    self.warning = Some("Browser action unavailable.".into());
+                    self.warning = Some(UNAVAILABLE.into());
                 }
             }
         }
@@ -1936,12 +1922,7 @@ impl homelab_browser::page::Engine for Session {
             .iter()
             .find(|p| Some(p.id) == self.called)
             .ok_or_else(homelab_browser::page::invalid)?;
-        match session {
-            None => page::devtools(&page.view.core, method, params).map_err(failed),
-            Some(frame) => {
-                page::devtools_in(&page.view.core, frame, method, params).map_err(failed)
-            }
-        }
+        page::devtools_in(&page.view.core, session, method, params).map_err(failed)
     }
     fn post(&mut self, session: Option<&str>, method: &str, params: Value) {
         let _ = self.call(session, method, params);

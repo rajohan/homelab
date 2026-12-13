@@ -10,10 +10,10 @@ const ORIGIN: &str = "https://homelab-browser-chrome.invalid";
 const PAGE: &str = "https://homelab-browser-chrome.invalid/index.html";
 pub struct Chrome {
     pub view: Surface,
-    pub ready: Rc<Cell<bool>>,
+    ready: Rc<Cell<bool>>,
     pub height: Rc<Cell<i32>>,
     pub commands: mpsc::Receiver<Value>,
-    last: String,
+    last: Option<ChromeState>,
 }
 impl Chrome {
     pub fn new(host: HWND, env: &ICoreWebView2Environment) -> Result<Self> {
@@ -79,17 +79,15 @@ impl Chrome {
             ready,
             height,
             commands,
-            last: String::new(),
+            last: None,
         })
     }
-    pub fn render(&mut self, data: &ChromeState) -> Result<()> {
-        if !self.ready.get() {
-            return Ok(());
-        }
-        let json = serde_json::to_string(data)?;
-        if self.last != json {
+    pub fn render(&mut self, data: ChromeState) -> Result<()> {
+        // A newly loaded toolbar needs its first snapshot even when the tabs are unchanged.
+        if self.ready.replace(false) || self.last.as_ref() != Some(&data) {
+            let json = serde_json::to_string(&data)?;
             unsafe { self.view.core.PostWebMessageAsJson(&wide(&json)) }?;
-            self.last = json;
+            self.last = Some(data);
         }
         Ok(())
     }
