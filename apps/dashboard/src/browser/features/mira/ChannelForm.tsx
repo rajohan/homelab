@@ -1,23 +1,25 @@
 import type { MiraChannel } from "@homelab/contracts/mira";
 import {
-    ActionGroup,
     Button,
     Checkbox,
     ErrorNotice,
     FormField,
     Input,
+    LoadingState,
     Modal,
+    Notice,
     Select,
     Textarea,
 } from "@homelab/ui";
-import { CircleX, Save } from "lucide-react";
-import { useState } from "react";
+import { UserMinus } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
 import { AgentPicture } from "./AgentPicture";
+import { EditorActions } from "./EditorActions";
 import { useAgents } from "./useAgents";
 
 /** One fewer than a message can address, so `@all` reaches every member and the leader. */
@@ -35,21 +37,30 @@ export function ChannelForm({
     readonly onClose: () => void;
 }) {
     const agents = useAgents();
+    const memberList = useRef<HTMLFieldSetElement>(null);
     const [name, setName] = useState(channel?.name ?? "");
     const [purpose, setPurpose] = useState(channel?.purpose ?? "");
     const [members, setMembers] = useState<string[]>(channel?.members ?? []);
     const [leader, setLeader] = useState(channel?.leader ?? "");
     const lead = members.includes(leader) ? leader : "";
-    const save = useOperation(() =>
-        api.mira.channels.save.mutate({
-            ...(channel ? { id: channel.id, version: channel.version } : {}),
-            name: name.trim().replace(/^#/u, ""),
-            purpose,
-            members,
-            leader: lead || null,
-        })
-    );
+    const channelName = name.trim().replace(/^#/u, "").trim();
     const available = agents.data ?? [];
+    const present = members.filter((id) => available.some((agent) => agent.id === id));
+    const missing = agents.isSuccess && present.length !== members.length;
+    const canSave =
+        !!channelName && !missing && (agents.isSuccess || members.length === 0);
+    const save = useOperation((_: void, signal) =>
+        api.mira.channels.save.mutate(
+            {
+                ...(channel ? { id: channel.id, version: channel.version } : {}),
+                name: channelName,
+                purpose,
+                members,
+                leader: lead || null,
+            },
+            { signal }
+        )
+    );
     return (
         <Modal
             title={channel ? "Edit channel" : "New channel"}
@@ -60,6 +71,7 @@ export function ChannelForm({
                 className="space-y-4"
                 onSubmit={(event) => {
                     event.preventDefault();
+                    if (!canSave || save.isPending) return;
                     void save
                         .mutateAsync(undefined)
                         .then(onClose)
@@ -69,6 +81,7 @@ export function ChannelForm({
                 <FormField label="Name">
                     <Input
                         value={name}
+                        disabled={save.isPending}
                         onChange={(event) => setName(event.target.value)}
                         required
                         maxLength={40}
@@ -77,19 +90,25 @@ export function ChannelForm({
                 <FormField label="Purpose">
                     <Textarea
                         value={purpose}
+                        disabled={save.isPending}
                         onChange={(event) => setPurpose(event.target.value)}
                         rows={3}
                         maxLength={2000}
                     />
                 </FormField>
-                <fieldset className="space-y-2">
+                <fieldset
+                    ref={memberList}
+                    tabIndex={-1}
+                    className="min-w-0 space-y-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300"
+                >
                     <legend className="text-sm font-medium text-primary-100">
                         Members
                     </legend>
-                    {available.length === 0 && (
+                    {agents.isPending && <LoadingState label="Loading agents…" />}
+                    {agents.error && <ErrorNotice error={agents.error} />}
+                    {agents.isSuccess && available.length === 0 && (
                         <p className="text-sm text-primary-400">
-                            No agents yet. Add them in Agents; until then Mira answers
-                            alone.
+                            Mira answers alone. Add specialists in Settings.
                         </p>
                     )}
                     {available.map((agent) => {
@@ -97,7 +116,7 @@ export function ChannelForm({
                         return (
                             <div
                                 key={agent.id}
-                                className="flex items-center gap-3 text-sm"
+                                className="flex items-start gap-3 text-sm"
                             >
                                 <Checkbox
                                     checked={checked}
@@ -115,7 +134,7 @@ export function ChannelForm({
                                     }
                                 />
                                 <AgentPicture agent={agent} />
-                                <span className="min-w-0">
+                                <span className="min-w-0 wrap-anywhere">
                                     <span className="font-medium text-primary-100">
                                         {agent.name}
                                     </span>
@@ -132,7 +151,7 @@ export function ChannelForm({
                     <Select
                         label="Channel leader"
                         value={lead}
-                        disabled={save.isPending}
+                        disabled={save.isPending || missing || !agents.isSuccess}
                         options={[
                             {
                                 value: "",
@@ -152,25 +171,31 @@ export function ChannelForm({
                         onChange={setLeader}
                     />
                 </FormField>
-                {save.error && <ErrorNotice error={save.error} />}
-                <ActionGroup>
-                    <Button
-                        icon={CircleX}
-                        variant="secondary"
-                        disabled={save.isPending}
-                        onClick={onClose}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        icon={Save}
-                        type="submit"
-                        busy={save.isPending}
-                        disabled={!name.trim().replace(/^#/u, "")}
-                    >
-                        Save channel
-                    </Button>
-                </ActionGroup>
+                {missing && (
+                    <Notice tone="warning">
+                        <p>A selected agent is no longer available.</p>
+                        <Button
+                            className="mt-2 whitespace-normal"
+                            icon={UserMinus}
+                            size="sm"
+                            variant="secondary"
+                            disabled={save.isPending}
+                            onClick={() => {
+                                setMembers(present);
+                                memberList.current?.focus();
+                            }}
+                        >
+                            Remove from draft
+                        </Button>
+                    </Notice>
+                )}
+                <EditorActions
+                    label="Save channel"
+                    onClose={onClose}
+                    pending={save.isPending}
+                    disabled={!canSave}
+                    error={save.error}
+                />
             </form>
         </Modal>
     );

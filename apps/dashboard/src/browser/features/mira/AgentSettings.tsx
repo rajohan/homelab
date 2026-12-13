@@ -212,7 +212,7 @@ export function AgentSettings() {
             {removing && (
                 <ConfirmDialog
                     title="Delete agent"
-                    description={`Delete ${removing.name}? Conversations that run as this agent continue as Mira. Their messages remain.`}
+                    description={`Delete ${removing.name}? This removes the agent from all channels and deletes their reactions. Mira takes over their conversations. Messages stay.`}
                     confirmLabel="Delete agent"
                     onClose={() => setRemoving(undefined)}
                     onConfirm={async () => {
