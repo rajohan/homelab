@@ -1,6 +1,7 @@
 import { CircleX, ImagePlus } from "lucide-react";
 import { useId, useState } from "react";
 
+import { ActionGroup } from "../Button/ActionGroup";
 import { Button } from "../Button/Button";
 import { Input } from "../Input/Input";
 import { Modal } from "../Modal/Modal";
@@ -28,14 +29,14 @@ export function MarkdownInsertImage({
             icon={ImagePlus}
             onClose={onClose}
             footer={
-                <>
+                <ActionGroup>
                     <Button icon={CircleX} variant="secondary" onClick={onClose}>
                         Cancel
                     </Button>
                     <Button icon={ImagePlus} type="submit" form={id} disabled={!valid}>
                         Insert image
                     </Button>
-                </>
+                </ActionGroup>
             }
         >
             <form

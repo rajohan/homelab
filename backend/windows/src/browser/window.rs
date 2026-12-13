@@ -10,8 +10,7 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::{
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-                SetProcessDpiAwarenessContext,
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
             },
             WindowsAndMessaging::*,
         },
@@ -30,9 +29,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_GETMINMAXINFO if l.0 != 0 => {
             let info = unsafe { &mut *(l.0 as *mut MINMAXINFO) };
-            let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
-            info.ptMinTrackSize.x = 340 * scale / 96;
-            info.ptMinTrackSize.y = 220 * scale / 96;
+            let size = crate::frame::minimum_size(hwnd.0, 340, 220);
+            info.ptMinTrackSize.x = size.x;
+            info.ptMinTrackSize.y = size.y;
             LRESULT(0)
         }
         WM_ENTERSIZEMOVE | WM_ACTIVATE

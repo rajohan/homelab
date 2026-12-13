@@ -544,6 +544,56 @@ fn monitor(hwnd: HWND) -> Option<MONITORINFO> {
             .then_some(info)
     }
 }
+fn primary_work_area() -> Option<RECT> {
+    let mut r = RECT::default();
+    let ok = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut r).cast(), 0) };
+    (ok != 0 && r.right > r.left && r.bottom > r.top).then_some(r)
+}
+
+pub(crate) fn work_area(hwnd: HWND) -> Option<RECT> {
+    monitor(hwnd)
+        .map(|info| info.rcWork)
+        .or_else(primary_work_area)
+}
+
+pub(crate) fn minimum_size(hwnd: HWND, width: i32, height: i32) -> POINT {
+    let mut size = POINT {
+        x: px(hwnd, width),
+        y: px(hwnd, height),
+    };
+    if let Some(work) = work_area(hwnd) {
+        size.x = size.x.min(work.right - work.left);
+        size.y = size.y.min(work.bottom - work.top);
+    }
+    size
+}
+
+fn centered(work: RECT, width: i32, height: i32) -> RECT {
+    let w = width.min(work.right - work.left);
+    let h = height.min(work.bottom - work.top);
+    rect(
+        work.left + (work.right - work.left - w) / 2,
+        work.top + (work.bottom - work.top - h) / 2,
+        w,
+        h,
+    )
+}
+
+/// Center a standalone window on the primary display without covering the taskbar.
+pub(crate) fn initial_bounds(width: i32, height: i32) -> RECT {
+    let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForSystem() }.max(96) as i32;
+    let scale = |v: i32| (v * dpi + 48) / 96;
+    let work = primary_work_area().unwrap_or_else(|| unsafe {
+        rect(
+            0,
+            0,
+            GetSystemMetrics(SM_CXSCREEN),
+            GetSystemMetrics(SM_CYSCREEN),
+        )
+    });
+    centered(work, scale(width), scale(height))
+}
+
 fn top_resize(x: i32, width: i32, grip: i32) -> u32 {
     if x < grip {
         HTTOPLEFT

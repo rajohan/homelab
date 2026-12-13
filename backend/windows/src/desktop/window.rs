@@ -4,7 +4,10 @@ use super::{
     activation::{MAIN_CLASS, OPEN_EXISTING},
     state::State,
 };
-use crate::{appearance::*, frame::Frame};
+use crate::{
+    appearance::*,
+    frame::{self, Frame},
+};
 #[path = "menu_frame.rs"]
 mod menu_frame;
 #[path = "recovery.rs"]
@@ -140,9 +143,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
         }
         WM_GETMINMAXINFO if !child && l != 0 => unsafe {
             let m = &mut *(l as *mut MINMAXINFO);
-            m.ptMinTrackSize = POINT {
-                x: px(hwnd, if notice_window(hwnd) { 355 } else { 640 }),
-                y: px(hwnd, if notice_window(hwnd) { 290 } else { 520 }),
+            m.ptMinTrackSize = if notice_window(hwnd) {
+                frame::minimum_size(hwnd, 355, 290)
+            } else {
+                frame::minimum_size(hwnd, 640, 520)
             };
         },
         WM_ACTIVATE if w & 0xffff != WA_INACTIVE as usize => emit(Event::Activate),
@@ -341,13 +345,13 @@ impl Window {
                     | WS_MAXIMIZEBOX
                     | WS_CLIPCHILDREN
             };
-            let (width, height) = if notice { (640, 400) } else { (1280, 820) };
-            let scale = |v: i32| {
-                (v * windows_sys::Win32::UI::HiDpi::GetDpiForSystem() as i32 + 48) / 96
+            let r = if notice {
+                frame::initial_bounds(640, 400)
+            } else {
+                frame::initial_bounds(1280, 820)
             };
-            let (width, height) = (scale(width), scale(height));
-            let mut screen = RECT::default();
-            SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut screen).cast(), 0);
+            let width = r.right - r.left;
+            let height = r.bottom - r.top;
             let hwnd = CreateWindowExW(
                 if parent.is_some() {
                     0
@@ -359,16 +363,8 @@ impl Window {
                 name.as_ptr(),
                 w!("Homelab").as_ptr(),
                 style,
-                if parent.is_some() {
-                    0
-                } else {
-                    screen.left + (screen.right - screen.left - width) / 2
-                },
-                if parent.is_some() {
-                    0
-                } else {
-                    screen.top + (screen.bottom - screen.top - height) / 2
-                },
+                if parent.is_some() { 0 } else { r.left },
+                if parent.is_some() { 0 } else { r.top },
                 width,
                 height,
                 parent.map_or(null_mut(), |p| p.0),
