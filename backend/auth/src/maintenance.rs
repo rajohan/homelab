@@ -2,6 +2,11 @@ use crate::{config::SessionPolicy, http::Failure, sessions};
 use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
+/// Seconds until the next outbox attempt, starting at 15 and capped at five minutes.
+pub(crate) fn retry_seconds(previous_attempts: i32) -> f64 {
+    f64::from((15 << previous_attempts.clamp(0, 5)).min(300))
+}
+
 fn expired(policy: &SessionPolicy) -> QueryBuilder<Postgres> {
     let mut q = QueryBuilder::new(
         "SELECT s.id,s.user_id FROM auth_sessions s WHERE (s.expires_at<=now()
@@ -42,9 +47,15 @@ pub async fn expire(db: &PgPool, policy: &SessionPolicy) -> Result<(), Failure> 
         "DELETE FROM auth_oidc_records WHERE expires_at<=now()",
         "DELETE FROM auth_rate_buckets WHERE expires_at<=now()",
         "DELETE FROM auth_mail_outbox WHERE expires_at<=now()",
-        "DELETE FROM auth_logout_outbox WHERE expires_at<=now()",
     ] {
         sqlx::query(statement).execute(db).await?;
+    }
+    let expired = sqlx::query("DELETE FROM auth_logout_outbox WHERE expires_at<=now()")
+        .execute(db)
+        .await?
+        .rows_affected();
+    if expired > 0 {
+        tracing::warn!(count = expired, "oidc_logout_delivery_expired");
     }
     Ok(())
 }

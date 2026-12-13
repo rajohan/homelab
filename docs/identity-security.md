@@ -2,15 +2,16 @@
 
 ## Trust boundaries
 
-Auth is a small privileged identity service, not a homelab administrator. It receives only its
-database credential, data-encryption key, OIDC signing/cookie keys, configured client secrets,
-proxy credential and Resend sender access. Dashboard receives only its own OIDC credential
-and session encryption key. Neither receives GitHub, Docker, SSH or other application secrets.
+Auth receives its database credential, data-encryption key, OIDC signing keys,
+configured client secrets, proxy credential and Resend sender access. It runs
+independently of the dashboard, worker and host administration tools.
+The dashboard uses a separate OIDC client and session encryption key. Its other
+application credentials stay outside the Auth deployment.
 
 Account creation is operator-only. There is no public signup or unauthenticated bootstrap.
 Accounts have stable UUID subjects, lowercase usernames and explicit groups. Existing UUIDs
 may be supplied only for a reviewed account-linking migration, never inferred from an email
-address. No production users, password hashes, factors or approvals are imported by this PR.
+address.
 
 ## Account UI availability
 
@@ -44,7 +45,7 @@ account mutations renew idle activity transactionally; failed actions and passiv
 Sensitive changes require proof within
 five minutes. At most 16 password-only sessions and 16 MFA-completed sessions are retained
 per account. Password-only logins cannot evict MFA-completed sessions or their OIDC grants;
-the completed-session cap is enforced only after a successful second factor. No account can access settings, clients or protected resources with password alone.
+the completed-session cap is enforced only after a successful second factor. A password alone only allows the restricted enrollment flow below.
 
 Every account needs a security method. A password-only session of an account without one
 is restricted to registering it: it can read its own session and account, register the first
@@ -66,7 +67,7 @@ origin, and the HttpOnly cookie stays unreadable to scripts. A request without t
 token is refused with `CSRF_REQUIRED` before anything changes. This adds to the existing
 `Origin` and JSON content-type checks; requests that another site started are also refused
 by their `Sec-Fetch-Site` header. The dashboard calls Auth from its backend with a Bearer
-token and no cookie, so it needs no token.
+token and no cookie, so it needs no cookie-bound CSRF token.
 
 The dashboard's HttpOnly JWE cookie carries its opaque account-scope token to its BFF, not to
 browser JavaScript. Every BFF request still checks central state. Removing a session deletes its
@@ -123,10 +124,10 @@ approval. The shared-design auth page shows the server-validated app name, callb
 requested scopes; the browser cannot choose additional scopes or a different client. Denial returns
 `access_denied` without signing out the central account. Dashboard presents a deliberate retry page,
 not JSON or an automatic sign-in loop. A decision is bound to the displayed interaction and account;
-a conflicting replay is rejected rather than silently continuing the opposite decision. A transaction-scoped
-PostgreSQL advisory lock serializes decisions for the same interaction across processes. One dedicated
-connection orders local handoffs without occupying the seven-connection provider/account pool; the
-service retains its total budget of eight. Lock contention is retryable and records no decision.
+a conflicting replay is rejected rather than silently continuing the opposite decision. The transaction locks the OIDC interaction row with `FOR UPDATE` before recording
+a decision. Auth holds one of its seven pool connections for the shared data-key
+lock while it serves requests. The other connections serve account and protocol
+requests and background work.
 
 User-owned approval receipts persist across central-session logout and expiry. They contain the
 approved scopes and a fingerprint of recipient metadata, never tokens. Additional permissions,
@@ -155,12 +156,12 @@ password and verification again. Leaving that page does not sign the browser out
 new session is verified, the session this browser held before is revoked with its grants;
 sessions on other devices stay.
 
-RP logout always uses the library's CSRF-validated POST before ending the central session.
+RP logout always uses Auth's CSRF-validated POST before ending the central session.
 A validated ID-token hint matching both the current central account and the current
 client's protocol SID automatically submits that form, avoiding a second confirmation
-after an app's Log out action. Unsigned, different-account and stale-session requests
-still require explicit confirmation. Session-bound back-channel logout uses the provider's
-native signed tokens, with an encrypted transactional retry queue for Settings revocation,
+after an app's Log out action. A missing hint or a valid hint without a matching session requires confirmation.
+An invalid signature is rejected. Session-bound back-channel logout uses signed logout
+tokens, with an encrypted transactional retry queue for Settings revocation,
 recovery, expiry and RP logout. Each new grant receives a fresh SID; delayed delivery cannot
 target a subsequent login. Receivers must support the protocol and duplicate delivery.
 Client failure does not undo central revocation. See the operations guide for retry bounds
@@ -178,11 +179,11 @@ Sec-Fetch-Site evidence forwarded by the trusted proxy; sibling or headerless re
 remain authorized but do not extend idle lifetime. A short-lived handoff ticket binds the central session, destination, browser nonce
 and one-time redemption. Spoofed identity headers, unrelated hosts and replayed tickets fail.
 
-Public exceptions are exact paths, segment prefixes, or ordered anchored RE2 resource rules.
+Public exceptions are exact paths, segment prefixes, or ordered path rules anchored with Rust's `regex` crate.
 Unknown origins are denied; registered origins default to MFA with allowed groups.
 Ambiguous encoded separators, malformed encoding and control characters are denied. Inventory media manifests, catalog/meta/stream/subtitle APIs, MediaFlow,
 CometNet, Hydra, authenticated NZB endpoints, short links and Nextcloud WebDAV/mobile
-**before cutover**. Do not blanket-protect endpoints whose non-browser clients cannot log in.
+**before changing the route policy**. Do not blanket-protect endpoints whose non-browser clients cannot log in.
 
 ## Email and sensitive state
 

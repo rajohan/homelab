@@ -18,7 +18,6 @@ Auth uses the PostgreSQL schema in `backend/sql/baseline/identity.sql`. The nati
 `homelab-db` command takes the scoped connection from `DATABASE_URL`.
 Run `homelab-db identity init` for an empty database or `homelab-db identity inspect`
 to check an existing one. CI initializes and inspects both native baselines in a disposable
-PostgreSQL 18 instance. The operator performs the first conversion of existing data
-during the approved write pause. [Identity operations](identity-operations.md)
-
-## Native tests
+PostgreSQL 19 instance with pgvector. For an existing database, follow the
+[upgrade prerequisites](operations.md#configuration-and-rollout) and
+[identity checks](identity-operations.md#database-and-keys).
