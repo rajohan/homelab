@@ -18,6 +18,7 @@ import { MarkdownTaskScope } from "../features/mira/MarkdownTaskScope";
 import { useUnreadTitle } from "../features/mira/useUnreadTitle";
 import { NotificationCenter } from "../features/notifications/NotificationCenter";
 import { MobileNavigation } from "./MobileNavigation";
+import { navigationSection } from "./navigation";
 import { Sidebar } from "./Sidebar";
 import { SkipToContent } from "./SkipToContent";
 
@@ -57,25 +58,7 @@ export function Shell() {
         // Let the initiating confirmation close before moving focus to another panel.
         requestAnimationFrame(() => activityControl.current?.open());
     };
-    const titles: Readonly<Record<string, string>> = {
-        "/mira": "Chat",
-        "/tasks": "Tasks",
-        "/calendar": "Calendar",
-        "/reports": "Reports",
-        "/files": "Files",
-        "/mira-automations": "Automations",
-        "/settings": "Settings",
-        "/infrastructure": "Infrastructure",
-        "/jobs": "Jobs",
-        "/logs": "Logs",
-        "/alerts": "Incidents",
-        "/backups": "Backups",
-        "/updates": "Updates",
-        "/terminal": "Terminal",
-        "/identity": "Identity",
-    };
-    const sectionPath = `/${location.pathname.split("/")[1] ?? ""}`;
-    const title = titles[sectionPath] ?? "Overview";
+    const section = navigationSection(location.pathname);
     return (
         <JobActivityContext value={revealActivity}>
             <div
@@ -137,13 +120,19 @@ export function Shell() {
                                         /
                                     </li>
                                     <li className="min-w-0">
-                                        <Link
-                                            to={title === "Overview" ? "/" : sectionPath}
-                                            className="block truncate rounded text-primary-100 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300"
-                                            aria-current="page"
-                                        >
-                                            {title}
-                                        </Link>
+                                        {section ? (
+                                            <Link
+                                                to={section[0]}
+                                                className="block truncate rounded text-primary-100 hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300"
+                                                aria-current="page"
+                                            >
+                                                {section[1]}
+                                            </Link>
+                                        ) : (
+                                            <span aria-current="page">
+                                                Page not found
+                                            </span>
+                                        )}
                                     </li>
                                 </ol>
                             </nav>

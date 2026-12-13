@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 
 import { UnreadBadge } from "../features/mira/UnreadBadge";
 import { unreadCount } from "../features/mira/unreadCount";
+import type { NavigationPath } from "./navigation";
 
 /**
  * Render a dashboard navigation link with accessible active-page feedback.
@@ -16,22 +17,7 @@ export function NavigationLink({
     compact = false,
     unread = 0,
 }: {
-    readonly to:
-        | "/"
-        | "/settings"
-        | "/infrastructure"
-        | "/jobs"
-        | "/logs"
-        | "/mira"
-        | "/tasks"
-        | "/calendar"
-        | "/reports"
-        | "/files"
-        | "/mira-automations"
-        | "/alerts"
-        | "/backups"
-        | "/updates"
-        | "/terminal";
+    readonly to: NavigationPath;
     readonly label: string;
     readonly compact?: boolean;
     readonly icon: LucideIcon;

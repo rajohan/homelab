@@ -1,48 +1,10 @@
 import { Brand, IconButton } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
-import {
-    Archive,
-    BellRing,
-    CalendarDays,
-    Clock,
-    Files,
-    FileText,
-    LayoutDashboard,
-    ListChecks,
-    ListTodo,
-    MessageSquare,
-    PackageCheck,
-    ScrollText,
-    Server,
-    Settings,
-    SquareTerminal,
-    X,
-} from "lucide-react";
+import { X } from "lucide-react";
 
 import { useUnreadTotals } from "../features/mira/useUnreadTotals";
+import { navigationGroups } from "./navigation";
 import { NavigationLink } from "./NavigationLink";
-
-const navigationGroups = [
-    [
-        ["/", "Overview", LayoutDashboard],
-        ["/mira", "Chat", MessageSquare],
-        ["/tasks", "Tasks", ListTodo],
-        ["/calendar", "Calendar", CalendarDays],
-        ["/reports", "Reports", FileText],
-        ["/files", "Files", Files],
-        ["/mira-automations", "Automations", Clock],
-    ],
-    [
-        ["/infrastructure", "Infrastructure", Server],
-        ["/jobs", "Jobs", ListChecks],
-        ["/logs", "Logs", ScrollText],
-        ["/alerts", "Incidents", BellRing],
-        ["/backups", "Backups", Archive],
-        ["/updates", "Updates", PackageCheck],
-        ["/terminal", "Terminal", SquareTerminal],
-    ],
-    [["/settings", "Settings", Settings]],
-] as const;
 
 /**
  * Render shared desktop and mobile navigation with optional close callbacks.
