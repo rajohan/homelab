@@ -8634,6 +8634,7 @@ export interface Deployments {
             mode: "manual" | "minor" | "patch";
             paused: boolean;
             reason: string | null;
+            revision: string;
             target: string;
             timeZone: string;
             until: number | null;
@@ -8670,6 +8671,7 @@ export interface OpsReleasesDeploymentPauseInput {
 }
 export interface OpsReleasesDeploymentPolicyInput {
     mode: "manual" | "patch" | "minor";
+    revision: string;
     target: string;
     version: number;
     window: {

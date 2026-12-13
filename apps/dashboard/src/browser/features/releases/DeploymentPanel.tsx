@@ -25,9 +25,12 @@ const labels: Record<string, string> = {
     cancelled: "Cancelled",
     unknown: "Recovery required",
 };
-const tones: Record<string, "positive" | "warning"> = {
+const tones: Record<string, "positive" | "warning" | "danger" | "info"> = {
     succeeded: "positive",
-    failed: "warning",
+    failed: "danger",
+    waiting: "info",
+    submitting: "info",
+    running: "info",
     unknown: "warning",
 };
 
@@ -115,7 +118,9 @@ export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string
                             ) : undefined
                         }
                     />
-                    {run.message && <p className="text-primary-300">{run.message}</p>}
+                    {run.message && (
+                        <p className="wrap-anywhere text-primary-300">{run.message}</p>
+                    )}
                 </output>
             )}
             {selected && (

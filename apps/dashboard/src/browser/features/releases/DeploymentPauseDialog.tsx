@@ -6,6 +6,7 @@ import {
     dateTimePickerValue,
     FieldsForm,
     Modal,
+    Notice,
     Switch,
 } from "@homelab/ui";
 import { useState } from "react";
@@ -20,9 +21,11 @@ import { useOperation } from "../operations/useOperation";
  */
 export function DeploymentPauseDialog({
     policy,
+    changed,
     onClose,
 }: {
     readonly policy: DeploymentPolicySummary;
+    readonly changed: boolean;
     readonly onClose: () => void;
 }) {
     const [timed, setTimed] = useState(policy.until !== null);
@@ -53,7 +56,7 @@ export function DeploymentPauseDialog({
     return (
         <Modal
             title="Pause deployment"
-            description="Automatic deployment stops until you resume it. A deployment that has already started will finish."
+            description="A deployment that has already started will finish."
             onClose={onClose}
             dismissible={!update.isPending}
         >
@@ -69,7 +72,7 @@ export function DeploymentPauseDialog({
                 ]}
                 submitLabel="Pause deployment"
                 onCancel={onClose}
-                isSubmitDisabled={() => timed && invalidUntil}
+                isSubmitDisabled={() => changed || (timed && invalidUntil)}
                 onSubmit={async (values) => {
                     await update.mutateAsync({
                         reason: values.reason ?? "",
@@ -98,6 +101,11 @@ export function DeploymentPauseDialog({
                                     : undefined
                             }
                         />
+                    )}
+                    {changed && !update.isPending && (
+                        <Notice tone="warning">
+                            The deployment policy changed. Reopen it before pausing.
+                        </Notice>
                     )}
                 </div>
             </FieldsForm>

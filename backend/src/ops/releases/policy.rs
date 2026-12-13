@@ -12,6 +12,7 @@ struct Window {
 #[serde(deny_unknown_fields)]
 struct Policy {
     target: String,
+    revision: String,
     version: i32,
     mode: String,
     window: Window,
@@ -31,8 +32,8 @@ pub(super) fn schema(op: &str) -> Value {
     let version = json!({"type":"integer","minimum":0});
     if op == "ops_releases_deployment_policy" {
         object(
-            json!({"target":target,"version":version,"mode":{"enum":["manual","patch","minor"]},"window":object(json!({"start":{"type":"string","pattern":"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"},"minutes":{"type":"integer","minimum":15,"maximum":240}}),&["start","minutes"])}),
-            &["target", "version", "mode", "window"],
+            json!({"target":target,"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},"version":version,"mode":{"enum":["manual","patch","minor"]},"window":object(json!({"start":{"type":"string","pattern":"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"},"minutes":{"type":"integer","minimum":15,"maximum":240}}),&["start","minutes"])}),
+            &["target", "revision", "version", "mode", "window"],
         )
     } else {
         object(
@@ -53,15 +54,29 @@ fn zone() -> Result<String, Error> {
     })?;
     Ok(name)
 }
+// The database version only changes on writes. The recipe, its connection
+// and the server clock can change independently between review and save.
+fn policy_revision(configuration: &str, zone: &str) -> String {
+    evidence::digest(&json!([configuration, zone]))
+}
+
 pub(super) async fn summary(
     db: &mut sqlx::PgConnection,
     target: &str,
     configuration: &str,
 ) -> Result<Value, Error> {
     let zone = zone()?;
-    let row:Option<Value>=sqlx::query_scalar(r#"SELECT jsonb_build_object('target',target,'version',version,'mode',mode,'window',"window",'timeZone',time_zone,'paused',active,'reason',CASE WHEN active THEN disable_reason END,'until',CASE WHEN active THEN floor(extract(epoch FROM disabled_until)*1000)::bigint END,'configurationChanged',configuration<>$2 OR time_zone<>$3) FROM (SELECT *,paused AND (disabled_until IS NULL OR disabled_until>clock_timestamp()) AS active FROM release_deployment_policies WHERE target=$1) p"#)
+    let row:Option<Value>=sqlx::query_scalar(r#"SELECT jsonb_build_object('target',target,'version',version,'mode',mode,'window',"window",'timeZone',$3::text,'paused',active,'reason',CASE WHEN active THEN disable_reason END,'until',CASE WHEN active THEN floor(extract(epoch FROM disabled_until)*1000)::bigint END,'configurationChanged',configuration<>$2 OR time_zone<>$3) FROM (SELECT *,paused AND (disabled_until IS NULL OR disabled_until>clock_timestamp()) AS active FROM release_deployment_policies WHERE target=$1) p"#)
       .bind(target).bind(configuration).bind(&zone).fetch_optional(db).await?;
-    Ok(row.unwrap_or_else(||json!({"target":target,"version":0,"mode":"manual","window":{"start":"03:00","minutes":60},"timeZone":zone,"paused":false,"reason":null,"until":null,"configurationChanged":false})))
+    let mut policy = row.unwrap_or_else(|| {
+        json!({
+            "target": target, "version": 0, "mode": "manual",
+            "window": {"start": "03:00", "minutes": 60}, "timeZone": zone,
+            "paused": false, "reason": null, "until": null, "configurationChanged": false
+        })
+    });
+    policy["revision"] = policy_revision(configuration, &zone).into();
+    Ok(policy)
 }
 pub(super) fn window_end(policy: &Value, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let time = policy["window"]["start"].as_str()?;
@@ -127,6 +142,11 @@ pub(super) async fn change(
         }
         let revision = config.target(&p.target)?.revision(&config.connections)?;
         let zone = zone()?;
+        if p.revision != policy_revision(&revision, &zone) {
+            return Err(Error::conflict(
+                "The deployment configuration changed. Reopen the policy before saving.",
+            ));
+        }
         let count = if p.version == 0 {
             sqlx::query(r#"INSERT INTO release_deployment_policies(target,configuration,mode,"window",time_zone,updated_by) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING"#)
                 .bind(&p.target).bind(revision).bind(p.mode).bind(json!(p.window)).bind(zone).bind(actor).execute(&mut *tx).await?.rows_affected()

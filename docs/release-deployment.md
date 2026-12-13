@@ -107,6 +107,13 @@ The release overview also shows Mira's runtime status and the signed-in operator
 
 Each target starts in **Manual**. In the release card, **Edit policy** can authorize stable patch releases or stable patch and minor releases during a daily 15–240 minute maintenance window. Saving or pausing a policy requires a recently verified human with `updates:configure`, `updates:apply` and `jobs:run`. The policy binds the current host recipe, SSH authority and server timezone. Configuration or timezone changes suspend automatic admission until the policy is saved again. Merely configuring a target never enables automatic deployment.
 
+The release editor keeps the policy version and revision it opened with. The
+version changes on a policy or pause edit. The revision identifies the current
+recipe, connection and server time zone. A policy save needs both values from
+the reviewed policy in the deployment overview. If either changes, reopen the
+editor and review the new settings. The time zone shown is the one a save
+would use.
+
 With an Auth recipe, automatic admission also requires matching Auth database baseline fingerprints from the installed image and the verified publication. Missing legacy metadata or a schema change requires manual preparation and confirmation. The container workflow hashes each database's baseline SQL file together with its numbered migrations and publishes both identities with the tested images, so a release that adds a migration counts as a schema change.
 
 The scheduled `homelab.automatic` check uses the existing network job lane every five minutes and respects ordinary queue and schedule pauses. User-started checks enforce the same policy and window. A policy can be paused independently, with a reason and optional resume time. Saving a changed scope preserves an existing pause. Times follow the server clock shown in the editor; a nonexistent start during the spring DST transition is skipped. Window duration is elapsed time from its scheduled start, including across midnight.

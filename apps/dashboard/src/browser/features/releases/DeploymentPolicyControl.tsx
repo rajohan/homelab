@@ -18,7 +18,15 @@ export function DeploymentPolicyControl({
 }: {
     readonly policy: DeploymentPolicySummary;
 }) {
-    const [dialog, setDialog] = useState<"edit" | "pause">();
+    const [dialog, setDialog] = useState<{
+        kind: "edit" | "pause";
+        policy: DeploymentPolicySummary;
+    }>();
+    // Keep the reviewed version and configuration for the whole edit, including step-up.
+    const changed =
+        dialog !== undefined &&
+        (dialog.policy.version !== policy.version ||
+            dialog.policy.revision !== policy.revision);
     const resume = useOperation((_input: void, signal) =>
         api.releases.deployment.pause.mutate(
             {
@@ -53,7 +61,7 @@ export function DeploymentPolicyControl({
                     </div>
                     {policy.configurationChanged ? (
                         <p className="text-primary-300">
-                            Configuration changed. Save the policy again to enable
+                            Configuration changed. Review the policy before enabling
                             automatic deployment.
                         </p>
                     ) : (
@@ -77,7 +85,8 @@ export function DeploymentPolicyControl({
                     <Button
                         icon={Settings2}
                         variant="secondary"
-                        onClick={() => setDialog("edit")}
+                        disabled={resume.isPending}
+                        onClick={() => setDialog({ kind: "edit", policy })}
                     >
                         Edit policy
                     </Button>
@@ -86,7 +95,7 @@ export function DeploymentPolicyControl({
                             <Button
                                 icon={Play}
                                 variant="secondary"
-                                disabled={resume.isPending}
+                                busy={resume.isPending}
                                 onClick={() => void resume.mutateAsync().catch(() => {})}
                             >
                                 Resume deployment
@@ -96,7 +105,7 @@ export function DeploymentPolicyControl({
                                 <Button
                                     icon={Pause}
                                     variant="secondary"
-                                    onClick={() => setDialog("pause")}
+                                    onClick={() => setDialog({ kind: "pause", policy })}
                                 >
                                     Pause deployment
                                 </Button>
@@ -105,15 +114,17 @@ export function DeploymentPolicyControl({
                 </div>
             </div>
             {resume.isError && <ErrorNotice error={resume.error} />}
-            {dialog === "edit" && (
+            {dialog?.kind === "edit" && (
                 <DeploymentPolicyDialog
-                    policy={policy}
+                    policy={dialog.policy}
+                    changed={changed}
                     onClose={() => setDialog(undefined)}
                 />
             )}
-            {dialog === "pause" && (
+            {dialog?.kind === "pause" && (
                 <DeploymentPauseDialog
-                    policy={policy}
+                    policy={dialog.policy}
+                    changed={changed}
                     onClose={() => setDialog(undefined)}
                 />
             )}
