@@ -56,6 +56,11 @@ export function Modal({
     size?: "md" | "wide" | "detail" | "inspector" | "xl";
 }) {
     const [target, setTarget] = useState<HTMLDivElement | null>(null);
+    const scrollArea = {
+        "aria-label": `${title} content`,
+        "data-ui": "overlay-body",
+        tabIndex: 0,
+    };
     return (
         <Dialog
             open
@@ -88,7 +93,10 @@ export function Modal({
                             }[size]
                         )}
                     >
-                        <div className={footer ? "dialog-content" : "contents"}>
+                        <section
+                            className={footer ? "dialog-content" : "contents"}
+                            {...(footer && scrollArea)}
+                        >
                             <div className="@container/section-header flex max-h-[calc(var(--visual-height,100dvh)*0.44)] shrink-0 flex-wrap items-start gap-x-1.5 gap-y-3 overflow-y-auto border-b border-primary-700 bg-surface-heading px-4 py-3 sm:gap-x-3 sm:px-6 sm:py-4">
                                 {Icon && (
                                     <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-lg bg-surface-panel text-accent-300">
@@ -141,16 +149,14 @@ export function Modal({
                             </div>
                             <section
                                 ref={contentRef}
-                                data-ui="overlay-body"
-                                aria-label={`${title} content`}
-                                tabIndex={0}
-                                className="min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-surface-panel p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 has-[>form:empty]:hidden sm:px-6 sm:py-5"
+                                {...(!footer && scrollArea)}
+                                className="min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-surface-panel p-4 has-[>form:empty]:hidden sm:px-6 sm:py-5"
                             >
                                 <TableSortTarget value={target}>
                                     {children}
                                 </TableSortTarget>
                             </section>
-                        </div>
+                        </section>
                         {footer && (
                             <footer className="shrink-0 border-t border-primary-700 bg-surface-panel px-4 py-3 sm:px-6">
                                 {footer}

@@ -165,23 +165,23 @@
     }
 }
 
-/* On short screens scroll the title with the fields, leaving the actions visible. */
+/* A fixed action bar leaves one scrollable area for the title and fields. */
 .dialog-content {
-    display: contents;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+[data-ui="dialog-panel"] [data-ui="overlay-body"]:focus-visible {
+    outline: 2px solid theme("colors.accent.500");
+    outline-offset: -2px;
+}
+
+.dialog-content > * {
+    max-height: none;
+    overflow: visible;
 }
 
 @container modal (height < 20rem) {
-    .dialog-content {
-        display: block;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-    }
-
-    .dialog-content > * {
-        max-height: none;
-        overflow: visible;
-    }
-
     .dialog-content > *,
     .dialog-content + footer {
         padding-block: calc(2 * var(--spacing));
