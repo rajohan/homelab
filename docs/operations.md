@@ -52,8 +52,10 @@ Drain browser sessions. During the write pause, `homelab-db dashboard adopt`
 allows operator tab and file management while Mira works (revision 28), then
 drops the old conversation model cache, task run review table and the
 `reviewed_run_id` and `followup_resolution` markers on runs (revision 29).
-Conversation settings, run settings and usage, messages, task progress and
-tool receipts remain. Verify revision 29 with `inspect` before starting 2.0.
+Revision 30 replaces four exact system notices about the retired review
+workflow on affected runs and tool receipts. It keeps their states and all
+operator and assistant messages. Conversation settings, run settings, usage
+and task progress remain. Verify revision 30 with `inspect` before starting 2.0.
 Recovering the retired fields or rolling back to 1.18 requires the matching
 pre-upgrade backup.
 For earlier revisions or unversioned installations, use the [1.18.0 procedures](https://github.com/rajohan/homelab/blob/v1.18.0/docs/operations.md)
@@ -97,7 +99,7 @@ available.
 
 To change a schema:
 
-1. Add the next file, for example `backend/sql/migrations/dashboard/0030-add-index.sql`.
+1. Add the next file, for example `backend/sql/migrations/dashboard/0031-add-index.sql`.
    Write plain SQL for a database at the previous revision. It runs inside the upgrade
    transaction, so it cannot use `CREATE INDEX CONCURRENTLY`.
 2. List the file with its revision in `MIGRATIONS` in `backend/database/src/main.rs`.

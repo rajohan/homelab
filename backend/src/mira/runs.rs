@@ -45,10 +45,6 @@ pub(super) struct Summary {
     task_id: Option<Uuid>,
     state: RunState,
     cancel_requested: bool,
-    #[serde(
-        default,
-        deserialize_with = "super::conversations::output::outcome_message"
-    )]
     message: Option<String>,
     created_at: String,
     started_at: Option<String>,
