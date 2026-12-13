@@ -59,7 +59,9 @@ fn interactive(mut state: State, initialized: i32, life: Arc<Lifetime>) -> Resul
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
     let window = Window::new(&state)?;
     state.inventory()?;
-    let (checks, requests) = mpsc::sync_channel(1);
+    // The permit monitor and the current command can each have one check in flight.
+    // Each check needs its own reply. Stop if both queue slots are already full.
+    let (checks, requests) = mpsc::sync_channel(2);
     let stop = life.clone();
     let session_deadline = state.session_deadline;
     let consent_deadline = state.consent_deadline;

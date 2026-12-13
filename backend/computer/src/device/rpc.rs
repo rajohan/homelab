@@ -4,10 +4,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     process::Stdio,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{
@@ -27,14 +24,11 @@ pub(super) struct Event {
 type Replies = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value>>>>>;
 pub(super) struct Rpc {
     child: Child,
-    input: Arc<AsyncMutex<Option<ChildStdin>>>,
+    writer: Responder,
     replies: Replies,
-    sequence: AtomicU64,
-    events: Option<mpsc::Receiver<Event>>,
     stopped: watch::Receiver<bool>,
+    events: Option<mpsc::Receiver<Event>>,
     reader: JoinHandle<()>,
-    frame: usize,
-    timeout: Duration,
     clean: bool,
 }
 
@@ -52,13 +46,22 @@ impl Rpc {
             .kill_on_drop(true)
             .spawn()
             .map_err(|_| Failure::InvalidReceipt)?;
-        let input = Arc::new(AsyncMutex::new(child.stdin.take()));
+        let input = child.stdin.take();
         let stdout = child.stdout.take().ok_or(Failure::InvalidReceipt)?;
         let replies: Replies = Arc::default();
         let (send, events) = mpsc::channel(32);
         let (stop, stopped) = watch::channel(false);
         let pending = replies.clone();
-        let pipe = input.clone();
+        let pipe = Arc::new(AsyncMutex::new(Pipe {
+            input,
+            sequence: 0,
+            frame,
+            stopped: stopped.clone(),
+        }));
+        let writer = Responder {
+            pipe: pipe.clone(),
+            timeout: wait,
+        };
         let reader = tokio::spawn(async move {
             let mut stream = BufReader::new(stdout);
             let mut line = Vec::new();
@@ -107,18 +110,15 @@ impl Rpc {
             }
             let _ = stop.send(true);
             pending.lock().unwrap().clear();
-            pipe.lock().await.take();
+            pipe.lock().await.input.take();
         });
         Ok(Self {
             child,
-            input,
+            writer,
             replies,
-            sequence: AtomicU64::new(1),
-            events: Some(events),
             stopped,
+            events: Some(events),
             reader,
-            frame,
-            timeout: wait,
             clean,
         })
     }
@@ -128,50 +128,34 @@ impl Rpc {
     pub fn events(&mut self) -> Result<mpsc::Receiver<Event>> {
         self.events.take().ok_or(Failure::InvalidReceipt)
     }
-    async fn send(&self, message: Value) -> Result<()> {
-        let mut bytes =
-            serde_json::to_vec(&message).map_err(|_| Failure::InvalidReceipt)?;
-        if bytes.len() >= self.frame || *self.stopped.borrow() {
-            return Err(Failure::InvalidReceipt);
-        }
-        bytes.push(b'\n');
-        timeout(self.timeout, async {
-            self.input
-                .lock()
-                .await
-                .as_mut()
-                .ok_or(Failure::InvalidReceipt)?
-                .write_all(&bytes)
-                .await
-                .map_err(|_| Failure::InvalidReceipt)
-        })
-        .await
-        .map_err(|_| Failure::InvalidReceipt)?
-    }
     pub fn responses(&self) -> Responder {
-        Responder(self.input.clone(), self.frame, self.timeout)
+        self.writer.clone()
     }
     pub async fn request(&self, method: &str, params: &Value) -> Result<Value> {
-        let id = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = oneshot::channel();
-        {
-            let mut replies = self.replies.lock().unwrap();
-            if replies.len() >= 32 {
-                return Err(Failure::InvalidReceipt);
+        timeout(self.writer.timeout, async {
+            // The child requires strictly increasing IDs in wire order.
+            let mut pipe = self.writer.pipe.lock().await;
+            pipe.sequence += 1;
+            let id = pipe.sequence;
+            let (sender, receiver) = oneshot::channel();
+            {
+                let mut replies = self.replies.lock().unwrap();
+                if replies.len() >= 32 {
+                    return Err(Failure::InvalidReceipt);
+                }
+                replies.insert(id, sender);
             }
-            replies.insert(id, sender);
-        }
-        // Drop any abandoned waiter when a grant, peer, or response times out.
-        struct Waiter<'a>(&'a Replies, u64);
-        impl Drop for Waiter<'_> {
-            fn drop(&mut self) {
-                self.0.lock().unwrap().remove(&self.1);
+            // Drop any abandoned waiter when a grant, peer, or response times out.
+            struct Waiter<'a>(&'a Replies, u64);
+            impl Drop for Waiter<'_> {
+                fn drop(&mut self) {
+                    self.0.lock().unwrap().remove(&self.1);
+                }
             }
-        }
-        let _waiter = Waiter(&self.replies, id);
-        timeout(self.timeout, async {
-            self.send(json!({"id":id,"method":method,"params":params}))
+            let _waiter = Waiter(&self.replies, id);
+            pipe.send(json!({"id":id,"method":method,"params":params}))
                 .await?;
+            drop(pipe);
             // A busy WebView may miss a read-only sample. Only abandon the reply
             // after the whole command is on the pipe. Waiter drops this ID, so a
             // late frame cannot answer a later request. Input still fails closed.
@@ -190,8 +174,10 @@ impl Rpc {
         .map_err(|_| Failure::InvalidReceipt)?
     }
     pub async fn close(&mut self) -> Result<()> {
-        if let Ok(mut input) = timeout(Duration::from_secs(1), self.input.lock()).await {
-            input.take();
+        if let Ok(mut pipe) =
+            timeout(Duration::from_secs(1), self.writer.pipe.lock()).await
+        {
+            pipe.input.take();
         } else {
             self.child
                 .start_kill()
@@ -218,7 +204,17 @@ impl Drop for Rpc {
     }
 }
 
-pub(super) struct Responder(Arc<AsyncMutex<Option<ChildStdin>>>, usize, Duration);
+#[derive(Clone)]
+pub(super) struct Responder {
+    pipe: Arc<AsyncMutex<Pipe>>,
+    timeout: Duration,
+}
+struct Pipe {
+    input: Option<ChildStdin>,
+    sequence: u64,
+    frame: usize,
+    stopped: watch::Receiver<bool>,
+}
 impl Responder {
     pub async fn reply(&self, id: Value, result: Result<Value>) -> Result<()> {
         let msg = match result {
@@ -227,22 +223,34 @@ impl Responder {
                 json!({"id":id,"error":{"code":-32601,"message":"Local request unavailable."}})
             }
         };
-        let mut bytes = serde_json::to_vec(&msg).map_err(|_| Failure::Rejected)?;
-        if bytes.len() >= self.1 {
-            return Err(Failure::InvalidReceipt);
-        }
-        bytes.push(b'\n');
-        timeout(self.2, async {
-            self.0
-                .lock()
-                .await
-                .as_mut()
-                .ok_or(Failure::InvalidReceipt)?
-                .write_all(&bytes)
-                .await
-                .map_err(|_| Failure::InvalidReceipt)
+        timeout(self.timeout, async {
+            self.pipe.lock().await.send(msg).await
         })
         .await
         .map_err(|_| Failure::InvalidReceipt)?
+    }
+}
+
+impl Pipe {
+    // Both directions use the same frame budget, including the final newline.
+    async fn send(&mut self, message: Value) -> Result<()> {
+        let mut bytes =
+            serde_json::to_vec(&message).map_err(|_| Failure::InvalidReceipt)?;
+        if bytes.len() >= self.frame {
+            return Err(Failure::InvalidReceipt);
+        }
+        bytes.push(b'\n');
+        if *self.stopped.borrow() {
+            return Err(Failure::InvalidReceipt);
+        }
+        // A cancelled or failed write must not leave a partial frame reusable.
+        let mut input = self.input.take().ok_or(Failure::InvalidReceipt)?;
+        input
+            .write_all(&bytes)
+            .await
+            .map_err(|_| Failure::InvalidReceipt)?;
+        input.flush().await.map_err(|_| Failure::InvalidReceipt)?;
+        self.input = Some(input);
+        Ok(())
     }
 }

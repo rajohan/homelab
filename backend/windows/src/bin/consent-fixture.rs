@@ -66,7 +66,7 @@ mod qualification {
                 (now + TimeDelta::seconds(secs))
                     .to_rfc3339_opts(SecondsFormat::Millis, true)
             };
-            let params = json!({"id":uuid::Uuid::new_v4(),"runId":uuid::Uuid::new_v4(),"origin":origin,"scope":"window","mode":"view","consentExpiresAt":deadline(50),"expiresAt":deadline(180)});
+            let params = json!({"id":uuid::Uuid::new_v4(),"runId":uuid::Uuid::new_v4(),"origin":origin,"scope":"window","mode":"view","keepOpen":false,"consentExpiresAt":deadline(50),"expiresAt":deadline(180)});
             prompt.send(&json!({"id":1,"method":"initialize","params":params}))?;
             Ok(prompt)
         }
