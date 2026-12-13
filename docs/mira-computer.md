@@ -63,7 +63,7 @@ The Windows computer worker loads the official CUA Driver DLL through its public
 
 ## Authority and observations
 
-The host supplies a canonical executable, PID, native window ID and explicit `background` or `foreground` delivery mode. Model input cannot choose these values. A v3 bounded capability manifest allows only `get_window_state`, `click` and `type_text` for that executable, with desktop capture disabled. The adapter further fixes every request to the chosen PID/window. Driver authority expires after five minutes or one idle minute. Browser origins require a separate browser-only runtime; this native application grant does not provide origin isolation.
+The host supplies a canonical executable, PID, process creation time, native window ID and foreground delivery. Model input cannot choose these values. A v3 bounded capability manifest allows only `get_window_state`, `click` and `type_text` for that executable, with desktop capture disabled. The adapter further fixes every request to the chosen PID/window. Driver authority expires after five minutes or one idle minute. Browser origins require a separate browser-only runtime; this native application grant does not provide origin isolation.
 
 The paired companion checks the current owner/run lease, local stop, pauses, connection generation and interactive OS desktop state before each call and before returning results. The driver's `desktopUnlocked` and `desktopCaptureAuthorized` fields report capture permission, **not** Windows lock state. A paired Windows companion must run in the user's interactive session and supply an independently qualified lock/sleep/disconnect check.
 
@@ -234,9 +234,10 @@ without elevation on Windows 10 or newer.
 The prompt identifies the requesting origin and distinguishes viewing from input
 control. A window request requires a local selection. A display request
 shows the display scope directly. Input control requires explicit consent to
-foreground input for the chosen scope. Closing or declining the prompt stops that request. Its
-countdown uses the original server consent deadline; approving it cannot renew
-the displayed job-only or retained-consent deadline. The helper does not itself capture pixels or
+foreground input for the chosen scope. Closing, declining or letting the prompt
+expire ends the invitation. The server sends UTC deadlines truncated to milliseconds.
+The device supervisor and the window each check both deadlines. Approval cannot
+extend either deadline. The helper does not itself capture pixels or
 send input, and its pipe accepts only initialization, readiness checks and stop.
 
 Only visible, non-elevated windows in the current interactive session are offered.

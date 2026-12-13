@@ -84,7 +84,8 @@ pub(super) struct Access {
     pub run_id: Uuid,
     pub state: GrantState,
     pub mode: Mode,
-    pub expires_at: DateTime<Utc>,
+    #[schemars(with = "DateTime<Utc>")]
+    pub expires_at: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("const" = true))]
     pub keep_open: bool,

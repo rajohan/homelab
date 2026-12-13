@@ -3,7 +3,8 @@ use super::{
     host::{self, Driver, Operation},
     rpc::Rpc,
 };
-use chrono::{DateTime, Utc};
+#[path = "../../../windows/src/consent/deadlines.rs"]
+mod deadlines;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::Arc, time::Duration};
@@ -22,13 +23,17 @@ struct Request {
     mode: String,
     state: String,
     expires_at: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    scope: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    keep_open: Option<bool>,
+    #[serde(default = "window")]
+    scope: String,
+    #[serde(default)]
+    keep_open: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     consent_expires_at: Option<String>,
 }
+fn window() -> String {
+    "window".to_owned()
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Pending {
@@ -144,8 +149,7 @@ impl Grant<'_> {
                 if !observe && self.request.mode != "control" {
                     return Err(Failure::Rejected);
                 }
-                if observe && self.request.keep_open == Some(true) && driver.rotate_due()
-                {
+                if observe && self.request.keep_open && driver.rotate_due() {
                     driver.close().await?;
                     self.check(surface).await?;
                     driver.open(self.device, &selection).await?;
@@ -178,44 +182,29 @@ impl Grant<'_> {
         }
     }
 }
-fn remaining(when: &str) -> Result<Duration> {
-    let date = DateTime::parse_from_rfc3339(when).map_err(|_| Failure::InvalidReceipt)?;
-    (date.with_timezone(&Utc) - Utc::now())
-        .to_std()
-        .map_err(|_| Failure::Rejected)
-}
-
 async fn review(
     device: &Device,
     request: &Request,
     stop: &mut watch::Receiver<bool>,
 ) -> Result<()> {
-    let expires = remaining(&request.expires_at)?;
-    let consent_at = request
-        .consent_expires_at
-        .as_deref()
-        .ok_or(Failure::Rejected)?;
-    if DateTime::parse_from_rfc3339(consent_at).ok()
-        > DateTime::parse_from_rfc3339(&request.expires_at).ok()
-    {
-        return Err(Failure::Rejected);
-    }
-    let now = Instant::now();
-    let limit = if request.keep_open == Some(true) {
-        expires
-    } else {
-        expires.min(Duration::from_secs(300))
-    };
-    let deadline = now.checked_add(limit).ok_or(Failure::Rejected)?;
-    let selection_deadline =
-        deadline.min(now + remaining(consent_at)?.min(Duration::from_secs(60)));
+    let times = deadlines::verify(
+        request
+            .consent_expires_at
+            .as_deref()
+            .ok_or(Failure::Rejected)?,
+        &request.expires_at,
+        request.keep_open,
+    )
+    .map_err(|_| Failure::Rejected)?;
+    let deadline = Instant::from_std(times.session);
     let mut surface = host::visible(device)?;
     let mut events = surface.events()?;
     let mut stopped = surface.stopped();
     let mut driver = Driver::new();
     let consent = async {
+        // An unanswered invitation ends like a decline. The paired device stays online.
         let selection = timeout_at(
-            selection_deadline,
+            Instant::from_std(times.selection),
             host::select(
                 &surface,
                 &mut events,
@@ -224,7 +213,7 @@ async fn review(
             ),
         )
         .await
-        .map_err(|_| Failure::Rejected)??;
+        .unwrap_or(Ok(None))?;
         let Some(selection) = selection else {
             return Ok(());
         };
@@ -236,18 +225,10 @@ async fn review(
         };
         let active = async {
             let binding = json!({"id":request.id,"connectionId":device.connection,"targetId":grant.target});
-            let mut receipt: Request = device.post("access/accept", &binding).await?;
+            let receipt: Request = device.post("access/accept", &binding).await?;
             let mut expected = request.clone();
             expected.state = "active".into();
             expected.consent_expires_at = None;
-            if receipt.scope.as_deref().unwrap_or("window")
-                == expected.scope.as_deref().unwrap_or("window")
-                && receipt.keep_open.unwrap_or(false)
-                    == expected.keep_open.unwrap_or(false)
-            {
-                receipt.scope = expected.scope.clone();
-                receipt.keep_open = expected.keep_open;
-            }
             if receipt != expected {
                 return Err(Failure::Rejected);
             }
@@ -305,10 +286,7 @@ pub(super) async fn run(
             if request.computer_id != device.id
                 || request.state != "pending"
                 || !matches!(request.mode.as_str(), "view" | "control")
-                || !matches!(
-                    request.scope.as_deref(),
-                    None | Some("window" | "desktop" | "displays")
-                )
+                || !matches!(request.scope.as_str(), "window" | "desktop" | "displays")
             {
                 return Err(Failure::Rejected);
             }
