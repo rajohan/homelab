@@ -1,6 +1,6 @@
 use crate::{
     App, Caller,
-    mira::skills::{SkillPackage, permitted_packages},
+    mira::skills::{Scope, SkillPackage, permitted_packages},
 };
 use rmcp::{ErrorData, model::*};
 use std::{
@@ -82,13 +82,10 @@ async fn selected(app: &App, caller: &Caller) -> Result<Vec<Arc<Published>>, Err
     if !caller.allows("mira_skills_list") {
         return Ok(Vec::new());
     }
-    let packages = permitted_packages(
-        &app.pool,
-        caller.owner(),
-        matches!(caller, Caller::Automation(_)),
-    )
-    .await
-    .map_err(|_| failure())?;
+    let packages =
+        permitted_packages(&app.pool, caller.owner(), Scope::for_caller(caller))
+            .await
+            .map_err(|_| failure())?;
     // File contents are immutable for the life of a release. Recheck permission on every read.
     static CACHE: LazyLock<Mutex<BTreeMap<&'static str, Arc<Published>>>> =
         LazyLock::new(Default::default);

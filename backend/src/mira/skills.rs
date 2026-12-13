@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, sync::OnceLock};
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<Empty>(
         "mira_skills_list",
-        "List installed skills, versions, compatibility and the owner's enabled state.",
+        "List the skills available to this caller and their current package hashes.",
         "mira:skills:read",
     ),
     Operation::new::<Read>(
@@ -47,8 +47,6 @@ struct Metadata {
     integration: Option<String>,
     repository_context: bool,
     sources: Vec<String>,
-    tools: Vec<String>,
-    controls: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Source {
@@ -78,8 +76,31 @@ pub(crate) struct SkillPackage {
     /// The hash `mira_skills_read` is given to read the package.
     pub hash: &'static str,
     pub entrypoint: &'static str,
-    pub repository_context: bool,
     pub files: &'static BTreeMap<String, String>,
+}
+
+/// Only the dashboard shows disabled packages and the operator's pause notes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Operator,
+    Enabled,
+    Repository,
+}
+impl Scope {
+    pub(crate) fn for_caller(caller: &crate::Caller) -> Self {
+        match caller {
+            crate::Caller::Browser(_) => Self::Operator,
+            crate::Caller::Automation(_) => Self::Enabled,
+            crate::Caller::MiraRun(run) => Self::for_run(run),
+        }
+    }
+    pub(super) fn for_run(run: &authority::RunPrincipal) -> Self {
+        if run.repository_skills_only {
+            Self::Repository
+        } else {
+            Self::Enabled
+        }
+    }
 }
 
 /// Transport checks the caller's personal skills grant before this lookup.
@@ -87,9 +108,9 @@ pub(crate) struct SkillPackage {
 pub(crate) async fn permitted_packages(
     pool: &PgPool,
     owner: &str,
-    external: bool,
+    scope: Scope,
 ) -> Result<Vec<SkillPackage>, Error> {
-    let enabled = if external {
+    let enabled = if scope != Scope::Operator {
         Some(sqlx::query_scalar::<_,String>("SELECT substr(key,7) FROM mira_switches WHERE owner=$1 AND enabled AND key LIKE 'skill:%'")
             .bind(owner).fetch_all(pool).await?.into_iter().collect::<std::collections::BTreeSet<_>>())
     } else {
@@ -98,6 +119,7 @@ pub(crate) async fn permitted_packages(
     Ok(bundle()?
         .packages
         .iter()
+        .filter(|p| scope != Scope::Repository || p.source.meta.repository_context)
         .filter(|p| {
             enabled
                 .as_ref()
@@ -109,7 +131,6 @@ pub(crate) async fn permitted_packages(
             description: &p.source.meta.description,
             hash: &p.hash,
             entrypoint: &p.source.meta.entrypoint,
-            repository_context: p.source.meta.repository_context,
             files: &p.source.files,
         })
         .collect())
@@ -242,18 +263,14 @@ pub(super) async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     let bundle = bundle()?;
-    let repository_only = crate::CALLER.with(|caller| match caller {
-        crate::Caller::MiraRun(run) => Some(run.repository_skills_only),
-        _ => None,
-    });
+    let scope = crate::CALLER.with(Scope::for_caller);
     match op {
         "mira_skills_list" => {
             let _: Empty = serde_json::from_value(input)?;
-            if let Some(repo_only) = repository_only {
-                let items: Vec<_> = permitted_packages(pool, owner, true)
+            if scope != Scope::Operator {
+                let items: Vec<_> = permitted_packages(pool, owner, scope)
                     .await?
                     .into_iter()
-                    .filter(|p| !repo_only || p.repository_context)
                     .map(|p| output::RunSkill {
                         id: p.id,
                         description: p.description,
@@ -303,23 +320,13 @@ pub(super) async fn call(
                 .iter()
                 .find(|p| p.source.meta.id == q.id)
                 .ok_or_else(|| Error::missing("Skill not found."))?;
-            if repository_only == Some(true) && !p.source.meta.repository_context {
-                return Err(Error::forbidden(
-                    "This skill is unavailable to this automation.",
-                ));
-            }
-            if crate::is_external() {
-                let enabled = sqlx::query_scalar::<_, bool>(
-                    "SELECT enabled FROM mira_switches WHERE owner=$1 AND key=$2",
-                )
-                .bind(owner)
-                .bind(format!("skill:{}", q.id))
-                .fetch_optional(pool)
-                .await?
-                .unwrap_or(false);
-                if !enabled {
-                    return Err(Error::forbidden("This skill is paused or not enabled."));
-                }
+            if scope != Scope::Operator
+                && !permitted_packages(pool, owner, scope)
+                    .await?
+                    .iter()
+                    .any(|item| item.id == q.id)
+            {
+                return Err(Error::forbidden("This skill is unavailable or paused."));
             }
             if p.hash != q.package_hash {
                 return Err(Error::conflict(

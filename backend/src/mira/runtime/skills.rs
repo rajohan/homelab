@@ -33,11 +33,8 @@ pub(in crate::mira) async fn permitted(
     if !principal.allows("mira_skills_read") {
         return Ok(vec![]);
     }
-    let mut packages = skills::permitted_packages(pool, principal.owner(), true).await?;
-    if principal.repository_skills_only {
-        packages.retain(|package| package.repository_context);
-    }
-    Ok(packages)
+    skills::permitted_packages(pool, principal.owner(), skills::Scope::for_run(principal))
+        .await
 }
 
 /// The part of a run's instructions that lists the packages it may read, or `None` when
