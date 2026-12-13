@@ -9,6 +9,8 @@
 A home infrastructure dashboard, independent Auth service and Mira assistant.
 The web app and Windows client share the same React UI and server workflows.
 
+See the [2.0 work plan](docs/2.0.md) for the operator decisions and remaining verification.
+
 ## Develop
 
 Install the Bun build pinned in `.bun-version` and `.bun-revision`. From the
@@ -31,6 +33,10 @@ The Rust launcher (`cargo xtask dev`) builds the services with the repository to
 Restart the preview after editing either application. Rspack reuses the dashboard build cache between runs.
 Ctrl+C stops the processes and removes the temporary database.
 No production credentials or data are needed, and there are no mock service APIs.
+The disposable dashboard includes example tasks and five fictional update sources.
+Preview A is current, B has an unknown version, C has an update, D has a security
+update and E has no report. The preview defines no installation targets for them.
+See the [2.0 review](docs/2.0.md) for the local walkthrough and release checks.
 
 When developing on Main, forward both application ports:
 

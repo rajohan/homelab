@@ -47,10 +47,9 @@ application source and managed native SDK.
 the images by immutable digest. The workflow retains the exact manifest bytes as
 evidence for its successful attempt. The updater checks the source revision,
 version and corresponding evidence before accepting each artifact.
-Version 1.0.1 readers require a second copy of the code manifest under the original
-`daytona-image.json` filename and role, with matching workflow evidence. Both
-manifests identify the same local code image. New readers also verify older releases
-that only published the original filename.
+The 2.0 publisher writes only the current code-check manifest and workflow
+evidence. Deployments with the original runtime role must complete the
+[coordinated switch](release-deployment.md) first.
 Services use immutable digests. After the first manual switch, an enabled deployment
 policy can admit eligible patch or minor releases during its maintenance window.
 

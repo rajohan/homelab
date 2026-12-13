@@ -50,8 +50,8 @@ restarts. Recovery follows the provider's event-ID ordering and stops at its las
 completed event identity, never inferring order from sender or creation timestamps.
 Initial activation, or loss of the saved event from provider retention, requires
 one bounded pass to establish a checkpoint; subsequent windows scan only new events.
-It fetches current metadata for up to 25 unique messages with at most five requests
-in flight and a 30-second page budget. Event creation time limits catch-up to the
+It fetches current metadata for up to 25 event messages plus ten deferred scans,
+deduplicated across both groups, with at most five requests in flight and a 30-second page budget. Event creation time limits catch-up to the
 latest 24 hours. A fresh release event can recover an older held message: the original
 message receipt time is retained separately for activation and pause eligibility.
 Failed or expired page tokens restart the pending pass; accepted deliveries remain
@@ -86,9 +86,7 @@ Mail listing and message reading remain read-only. A separately scoped manual to
 Provider declarations use stable discovery and invocation tools. Each resumed
 conversation receives the current trusted server instructions and resolves the
 current tool registry. Conversations created with the stable router can discover
-new integrations without a new conversation. Pre-router provider threads retain
-their original catalog and use compatible current direct handlers; their stored
-history and tool access remain intact, but newly added tools require a new chat.
+new integrations without a new conversation. A changed instruction fingerprint requires rebuilding the provider thread.
 Underlying tools still enforce their own input schemas, owner, grants and durable
 call receipts.
 
@@ -178,4 +176,6 @@ Reply approval also requires the exact original reply context rendered by the di
 
 An imported file commits independently from its final tool receipt. Cancellation or lease loss between those commits is reported as an uncertain outcome, with the retained file visible in the conversation. The executor stops further tools and never describes that durable import as rolled back or safe to retry.
 
-The eight-file response limit is checked before reserving storage. The final link rechecks capacity; a rejected concurrent import removes only its still-pending reservation and bytes under the file lock. Already-ready files and successful retries are retained. Repeated attempts at the limit do not consume upload quota.
+An assistant reply accepts up to 100 files. Linking a duplicate at the limit is
+idempotent. A rejected new link rolls back the transaction and its pending
+reservation. The eight-file limit applies to user input.

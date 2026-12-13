@@ -47,9 +47,11 @@ host is configured. The dashboard process never receives the SSH identities.
   time on the terminal host, the shell's session ID and the reason. Commands, input, output
   and credentials are never recorded. The terminal host has no database: it keeps the latest
   256 records in memory and the dashboard collects them over the private socket when a view
-  attaches or ends and every 15 seconds, which covers shells without a view. Records that the
-  dashboard has not collected are lost when the terminal host stops or restarts, including
-  the shells it ends by stopping; those appear only in the terminal host's log.
+  attaches or ends and every 15 seconds, which covers shells without a view. Each batch
+  commits together. A retry reuses the same event IDs. Uncollected events can be lost
+  if the 256-record buffer wraps or the host restarts. The dashboard logs a warning
+  when it detects a gap after a previous batch from the same host process. Shells ended
+  by stopping the host appear only in the terminal host's log.
 - **Idle sign-in.** Typing in a shell does not renew the dashboard sign-in's idle lifetime.
   When the sign-in idles out (after one hour by default), its shells close.
 

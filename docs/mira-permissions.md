@@ -6,7 +6,12 @@ Manual Chat uses direct tools for the operator's requested work on web and Windo
 
 Direct actions validate and save immutable content, then recheck its fingerprint, version, owned manual run, cancellation, revocation and integration controls before queuing. Only the service can attach the prepared-action capability; model arguments and HTTP payloads cannot provide one. Existing queues retain provenance and provider receipts. Queued means accepted, not completed. Unknown writes are inspected and never replayed automatically.
 
-Host commands execute directly on explicitly provisioned destinations. The executor limits simultaneous SSH handshakes and waits for the remote shell to signal readiness before sending the command. A failed connection before this point leaves the run available. Loss of acknowledgement after sending still requires reconciliation. Their full proposal is retained while execution is uncertain; successful completion scrubs it. Exact rejected, pending or unresolved uncertain commands cannot be recreated to bypass their existing outcome. A later operator request can start new host work. Mira checks prior receipts and the current state before acting on an interrupted request. The legacy resume tool remains available to consume already saved human approvals once; removing the reviewer does not execute old pending requests.
+Host access uses the [configured inspections and inventory collector](mira-operations.md).
+Mira checks the account, host binding, lease, cancellation and permissions before
+starting SSH and while it runs. A lost acknowledgement after dispatch leaves the
+collection outcome uncertain. Check the publisher's capture time before retrying.
+Service restart proposals still require an operator decision. Old command approvals
+cannot authorize new work.
 
 ## Concrete controls
 

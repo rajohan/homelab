@@ -5,11 +5,17 @@ The worker registers installers only for explicit `HOMELAB_DASHBOARD_UPDATE_TARG
 or `HOMELAB_DASHBOARD_UPDATE_TARGETS_FILE` configuration.
 All automatic policies default to **off**, including Docker and digest-pinned images.
 
-**Homelab source dependencies** reads the installed pins from the deployed manifest.
+**Source dependencies** reads the installed pins from the deployed manifest.
 The worker queues a check at startup when compatible observations are missing or
 stale, and checks again after a partial result or failed run with a five-minute
 backoff. The worker respects queue pauses and the source-check schedule's enabled
 setting. Pending and unavailable upstream versions are shown individually.
+
+Overview and Updates share the same source observations. Overview keeps software
+and source dependency counts separate. Follow the source link to inspect each
+pin. Preparing changes requires confirmation and starts a task, optionally with a
+specialist and model. It can lead to a pull request. An automation using the
+Update report template only requests a summary and does not prepare changes.
 
 The two managed Homelab Compose stacks publish verified image pin changes
 through [the host-side publication queue](stack-publication.md).
@@ -108,6 +114,8 @@ leaves Core's own restart requirement unknown.
 - `updates:apply` plus `jobs:run` queues a confirmed candidate. Human requests also
   require recent step-up verification. Automation accounts require explicit scopes.
 - `updates:configure` changes automatic policy and requires a recently verified human.
+  Confirm the policy version and target revision shown during review, including
+  for single targets and first consent. Refresh and review changes before retrying.
 - Every request binds the source observation, versions, target and recipe to a digest.
   Native targets own their required `release` provider. Docker targets own their
   optional `trackingTag`; when omitted, only the installed image's own tag/flavor
@@ -183,11 +191,16 @@ policy stops the continuation.
 Successful automatic jobs and internal confirmation checks remain in Jobs history
 without creating notifications. Failures and timeouts still notify the operator.
 
+The dashboard groups current security updates first, then incomplete checks, other
+updates and current sources. An unknown package status makes a source incomplete even
+when the report is fresh. Overview and Updates use the same counts. Restart status
+has its own observation time and is shown in the selected inventory.
+
 ## Bulk updates
 
-The global **Update all** action and each source's **Update all** action open the same
-confirmation plan. Source rows show the full available count, not the current page or
-search results. The plan lists included and excluded software with exact versions and
+**Review all hosts** and the review control on a source open the same confirmation
+plan with different scopes. The selection covers the whole scope regardless of the
+current page or search. The install button shows how many updates are included. The plan lists included and excluded software with exact versions and
 reasons. Major upgrades require a separate individual confirmation; held, stale,
 unverified and unconfigured targets are not silently installed.
 
@@ -216,17 +229,16 @@ absolute integration-job ceiling; larger confirmations are rejected before admis
 The seven-day ceiling applies only to code-owned, one-attempt, integration-only jobs;
 ordinary jobs retain their one-hour maximum. Cancellation, lease loss, stale or changed
 observations can still stop a batch; extra time does not extend update consent.
-Deployments must apply the forward `bounded_batch_deadlines` migration before running
-the new web/worker release. It widens only the existing job constraint for one-attempt,
-non-retryable work and preserves existing jobs and history. Released migrations are unchanged.
+The 2.0 dashboard baseline includes the bounded batch deadline constraint.
+Bring older databases to 1.18.0 before switching to the baseline.
 
 ## Deployment-owned targets
 
 The versioned [target registry](../apps/dashboard/config/update-targets.json) is a
 normal nonsecret JSON configuration file. It contains this installation's reviewed
-hosts, paths, service owners, fixed recipes and secret-reference names. The dashboard
-build copies it unchanged to `dist/config/update-targets.json`; the dashboard/worker
-image includes it at `/app/config/update-targets.json`. Auth does not include it, and
+hosts, paths, service owners, fixed recipes and secret-reference names. The [Dockerfile](../deploy/Dockerfile)
+copies the registry directly into the dashboard/worker image at
+`/app/config/update-targets.json`. Auth does not include it, and
 the dashboard does not serve it as a browser asset or HTTP configuration endpoint.
 
 Select it explicitly with
@@ -261,32 +273,47 @@ Qualify native ownership, updater capabilities and health checks before activati
 including a current tested PBS backup for Nextcloud. Existing automatic policies
 remain off unless separately enabled by the operator.
 
-Example nonsecret configuration; paths refer to separately provisioned, read-only
+For 2.0, convert external files and inline JSON from a flat array to the object
+below. Move identical SSH fields to a single entry in `connections`, assign a
+unique ID and reference it from each matching target using `connection`. Preserve
+the source and driver. Port defaults to 22 and sudo defaults to false. Every
+connection must be referenced. Changing a shared endpoint affects the revisions
+of all its targets. The worker and host resolve profiles before hashing.
+
+In this example the paths refer to separately provisioned, read-only
 worker mounts. Do not put private key contents in this JSON or repository.
 
 ```json
-[
-    {
-        "id": "example-web",
-        "source": "example-host",
-        "label": "Example web",
-        "host": "example-host.internal",
-        "user": "update-operator",
-        "port": 22,
-        "identityFile": "/run/secrets/update-identity",
-        "knownHostsFile": "/run/secrets/update-known-hosts",
-        "sudo": false,
-        "driver": {
-            "kind": "docker",
-            "name": "example-web-1",
-            "project": "example",
-            "service": "web",
-            "directory": "/srv/example",
-            "file": "/srv/example/compose.yml",
-            "imageFile": "/srv/example/web/compose.yml"
+{
+    "connections": [
+        {
+            "id": "example-host",
+            "host": "example-host.internal",
+            "user": "update-operator",
+            "port": 22,
+            "identityFile": "/run/secrets/update-identity",
+            "knownHostsFile": "/run/secrets/update-known-hosts",
+            "sudo": false
         }
-    }
-]
+    ],
+    "targets": [
+        {
+            "id": "example-web",
+            "label": "Example web",
+            "source": "example-host",
+            "connection": "example-host",
+            "driver": {
+                "kind": "docker",
+                "name": "example-web-1",
+                "project": "example",
+                "service": "web",
+                "directory": "/srv/example",
+                "file": "/srv/example/compose.yml",
+                "imageFile": "/srv/example/web/compose.yml"
+            }
+        }
+    ]
+}
 ```
 
 An APT target uses `"driver": {"kind":"apt"}` and owns the source's APT packages.
@@ -479,6 +506,23 @@ keeps running, the next restart check reports it, and the restart runs from Prox
 like any other restart of Main's runtime, after the worker has finished its jobs.
 
 ### Native software
+
+On the Homelab profile, software updates on either DNS node reserve both
+nodes' update and host keys. This includes host batches, individual installs
+and automatic work. Before replacing an active AdGuard Home binary, the host
+runs its locally registered peer DNS probe before the download and again
+before switching the file. Both probes must use the same policy commands and
+the local service invocation must match. Verify that the local service policy is installed
+on both resolvers. After activation the resolver must pass the DNS probe and
+the existing web health check. A failed check can leave the new file installed.
+Keep the working resolver online until the other one is healthy.
+
+An automatic Node Exporter install checks the listener and invocation before
+and after download. Missing evidence, a changed invocation or an active
+client stops replacement. Explicit installations retain their own approval.
+Package scripts and updates that directly activate other applications can
+still interrupt those applications. An idle check for a maintenance follow-up
+does not cover the installer itself.
 
 Native binary recipes allow up to 1 GiB for both installed and downloaded
 executables across all providers, 512 MiB for compressed archives, and 4 GiB for
@@ -674,7 +718,7 @@ has its own entry, **Bootloader EEPROM**, named by the day each image was built:
 
 Bun, Node.js and GitHub CLI appear under the host selector's **Host · Toolchains**
 option, reusing the software table and policy list with their own manual actions and
-opt-in patch/minor policies. Ordinary **Update all** plans exclude runtime entries.
+opt-in patch/minor policies. Ordinary bulk update plans exclude runtime entries.
 New policies remain off until the operator confirms them.
 
 Runtime recipes install a verified official version beside existing versions, then
@@ -734,6 +778,20 @@ instead of clear.
 | Service restart required | A unit still runs with the files of an earlier release.                        | Restart                                                                                 |
 | Retired account          | An account no release uses still exists.                                       | Remove account, which also removes its home directory                                   |
 
+Upgrade the host tool before enabling configuration changes and refresh the
+report. The dashboard shows the reporting tool version and the number of
+managed files. The catalog digest binds that version, host, file paths, modes, groups, contents, rollout
+rules and retired file paths. The dashboard builds its expected digests
+from the same repository inventory without embedding the files themselves. It does not cover all machine settings or
+prove that a service is healthy. A different dashboard version is visible
+even when the tool reports no local differences.
+
+Confirmation includes the exact check timestamp. A replacement report requires
+a new review. The worker checks the catalog again before dispatch and the host
+refuses a different catalog. A missing digest blocks changes until a fresh
+report from a compatible host tool arrives. Drain old configuration jobs
+before cutting over.
+
 Every action is `ops_updates_configurationRequest`. It is available only to a browser
 session with recent step-up verification, never to automation or Mira. It accepts only
 what the host's last successful report from the last two hours lists, queues the
@@ -757,9 +815,10 @@ health check afterwards, and the restart is recorded as one made under Maintenan
 unit the worker depends on and that Proxmox restarts, such as PgBouncer or PostgreSQL,
 goes the same way as a confirmation under Restarts once systemd has read the files: jobs
 pause, and Proxmox restarts the unit and checks its health once running jobs have
-finished. Worker activity shows the result. The hourly check also does this on its own,
-once for each run of such a unit that waits, as a system-owned follow-up like the one
-after an update: a failed restart is reported and not tried again. A unit whose plan has
+finished. Worker activity shows the result. The hourly check applies the
+[automatic restart rules](maintenance.md#explicit-restart-authority) once per
+waiting instance. Only the dashboard worker can take this Proxmox path without
+operator confirmation. Database services stay pending for review. A unit whose plan has
 neither the worker nor Proxmox restart it stays listed and is never restarted from here:
 the request is refused with the plan's reason. sudo matches the arguments of a command
 exactly, so `homelab-host host-files` in the rules allows only the report without

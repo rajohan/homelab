@@ -19,18 +19,33 @@ verified per-item receipts even if a later item fails. Missing health probes rem
 explicitly unchecked; existing stopped services remain stopped. Native application
 advisories are not cleared by these receipts.
 
+The Activity section in Jobs links to failed and timed-out runs that finished in
+the last 24 hours. Open Worker details and history to see totals for all retained
+runs. Job history filters both lists on the server before sorting and paging.
+The date on a table row is when it entered the queue. Open the run for the
+completion time, last message, events and full requester identifier.
+
 ## Explicit restart authority
 
 `HOMELAB_DASHBOARD_MAINTENANCE_TARGETS` is deployment-owned JSON, supplied identically
 to dashboard and worker. It defaults to `[]`; existing update consent never grants
 restart authority. The reviewed `apps/dashboard/config/maintenance-targets.homelab.json`
-catalog supplies this installation's hosts and native services. Set
-`HOMELAB_DASHBOARD_MAINTENANCE_PROFILE=homelab` on both dashboard and worker to
-adopt its controller mappings and reported-service authority for matching recipes.
-The profile keeps local additions and health checks, and corrects the old PgBouncer
-probe to use its own port. Each target refers to an existing update connection by ID. No SSH
-key, new login, shell command from the browser, daemon, persistent helper or network
-route is provisioned by this feature.
+catalog supplies this installation's hosts and native services. Main sets
+`HOMELAB_DASHBOARD_MAINTENANCE_PROFILE=homelab` on both dashboard and worker
+and lists the approved IDs in `deploy/sites/main/compose.yaml`. Both expand the
+same unique, known IDs. Adding a proxy or health probe to the catalog gives
+it no restart grant. The separate Home Assistant rule below still applies.
+
+For 2.0, replace the old profile's full objects with the reviewed ID list on
+both services together. A deployment with custom recipes can instead leave
+the profile unset and supply the complete objects. Include all required
+controller, physical-host, reported-service and system-bus settings explicitly.
+Check the PgBouncer probe against the pool port (6432 at this site). The
+dashboard no longer infers omitted permissions or rewrites a probe.
+Compare the generated host authorities before switching. Each target refers to
+an existing update connection by ID. No SSH key, new login, shell command
+from the browser, daemon, persistent helper or network route is provisioned
+by this feature.
 
 The existing `deploy/compose.worker.yaml` overlay forwards both maintenance and
 release-reporting settings to dashboard and worker. Supply the nonsecret recipe
@@ -90,7 +105,7 @@ that acknowledgement by default. On a worker-only installation, set
 absent. A live executor still has to acknowledge the restart, and active browser
 or local code jobs must finish in either configuration.
 A transient unit on PVE performs one restart and records a receipt in
-`/var/lib/homelab-dashboard/restarts`. Success requires a changed identity and a
+`/var/lib/homelab-dashboard/maintenance-v1`. Success requires a changed identity and a
 passing health check. Lost acknowledgements are reconciled from that receipt.
 The physical PVE host has its own manually confirmed reboot. Its on-node receipt
 records which guests were running before submission. The controller checks for active
@@ -101,10 +116,20 @@ reporting success. A lost acknowledgement is reconciled without sending a second
 `lockConnections` optionally names additional existing update connections. A restart
 holds their source and host leases along with its own, so maintenance of redundant
 DNS nodes cannot overlap each other or an update on either peer. A fixed optional
-`preflight` command runs under these leases before requesting a restart and again on
-the remote host immediately before mutation. Failure never requests the restart.
-The Homelab DNS recipes check the other node's real DNS response. Sentinel host
-restart also requires UPS mains power; PBS host/API restarts require no active tasks.
+`preflight` command runs on the host under the controller lock after
+inspection and before dispatch. Failed checks refuse the operation. Physical
+PVE uses the coordinator's fleet-wide drain. Its Homelab recipe checks
+Sentinel directly because the primary resolver runs on PVE. Each DNS recipe
+asks the other node for the expected database address. Sentinel host restart
+also requires UPS mains power without a critical flag. PBS host and API
+restarts require no active tasks.
+
+For 2.0, install the matching host runner before replacing the registered
+authorities. Regenerate the [controller and local policy files](rust-backend.md)
+for PVE and the affected AdGuard, Sentinel, Monitor, Edge, PBS and Nextcloud
+targets. Keep maintenance paused until the worker and hosts agree. The new
+`homelab-host maintenance-check NAME` commands have fixed endpoints and
+bounded timeouts. Custom recipes are unchanged.
 
 The catalog covers 11 hosts plus explicitly configured service recipes. Main and DB,
 their critical services and the physical PVE node have independently verified restart
@@ -112,7 +137,7 @@ paths. A host measurement also lists every service reported by Linux. Setting
 `restartReportedServices` on the host allows the worker to restart reported, active
 services with a verifiable identity. An existing service recipe retains its specific
 health check and execution path. Entries that require manual attention remain visible.
-Mira executor, browser host, both browser network slots and mail tunnel have explicit service recipes. Docker applications keep their existing confirmed controls in
+Mira executor, browser host, all six browser network slots and mail tunnel have explicit service recipes. Docker applications keep their existing confirmed controls in
 Applications. CLI tools, one-shot backup binaries and package managers have no
 long-running service to restart. Shared runtimes are covered by their consumers.
 
@@ -147,7 +172,31 @@ instances once the update job has left the queue. It uses the same host permissi
 identity checks, health probes and independent controllers. A cleared requirement is
 skipped. A failed verification stops further work on that host for the batch and
 generates an operator notification. An unavailable Linux measurement remains unknown.
-The scheduled hourly host configuration check starts the same follow-up for units that
+For 2.0, system-owned batches require a specific rule before dispatch. Local
+automatic restarts are limited to the configured Node Exporter unit with the
+reviewed metrics probe. The host checks that its main PID owns the only listener on
+port 9100. The packaged exporter can use either an IPv4 or a dual-stack
+wildcard. The accept queue must be empty with no connections in use across
+either address family.
+A closed TIME-WAIT connection is harmless. Missing `ss`, unexpected output or
+activity leaves the restart for review. The measurement is a point-in-time
+sample. It cannot exclude a new connection after the sample. Upgrade host tools
+before enabling this worker. Older tools refuse the new idle-only request.
+
+The dashboard worker keeps its separate Proxmox drain and health checks.
+Auth, databases, networking, agent services, discovered services and other
+targets without an idle check need operator review. A refused step shows the
+reason and does not automatically retry. An explicit operator request retains
+the existing confirmation, dependency, queue and health checks.
+
+Host file rollout rearms timers and reloads supported configurations in place.
+It leaves service restarts for review, including after a credentials refresh.
+See [host file handling](rust-backend.md). The final dispatch checks the
+confirmation deadline again after the receipt is saved and after any further
+bus or guest identity checks. An idle observation is a snapshot. It cannot
+reserve a socket against a client that arrives after the check.
+
+The scheduled hourly host configuration check applies these rules to units that
 Proxmox restarts and that run with an earlier release's unit files, which Linux does not
 report. A check started by hand or by a machine account reports these units but restarts
 nothing, because starting a check needs no permission to restart. Each run of such a unit
@@ -168,7 +217,7 @@ is required. The host repeats these checks immediately before the restart.
 A transient systemd service journals the operation and reconnects the original
 managers if needed. The worker opens a fresh SSH connection and verifies the new
 bus ID, service invocation, original user manager and working login interface.
-Individual restarts, batches and post-update follow-ups use the same checks.
+Individual and operator-confirmed batch restarts use the same checks.
 
 The Homelab profile also selects a classic D-Bus 1.16 recipe for Main on Ubuntu
 26.04 with systemd 259. Before touching the bus it records the routed uplink,
@@ -291,14 +340,14 @@ temporarily removed target can recover its existing schedule when reintroduced.
 
 1. Run the repository's Rust and frontend checks, database baseline checks and application
    builds. Manually verify the affected behavior in the development applications.
-2. Review the additive dashboard migration: `job_runs.results` retains bounded safe
-   receipts, and `workers.reserved_capacity` reports actual registered reservations.
-   Existing rows receive empty results/zero reservation; no identity schema changes.
+2. Follow the [database prerequisites](operations.md#configuration-and-rollout)
+   and verify both schema fingerprints before cutover. Check existing job
+   receipts and worker reservations on a restored copy.
 3. Build and publish through the normal reviewed release workflow. Record the
    previous image digests and a verified dashboard database backup.
 4. Pause admission, let active work finish, stop dashboard and worker, explicitly
-   apply the released dashboard migration, and start both from the same released
-   digest. Auth needs no migration or restart for these dashboard features.
+   run `homelab-db dashboard adopt`, and start both from the same released
+   digest. Qualify Auth separately when its release or configuration changes.
 5. Verify readiness, one reserved slot at concurrency 3, and a human-started check
    alongside two busy general slots in the development environment. Resume
    the previous worker pause state after production readiness checks.
@@ -306,8 +355,8 @@ temporarily removed target can recover its existing schedule when reintroduced.
    service restart and a worker-independent host restart in an agreed maintenance
    window, confirming retained data, new boot identity and actual application health.
 
-Do not silently downgrade the binaries after migration: startup checks require an
-exact migration inventory. Prefer a forward repair release. A full rollback needs
+Startup checks the component and revision. Use `homelab-db dashboard inspect`
+to verify the schema itself. Prefer a forward repair release. A full rollback needs
 the matching prior database backup and image pair under a separate recovery plan;
 restoring it can discard newer operational history. Keep the normal external deploy
 procedure for Auth/dashboard/worker and their infrastructure dependencies.

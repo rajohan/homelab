@@ -33,14 +33,18 @@ raw payloads are discarded. Resolved history follows job retention.
 ## Backups
 
 The `backups.status` job reuses the existing read-only VictoriaMetrics endpoint
-once per minute. It reads `homelab_backup_*` and node-exporter reachability,
+once per minute. It reads `homelab_backup_*`, node-exporter reachability and
+health collector timestamps and results,
 including PBS guest jobs, host/config jobs, verification and PostgreSQL logical
 backups when the corresponding collectors publish them.
 
 Success comes from the task's completion result and maximum allowed age, not a
 recent scrape. Disabled, running, failed, overdue and unknown remain distinct.
 Missing exporter data never carries forward old healthy measurements. Backup
-identity can survive an exporter outage, but source freshness is shown separately.
+identity survives an exporter outage or a failed source check. A collector file
+180 seconds old or more than 60 seconds ahead also makes the current state
+unknown, even when node exporter keeps serving it. PVE guest history, PBS
+task history and each host's backup service are checked independently.
 This page does not list backup contents, download archives, restore data or grant
 PBS administration. It depends on the existing collector/timer health monitoring.
 

@@ -1,18 +1,6 @@
 # Application operations
 
-## Legacy log labels
-
-Container selectors remain exact by default. When retained logs predate container
-labels, deployment configuration can add `logs.legacy` with a fixed past `until`
-timestamp, a `serviceLabel` and explicit `services` entries containing `project`,
-`service` and the old label `value`. Each alias must map to exactly one approved
-project/service, and its provenance must be verified by the operator. No current
-inventory heuristic guesses ownership of historical names. The old query requires
-an absent/empty container label, preserves the fixed host selectors, and ends at
-the cutoff. It cannot include newer unlabeled logs or another current container.
-Both streams share the same bounded cursor and timestamp collision handling.
-
-Applications manages **existing** Docker containers and Compose-labelled projects. Start, stop
+Use Applications to manage **existing** Docker containers and Compose-labelled projects. Start, stop
 and restart never pull images, rebuild, recreate, prune, delete data or execute arbitrary commands.
 Project operations use Docker's API with Compose dependency labels; this is not a replacement
 for `docker compose up`. Missing/unsupported dependencies and cycles fail before writes.
@@ -48,7 +36,10 @@ Hosts are discovered concurrently with separate 20-second budgets and at most fo
 inspections per host. One unavailable host retains its previous identities without preventing
 fresh snapshots for reachable hosts. Whole-job cancellation still aborts collection. Confirmation
 revisions include health status, so health-only changes also invalidate stale lifecycle intents.
-Project actions list only the selected allowlisted project, without inspecting unrelated projects.
+The worker inspects all allowlisted projects on the host before the operation
+to detect namespace consumers, including those outside the selected project.
+Discovery, planning and final verification each allow four concurrent reads.
+Mutations remain sequential.
 Each container is revalidated again immediately before its first mutation, after any dependency
 waits or earlier operations. The project's exact membership is re-listed before every mutation,
 including the start phase of a restart, and before reporting completion. Added, removed or replaced
@@ -159,22 +150,24 @@ retained events. Widen the range to distinguish this from a wrong selector, fail
 collector or a logging driver whose output is not being shipped. Keep existing
 redaction and retention; do not bypass them by exposing raw Docker output.
 
-The disposable preview uses repository-owned loopback fixture APIs and synthetic metadata/logs.
-The `demo` project contains a database and dependent web container. Actions take two seconds,
-followed by four seconds of simulated health checks, making stop/start/dependency progress
-observable in the real worker's run inspector. `failure-demo` contains `demo-health-failure`:
-starting it intentionally fails its simulated health check so failure events and notifications
-can be tested too. Stop it to return it to its initial stopped state. These delays and the
-failure project are opt-in fixture settings, not production behavior or slower test defaults.
-The synthetic `developer` account has a preview-only authenticator enrolled so the normal
-MFA policy stays enforced. Use password `Development-only-password-123!` and obtain its
-current six-digit code with `bun run dev --code`. This command
-only computes the public fixture code; it does not start, reset or connect to a database.
-Alternatively add the public fixture key `JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP` to a test
-authenticator. Never use these public credentials for real accounts. Codes are single-use,
-so wait for the next 30-second code if another fresh proof is needed immediately.
-It never controls the real Docker daemon. Stop the preview normally to remove its PostgreSQL
-container and close both fixture servers and applications.
+### Disposable preview
+
+Follow the [local sign-in instructions](../README.md) and the
+[dashboard walkthrough](2.0.md#local-walkthrough). The development launcher
+starts Auth, Dashboard and the worker with temporary databases and sample
+records. It supplies no Docker targets or Loki endpoint. An unconfigured
+view is expected. Live lifecycle operations and log delivery need a separate
+isolated environment.
+
+### Application log configuration before 2.0
+
+Remove `logs.legacy` from every entry in `HOMELAB_DASHBOARD_APPLICATION_TARGETS`
+for both dashboard and worker before starting 2.0. Unknown properties invalidate
+the target list. Keep the current fixed labels, prefix, service and project
+settings. Verify the historical cutoff is older than the oldest accepted
+cursor (169 hours) before retiring an alias. The previous release also
+accepts the configuration without aliases. Check the inventory and compare
+the same container, time range and search before and after the switch.
 
 ### Logs page
 
@@ -192,14 +185,20 @@ events are sampled by the log agents, so a successful run often has none.
 
 Accepted actions close the confirmation dialog without opening run details automatically.
 A worker icon beside the notification bell opens a shared activity panel, showing the
-signed-in operator's queued/running jobs and up to
-five recent completions from the last 15 minutes. It works across routes and recovers from the
-server after a browser refresh; scheduled jobs and other operators' jobs do not appear there.
+signed-in operator's queued and running jobs and up to five recent completions
+from the last 15 minutes. It includes jobs linked to manual Mira and specialist
+requests through an eligible tool receipt. The [query](../backend/src/ops/agent_jobs.sql)
+checks the owner, conversation, run, job and account. Scheduled jobs and other
+operators' jobs stay out of the panel. Activity follows the operator across
+routes and refreshes.
 Active jobs poll every second while the page is visible, with a five-second idle discovery poll.
 The icon animates while a reported job is running, honoring reduced-motion preferences. The
 panel opens when this browser successfully submits a manual job, but never from background
 polling or scheduled work. Closing it never cancels work or stops status polling.
-Each entry opens the existing run inspector and shows the latest worker-reported progress.
+Job entries open the run inspector and show the latest worker-reported progress.
+With `updates:read`, the panel also shows controller restarts and restart
+batches. These open restart details. A batch includes its child steps so the
+same restart does not appear twice.
 Completed entries can be dismissed for the current dashboard session without deleting history.
 The panel is not application-specific: manually requested jobs of any registered type appear.
 Recent completions are selected by database completion time before applying the five-run limit,
