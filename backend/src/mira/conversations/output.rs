@@ -109,7 +109,7 @@ pub(super) struct Message {
     content: String,
     created_at: String,
     attachment_ids: Vec<Uuid>,
-    /// The specialist agent that wrote the reply, when its run was one's.
+    /// The specialist or delegated helper that wrote the reply. Absent for Mira.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent: Option<String>,
     /// The agent that wrote a user message to another agent. The operator's own
@@ -195,6 +195,9 @@ pub(in crate::mira) struct Receipt {
     pub(in crate::mira) id: Uuid,
     tool: String,
     state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "crate::mira::follow::JobStatus")]
+    job_status: Option<crate::mira::follow::JobStatus>,
     #[serde(default, deserialize_with = "outcome_message")]
     message: Option<String>,
     created_at: String,

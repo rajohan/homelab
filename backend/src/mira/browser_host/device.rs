@@ -26,11 +26,15 @@ use tokio::{
 };
 use uuid::Uuid;
 
-#[derive(Clone, Copy, PartialEq)]
 struct Binding {
     process: Uuid,
     access: Uuid,
     epoch: Uuid,
+}
+impl Binding {
+    fn matches(&self, lease: &Lease, epoch: Uuid) -> bool {
+        self.process == lease.id && self.access == lease.access && self.epoch == epoch
+    }
 }
 #[derive(Clone, Default)]
 pub(super) struct Downloads(Arc<Mutex<HashMap<Uuid, Waiting>>>);
@@ -63,26 +67,12 @@ impl Downloads {
             .lock()
             .expect("browser downloads")
             .get(&id)
-            .is_some_and(|w| {
-                !w.reply.is_closed()
-                    && w.binding
-                        == (Binding {
-                            process: l.id,
-                            access: l.access,
-                            epoch,
-                        })
-            })
+            .is_some_and(|w| !w.reply.is_closed() && w.binding.matches(l, epoch))
     }
     pub(super) fn deliver(&self, id: Uuid, l: &Lease, epoch: Uuid, bytes: Vec<u8>) {
         let mut map = self.0.lock().expect("browser downloads");
-        if map.get(&id).is_some_and(|w| {
-            w.binding
-                == (Binding {
-                    process: l.id,
-                    access: l.access,
-                    epoch,
-                })
-        }) && let Some(w) = map.remove(&id)
+        if map.get(&id).is_some_and(|w| w.binding.matches(l, epoch))
+            && let Some(w) = map.remove(&id)
         {
             let _ = w.reply.send(bytes);
         }

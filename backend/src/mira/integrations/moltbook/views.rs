@@ -13,8 +13,8 @@ pub(super) fn summary(
     check(text, 40_000)?;
     Ok(match text.filter(|_| deleted != Some(true)) {
         Some(s) => {
-            let page = Page::read(s, 0, 800).expect("offset zero");
-            (Some(page.text), Some(page.next.is_some()))
+            let (text, truncated) = Page::prefix(s, 800);
+            (Some(text), Some(truncated))
         }
         None => (None, None),
     })
@@ -61,14 +61,12 @@ impl Post {
         check(Some(&self.title), 300)?;
         check(self.content.as_deref(), 40_000)?;
         check(self.created_at.as_deref(), 100)?;
-        let body = Page::read(
+        let (body, truncated) = Page::prefix(
             self.content.as_deref().unwrap_or(""),
-            0,
             if full { 16_000 } else { 800 },
-        )
-        .expect("offset zero");
-        let mut item = json!({"id":self.id,"title":self.title,"author":Named::of(&self.author)?,"community":Named::of(&self.submolt)?,"createdAt":self.created_at,"truncated":body.next.is_some()});
-        item[if full { "content" } else { "excerpt" }] = json!(body.text);
+        );
+        let mut item = json!({"id":self.id,"title":self.title,"author":Named::of(&self.author)?,"community":Named::of(&self.submolt)?,"createdAt":self.created_at,"truncated":truncated});
+        item[if full { "content" } else { "excerpt" }] = json!(body);
         Ok(item)
     }
 }
@@ -139,9 +137,7 @@ impl Provider {
             return Err(invalid());
         }
         check(p.description.as_deref(), 10_000)?;
-        let desc = Page::read(p.description.as_deref().unwrap_or(""), 0, 2000)
-            .expect("offset zero")
-            .text;
+        let desc = Page::prefix(p.description.as_deref().unwrap_or(""), 2000).0;
         Ok(
             json!({"name":p.name,"description":desc,"karma":p.karma,"posts":p.posts_count,"comments":p.comments_count,"claimed":p.is_claimed}),
         )

@@ -23,10 +23,6 @@ impl Claim {
         if !self.check_policy(pool).await? {
             return Ok(false);
         }
-        if self.expired {
-            self.write(pool,Transition::finished("failed","expired","Deployment confirmation expired before replacement started. Prepare the release again."),None,None).await?;
-            return Ok(false);
-        }
         let busy = state::drain(pool, self.id).await?;
         let fresh = busy["runtime"] == true;
         let check = if busy["legacy"] == true || (!target.mira && fresh) {
@@ -308,9 +304,16 @@ async fn tick(
     let Some(mut claim) = Claim::take(pool, controller).await? else {
         return Ok(());
     };
-    let result = match Deployment::load() {
-        Ok(cfg) => advance(pool, &cfg, &mut claim, transport).await,
-        Err(err) => Err(err),
+    let result = if claim.state == "waiting" && claim.expired {
+        claim.write(pool, Transition::finished(
+            "failed", "expired",
+            "Deployment confirmation expired before replacement started. Prepare the release again.",
+        ), None, None).await.map(|_| ())
+    } else {
+        match Deployment::load() {
+            Ok(cfg) => advance(pool, &cfg, &mut claim, transport).await,
+            Err(err) => Err(err),
+        }
     };
     let result = if result.is_err() {
         let state = if claim.state == "waiting" {

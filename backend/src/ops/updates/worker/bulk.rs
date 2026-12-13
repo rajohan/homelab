@@ -20,7 +20,11 @@ struct Entry {
     revision: String,
 }
 
-pub(super) fn register(entries: &mut Registry, conf: &Config) -> Result<(), Error> {
+pub(super) fn register(
+    entries: &mut Registry,
+    conf: &Config,
+    plans: &RestartPlans<'_>,
+) -> Result<(), Error> {
     for source in &conf.sources {
         let owned = conf
             .targets
@@ -30,9 +34,13 @@ pub(super) fn register(entries: &mut Registry, conf: &Config) -> Result<(), Erro
         if owned.is_empty() {
             continue;
         }
+        let mut keys = BTreeSet::new();
+        for t in owned {
+            keys.extend(scope(t, conf, plans)?);
+        }
         Definition{key:batch_key(&source.id),label:"Update host software".into(),
             description:"Install confirmed updates in order; stop this host on failure without rebooting or rolling back application data.".into(),
-            resource_class:"interactive".into(),capability:"updates:apply".into(),resource_keys:owned.iter().map(|t|scope(t,conf)).collect::<Result<Vec<_>,_>>()?.into_iter().flatten().collect::<BTreeSet<_>>().into_iter().collect(),
+            resource_class:"interactive".into(),capability:"updates:apply".into(),resource_keys:keys.into_iter().collect(),
             timeout_ms:MAX_PER_HOST as i32*ENTRY_BUDGET+OVERHEAD,attempt_limit:1,retry_safe:false,interval_seconds:None,admission:Some("integration".into())}.register(entries)?;
     }
     Ok(())
@@ -69,22 +77,19 @@ pub(in crate::ops) async fn run(
     claim: &Claim,
 ) -> Result<Completion, Error> {
     let batch: Batch = serde_json::from_value(claim.payload.clone())?;
-    let hash = |s: &str| {
-        s.len() == 64
-            && s.bytes()
-                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-    };
+    use crate::ops::updates::is_hex_64;
     if claim.action != batch_key(&batch.source)
         || batch.items.is_empty()
         || batch.items.len() > MAX_PER_HOST
         || batch.request_id.is_nil()
-        || !hash(&batch.revision)
-        || batch.selection.as_deref().is_some_and(|s| !hash(s))
+        || !is_hex_64(&batch.revision)
+        || batch.selection.as_deref().is_some_and(|s| !is_hex_64(s))
         || batch.scope.as_ref().is_some_and(|s| s != &batch.source)
     {
         return Err(changed());
     }
     let config = config::load()?;
+    let plans = RestartPlans::load(&config.targets)?;
     let mut seen = BTreeSet::new();
     let mut selected = Vec::new();
     let mut keys = BTreeSet::new();
@@ -94,10 +99,10 @@ pub(in crate::ops) async fn run(
             .iter()
             .find(|t| t.source == batch.source && t.id == entry.target)
             .ok_or_else(changed)?;
-        if !hash(&entry.revision) || !seen.insert(&entry.item) {
+        if !is_hex_64(&entry.revision) || !seen.insert(&entry.item) {
             return Err(changed());
         }
-        keys.extend(scope(target, &config)?);
+        keys.extend(scope(target, &config, &plans)?);
         selected.push((
             target,
             Input {
@@ -142,8 +147,7 @@ pub(in crate::ops) async fn run(
             return result;
         }
     }
-    claim
-        .progress(pool, &format!("Completed and verified {total} updates."))
-        .await?;
+    let unit = if total == 1 { "version" } else { "versions" };
+    claim.summary(&format!("Verified {total} installed {unit}."))?;
     Ok(Completion::Succeeded)
 }

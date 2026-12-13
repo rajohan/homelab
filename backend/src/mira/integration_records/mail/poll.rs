@@ -4,9 +4,9 @@ use chrono::{DateTime, TimeDelta, Utc};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use provider::Provider;
 use serde::Serialize;
-use std::{collections::HashSet, time::Duration};
+use std::time::Duration;
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Pending {
     message_id: String,
@@ -92,7 +92,41 @@ struct Recovered {
     head: Option<String>,
 }
 
-async fn fetch_page(p: &Provider, w: &Window) -> Result<Recovered, Error> {
+// Rotate up to ten deferred scans. A fresh event can select a message
+// anywhere in the backlog. Keep its original age and release evidence.
+fn batch(
+    pending: &mut Vec<Pending>,
+    events: Vec<Event>,
+    now: DateTime<Utc>,
+) -> Vec<Pending> {
+    pending.retain(|m| m.first_seen_at > now - TimeDelta::days(1));
+    let mut selected: Vec<_> = pending.drain(..pending.len().min(10)).collect();
+    for event in events {
+        let released = event.event_type == "label.removed";
+        if let Some(item) = selected
+            .iter_mut()
+            .find(|m| m.message_id == event.message_id)
+        {
+            item.released |= released;
+            continue;
+        }
+        let mut item = match pending
+            .iter()
+            .position(|m| m.message_id == event.message_id)
+        {
+            Some(index) => pending.remove(index),
+            None => Pending {
+                message_id: event.message_id,
+                first_seen_at: now,
+                released: false,
+            },
+        };
+        item.released |= released;
+        selected.push(item);
+    }
+    selected
+}
+async fn fetch_page(p: &Provider, w: &mut Window) -> Result<Recovered, Error> {
     let mut params = vec![("limit", "25"), ("ascending", "false")];
     if let Some(cursor) = &w.cursor {
         params.push(("page_token", cursor))
@@ -136,63 +170,34 @@ async fn fetch_page(p: &Provider, w: &Window) -> Result<Recovered, Error> {
             )
     });
     let now = Utc::now();
-    let active: Vec<_> = w
-        .pending
-        .iter()
-        .filter(|m| m.first_seen_at > now - TimeDelta::days(1))
-        .collect();
-    let mut seen = HashSet::new();
-    let ids: Vec<_> = active
-        .iter()
-        .take(10)
-        .map(|p| p.message_id.as_str())
-        .chain(feed.events.iter().map(|e| e.message_id.as_str()))
-        .filter(|s| seen.insert(*s))
-        .collect();
-    let mut pending: Vec<_> = active
-        .iter()
-        .filter(|m| !seen.contains(m.message_id.as_str()))
-        .map(|m| (*m).clone())
-        .collect();
-    let fetch = |id: &str| {
-        let id = id.to_owned();
-        async move {
-            let msg: Option<Message> = p.get(&["messages", &id], &[], true).await?;
-            if let Some(m) = &msg
-                && (m.inbox_id != p.inbox
-                    || m.message_id != id
-                    || !mail::valid_id(&id)
-                    || m.labels.len() > 100
-                    || m.labels.iter().any(|s| s.encode_utf16().count() > 100))
-            {
-                return Err(failed());
-            }
-            Ok::<_, Error>(msg)
+    let mut pending = std::mem::take(&mut w.pending);
+    let selected = batch(&mut pending, feed.events, now);
+    let fetch = |item: Pending| async move {
+        let id = &item.message_id;
+        let msg: Option<Message> = p.get(&["messages", id], &[], true).await?;
+        if let Some(m) = &msg
+            && (m.inbox_id != p.inbox
+                || m.message_id != *id
+                || !mail::valid_id(id)
+                || m.labels.len() > 100
+                || m.labels.iter().any(|s| s.encode_utf16().count() > 100))
+        {
+            return Err(failed());
         }
+        Ok::<_, Error>((item, msg))
     };
-    let results: Vec<_> = stream::iter(ids.into_iter().map(fetch))
+    let results: Vec<_> = stream::iter(selected.into_iter().map(fetch))
         .buffered(5)
         .try_collect()
         .await?;
     let mut messages = Vec::new();
-    for msg in results.into_iter().flatten() {
-        let previous = active
-            .iter()
-            .take(10)
-            .find(|m| m.message_id == msg.message_id);
-        let released = previous.is_some_and(|m| m.released)
-            || feed.events.iter().any(|e| {
-                e.message_id == msg.message_id && e.event_type == "label.removed"
-            });
+    for (item, msg) in results {
+        let Some(msg) = msg else { continue };
         if msg.agent_armor.as_ref().is_some_and(mail::Armor::pending) {
-            pending.push(Pending {
-                message_id: msg.message_id,
-                released,
-                first_seen_at: previous.map_or(now, |m| m.first_seen_at),
-            });
+            pending.push(item);
             continue;
         }
-        let available = if released {
+        let available = if item.released {
             let Some(at) = msg.agent_armor.as_ref().and_then(mail::Armor::released_at)
             else {
                 continue;
@@ -247,11 +252,11 @@ async fn commit(
     Ok(true)
 }
 pub(in crate::mira) async fn run(pool: &PgPool, p: &Provider) -> Result<bool, Error> {
-    let Some(w) = claim(pool, p).await? else {
+    let Some(mut w) = claim(pool, p).await? else {
         return Ok(false);
     };
     let result = async {
-        let page = tokio::time::timeout(Duration::from_secs(30), fetch_page(p, &w))
+        let page = tokio::time::timeout(Duration::from_secs(30), fetch_page(p, &mut w))
             .await
             .map_err(|_| failed())??;
         commit(pool, p, &w, page).await

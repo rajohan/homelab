@@ -132,6 +132,16 @@ struct Status {
     /// Mira was kept out of this tab because the operator is entering a secret in it.
     shield: bool,
 }
+pub(super) enum Interaction {
+    Hover,
+    Change,
+    Press,
+}
+#[derive(Serialize)]
+struct Console {
+    reset: bool,
+    entries: Vec<homelab_browser::diagnostics::Entry>,
+}
 struct State {
     selected: Option<Page>,
     casting: Option<Page>,
@@ -171,7 +181,7 @@ pub(super) struct Hub {
     changed: Condvar,
     /// Told when Mira's action in a tab is over.
     released: Condvar,
-    acks: Mutex<mpsc::Sender<(String, i64)>>,
+    acks: mpsc::Sender<(String, i64)>,
     connections: AtomicU32,
     /// What each tab reported to its console since the model last looked.
     problems: Mutex<HashMap<String, homelab_browser::diagnostics::Problems>>,
@@ -229,9 +239,15 @@ impl State {
             self.start(cdp, page);
         }
     }
-}
 
-impl State {
+    fn touched(&mut self, session: &str, typed: bool) {
+        if typed {
+            self.human.insert(session.to_owned());
+        }
+        *self.touched.entry(session.to_owned()).or_default() += 1;
+        self.input_at = Some(Instant::now());
+    }
+
     /// Shows the dialog of the selected tab, and no other tab's.
     fn show_dialog(&mut self) {
         self.status.dialog = self
@@ -242,13 +258,21 @@ impl State {
 }
 
 impl Hub {
-    pub(super) fn start(cdp: Arc<Cdp>, control: bool) -> io::Result<Arc<Self>> {
+    pub(super) fn bind() -> io::Result<UnixListener> {
         match fs::remove_file(SOCKET) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => (),
         }
         let listener = UnixListener::bind(SOCKET)?;
         fs::set_permissions(SOCKET, Permissions::from_mode(0o600))?;
+        Ok(listener)
+    }
+
+    pub(super) fn start(
+        cdp: Arc<Cdp>,
+        control: bool,
+        listener: UnixListener,
+    ) -> Arc<Self> {
         let (acks, due) = mpsc::channel::<(String, i64)>();
         let hub = Arc::new(Self {
             cdp,
@@ -286,7 +310,7 @@ impl Hub {
             }),
             changed: Condvar::new(),
             released: Condvar::new(),
-            acks: Mutex::new(acks),
+            acks,
             connections: AtomicU32::new(0),
             problems: Mutex::default(),
             watching: Arc::default(),
@@ -338,7 +362,7 @@ impl Hub {
                 });
             }
         });
-        Ok(hub)
+        hub
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -356,6 +380,7 @@ impl Hub {
     pub(super) fn close(&self) {
         let mut state = self.lock();
         state.closed = true;
+        self.released.notify_all();
         state.cast(&self.cdp);
         self.notify(state);
     }
@@ -368,10 +393,8 @@ impl Hub {
         let p = &message["params"];
         match message["method"].as_str() {
             Some("Page.screencastFrame") => {
-                if let Some(frame) = p["sessionId"].as_i64()
-                    && let Ok(acks) = self.acks.lock()
-                {
-                    let _ = acks.send((session.to_owned(), frame));
+                if let Some(frame) = p["sessionId"].as_i64() {
+                    let _ = self.acks.send((session.to_owned(), frame));
                 }
                 let state = self.lock();
                 if state.casting.as_ref().map(|c| c.session.as_str()) != Some(session) {
@@ -471,7 +494,7 @@ impl Hub {
 
     /// The console lines of a tab that a viewer does not have yet. A viewer that last
     /// heard of another tab starts afresh.
-    fn console(&self, session: &str, told: Option<&(String, u64)>) -> Option<Value> {
+    fn console(&self, session: &str, told: Option<&(String, u64)>) -> Option<Console> {
         let after = told.filter(|(tab, _)| tab == session).map(|(_, n)| *n);
         let problems = self.problems.lock().ok()?;
         let entries = problems
@@ -481,7 +504,10 @@ impl Hub {
         if entries.is_empty() && after.is_some() {
             return None;
         }
-        Some(json!({"reset":after.is_none(),"entries":entries}))
+        Some(Console {
+            reset: after.is_none(),
+            entries,
+        })
     }
 
     /// Makes a JPEG from Chromium the latest picture.
@@ -496,6 +522,10 @@ impl Hub {
         let Ok(jpeg) = STANDARD.decode(data) else {
             return;
         };
+        if jpeg.len() > PICTURE {
+            state.coarsen(&self.cdp);
+            return;
+        }
         let Ok(size) = imagesize::blob_size(&jpeg) else {
             return;
         };
@@ -571,11 +601,7 @@ impl Hub {
             != Some(page.session.as_str());
         if moved {
             if let Some(menu) = state.status.menu.take() {
-                self.cdp.post(
-                    Some(&menu.session),
-                    "Runtime.releaseObject",
-                    json!({"objectId":menu.object}),
-                );
+                self.release_menu(menu);
             }
             state.status.cursor = "default";
             state.status.context = None;
@@ -586,12 +612,10 @@ impl Hub {
         state.status.width = page.width;
         state.status.height = page.height;
         state.selected = Some(page);
+        self.released.notify_all();
         state.show_dialog();
         state.cast(&self.cdp);
         self.notify(state);
-    }
-    pub(super) fn selected(&self) -> Option<Page> {
-        self.lock().selected.clone()
     }
     /// The sessions whose page process ended, each reported once.
     pub(super) fn crashed(&self) -> Vec<String> {
@@ -609,7 +633,6 @@ impl Hub {
     pub(super) fn watching(&self) -> u32 {
         self.watching.load(Ordering::Acquire)
     }
-    /// Whether the operator has given no input for this long.
     /// The operator used the tab strip, which counts as presence but changes no page.
     pub(super) fn present(&self) {
         self.lock().input_at = Some(Instant::now());
@@ -624,6 +647,7 @@ impl Hub {
             .moved_at
             .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
     }
+    /// Whether the operator has given no input for this long.
     pub(super) fn quiet(&self, time: Duration) -> bool {
         self.lock().input_at.is_none_or(|at| at.elapsed() >= time)
     }
@@ -633,12 +657,7 @@ impl Hub {
     }
     /// Counts the operator's input in a tab and, in the same step, marks typing there.
     pub(super) fn touched(&self, session: &str, typed: bool) {
-        let mut state = self.lock();
-        if typed {
-            state.human.insert(session.to_owned());
-        }
-        *state.touched.entry(session.to_owned()).or_default() += 1;
-        state.input_at = Some(Instant::now());
+        self.lock().touched(session, typed);
     }
     /// The operator entered a secret in this document, or (`opaque`) had the focus where
     /// the page cannot be searched for one.
@@ -675,15 +694,33 @@ impl Hub {
         self.lock().acting = None;
         self.released.notify_all();
     }
-    /// Holds the operator's input for a tab back while Mira acts in it, so it reaches the
-    /// page after her action and makes her next one stale, instead of landing inside it.
-    pub(super) fn after_action(&self, session: &str) {
+    /// Check the tab and record the operator's input under the same lock as `taken`.
+    /// Break the input stream if the gesture can no longer be delivered safely.
+    pub(super) fn input_page(&self, input: Interaction) -> io::Result<Option<Page>> {
         let state = self.lock();
-        let _ =
-            self.released
-                .wait_timeout_while(state, Duration::from_secs(3), |state| {
-                    state.acting.as_deref() == Some(session)
-                });
+        let Some(page) = state.selected.clone() else {
+            return Ok(None);
+        };
+        let (mut state, _) = self
+            .released
+            .wait_timeout_while(state, Duration::from_secs(3), |s| {
+                !s.closed
+                    && s.selected.as_ref() == Some(&page)
+                    && s.acting.as_ref() == Some(&page.session)
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        if state.closed || state.selected.as_ref() != Some(&page) {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        if state.acting.as_ref() == Some(&page.session) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        match input {
+            Interaction::Hover => (),
+            Interaction::Change => state.touched(&page.session, false),
+            Interaction::Press => state.touched(&page.session, true),
+        }
+        Ok(Some(page))
     }
     pub(super) fn human(&self, session: &str) -> bool {
         self.lock().human.contains(session)
@@ -714,6 +751,7 @@ impl Hub {
             problems.retain(|session, _| open(session));
         }
         let mut state = self.lock();
+        state.sealed.retain(|session, _| open(session));
         state.stills.retain(|session, _| open(session));
         state.touched.retain(|session, _| open(session));
         state.human.retain(|session| open(session));
@@ -765,28 +803,39 @@ impl Hub {
         });
         self.notify(state);
     }
-    pub(super) fn cursor(&self, cursor: &'static str) {
+    pub(super) fn cursor(&self, page: &Page, cursor: &'static str) {
         let mut state = self.lock();
-        if state.status.cursor != cursor {
+        if state.selected.as_ref() == Some(page) && state.status.cursor != cursor {
             state.status.cursor = cursor;
             self.notify(state);
         }
     }
-    pub(super) fn open_menu(&self, mut menu: Menu) {
+    pub(super) fn open_menu(&self, page: &Page, mut menu: Menu) {
         let mut state = self.lock();
+        if state.selected.as_ref() != Some(page) {
+            drop(state);
+            self.release_menu(menu);
+            return;
+        }
         state.serial += 1;
         menu.id = state.serial;
         if let Some(old) = state.status.menu.replace(menu) {
-            self.cdp.post(
-                Some(&old.session),
-                "Runtime.releaseObject",
-                json!({"objectId":old.object}),
-            );
+            self.release_menu(old);
         }
         self.notify(state);
     }
-    pub(super) fn context(&self, context: Context) {
+    pub(super) fn release_menu(&self, menu: Menu) {
+        self.cdp.post(
+            Some(&menu.session),
+            "Runtime.releaseObject",
+            json!({"objectId":menu.object}),
+        );
+    }
+    pub(super) fn context(&self, page: &Page, context: Context) {
         let mut state = self.lock();
+        if state.selected.as_ref() != Some(page) {
+            return;
+        }
         state.status.context = Some(context);
         self.notify(state);
     }
@@ -912,15 +961,7 @@ impl Hub {
                     send(socket, STATUS, &[&serde_json::to_vec(&status)?])?;
                 }
                 if let Some((session, lines)) = console {
-                    let newest = lines["entries"]
-                        .as_array()
-                        .and_then(|e| e.last())
-                        .and_then(|e| e["n"].as_u64())
-                        .or(told
-                            .as_ref()
-                            .filter(|(tab, _)| *tab == session)
-                            .map(|t| t.1))
-                        .unwrap_or(0);
+                    let newest = lines.entries.last().map_or(0, |line| line.n);
                     send(socket, CONSOLE, &[&serde_json::to_vec(&lines)?])?;
                     told = Some((session, newest));
                     paced = Some(Instant::now());
@@ -948,13 +989,15 @@ impl Hub {
 
 fn send(socket: &mut UnixStream, kind: u8, parts: &[&[u8]]) -> io::Result<()> {
     let size = 1 + parts.iter().map(|p| p.len()).sum::<usize>();
-    let mut bytes = Vec::with_capacity(4 + size);
-    bytes.extend_from_slice(&u32::try_from(size).map_err(|_| invalid())?.to_be_bytes());
-    bytes.push(kind);
+    let mut header = [0; 5];
+    header[..4]
+        .copy_from_slice(&u32::try_from(size).map_err(|_| invalid())?.to_be_bytes());
+    header[4] = kind;
+    socket.write_all(&header)?;
     for part in parts {
-        bytes.extend_from_slice(part);
+        socket.write_all(part)?;
     }
-    socket.write_all(&bytes)
+    Ok(())
 }
 
 /// A still of a tab for the model, as PNG or, when that is too large, JPEG.
@@ -977,12 +1020,7 @@ pub(super) fn snapshot(
         Some(picture) => {
             frame(&picture.jpeg, "image/jpeg", STANDARD.encode(&picture.jpeg))
         }
-        None => {
-            let blank = STANDARD
-                .decode(homelab_browser::page::BLANK)
-                .map_err(|_| io::Error::other("Invalid browser image."))?;
-            frame(&blank, "image/png", homelab_browser::page::BLANK.to_owned())
-        }
+        None => Ok(homelab_browser::page::blank()),
     };
     if browser.hub().waits(session) {
         return held(browser);
@@ -1000,7 +1038,9 @@ pub(super) fn snapshot(
             match browser.call(Some(session), "Page.captureScreenshot", params) {
                 Ok(result) => result,
                 // The dialog opened while the picture was being taken.
-                Err(error) if super::pipe::waits(&error) => return held(browser),
+                Err(error) if homelab_browser::page::waits(&error) => {
+                    return held(browser);
+                }
                 Err(error) => return Err(error),
             };
         let Value::String(data) = result["data"].take() else {
@@ -1012,7 +1052,9 @@ pub(super) fn snapshot(
         let bytes = STANDARD
             .decode(&data)
             .map_err(|_| io::Error::other("Invalid browser image."))?;
-        return frame(&bytes, mime, data);
+        if bytes.len() <= PICTURE {
+            return frame(&bytes, mime, data);
+        }
     }
     Err(io::Error::other("Browser frame is too large."))
 }

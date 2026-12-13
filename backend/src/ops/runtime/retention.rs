@@ -96,9 +96,9 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), E
             break;
         }
     }
-    claim.progress(pool, &format!(
+    claim.summary(&format!(
         "Removed {jobs} jobs, {events} events, {audit} audit records, {notices} notifications, {incidents} incidents, {batches} restart batches and {availability} daily availability records."
-    )).await
+    ))
 }
 
 /// Commit each batch separately and renew ownership checks between batches.

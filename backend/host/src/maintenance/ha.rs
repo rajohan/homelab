@@ -1,5 +1,6 @@
 use super::{Identity, Intent, Result, files, invocation};
 use crate::ha::{Guest, Session, maintenance::report};
+use homelab_versions::targets::ha;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{path::Path, time::Duration};
@@ -15,14 +16,14 @@ pub(super) struct Authority {
 
 impl Authority {
     pub fn load() -> Result<Self> {
-        let path = Path::new("/etc/homelab-updates/maintenance-ha-targets.json");
+        let path = Path::new(super::HA_AUTHORITY);
         files::trusted_ancestors(path)?;
         let policy: Self = serde_json::from_slice(&files::read(path, 512_000)?)?;
         Session::new(policy.guest.clone(), Duration::from_secs(1))?;
         if policy
             .tls_server_name
             .as_deref()
-            .is_some_and(|s| !crate::ha::valid_hostname(s))
+            .is_some_and(|s| !ha::valid_hostname(s))
         {
             return Err("invalid_ha_tls_name".into());
         }
@@ -60,7 +61,7 @@ impl Authority {
         }
         Ok(Value::Null)
     }
-    pub async fn dispatch(&self, unit: Option<&str>) -> Result<()> {
+    pub async fn dispatch(&self, unit: Option<&str>, intent: &Intent) -> Result<()> {
         let session = Session::new(self.guest.clone(), Duration::from_secs(85))?;
         session.verify_guest().await?;
         let args = match unit {
@@ -70,11 +71,10 @@ impl Authority {
             Some(s) => vec![
                 "apps",
                 "restart",
-                s.strip_prefix("ha:addon:")
-                    .filter(|s| crate::ha::valid_slug(s))
-                    .ok_or("invalid_ha_service")?,
+                ha::addon_slug(s).ok_or("invalid_ha_service")?,
             ],
         };
+        intent.check_deadline()?;
         session.cli(&args).await?;
         Ok(())
     }

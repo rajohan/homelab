@@ -8,6 +8,7 @@ import {
     useSyncExternalStore,
 } from "react";
 
+import { scrollViewport } from "../../lib/scrollViewport";
 import { VirtualListStore, type VirtualSnapshot } from "./VirtualListStore";
 
 export interface VirtualWindow extends VirtualSnapshot {
@@ -21,28 +22,34 @@ export interface VirtualWindow extends VirtualSnapshot {
 export function Virtualizer({
     count,
     getKey,
-    scrollRef,
+    listRef,
     children,
 }: {
     readonly count: number;
     readonly getKey: (index: number) => string;
-    readonly scrollRef: RefObject<HTMLElement | null>;
+    readonly listRef: RefObject<HTMLElement | null>;
     readonly children: (window: VirtualWindow) => ReactNode;
 }) {
     const [store] = useState(() => new VirtualListStore(count, getKey));
-    const attach = useEffectEvent(() =>
-        store.configure(count, getKey, scrollRef.current)
-    );
-    // The parent scrollport ref is available after the initial commit.
+    const attach = useEffectEvent(() => store.configure(count, getKey, listRef.current));
+    // The list can move when controls, notices or preceding panels resize.
     useEffect(() => {
         const cleanup = store.mount();
         attach();
-        return cleanup;
-    }, [store]);
+        const observer = new ResizeObserver(attach);
+        for (let node = listRef.current; node; node = node.parentElement) {
+            observer.observe(node);
+            if (node.matches(scrollViewport)) break;
+        }
+        return () => {
+            observer.disconnect();
+            cleanup();
+        };
+    }, [store, listRef]);
     // Reconcile new row keys and offsets together before painting a live update.
     useLayoutEffect(() => {
-        if (scrollRef.current) store.configure(count, getKey, scrollRef.current);
-    }, [store, count, getKey, scrollRef]);
+        if (listRef.current) store.configure(count, getKey, listRef.current);
+    }, [store, count, getKey, listRef]);
     const snapshot = useSyncExternalStore(
         store.subscribe,
         store.getSnapshot,

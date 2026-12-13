@@ -1,13 +1,12 @@
 import { ErrorNotice, LoadingState, Modal } from "@homelab/ui";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect } from "react";
 import * as v from "valibot";
 
 import { api } from "../../api/client";
 import { IncidentDetails } from "./IncidentDetails";
 import { incidentLocation } from "./incidentLocation";
-import { incidentOptions } from "./incidentQueries";
+import { incidentSummary } from "./incidentQueries";
 
 /** Open one incident from a notification or bookmarked occurrence and return to its feed on close.
  * @returns The selected detail dialog, including lookup and missing-record states.
@@ -25,18 +24,16 @@ export function IncidentFromLocation() {
         retry: false,
         refetchInterval: focus ? 15_000 : false,
     });
-    const current = useInfiniteQuery({
-        ...incidentOptions("current"),
-        enabled: Boolean(focus),
+    const current = useQuery({
+        ...incidentSummary,
+        enabled: Boolean(focus) && occurrence.data?.state !== "resolved",
     });
     const unavailable =
+        occurrence.isError ||
         current.isError ||
-        !current.data?.pages[0]?.capturedAt ||
-        current.data.pages.some((page) => !page.configured || page.stale);
-    useEffect(() => {
-        if (!focus && params.view === "resolved" && !globalThis.location.hash)
-            document.querySelector("#resolved")?.scrollIntoView();
-    }, [params.view, focus]);
+        !current.data?.capturedAt ||
+        !current.data.configured ||
+        current.data.stale;
     const close = () => {
         let view = params.view ?? "current";
         if (occurrence.data)
@@ -52,7 +49,6 @@ export function IncidentFromLocation() {
     };
     return (
         <>
-            {" "}
             {focus && occurrence.data && (
                 <IncidentDetails
                     incident={occurrence.data}

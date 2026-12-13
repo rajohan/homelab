@@ -93,7 +93,7 @@ macro_rules! collection {
                 ", row_number() OVER (ORDER BY created_at DESC,id DESC) AS listed FROM ", $table,
                 " WHERE owner=$1 AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM cursor))
                   AND ($3::uuid IS NULL OR conversation_id=$3)
-                  ORDER BY created_at DESC,id DESC LIMIT 20) item),'[]'::jsonb)"),
+                  ORDER BY created_at DESC,id DESC LIMIT 21) item),'[]'::jsonb)"),
             detail_query: concat!("SELECT to_jsonb(item) FROM (SELECT ", $projection, " FROM ", $table,
                 " WHERE owner=$1 AND id=$2) item"),
         }
@@ -145,7 +145,11 @@ impl Collection {
                 "This list changed. Load it again from the start.",
             ));
         }
-        Ok(page(rows, 20))
+        let more = rows.len() > 20;
+        let mut rows = rows;
+        rows.truncate(20);
+        let next = rows.last().filter(|_| more).map(|row| &row["id"]);
+        Ok(json!({ "rows":rows, "nextCursor":next }))
     }
     async fn one<'e>(
         &self,

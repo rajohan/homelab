@@ -16,7 +16,11 @@ import { Archive, Layers } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { snapshotPage, sortedListQuery } from "../../api/sortedListQuery";
+import {
+    listContinuation,
+    snapshotPage,
+    sortedListQuery,
+} from "../../api/sortedListQuery";
 import { SnapshotList } from "./SnapshotList";
 
 /**
@@ -32,32 +36,25 @@ export function SnapshotDetails({
     readonly stale: boolean;
     readonly onClose: () => void;
 }) {
-    const [sort, setSort] = useState<TableSort | null>(null);
+    const [sort, setSort] = useState<TableSort>({
+        id: "created",
+        direction: "descending",
+    });
     const query = useInfiniteQuery({
         ...sortedListQuery(["operations", "snapshots", group.id], sort),
-        initialPageParam: {},
         queryFn: ({ pageParam, signal }) =>
             api.backups.snapshots.query(
                 { groupId: group.id, ...snapshotPage(pageParam, sort) },
                 { signal }
             ),
-        getNextPageParam: (page) => {
-            if (sort)
-                return page.nextSortCursor ? { cursor: page.nextSortCursor } : undefined;
-            return page.nextCursor ? { before: page.nextCursor } : undefined;
-        },
         ...queryRefresh("normal"),
         retry: false,
     });
     const rows = query.data?.pages.flatMap((page) => page.snapshots) ?? [];
-    const unavailable = stale || query.isError || (query.data?.pages[0]?.stale ?? true);
+    const unavailable =
+        stale || query.isError || (query.data?.pages.some((page) => page.stale) ?? true);
     return (
-        <Modal
-            size="detail"
-            title={group.name}
-            description="Snapshot sizes, protection and recorded verification results."
-            onClose={onClose}
-        >
+        <Modal size="detail" title={group.name} onClose={onClose}>
             <div className="space-y-4">
                 <DetailSection icon={Archive} title="Backup group">
                     <DetailFacts
@@ -82,17 +79,8 @@ export function SnapshotDetails({
                             <div className="ms-auto max-w-full">
                                 <SortControl
                                     label="snapshots"
-                                    sort={
-                                        sort ?? { id: "created", direction: "descending" }
-                                    }
-                                    onChange={(next) =>
-                                        setSort(
-                                            next.id === "created" &&
-                                                next.direction === "descending"
-                                                ? null
-                                                : next
-                                        )
-                                    }
+                                    sort={sort}
+                                    onChange={setSort}
                                     options={[
                                         { value: "created", label: "Created" },
                                         { value: "size", label: "Logical size" },
@@ -105,28 +93,22 @@ export function SnapshotDetails({
                     }
                 >
                     {query.isPending && <LoadingState label="Loading snapshots…" />}
-                    {query.isError && <ErrorNotice error={query.error} />}
-                    {unavailable && (
+                    {query.isError && rows.length === 0 && (
+                        <ErrorNotice error={query.error} />
+                    )}
+                    {unavailable && !query.isPending && !query.isError && (
                         <Badge tone="warning">Snapshot status unavailable</Badge>
                     )}
                     {rows.length > 0 ? (
                         <SnapshotList
                             snapshots={rows}
                             unavailable={unavailable}
-                            continuation={{
-                                hasMore: query.hasNextPage,
-                                loading: query.isFetchingNextPage,
-                                refreshing: query.isRefetching || query.isPlaceholderData,
-                                error: query.isError ? query.error : undefined,
-                                onLoadMore: () =>
-                                    void (query.isRefetchError
-                                        ? query.refetch()
-                                        : query.fetchNextPage()),
-                                loadingLabel: "Loading snapshots…",
-                            }}
+                            continuation={listContinuation(query, "Loading snapshots…")}
                         />
                     ) : (
-                        !query.isPending && (
+                        !query.isPending &&
+                        !query.isError &&
+                        !unavailable && (
                             <p className="text-sm text-primary-400">
                                 No snapshots are available for this backup group.
                             </p>

@@ -123,6 +123,15 @@ const initial = {
     list: "" as ListType | "",
 };
 
+// Text style is always present. All other controls, including those the container
+// hides, are reached with arrows. Leave the editor and popover tab order alone.
+function setToolbarEntry(toolbar: HTMLDivElement | null, active?: HTMLButtonElement) {
+    if (!toolbar) return;
+    const buttons = toolbar.querySelectorAll("button");
+    const entry = active ?? buttons[0];
+    for (const button of buttons) button.tabIndex = button === entry ? 0 : -1;
+}
+
 /** Format the current selection in a non-chat Markdown field.
  * @returns Shared block, inline and insertion controls with a compact overflow menu.
  */
@@ -443,6 +452,18 @@ export function MarkdownToolbar({
                 <div
                     role="toolbar"
                     tabIndex={-1}
+                    ref={setToolbarEntry}
+                    onFocusCapture={(event) => {
+                        if (
+                            event.target instanceof HTMLButtonElement &&
+                            event.currentTarget.contains(event.target)
+                        )
+                            setToolbarEntry(event.currentTarget, event.target);
+                    }}
+                    onBlurCapture={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget))
+                            setToolbarEntry(event.currentTarget);
+                    }}
                     onKeyDown={(event) => {
                         if (
                             !["ArrowLeft", "ArrowRight", "Home", "End"].includes(

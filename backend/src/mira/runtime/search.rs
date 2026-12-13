@@ -1,5 +1,5 @@
 //! A web search a provider ran itself, as the run's activity shows it.
-use crate::mira::activity::record;
+use crate::mira::{TextPage, activity::record};
 use serde_json::Value;
 use std::collections::HashSet;
 use url::Url;
@@ -56,7 +56,7 @@ pub(in crate::mira) fn record(item: &Value) -> Option<Value> {
                 .take(12)
                 .filter_map(Value::as_str)
                 .map(|q| {
-                    let (s, long) = record::prefix(q, 512);
+                    let (s, long) = TextPage::prefix(q, 512);
                     truncated |= long;
                     s
                 })
@@ -91,7 +91,7 @@ pub(in crate::mira) fn record(item: &Value) -> Option<Value> {
             }
             seen.insert(url.clone());
             let (source, long) =
-                record::prefix(entry["title"].as_str().unwrap_or(""), 300);
+                TextPage::prefix(entry["title"].as_str().unwrap_or(""), 300);
             truncated |= long;
             details.push(if source.is_empty() {
                 url

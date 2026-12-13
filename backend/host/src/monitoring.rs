@@ -31,11 +31,6 @@ pub(crate) async fn read_only(
     Ok((status, text))
 }
 
-pub(crate) fn short_hostname() -> Result<String> {
-    let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
-    Ok(name.trim().split('.').next().unwrap_or("").to_owned())
-}
-
 pub(crate) fn unix_time() -> Result<f64> {
     Ok(std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
@@ -64,7 +59,11 @@ pub(crate) fn publish(path: &Path, data: &[u8], output: &Output) -> Result<()> {
         return Err("unexpected_output_directory".into());
     }
     match fs::symlink_metadata(path) {
-        Ok(target) if !target.is_file() => return Err("unexpected_output_target".into()),
+        Ok(target)
+            if !target.is_file() || (output.root_directory && target.uid() != 0) =>
+        {
+            return Err("unexpected_output_target".into());
+        }
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
         _ => (),
     }

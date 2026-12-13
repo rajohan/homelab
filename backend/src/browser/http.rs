@@ -10,7 +10,7 @@ use axum::{
         rejection::JsonRejection,
         ws::{Message, WebSocket},
     },
-    http::{StatusCode, header},
+    http::header,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -136,19 +136,11 @@ async fn clipboard(
         if live::route(&pool, &who.owner, &q).await? != r {
             return Err(Error::conflict("Browser control changed."));
         }
-        Ok(ClipboardReply::checked(&value).unwrap_or_else(|| json!({"ok":false})))
+        Ok(ClipboardReply::checked(value).unwrap_or_else(|| json!({"ok":false})))
     }
     .await;
     match result {
-        Ok(data) => (
-            StatusCode::OK,
-            [
-                (header::CACHE_CONTROL, "private, no-store"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            Json(data),
-        )
-            .into_response(),
+        Ok(data) => viewer::private(Json(data).into_response()),
         Err(e) => fail(e),
     }
 }

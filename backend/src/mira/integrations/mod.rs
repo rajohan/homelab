@@ -15,7 +15,7 @@ pub(in crate::mira) async fn read_permission(
     key: &str,
     hash: &str,
 ) -> Result<i32, Error> {
-    sqlx::query_scalar("SELECT s.version FROM mira_switches s JOIN mira_integration_receivers h ON h.key=$2 AND h.binding_hash=s.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds' WHERE s.owner=$1 AND s.key='integration:'||$2 AND s.enabled AND s.binding_hash=$3 FOR SHARE OF s,h")
+    sqlx::query_scalar(concat!("SELECT s.version FROM mira_switches s JOIN mira_integration_receivers h ON h.key=$2 AND h.binding_hash=s.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), " WHERE s.owner=$1 AND s.key='integration:'||$2 AND s.enabled AND s.binding_hash=$3 FOR SHARE OF s,h"))
         .bind(owner).bind(key).bind(hash).fetch_optional(db).await?.ok_or_else(||Error::forbidden("This integration is paused or its account is no longer current."))
 }
 
@@ -26,11 +26,11 @@ pub(super) async fn send_permission(
     key: &str,
     hash: &str,
 ) -> Result<Option<i32>, Error> {
-    Ok(sqlx::query_scalar("SELECT s.version FROM mira_switches s
-        JOIN mira_integration_receivers h ON h.key=$2 AND h.binding_hash=s.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds'
-        JOIN mira_runtime_status r ON r.id=1 AND r.heartbeat_at>clock_timestamp()-interval '45 seconds'
+    Ok(sqlx::query_scalar(concat!("SELECT s.version FROM mira_switches s
+        JOIN mira_integration_receivers h ON h.key=$2 AND h.binding_hash=s.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), "
+        JOIN mira_runtime_status r ON r.id=1 AND ", fresh_heartbeat!("r.heartbeat_at"), "
         WHERE s.owner=$1 AND s.key='integration:'||$2 AND s.enabled AND s.binding_hash=$3
-        AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',$2::text,'bindingHash',$3::text,'sendConfigured',true))")
+        AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',$2::text,'bindingHash',$3::text,'sendConfigured',true))"))
         .bind(owner).bind(key).bind(hash).fetch_optional(db).await?)
 }
 
@@ -40,10 +40,6 @@ pub(super) fn owner_hash(owner: &str, key: &str) -> Result<Option<&'static str>,
         .filter(|binding| binding.owner == owner)
         .map(|binding| binding.hash.as_str()))
 }
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 
 pub(super) const OPS: &[Operation] = &[Operation::new::<Empty>(
     "mira_integrations",
@@ -80,7 +76,7 @@ const CARDS: [Card; 6] = [
     Card {
         key: "github",
         title: "GitHub",
-        description: "Publish reviewed, tested code changes as draft pull requests.",
+        description: "Inspect source and pull requests, and publish checked changes for review.",
     },
     Card {
         key: "code:main",
@@ -170,6 +166,10 @@ impl Card {
                 "agentmail"=>"Pause and enable AgentMail to confirm the new inbox binding.".into(),
                 _=>format!("Pause and enable {account} to confirm the new account binding."),
             })
+        } else if !s.fresh {
+            Some(format!(
+                "{account} has no current connection. Check the service status."
+            ))
         } else if mail {
             s.message
         } else {
@@ -211,19 +211,20 @@ pub(super) async fn list(
                 .map(|b| b.hash.as_str())
         });
     }
-    let rows=sqlx::query("SELECT
+    let rows=sqlx::query(concat!("SELECT
         CASE WHEN c.key='code:main' THEN c.key ELSE 'integration:'||c.key END AS key,
         c.hash IS NOT NULL AS bound,
-        CASE WHEN c.key='code:main' THEN coalesce(h.binding_hash=c.hash AND h.heartbeat_at>now()-interval '45 seconds',false)
-        ELSE coalesce(r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',c.key,'bindingHash',c.hash)),false) END AS matched,
-        c.key='code:main' OR coalesce(r.heartbeat_at>now()-interval '45 seconds',false) AS fresh,
+        CASE WHEN c.key='code:main' THEN coalesce(h.binding_hash=c.hash,false)
+        ELSE coalesce(r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',c.key,'bindingHash',c.hash) || CASE WHEN c.key='github' THEN '{\"sendConfigured\":true}'::jsonb ELSE '{}'::jsonb END),false) END AS matched,
+        coalesce(h.binding_hash=c.hash,false) AND ", fresh_heartbeat!("h.heartbeat_at"), "
+        AND (c.key='code:main' OR ", fresh_heartbeat!("r.heartbeat_at"), ") AS fresh,
         NOT coalesce(s.enabled AND s.binding_hash IS DISTINCT FROM c.hash,false) AS granted,
         a.message,a.last_success_at::text AS last_success_at
         FROM unnest($2::text[],$3::text[]) WITH ORDINALITY AS c(key,hash,ordinal)
         LEFT JOIN mira_runtime_status r ON r.id=1
         LEFT JOIN mira_integration_receivers h ON h.key=c.key
         LEFT JOIN mira_switches s ON s.owner=$1 AND s.key=CASE WHEN c.key='code:main' THEN c.key ELSE 'integration:'||c.key END
-        LEFT JOIN mira_integration_state a ON a.owner=$1 AND a.key=c.key AND c.key='agentmail' ORDER BY c.ordinal")
+        LEFT JOIN mira_integration_state a ON a.owner=$1 AND a.key=c.key AND c.key='agentmail' ORDER BY c.ordinal"))
         .bind(owner).bind(&keys).bind(&hashes)
         .try_map(|row:sqlx::postgres::PgRow|Ok(Status{
             key:row.try_get("key")?, bound:row.try_get("bound")?, matched:row.try_get("matched")?,

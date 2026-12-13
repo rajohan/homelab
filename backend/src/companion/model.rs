@@ -83,7 +83,7 @@ async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Err
             && (row.get::<bool, _>("keepOpen")
                 || row.get::<Uuid, _>("runLease") == who.lease())
         {
-            return Ok(if row.get::<String, _>("state") == "active" {
+            return Ok(if row.get::<&str, _>("state") == "active" {
                 Access::Active(row)
             } else {
                 Access::Pending
@@ -197,7 +197,7 @@ async fn enqueue(
         .try_get::<Option<Uuid>, _>("targetId")?
         .ok_or_else(inactive)?;
     if let Operation::Input(input) = op {
-        if grant.try_get::<String, _>("mode")? != "control" {
+        if grant.try_get::<&str, _>("mode")? != "control" {
             return Err(Error::forbidden("This computer is shared for viewing."));
         }
         let used=sqlx::query("UPDATE mira_computer_commands SET observation_id=NULL WHERE owner=$1 AND run_id=$2 AND run_lease=$3 AND access_id=$4
@@ -244,11 +244,11 @@ async fn take(
     commands::reconcile(&mut tx, who.owner()).await?;
     let row=sqlx::query("SELECT state,result,action FROM mira_computer_commands WHERE id=$1 AND owner=$2 AND run_id=$3 AND run_lease=$4 AND access_id=$5 FOR UPDATE")
         .bind(rid).bind(who.owner()).bind(who.id()).bind(who.lease()).bind(grant).fetch_one(&mut *tx).await?;
-    let result = match row.get::<String, _>("state").as_str() {
+    let result = match row.get::<&str, _>("state") {
         "queued" | "claimed" => None,
         "completed" => {
             let data: Value = row.try_get("result")?;
-            let summary = if row.try_get::<String, _>("action")? == "observe" {
+            let summary = if row.try_get::<&str, _>("action")? == "observe" {
                 format!(
                     "Observed the shared screen ({} × {} pixels).",
                     data["width"], data["height"]

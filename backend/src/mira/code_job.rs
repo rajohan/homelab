@@ -4,8 +4,6 @@ use serde::Serialize;
 use std::collections::HashSet;
 
 pub(super) const CHECK_PREFIX: &str = "/opt/homelab/check ";
-pub(super) const RETIRED_CHECK_PREFIX: &str =
-    "bun --no-env-file /opt/homelab/daytona-check.js ";
 pub(in crate::mira) use homelab_workspace::check::Request as Check;
 fn name(s: &str) -> bool {
     (1..=160).contains(&s.len())
@@ -73,21 +71,12 @@ impl Content {
     }
     /// Parse a complete fixed profile; matching a command prefix alone never authorizes Main.
     pub(super) fn fixed(&self, id: Uuid) -> Result<Check, Error> {
-        self.profile(id, CHECK_PREFIX)
-    }
-    /// Called only for an immutable successful check whose sandbox cleanup was confirmed.
-    pub(super) fn completed_profile(&self, id: Uuid) -> Result<Check, Error> {
-        let prefix = if self.command.starts_with(RETIRED_CHECK_PREFIX) {
-            RETIRED_CHECK_PREFIX
-        } else {
-            CHECK_PREFIX
-        };
-        self.profile(id, prefix)
-    }
-    fn profile(&self, id: Uuid, prefix: &str) -> Result<Check, Error> {
         let invalid =
             || Error::bad("The fixed Homelab check or its selected files changed.");
-        let args = self.command.strip_prefix(prefix).ok_or_else(invalid)?;
+        let args = self
+            .command
+            .strip_prefix(CHECK_PREFIX)
+            .ok_or_else(invalid)?;
         let request = Check::from_record(args).map_err(Error::bad)?;
         let inputs = match (request.input(), self.inputs.as_slice()) {
             (None, []) => true,
@@ -101,6 +90,24 @@ impl Content {
     }
 }
 
+// Cancelling a running job must leave its cleanup lease intact.
+// The operator also supplies the version that was shown for review.
+macro_rules! cancel_job {
+    ($condition:literal) => {
+        concat!(
+            "UPDATE mira_code_jobs SET cancel_requested=true,outcome='cancelled',
+            state=CASE WHEN cleanup='not_needed' THEN 'cancelled' ELSE state END,
+            phase=CASE WHEN cleanup='not_needed' THEN 'closed' ELSE phase END,
+            version=version+1,updated_at=now()
+            WHERE owner=$1 AND id=$2 AND NOT cancel_requested
+            AND cleanup IN ('not_needed','pending')
+            AND state IN ('draft','queued','running','needs_attention')",
+            $condition
+        )
+    };
+}
+pub(super) use cancel_job;
+
 /// Recheck the human approval or its originating chat before an executor uses it.
 #[cfg(unix)]
 pub(super) async fn origin_allowed(
@@ -108,11 +115,8 @@ pub(super) async fn origin_allowed(
     owner: &str,
     id: Uuid,
 ) -> Result<bool, Error> {
-    let valid=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_code_jobs j WHERE j.id=$1 AND j.owner=$2 AND NOT j.cancel_requested AND
-      (j.approval_run_id IS NULL OR EXISTS(SELECT FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
-      WHERE r.id=j.approval_run_id AND r.owner=j.owner AND r.conversation_id=j.conversation_id AND r.manual AND r.automation_id IS NULL AND NOT r.cancel_requested
-      AND (r.approval_revoked_at IS NULL OR j.approved_at>r.approval_revoked_at) AND (r.state='completed' OR (r.state='running' AND r.lease_expires_at>clock_timestamp()))
-      AND c.deleted_at IS NULL AND c.archived_at IS NULL AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND(t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at)))))")
+    let valid=sqlx::query_scalar::<_,bool>(concat!("SELECT EXISTS(SELECT FROM mira_code_jobs d WHERE d.id=$1 AND d.owner=$2 AND NOT d.cancel_requested AND
+      ", approval_origin!(), ")"))
       .bind(id).bind(owner).fetch_one(db).await?;
     Ok(valid)
 }

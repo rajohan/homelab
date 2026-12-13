@@ -4,6 +4,8 @@ mod contracts;
 mod dev;
 mod linux;
 #[cfg(feature = "runtime")]
+mod site;
+#[cfg(feature = "runtime")]
 mod skills;
 #[cfg(feature = "runtime")]
 #[path = "../../backend/src/ops/source_pin.rs"]
@@ -201,6 +203,7 @@ fn check() -> Result {
                 .map_err(|err| format!("{group}.{name}: {err}"))?;
         }
     }
+    site::check()?;
     skills::run(&["verify".into()])?;
     command(bun().args(["fmt", "--no-script", "--check"]))?;
     lint(&[])?;

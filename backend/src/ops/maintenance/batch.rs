@@ -515,6 +515,7 @@ impl Step {
                     if e.0 == axum::http::StatusCode::TOO_MANY_REQUESTS {
                         return Ok(false);
                     }
+                    self.not_started = Some(true);
                     self.end(State::Failed, &e.1);
                 }
                 Err(e) => return Err(e),
@@ -594,18 +595,6 @@ impl Batch {
             .iter()
             .map(|c| (c.id.as_str(), (c.address(), c.port)))
             .collect();
-        // Legacy batch steps recorded only the host address. Resolve them only if unique.
-        let mut legacy_ports = HashMap::new();
-        for (address, port) in addresses.values() {
-            legacy_ports
-                .entry(address.as_str())
-                .and_modify(|known| {
-                    if *known != Some(*port) {
-                        *known = None;
-                    }
-                })
-                .or_insert(Some(*port));
-        }
         let mut hosts = HashMap::new();
         let mut services: HashMap<_, Vec<&Entry>> = HashMap::new();
         for e in &entries {
@@ -624,10 +613,8 @@ impl Batch {
             if visited.contains(&addr) {
                 continue;
             }
-            let Some(port) = s
-                .port
-                .or_else(|| legacy_ports.get(addr.as_str()).copied().flatten())
-            else {
+            // A retained step without its original port cannot authorize a restart.
+            let Some(port) = s.port else {
                 s.end(State::Failed, "The SSH endpoint for this restart could not be identified. Refresh the restart status.");
                 changed = true;
                 continue;

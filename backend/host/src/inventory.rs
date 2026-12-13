@@ -21,9 +21,9 @@ macro_rules! re {
         RE.get_or_init(|| Regex::new($p).unwrap())
     }};
 }
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, serde::Serialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Config {
+pub(crate) struct Config {
     apt: Option<bool>,
     #[serde(skip)]
     executables: HashMap<String, String>,
@@ -31,7 +31,7 @@ struct Config {
     docker_projects: Vec<String>,
     image_tracking_tags: HashMap<String, String>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 struct Native {
     provider: String,
     path: String,
@@ -60,11 +60,15 @@ struct Runtimes {
     #[serde(default)]
     executables: HashMap<String, String>,
 }
-fn config() -> Result<Config> {
-    let mut hosts: HashMap<String, Config> = serde_json::from_str(HOSTS)?;
-    let mut cfg = hosts
-        .remove(&crate::software::host()?)
-        .ok_or("Unregistered inventory host")?;
+/// The packaged inventory, before applying machine-local runtime paths.
+pub(crate) fn registered(host: &str) -> Result<Config> {
+    serde_json::from_str::<HashMap<String, Config>>(HOSTS)?
+        .remove(host)
+        .ok_or_else(|| "Unregistered inventory host".into())
+}
+
+fn config(host: &str) -> Result<Config> {
+    let mut cfg = registered(host)?;
     let path = Path::new(RUNTIMES);
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(cfg),
@@ -413,18 +417,27 @@ async fn observe(cfg: &Config, with_os: bool) -> Result<Value> {
         json!({"capturedAt":now,"rebootRequired":reboot,"rebootObservedAt":now,"repositoryMetadataAt":metadata,"complete":complete,"coveredKinds":kinds,"items":items}),
     )
 }
-pub async fn collect(with_os: bool) -> Result<Value> {
-    observe(&config()?, with_os).await
+pub async fn collect() -> Result<Value> {
+    observe(&config(&crate::short_hostname()?)?, true).await
 }
-pub async fn configured_software(source: &str) -> Result<Value> {
-    if !re!(r"^[a-z0-9][a-z0-9_-]{0,99}$").is_match(source) {
-        return Err("Invalid software inventory source".into());
+
+/// Fail before looking up a publisher credential or trusting an enabled timer.
+pub(crate) fn check_source(source: &str) -> Result<()> {
+    if !re!(r"^[a-z0-9][a-z0-9_-]{0,99}$").is_match(source)
+        || source != crate::short_hostname()?
+    {
+        return Err("invalid_update_source".into());
     }
+    Ok(())
+}
+
+pub async fn configured_software(source: &str) -> Result<Value> {
+    check_source(source)?;
     let timer = format!(
         "/etc/systemd/system/timers.target.wants/homelab-update-inventory@{source}.timer"
     );
     match fs::symlink_metadata(timer) {
-        Ok(st) if st.file_type().is_symlink() => collect(false).await,
+        Ok(st) if st.file_type().is_symlink() => observe(&config(source)?, false).await,
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(Value::Null),
     }

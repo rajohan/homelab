@@ -88,6 +88,8 @@ impl Database {
                 .local_addr()?
                 .port();
             let mut start = Command::new(&pgctl);
+            #[cfg(windows)]
+            super::process::separate_console(&mut start);
             start
                 .arg("-D")
                 .arg(&data)

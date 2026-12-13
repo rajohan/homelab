@@ -18,7 +18,7 @@ export function taskByNumber(number: number) {
         queryKey: ["operations", "mira", "task-number", number],
         queryFn: async ({ signal }) => {
             const result = await api.mira.tasks.list.query(
-                { search: "#" + number, archived: false },
+                { search: "#" + number },
                 { signal }
             );
             return result.rows[0] ?? null;

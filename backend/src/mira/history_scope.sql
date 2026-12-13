@@ -21,7 +21,7 @@ WITH RECURSIVE chain AS (
         AND r.lease_expires_at>clock_timestamp() AND c.archived_at IS NULL AND c.deleted_at IS NULL
         AND r.automation_kind IS DISTINCT FROM 'improvement'
         AND NOT EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.owner=r.owner AND e.mira_reminder_run_id=r.id)
-        AND NOT EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND e.kind='task_changed')
+        AND NOT EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND e.kind IN ('task_changed','task_due'))
 ), reply AS NOT MATERIALIZED (
     SELECT c.id AS chat,c.title,(c.id=r.conversation_id) AS current_chat,p.id,
         m.id AS source_id, p.offset,
@@ -34,10 +34,13 @@ WITH RECURSIVE chain AS (
         m.content AS source_body,
         CASE WHEN coalesce(part.value->>'role',m.role)='user' THEN m.sender
              -- A question an answer quotes names the agent that asked it.
-             WHEN m.role='user' THEN (SELECT a.name FROM mira_agents a
-                   WHERE a.owner=c.owner AND a.id::text=part.value->>'agent')
-             ELSE (SELECT a.name FROM mira_runs w JOIN mira_agents a ON a.owner=w.owner AND a.id::text=w.settings->>'agent'
-                   WHERE w.assistant_message_id=m.id AND w.owner=c.owner) END AS author,
+             WHEN m.role='user' AND part.value->>'agent' IS NOT NULL THEN coalesce(
+                 (SELECT a.name FROM mira_agents a WHERE a.owner=c.owner AND a.id::text=part.value->>'agent'),'Former specialist')
+             WHEN m.role='assistant' THEN (SELECT CASE WHEN w.settings->>'agent' IS NOT NULL THEN coalesce(a.name,'Former specialist')
+                 WHEN c.parent_run_id IS NOT NULL THEN 'Helper' END
+                 FROM mira_runs w LEFT JOIN mira_agents a ON a.owner=w.owner AND a.id::text=w.settings->>'agent'
+                 WHERE w.assistant_message_id=m.id AND w.owner=c.owner AND w.conversation_id=c.id)
+             WHEN c.parent_run_id IS NOT NULL THEN 'Helper' END AS author,
         coalesce((SELECT jsonb_agg(a.value ORDER BY a.ordinality) FROM jsonb_array_elements_text(m.attachment_ids) WITH ORDINALITY a
                   WHERE coalesce(m.attachment_replies->>a.value,m.id::text)=p.id::text),'[]'::jsonb) AS files,
         -- Who reacted to it with which emoji, in one short line such as

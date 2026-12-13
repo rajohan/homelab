@@ -2,9 +2,10 @@
 //! observation, and the lines the operator's console panel shows.
 //!
 //! Both browsers read the same three DevTools events, so both name a problem the same way.
+use crate::page::bounded;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::{borrow::Cow, collections::VecDeque};
 
 /// The newest problems kept for one tab.
 const KEPT: usize = 20;
@@ -14,17 +15,6 @@ pub const EVENTS: [&str; 3] = [
     "Runtime.exceptionThrown",
     "Log.entryAdded",
 ];
-
-fn bounded(text: &str, max: usize) -> &str {
-    let mut units = 0;
-    for (at, c) in text.char_indices() {
-        units += c.len_utf16();
-        if units > max {
-            return &text[..at];
-        }
-    }
-    text
-}
 
 /// How a console line is drawn for the operator.
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -64,10 +54,48 @@ const LINE: usize = 1000;
 struct Report<'a> {
     level: Level,
     kind: String,
-    text: String,
+    text: Cow<'a, str>,
     url: Option<&'a str>,
     line: Option<u64>,
     time: Option<u64>,
+}
+
+/// Join console arguments once and stop at the display limit, even if
+/// a page logs many long strings. Trim only the ends of the complete message.
+fn console_text(args: &Value) -> String {
+    let mut text = String::new();
+    let mut left = LINE;
+    for arg in args.as_array().into_iter().flatten() {
+        let value = match &arg["value"] {
+            Value::String(s) => Cow::Borrowed(s.as_str()),
+            Value::Null => Cow::Borrowed(
+                arg["description"]
+                    .as_str()
+                    .or(arg["type"].as_str())
+                    .unwrap_or(""),
+            ),
+            other => Cow::Owned(other.to_string()),
+        };
+        if !text.is_empty() && left > 0 {
+            text.push(' ');
+            left -= 1;
+        }
+        for c in value.chars() {
+            if text.is_empty() && c.is_whitespace() {
+                continue;
+            }
+            if c.len_utf16() > left {
+                if !c.is_whitespace() {
+                    return text;
+                }
+                continue;
+            }
+            text.push(c);
+            left -= c.len_utf16();
+        }
+    }
+    text.truncate(text.trim_end().len());
+    text
 }
 
 fn report<'a>(method: &str, p: &'a Value) -> Option<Report<'a>> {
@@ -82,28 +110,11 @@ fn report<'a>(method: &str, p: &'a Value) -> Option<Report<'a>> {
                 "debug" => Level::Debug,
                 _ => Level::Log,
             };
-            let text = p["args"]
-                .as_array()
-                .map(|args| {
-                    args.iter()
-                        .map(|a| match &a["value"] {
-                            Value::String(s) => s.clone(),
-                            Value::Null => a["description"]
-                                .as_str()
-                                .or(a["type"].as_str())
-                                .unwrap_or("")
-                                .to_owned(),
-                            other => other.to_string(),
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .unwrap_or_default();
             let at = &p["stackTrace"]["callFrames"][0];
             Some(Report {
                 level,
                 kind: format!("console {kind}"),
-                text,
+                text: console_text(&p["args"]).into(),
                 url: at["url"].as_str(),
                 line: at["lineNumber"].as_u64(),
                 time: time(&p["timestamp"]),
@@ -119,7 +130,7 @@ fn report<'a>(method: &str, p: &'a Value) -> Option<Report<'a>> {
             Some(Report {
                 level: Level::Error,
                 kind: "uncaught exception".into(),
-                text: text.lines().next().unwrap_or("").to_owned(),
+                text: bounded(text.lines().next().unwrap_or("").trim(), LINE).into(),
                 url: details["url"].as_str(),
                 line: details["lineNumber"].as_u64(),
                 time: time(&p["timestamp"]),
@@ -143,7 +154,7 @@ fn report<'a>(method: &str, p: &'a Value) -> Option<Report<'a>> {
             Some(Report {
                 level,
                 kind: format!("{} {name}", entry["source"].as_str().unwrap_or("page")),
-                text: entry["text"].as_str().unwrap_or("").to_owned(),
+                text: bounded(entry["text"].as_str().unwrap_or("").trim(), LINE).into(),
                 url: entry["url"].as_str(),
                 line: entry["lineNumber"].as_u64(),
                 time: time(&entry["timestamp"]),
@@ -160,7 +171,7 @@ fn place(url: Option<&str>, line: Option<u64>) -> Option<String> {
         .filter(|u| !u.is_empty())?;
     let mut place = bounded(url, 150).to_owned();
     if let Some(line) = line {
-        place.push_str(&format!(":{}", line + 1));
+        place.push_str(&format!(":{}", line.saturating_add(1)));
     }
     Some(place)
 }
@@ -184,13 +195,6 @@ impl Problems {
         if self.journal.len() >= JOURNAL {
             self.journal.pop_front();
         }
-        self.journal.push_back(Entry {
-            n: self.written,
-            level: report.level,
-            text: bounded(report.text.trim(), LINE).to_owned(),
-            source: source.clone(),
-            time: report.time,
-        });
         // The model hears of console errors and warnings, uncaught exceptions and failed
         // loads, as before.
         let problem = match method {
@@ -200,6 +204,13 @@ impl Problems {
         if problem {
             self.add(&report.kind, &report.text, source.as_deref());
         }
+        self.journal.push_back(Entry {
+            n: self.written,
+            level: report.level,
+            text: report.text.into_owned(),
+            source,
+            time: report.time,
+        });
     }
     /// The console lines after the one a viewer last has, oldest first and at most a
     /// batch of them.
@@ -212,7 +223,7 @@ impl Problems {
             .collect()
     }
     fn add(&mut self, kind: &str, text: &str, source: Option<&str>) {
-        let mut entry = format!("{}: {}", bounded(kind, 32), bounded(text.trim(), 300));
+        let mut entry = format!("{}: {}", bounded(kind, 32), bounded(text, 300));
         if let Some(source) = source {
             entry.push_str(&format!(" ({source})"));
         }

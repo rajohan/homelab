@@ -8,6 +8,7 @@ use std::time::Duration;
 
 const REVIEW: &str =
     "Publication approval or access changed. Review the files and destination again.";
+const PREFLIGHT: &str = "Publication checks did not complete. Review the files, site version and access before retrying.";
 const CHANGED: &str =
     "The here.now account changed. Create a draft for the current account.";
 const UNKNOWN: &str = "Publication could not be confirmed. Inspect the site in here.now before publishing again.";
@@ -37,12 +38,8 @@ async fn authorized(
     id: Uuid,
     control: i32,
 ) -> Result<bool, Error> {
-    let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_publications d WHERE d.id=$1 AND d.owner=$2 AND d.account_id=$3 AND d.binding_hash=$4
-        AND d.control_version=$5 AND d.approved_at>clock_timestamp()-interval '15 minutes' AND (d.approval_run_id IS NULL OR EXISTS(
-        SELECT FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=d.approval_run_id AND r.owner=d.owner AND r.conversation_id=d.conversation_id
-        AND r.manual AND r.automation_id IS NULL AND NOT r.cancel_requested AND (r.approval_revoked_at IS NULL OR d.approved_at>r.approval_revoked_at)
-        AND (r.state='completed' OR (r.state='running' AND r.lease_expires_at>clock_timestamp())) AND c.archived_at IS NULL AND c.deleted_at IS NULL
-        AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at)))))")
+    let live:bool=sqlx::query_scalar(concat!("SELECT EXISTS(SELECT FROM mira_publications d WHERE d.id=$1 AND d.owner=$2 AND d.account_id=$3 AND d.binding_hash=$4
+        AND d.control_version=$5 AND ", fresh_approval!("d.approved_at"), " AND ", approval_origin!(), ")"))
         .bind(id).bind(&p.owner).bind(&p.account).bind(p.binding).bind(control).fetch_one(&mut **tx).await?;
     Ok(live
         && integrations::send_permission(tx, &p.owner, "here-now", p.binding).await?
@@ -74,7 +71,7 @@ async fn recover(pool: &PgPool, provider: Option<&Provider>) -> Result<(), Error
     let lost=sqlx::query_as::<_,(Uuid,String,Uuid,Option<String>)>("SELECT id,owner,attempt_token,phase FROM mira_publications WHERE state='publishing' AND started_at<clock_timestamp()-interval '3 minutes' ORDER BY started_at,id LIMIT 50 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
     for (id, owner, token, phase) in lost {
         if phase.is_none() {
-            reset(&mut tx, id, "draft", REVIEW).await?;
+            reset(&mut tx, id, "draft", PREFLIGHT).await?;
         } else {
             sqlx::query("UPDATE mira_publications SET state='needs_attention',message=$2,version=version+1,updated_at=now() WHERE id=$1").bind(id).bind(UNKNOWN).execute(&mut *tx).await?;
             warn(&mut tx, &owner, id, token).await?;
@@ -90,12 +87,12 @@ async fn recover(pool: &PgPool, provider: Option<&Provider>) -> Result<(), Error
             )
         })
         .unwrap_or_default();
-    let stale=sqlx::query_as::<_,(Uuid,bool)>("SELECT d.id,(h.key IS NOT NULL AND h.binding_hash IS DISTINCT FROM d.binding_hash) OR (h.key IS NULL AND (d.owner IS DISTINCT FROM $1 OR d.binding_hash IS DISTINCT FROM $2)) AS changed
+    let stale=sqlx::query_as::<_,(Uuid,bool)>(concat!("SELECT d.id,(h.key IS NOT NULL AND h.binding_hash IS DISTINCT FROM d.binding_hash) OR (h.key IS NULL AND (d.owner IS DISTINCT FROM $1 OR d.binding_hash IS DISTINCT FROM $2)) AS changed
         FROM mira_publications d LEFT JOIN mira_integration_receivers h ON h.key='here-now' LEFT JOIN mira_switches s ON s.owner=d.owner AND s.key='integration:here-now'
         WHERE (d.state IN ('queued','draft') AND h.key IS NOT NULL AND h.binding_hash IS DISTINCT FROM d.binding_hash)
-        OR (d.state='queued' AND (d.approved_at<=clock_timestamp()-interval '15 minutes' OR d.owner IS DISTINCT FROM $1 OR d.binding_hash IS DISTINCT FROM $2 OR NOT $3
+        OR (d.state='queued' AND (NOT ", fresh_approval!("d.approved_at"), " OR d.owner IS DISTINCT FROM $1 OR d.binding_hash IS DISTINCT FROM $2 OR NOT $3
         OR s.enabled IS NOT TRUE OR s.version IS DISTINCT FROM d.control_version OR s.binding_hash IS DISTINCT FROM d.binding_hash))
-        ORDER BY d.id LIMIT 50 FOR UPDATE OF d SKIP LOCKED")
+        ORDER BY d.id LIMIT 50 FOR UPDATE OF d SKIP LOCKED"))
         .bind(owner).bind(binding).bind(can_send).fetch_all(&mut *tx).await?;
     for (id, changed) in stale {
         if changed {
@@ -162,7 +159,7 @@ impl Attempt<'_> {
                 sqlx::query("UPDATE mira_publications SET state='needs_attention',message=$2,version=version+1,updated_at=now() WHERE id=$1").bind(self.id).bind(UNKNOWN).execute(&mut *tx).await?;
                 warn(&mut tx, &self.provider.owner, self.id, self.token).await?;
             }
-            (Some((None,)), None) => reset(&mut tx, self.id, "draft", REVIEW).await?,
+            (Some((None,)), None) => reset(&mut tx, self.id, "draft", PREFLIGHT).await?,
             (None, _) => (),
         }
         tx.commit().await?;

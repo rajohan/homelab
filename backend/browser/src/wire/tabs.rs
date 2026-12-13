@@ -1,3 +1,4 @@
+use super::viewer::Viewport;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -31,13 +32,4 @@ pub struct Tabs {
     #[schemars(with = "String")]
     #[schemars(length(max = 256))]
     pub warning: Option<String>,
-}
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "mode", rename_all = "lowercase")]
-#[schemars(deny_unknown_fields)]
-pub enum Viewport {
-    Auto,
-    Panel { width: u32, height: u32 },
-    Desktop { width: u32, height: u32 },
-    Mobile { width: u32, height: u32 },
 }

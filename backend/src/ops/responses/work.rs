@@ -28,6 +28,9 @@ pub(super) enum JobState {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Job {
     id: String,
+    /// Present only in the original operator's worker activity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receipt_id: Option<String>,
     action: String,
     label: String,
     resource_class: ResourceClass,
@@ -40,6 +43,7 @@ pub(super) struct Job {
     finished_at: Option<String>,
     message: Option<String>,
     cancel_requested: bool,
+    has_warnings: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -53,6 +57,9 @@ pub(super) enum RestartChannel {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Restart {
     id: String,
+    /// Present only in the original operator's worker activity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receipt_id: Option<String>,
     label: String,
     state: JobState,
     created_at: String,
@@ -70,25 +77,9 @@ pub(super) struct Activity {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SortedHistory {
+pub(super) struct JobHistory {
     runs: Vec<Job>,
-    next_cursor: (),
-    next_sort_cursor: Option<super::TableCursor>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ChronologicalHistory {
-    runs: Vec<Job>,
-    next_sort_cursor: (),
-    next_cursor: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
-pub(super) enum JobHistory {
-    Sorted(SortedHistory),
-    Chronological(ChronologicalHistory),
+    next_cursor: Option<super::TableCursor>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -98,6 +89,7 @@ pub(super) enum Operation {
     RestartNotStarted,
     ServiceRestart,
     Update,
+    VersionCheck,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -220,6 +212,7 @@ pub(super) struct Workers {
     counts: Vec<super::StateCount>,
     control: WorkerControl,
     oldest_queued_at: Option<String>,
+    failures_last_day: i64,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -255,6 +248,9 @@ pub(super) struct Notification {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     job_run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    agent_run_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     restart_batch_id: Option<String>,

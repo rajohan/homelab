@@ -42,8 +42,7 @@ fn engine(package: &SkillPackage) -> Result<Option<(PathBuf, &str)>, Error> {
 
 fn verify_engine(path: &Path, expected: &str) -> Result<(), Error> {
     const MAX: u64 = crate::mira::skill_source::ENGINE_MAX;
-    let file = open_regular(path, MAX)?;
-    let meta = file.metadata().map_err(|_| invalid_skills())?;
+    let (file, meta) = open_regular(path, MAX)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -63,7 +62,7 @@ fn verify_engine(path: &Path, expected: &str) -> Result<(), Error> {
         size += read as u64;
         hash.update(&buf[..read]);
     }
-    let actual: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let actual = hex::encode(hash.finalize());
     if size == 0 || size != meta.len() || actual != expected {
         return Err(invalid_skills());
     }

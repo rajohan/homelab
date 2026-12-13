@@ -41,9 +41,22 @@ impl Health {
     }
 }
 impl Profile {
-    pub(super) fn clients(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            Self::Debian => &[],
+    /// Keep recovery order stable. The Debian networkd guests share the first four clients.
+    pub(super) fn clients(
+        self,
+    ) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+        const NETWORKD: &[(&str, &str)] = &[
+            ("systemd-networkd.service", "org.freedesktop.network1"),
+            ("systemd-resolved.service", "org.freedesktop.resolve1"),
+            ("systemd-timesyncd.service", "org.freedesktop.timesync1"),
+            ("unattended-upgrades.service", ""),
+        ];
+        let common = match self {
+            Self::Networkd | Self::Edge | Self::Mesh => NETWORKD,
+            _ => &[],
+        };
+        let specific: &'static [(&str, &str)] = match self {
+            Self::Debian | Self::Networkd => &[],
             Self::Main => &[
                 ("systemd-networkd.service", "org.freedesktop.network1"),
                 ("systemd-resolved.service", "org.freedesktop.resolve1"),
@@ -69,31 +82,10 @@ impl Profile {
                 ("avahi-daemon.service", "org.freedesktop.Avahi"),
                 ("bluetooth.service", "org.bluez"),
             ],
-            // A Debian 13 guest as it is installed here: systemd's own network,
-            // resolver and clock services, and the unattended-upgrades shutdown helper.
-            Self::Networkd => &[
-                ("systemd-networkd.service", "org.freedesktop.network1"),
-                ("systemd-resolved.service", "org.freedesktop.resolve1"),
-                ("systemd-timesyncd.service", "org.freedesktop.timesync1"),
-                ("unattended-upgrades.service", ""),
-            ],
-            // The same guest with Docker, which keeps running without the bus.
-            Self::Edge => &[
-                ("systemd-networkd.service", "org.freedesktop.network1"),
-                ("systemd-resolved.service", "org.freedesktop.resolve1"),
-                ("systemd-timesyncd.service", "org.freedesktop.timesync1"),
-                ("unattended-upgrades.service", ""),
-                ("docker.service", ""),
-            ],
-            // The same guest with the NordVPN daemon and its socket.
-            Self::Mesh => &[
-                ("systemd-networkd.service", "org.freedesktop.network1"),
-                ("systemd-resolved.service", "org.freedesktop.resolve1"),
-                ("systemd-timesyncd.service", "org.freedesktop.timesync1"),
-                ("unattended-upgrades.service", ""),
-                ("nordvpnd.service", ""),
-            ],
-        }
+            Self::Edge => &[("docker.service", "")],
+            Self::Mesh => &[("nordvpnd.service", "")],
+        };
+        common.iter().chain(specific)
     }
     pub(super) fn required(self) -> &'static [&'static str] {
         match self {
@@ -270,12 +262,7 @@ impl Profile {
         let status = run("/usr/bin/upsc", &["apc@localhost", "ups.status"])
             .await
             .map_err(|_| "ups")?;
-        let mut words = status.split_whitespace();
-        require(
-            words.clone().any(|s| s == "OL")
-                && !words.any(|s| matches!(s, "OB" | "LB" | "FSD" | "OFF" | "ALARM")),
-            "ups",
-        )?;
+        require(crate::maintenance::check::mains(&status), "ups")?;
         let ups = run("/usr/bin/upsc", &["-c", "apc@localhost"])
             .await
             .map_err(|_| "ups")?

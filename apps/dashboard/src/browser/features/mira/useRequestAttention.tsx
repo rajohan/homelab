@@ -47,11 +47,14 @@ function firstQuestion(proposal: MiraProposal): string {
 /**
  * The durable requests that wait for the operator: questions, answered in the card, and
  * approvals and action requests, reviewed in their dialogs.
- * @param conversationId - The conversation whose requests to show; none shows every
- * request, as a new chat does.
+ * @param conversationId - Scope questions and approvals to this conversation. Omit for global drafts.
+ * @param actionInterval - How often the current view needs fresh draft status.
  * @returns The items for the attention slot, and the open review dialog.
  */
-export function useRequestAttention(conversationId?: string): {
+export function useRequestAttention(
+    conversationId?: string,
+    actionInterval = 5000
+): {
     readonly items: AttentionItem[];
     readonly dialog: ReactNode;
 } {
@@ -61,32 +64,26 @@ export function useRequestAttention(conversationId?: string): {
     >();
     const proposals = useQuery({
         queryKey: ["operations", "mira", "proposals", conversationId],
-        queryFn: async () =>
+        queryFn: async ({ signal }) =>
             conversationId
-                ? await api.mira.proposals.list.query({ id: conversationId })
+                ? await api.mira.proposals.list.query({ id: conversationId }, { signal })
                 : [],
+        enabled: Boolean(conversationId),
         refetchInterval: 1500,
     });
     const actions = useInfiniteQuery({
         queryKey: ["operations", "mira", "action-requests", conversationId],
-        queryFn: async ({ pageParam, signal }) => {
-            let before = pageParam;
-            // Covered drafts may fill a page; keep looking for a real human request.
-            while (true) {
-                const page = await api.mira.proposals.actions.query(
-                    {
-                        ...(conversationId ? { id: conversationId } : {}),
-                        ...(before ? { before } : {}),
-                    },
-                    { signal }
-                );
-                if (page.rows.length > 0 || !page.nextCursor) return page;
-                before = page.nextCursor;
-            }
-        },
+        queryFn: ({ pageParam, signal }) =>
+            api.mira.proposals.actions.query(
+                {
+                    ...(conversationId ? { id: conversationId } : {}),
+                    ...(pageParam ? { before: pageParam } : {}),
+                },
+                { signal }
+            ),
         initialPageParam: undefined as MiraActionCursor | undefined,
         getNextPageParam: (page) => page.nextCursor ?? undefined,
-        refetchInterval: 5000,
+        refetchInterval: actionInterval,
     });
     const items: AttentionItem[] = (proposals.data ?? []).map((proposal) => {
         if (proposal.tool === "mira_request_user_input")
@@ -105,7 +102,9 @@ export function useRequestAttention(conversationId?: string): {
         return {
             id: `proposal:${proposal.id}`,
             priority: ATTENTION_PRIORITY.approval,
-            title: unavailable ? "Request unavailable" : "Approval needed",
+            title: unavailable
+                ? "Request unavailable"
+                : `${proposal.agent ?? MIRA.name} needs approval`,
             line,
             picture: <AttentionIcon icon={ShieldCheck} tone="warning" />,
             body: <p className={text}>{line}</p>,
@@ -119,9 +118,10 @@ export function useRequestAttention(conversationId?: string): {
         };
     });
     const drafts = new Map(
-        (actions.data?.pages.flatMap((page) => page.rows) ?? [])
-            .filter((action) => action.state === "draft")
-            .map((action) => [`${action.kind}:${action.id}`, action])
+        (actions.data?.pages.flatMap((page) => page.rows) ?? []).map((action) => [
+            `${action.kind}:${action.id}`,
+            action,
+        ])
     );
     for (const [key, action] of drafts) {
         const kind = actionKinds[action.kind];
@@ -175,7 +175,7 @@ export function useRequestAttention(conversationId?: string): {
                     busy: proposals.isFetching || actions.isFetching,
                     busyLabel: "Loading requests…",
                     onClick: () => {
-                        void proposals.refetch();
+                        if (conversationId) void proposals.refetch();
                         void actions.refetch();
                     },
                 },

@@ -5,7 +5,6 @@ use super::plan::{self, Request};
 use crate::{Result, command, files, maintenance::report};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -67,20 +66,9 @@ fn final_plan(input: &str, archives: &[Archive]) -> Result<()> {
         {
             return Err("apt_unreviewed_action".into());
         }
-        let mut file = fs::File::open(path)?;
-        if !file.metadata()?.is_file() {
-            return Err("apt_archive_changed".into());
-        }
-        let mut digest = Sha256::new();
-        let mut buffer = [0u8; 64 * 1024];
-        loop {
-            let n = file.read(&mut buffer)?;
-            if n == 0 {
-                break;
-            }
-            digest.update(&buffer[..n]);
-        }
-        if crate::digest::hex(&digest.finalize()) != a.checksum {
+        if crate::digest::file_hash(path).map_err(|_| "apt_archive_changed")?
+            != a.checksum
+        {
             return Err("apt_archive_changed".into());
         }
     }

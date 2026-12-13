@@ -66,27 +66,29 @@ impl Claim {
     pub(in crate::mira) async fn next_edit(
         &self,
         pool: &PgPool,
+        turn: &str,
     ) -> Result<Option<(Uuid, Option<String>)>, Error> {
         Ok(sqlx::query_as("SELECT a.id,p.content FROM mira_runs r JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
             CROSS JOIN LATERAL (SELECT id FROM mira_audit WHERE owner=r.owner AND target=t.id::text AND actor='human:'||owner
                 AND action IN ('task.created','task.updated','task.progress_added') AND (r.task_change_id IS NULL OR id>r.task_change_id)
                 ORDER BY id DESC LIMIT 1) a
             LEFT JOIN mira_progress p ON p.id=a.id AND p.task_id=t.id AND p.actor='human:'||t.owner
-            WHERE r.id=$1 AND r.lease_token=$2 AND r.manual AND r.automation_id IS NULL AND r.state='running'
+            WHERE r.id=$1 AND r.lease_token=$2 AND r.provider_turn=$3 AND r.manual AND r.automation_id IS NULL AND r.state='running'
             AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
             AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
             AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
             AND NOT EXISTS(SELECT 1 FROM mira_chat_inputs i WHERE i.owner=r.owner AND i.conversation_id=r.conversation_id AND i.state IN ('pending','sending') AND NOT i.handoff AND i.id<a.id)")
-            .bind(self.id).bind(self.token).fetch_optional(pool).await?)
+            .bind(self.id).bind(self.token).bind(turn).fetch_optional(pool).await?)
     }
 
     pub(in crate::mira) async fn ack_edit(
         &self,
         pool: &PgPool,
+        turn: &str,
         edit: Uuid,
     ) -> Result<(), Error> {
-        let updated=sqlx::query("UPDATE mira_runs SET task_change_id=$3 WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND (task_change_id IS NULL OR task_change_id<$3)")
-            .bind(self.id).bind(self.token).bind(edit).execute(pool).await?;
+        let updated=sqlx::query("UPDATE mira_runs SET task_change_id=$3 WHERE id=$1 AND lease_token=$2 AND provider_turn=$4 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND (task_change_id IS NULL OR task_change_id<$3)")
+            .bind(self.id).bind(self.token).bind(edit).bind(turn).execute(pool).await?;
         if updated.rows_affected() != 1 {
             return Err(Error::conflict(
                 "The task run changed before steering was acknowledged.",

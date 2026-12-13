@@ -74,6 +74,42 @@ body:has(header.h-shell-header) > .os-scrollbar-vertical {
 .document-page #main-content {
     --field-scroll-margin: var(--spacing-shell-header);
 }
+/* Reserve the available height for a single list. Ordinary cards use document scrolling. */
+.document-page:has([data-ui="section-views"][data-list], #main-content > .section-frame) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: clip;
+    & > .flex {
+        height: 100%;
+        min-height: 0;
+    }
+    & #main-content {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        --field-scroll-margin: 0px;
+    }
+    & #main-content > header,
+    & #main-content > div > header {
+        flex-shrink: 0;
+    }
+    @media (max-height: 40rem) {
+        & > .flex > footer {
+            display: none;
+        }
+    }
+    @media (max-height: 30rem) {
+        & #main-content {
+            padding-block: 0.5rem;
+        }
+        & [data-ui="section-views"] {
+            gap: 0.5rem;
+        }
+        & #main-content h1 {
+            font-size: 1.125rem;
+        }
+    }
+}
 @media (pointer: coarse) {
     /* Anchor the composer to the bottom of the visible screen. Allow the chat
        headers to move above it when the keyboard pans the page. */
@@ -92,7 +128,9 @@ body:has(header.h-shell-header) > .os-scrollbar-vertical {
         ) {
         height: var(--visual-height, 100dvh);
     }
-    .document-page:has(.markdown-editor:focus-within, textarea:focus) {
+    .document-page:not(
+            :has([data-ui="section-views"][data-list], #main-content > .section-frame)
+        ):has(.markdown-editor:focus-within, textarea:focus) {
         padding-block-end: max(0px, calc(100dvh - var(--visual-height, 100dvh)));
     }
 }

@@ -7,7 +7,6 @@ use tokio::{
 };
 
 pub(super) struct Live {
-    pub key: Key,
     grant: Grant,
     pub revision: String,
     storage_key: String,
@@ -56,11 +55,8 @@ fn failed(step: &'static str) -> impl FnOnce(std::io::Error) -> StatusCode {
     }
 }
 impl Live {
-    pub async fn start(
-        ctx: &Context,
-        key: Key,
-        permission: Grant,
-    ) -> Result<Self, StatusCode> {
+    pub async fn start(ctx: &Context, permission: Grant) -> Result<Self, StatusCode> {
+        let key = permission.workspace;
         let chat_key =
             retained::key(&ctx.target.owner, &permission.conversation.to_string());
         let storage_key = match permission.preparation {
@@ -124,7 +120,6 @@ impl Live {
             cancel.send_replace(true);
         });
         Ok(Self {
-            key,
             grant: permission,
             revision: base,
             storage_key,
@@ -140,15 +135,12 @@ impl Live {
     pub fn cancelled(&self) -> watch::Receiver<bool> {
         self.stop.subscribe()
     }
-    pub fn authorized(&self, key: Key, grant: &Grant) -> bool {
-        self.key == key && &self.grant == grant && !*self.stop.borrow()
+    pub fn owner(&self) -> Key {
+        self.grant.workspace
     }
-    /// Whether a delegated run's grant names this workspace: the run that opened it
-    /// delegated to it, on the same conversation.
+    /// Recheck the same root lease, selection and control for every caller.
     pub fn admits(&self, grant: &Grant) -> bool {
-        grant.host == Some(self.key.run)
-            && grant.conversation == self.grant.conversation
-            && !*self.stop.borrow()
+        &self.grant == grant && !*self.stop.borrow()
     }
     /// A stream to one Mira checkout tool call in the guest.
     pub async fn tool(&self) -> Result<Channel, StatusCode> {
@@ -192,7 +184,7 @@ impl Live {
             .snapshot(revision)
             .await
             .map_err(|_| UNAVAILABLE)?;
-        if !self.authorized(self.key, &access::grant(ctx, self.key).await?) {
+        if !self.admits(&access::grant(ctx, self.owner()).await?) {
             return Err(StatusCode::FORBIDDEN);
         }
         if let Some(problem) = SnapshotProblem::parse(&document) {

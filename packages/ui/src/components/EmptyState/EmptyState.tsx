@@ -21,7 +21,10 @@ export function EmptyState(
 ) {
     if ("message" in props) {
         return (
-            <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
+            <p
+                data-ui="empty-state"
+                className="min-w-0 rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm wrap-anywhere text-primary-400"
+            >
                 {props.message}
             </p>
         );
@@ -29,6 +32,7 @@ export function EmptyState(
     const { icon: Icon, title, description, action, compact = false } = props;
     return (
         <div
+            data-ui="empty-state"
             className={cn(
                 "flex min-w-0 items-start rounded-lg border border-primary-700 bg-surface-empty",
                 compact ? "gap-3 p-3" : "gap-4 px-4 py-6 sm:p-6"
@@ -39,14 +43,18 @@ export function EmptyState(
                 size={compact ? 18 : 22}
                 aria-hidden="true"
             />
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                 <p className="font-semibold text-primary-100">{title}</p>
                 {description && (
                     <p className="max-w-prose text-sm leading-6 text-primary-400">
                         {description}
                     </p>
                 )}
-                {action && <div className="pt-2">{action}</div>}
+                {action && (
+                    <div className="flex min-w-0 flex-wrap gap-2 pt-2 [&>*]:max-w-full [&>button]:whitespace-normal">
+                        {action}
+                    </div>
+                )}
             </div>
         </div>
     );

@@ -23,7 +23,8 @@ impl ClaimInput {
             let text = |text: &str| json!({"type":"text","text":text,"text_elements":[]});
             items.push(match item {
                 Item::Text(content) => text(&content),
-                Item::Image(path) => match still(&path).await {
+                Item::Image { path, gif: false, .. } => json!({"type":"localImage","path":path}),
+                Item::Image { path, gif: true, .. } => match still(&path).await {
                     Some(path) => json!({"type":"localImage","path":path}),
                     None => text(
                         "An attached GIF is not shown here: its first frame could not be read.",
@@ -38,16 +39,9 @@ impl ClaimInput {
     }
 }
 
-/// The image at `path` as this model can read it: itself, or for a GIF a PNG of its first
-/// frame. `None` when a GIF has no readable first frame.
+/// Convert a GIF to a sibling PNG while keeping the original intact.
 async fn still(path: &Path) -> Option<PathBuf> {
-    // A file that cannot be read is left to the app server, which reports it as before.
-    let Ok(original) = tokio::fs::read(path).await else {
-        return Some(path.to_owned());
-    };
-    if !original.starts_with(b"GIF8") {
-        return Some(path.to_owned());
-    }
+    let original = tokio::fs::read(path).await.ok()?;
     let png = crate::attachments::thumbnail::still(&original).await?;
     let converted = path.with_extension("png");
     tokio::fs::write(&converted, png).await.ok()?;
@@ -136,12 +130,13 @@ fn assert_skill_catalog(
     }
     let mut expected = BTreeSet::new();
     let root = config.codex_home.join("skills").join(".system");
-    for key in manifest.entries.keys().filter(|k| k.ends_with("/SKILL.md")) {
+    for name in &manifest.catalog {
         expected.insert((
-            root.join(key)
+            root.join(name)
+                .join("SKILL.md")
                 .canonicalize()
                 .map_err(|_| invalid_skills())?,
-            key.split('/').next().ok_or_else(invalid_skills)?.to_owned(),
+            name.clone(),
         ));
     }
     let mut unlisted = installed.entries.clone();

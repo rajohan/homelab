@@ -70,8 +70,8 @@ export function EventTimeline({
                 <div
                     className={
                         feed
-                            ? "relative ml-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 border-l border-primary-700 py-1 pl-5"
-                            : "relative ml-1 grid min-w-0 grid-cols-[3.8rem_minmax(0,1fr)] gap-2 border-l border-primary-700 py-2 pl-4"
+                            ? "relative ml-2 grid min-w-0 grid-cols-1 items-baseline gap-x-2 border-l border-primary-700 py-1 pl-5 @min-[23rem]/events:grid-cols-[auto_minmax(0,1fr)]"
+                            : "relative ml-1 grid min-w-0 grid-cols-1 gap-x-2 border-l border-primary-700 py-2 pl-4 @min-[23rem]/events:grid-cols-[3.8rem_minmax(0,1fr)]"
                     }
                 >
                     <span
@@ -94,14 +94,23 @@ export function EventTimeline({
                         <time dateTime={event.time} className="tabular-nums">
                             {time}
                         </time>
-                        {feed && <span aria-hidden="true">·</span>}
+                        {feed && (
+                            <span
+                                className="hidden @min-[23rem]/events:inline"
+                                aria-hidden="true"
+                            >
+                                ·
+                            </span>
+                        )}
                     </span>
                     <div className="min-w-0 text-sm">
-                        <div className="flex items-baseline gap-2">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                             <div className="min-w-0 font-medium wrap-anywhere text-primary-50">
                                 <BreakableName>{event.title}</BreakableName>
                             </div>
-                            {event.badge && <div className="shrink-0">{event.badge}</div>}
+                            {event.badge && (
+                                <div className="max-w-full shrink-0">{event.badge}</div>
+                            )}
                         </div>
                         <div
                             className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-relaxed wrap-anywhere text-primary-400 ${feed ? "pb-1" : "mt-0.5 empty:hidden"}`}

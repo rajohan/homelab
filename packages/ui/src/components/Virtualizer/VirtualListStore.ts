@@ -6,9 +6,12 @@ import {
     Virtualizer,
 } from "@tanstack/virtual-core";
 
+import { scrollViewport } from "../../lib/scrollViewport";
+
 export interface VirtualSnapshot {
     readonly items: readonly VirtualItem[];
-    readonly totalSize: number;
+    readonly before: number;
+    readonly after: number;
 }
 
 /**
@@ -20,6 +23,7 @@ export class VirtualListStore {
     readonly #listeners = new Set<() => void>();
     readonly #virtualizer: Virtualizer<HTMLElement, Element>;
     #snapshot: VirtualSnapshot;
+    #reading: number | "end" | undefined;
 
     /**
      * Prepare the shared layout engine without attaching browser observers during render.
@@ -34,26 +38,84 @@ export class VirtualListStore {
             estimateSize: () => 88,
             overscan: 6,
             initialRect: { height: 520, width: 960 },
-            observeElementRect,
-            observeElementOffset,
+            observeElementRect: (instance, notify) =>
+                observeElementRect(instance, (rect) => {
+                    const previous = instance.scrollRect;
+                    if (
+                        !previous?.width ||
+                        !rect.width ||
+                        previous.width === rect.width
+                    ) {
+                        notify(rect);
+                        return;
+                    }
+                    // Old offscreen heights belong to the previous layout. Keep the
+                    // reading position in the list that contains the viewport top.
+                    const reading = this.#reading;
+                    notify(rect);
+                    instance.measure();
+                    for (const node of instance.elementsCache.values()) {
+                        if (node.isConnected)
+                            instance.resizeItem(
+                                instance.indexFromElement(node),
+                                Math.round(node.getBoundingClientRect().height)
+                            );
+                    }
+                    if (reading === "end") instance.scrollToEnd();
+                    else if (reading !== undefined)
+                        instance.scrollToIndex(reading, { align: "start" });
+                }),
+            observeElementOffset: (instance, notify) => {
+                // Mounting another list must not reset a shared viewport.
+                notify(instance.scrollElement?.scrollTop ?? 0, false);
+                return observeElementOffset(instance, (offset, scrolling) => {
+                    // A layout change may clamp scrollTop before resize delivery.
+                    const viewport = instance.scrollElement;
+                    notify(offset, scrolling);
+                    if (!viewport || instance.scrollRect?.width !== viewport.offsetWidth)
+                        return;
+                    const start = instance.options.scrollMargin;
+                    if (offset <= start || offset >= start + instance.getTotalSize()) {
+                        this.#reading = undefined;
+                    } else if (
+                        offset + viewport.clientHeight >=
+                        viewport.scrollHeight - 1
+                    ) {
+                        this.#reading = "end";
+                    } else {
+                        this.#reading = instance.getVirtualItemForOffset(offset)?.index;
+                    }
+                });
+            },
             // Responsive row measurements update spacer sizes. Commit those changes
             // outside ResizeObserver delivery to avoid a same-frame layout feedback loop.
             useAnimationFrameWithResizeObserver: true,
             scrollToFn: elementScroll,
             onChange: () => this.#publish(),
         });
-        this.#snapshot = {
-            items: this.#virtualizer.getVirtualItems(),
-            totalSize: this.#virtualizer.getTotalSize(),
+        this.#snapshot = this.#read();
+    }
+
+    #read(): VirtualSnapshot {
+        const items = this.#virtualizer.getVirtualItems();
+        const start = this.#virtualizer.options.scrollMargin;
+        const end = start + this.#virtualizer.getTotalSize();
+        return {
+            items,
+            before: Math.max(0, (items[0]?.start ?? start) - start),
+            after: Math.max(0, end - (items.at(-1)?.end ?? start)),
         };
     }
 
     #publish(): void {
-        const items = this.#virtualizer.getVirtualItems(),
-            totalSize = this.#virtualizer.getTotalSize();
-        if (items === this.#snapshot.items && totalSize === this.#snapshot.totalSize)
+        const next = this.#read();
+        if (
+            next.items === this.#snapshot.items &&
+            next.before === this.#snapshot.before &&
+            next.after === this.#snapshot.after
+        )
             return;
-        this.#snapshot = { items, totalSize };
+        this.#snapshot = next;
         for (const listener of this.#listeners) listener();
     }
 
@@ -85,19 +147,29 @@ export class VirtualListStore {
      * Apply committed row options and attach or update scroll observation.
      * @param count - The current number of rows.
      * @param getKey - Current row identity lookup.
-     * @param scrollElement - The committed scroll container.
+     * @param list - The measured list body within the nearest scrolling surface.
      */
     configure(
         count: number,
         getKey: (index: number) => string,
-        scrollElement: HTMLElement | null
+        list: HTMLElement | null
     ): void {
+        if (!list) return;
+        const scrollElement = list.closest<HTMLElement>(scrollViewport);
+        if (!scrollElement) return;
+        const scrollMargin = Math.round(
+            list.getBoundingClientRect().top -
+                scrollElement.getBoundingClientRect().top -
+                scrollElement.clientTop +
+                scrollElement.scrollTop
+        );
         this.#virtualizer.setOptions({
             ...this.#virtualizer.options,
             count,
             getItemKey: getKey,
+            scrollMargin,
             // Preserve the visible key when polling prepends rows. At the top, show new arrivals.
-            anchorTo: scrollElement && scrollElement.scrollTop > 0 ? "end" : "start",
+            anchorTo: scrollElement.scrollTop > scrollMargin ? "end" : "start",
             getScrollElement: () => scrollElement,
         });
         this.#virtualizer._willUpdate();

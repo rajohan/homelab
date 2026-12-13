@@ -49,6 +49,7 @@ export interface MarkdownFieldProps {
     readonly placeholder?: string;
     readonly disabled?: boolean;
     readonly chat?: boolean;
+    readonly focusOnOpen?: boolean;
     readonly canSubmitOnEnter?: boolean;
     readonly maxLength: number;
     readonly required?: boolean;
@@ -68,6 +69,7 @@ export function MarkdownFieldInput({
     placeholder,
     disabled = false,
     chat = false,
+    focusOnOpen = false,
     canSubmitOnEnter = false,
     maxLength,
     required = false,
@@ -256,6 +258,7 @@ export function MarkdownFieldInput({
             <div className="markdown-field-frame relative min-w-0">
                 <ContentEditable
                     ref={viewport}
+                    data-autofocus={focusOnOpen || undefined}
                     aria-label={label}
                     aria-multiline="true"
                     aria-required={required}

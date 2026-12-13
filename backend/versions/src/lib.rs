@@ -1,5 +1,6 @@
 //! Shared package versions and release identities for dashboard and host verification.
 pub mod exporter;
+pub mod github;
 pub mod targets;
 
 use chrono::NaiveDate;
@@ -253,6 +254,12 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ) => {
             "The dashboard card release or its installed checksum could not be verified. Refresh Home Assistant before retrying."
         }
+        ("ha-install", "ha_program_candidate_changed") => {
+            "The program or its approved release changed. Refresh Home Assistant and check the host tool version before retrying."
+        }
+        ("ha-install", "ha_program_unverified") => {
+            "The guest replaced the program but its checksum did not match. Check the installed file before retrying."
+        }
         ("ha-install", "ha_app_candidate_changed" | "ha_app_missing") => {
             "The Home Assistant app or its files changed since the last check. Refresh Home Assistant and review the available version."
         }
@@ -267,6 +274,12 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         }
         ("ha-install", "ha_update_unverified") => {
             "The Home Assistant update was sent once. Its installed version and health could not be verified. Check the guest before retrying."
+        }
+        ("native-install", "service-in-use") => {
+            "Node Exporter has an active client. The automatic update stopped before replacing the program. Retry when idle."
+        }
+        ("native-install", "usage-unknown") => {
+            "The host could not verify the same idle Node Exporter instance. Check the service and its listener before retrying."
         }
         ("native-install", "release_rate_limited") => {
             "GitHub temporarily limited release requests. Retry after the limit resets or configure authenticated release access."
@@ -291,6 +304,15 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         }
         ("native-install", "invalid_python_environment" | "invalid_python_lock") => {
             "The PVE exporter's Python environment or its lock could not be read. Check the virtual environment on the host before retrying."
+        }
+        ("native-install", "release_client_unavailable") => {
+            "The host could not initialize secure downloads. Check the system CA certificates and retry."
+        }
+        ("native-install", "dns_peer_unavailable") => {
+            "Cannot verify the other DNS server. Check the local AdGuard restart policy and the peer before retrying."
+        }
+        ("native-install", "dns_health_failed") => {
+            "AdGuard was updated but the local DNS check failed. Keep the peer online and verify this resolver before continuing."
         }
         ("native-install", "release_download_failed") => {
             "The official release could not be downloaded. Refresh the source before retrying."
@@ -345,6 +367,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("native-install", "loki_readiness_failed") => {
             "The approved Loki version was installed. Readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying."
         }
+        ("host-files-action", "host_catalog_changed") => {
+            "The host tool changed after review. Check the configuration again."
+        }
         ("host-files-action", "host_not_addressed") => {
             "Another host answered than the one this change was confirmed for. Nothing was changed."
         }
@@ -390,14 +415,10 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
     })
 }
 
-/// The code image role accepted by version 1.0.1 hosts and stored deployment plans.
-pub const LEGACY_CODE_CHECK_ROLE: &str = "daytona-check";
-
-/// The registry package that supplies the current or legacy release role.
+/// The registry package that supplies a release role.
 pub fn release_package(role: &str) -> &str {
     match role {
         "mira" | "mira-browser" => "dashboard",
-        LEGACY_CODE_CHECK_ROLE => "code-check",
         other => other,
     }
 }

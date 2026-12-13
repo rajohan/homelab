@@ -166,10 +166,15 @@ pub(super) async fn find(
 
 /// Records that memories were given to a run, so upkeep can tell which are never used.
 async fn used(pool: &PgPool, ids: Vec<Uuid>) -> Result<(), Error> {
-    sqlx::query("UPDATE mira_memory SET used_at=now() WHERE id = ANY($1)")
-        .bind(ids)
-        .execute(pool)
-        .await?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE mira_memory SET used_at=now() WHERE id = ANY($1) AND deleted_at IS NULL",
+    )
+    .bind(ids)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -204,7 +209,7 @@ pub(crate) async fn context(
     let Some(total) = rows.first().map(|row| row.3) else {
         return Ok(None);
     };
-    used(pool, rows.iter().map(|row| row.0).collect()).await?;
+    let mut attached = Vec::with_capacity(rows.len());
     // General memories have their own allowance, so a marked memory is never crowded out
     // by a match. Matches use the budget, apart from what is kept for the recently saved
     // memories that fill in, which also get whatever the matches did not use.
@@ -224,12 +229,17 @@ pub(crate) async fn context(
         let room = if kind == 0 { &mut standing } else { &mut left };
         // A cut-off scrap of a note misleads more than it helps. A standing preference
         // is attached whole or left out, apart from one longer than the whole allowance.
-        let whole = excerpt.chars().count() <= *room || *room == STANDING;
-        if (kind == 0 && !whole) || (kind != 0 && *room < 200) {
+        let size = excerpt.chars().count();
+        if (kind == 0 && size > *room) || (kind != 0 && *room < 200) {
             continue;
         }
-        let excerpt: String = excerpt.chars().take(*room).collect();
-        *room -= excerpt.chars().count();
+        let excerpt = if size > *room {
+            excerpt.chars().take(*room).collect()
+        } else {
+            excerpt
+        };
+        *room = room.saturating_sub(size);
+        attached.push(id);
         let list = match kind {
             0 => &mut general,
             1 => &mut relevant,
@@ -237,7 +247,8 @@ pub(crate) async fn context(
         };
         list.push(json!({"id": id, "title": title, "excerpt": excerpt}));
     }
-    let more = total - (relevant.len() + general.len() + recent.len()) as i64;
+    let more = total - attached.len() as i64;
+    used(pool, attached).await?;
     let mut out = String::from(
         "Saved operator context. Confirm it against current instructions. An excerpt is the passage that matches best and stops at 1000 characters. Standing preferences share 3000 characters, most recently changed first.",
     );
@@ -246,23 +257,14 @@ pub(crate) async fn context(
             " {more} more saved memories are not shown; search them with mira_memory_search."
         ));
     }
-    if !general.is_empty() {
-        out.push_str(&format!(
-            "\nStanding preferences: {}",
-            serde_json::to_string(&general)?
-        ));
-    }
-    if !relevant.is_empty() {
-        out.push_str(&format!(
-            "\nMatching this request: {}",
-            serde_json::to_string(&relevant)?
-        ));
-    }
-    if !recent.is_empty() {
-        out.push_str(&format!(
-            "\nMost recently saved: {}",
-            serde_json::to_string(&recent)?
-        ));
+    for (label, entries) in [
+        ("Standing preferences", general),
+        ("Matching this request", relevant),
+        ("Most recently saved", recent),
+    ] {
+        if !entries.is_empty() {
+            out.push_str(&format!("\n{label}: {}", serde_json::to_string(&entries)?));
+        }
     }
     Ok(Some(out))
 }

@@ -1,4 +1,4 @@
-import { PageHeader, PageSections } from "@homelab/ui";
+import { PageHeader, SectionViews } from "@homelab/ui";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { PackageCheck } from "lucide-react";
 import * as v from "valibot";
@@ -20,18 +20,14 @@ export function Updates() {
     const navigate = useNavigate({ from: "/updates" });
     return (
         <>
-            <PageHeader
-                icon={PackageCheck}
-                title="Updates"
-                description="Installed software, available versions and check coverage."
-            />
-            <PageSections
-                deferBelowFold
+            <PageHeader icon={PackageCheck} title="Updates" />
+            <SectionViews
                 label="Updates sections"
                 sections={[
                     { id: "software", label: "Software", content: <UpdatesPanel /> },
                     {
                         id: "maintenance",
+                        list: true,
                         label: "Restarts",
                         content: <MaintenancePanel />,
                     },
@@ -43,7 +39,8 @@ export function Updates() {
                     { id: "releases", label: "Releases", content: <ReleasesPanel /> },
                     {
                         id: "dependencies",
-                        label: "Build dependencies",
+                        list: true,
+                        label: "Source dependencies",
                         content: <BuildDependencies />,
                     },
                 ]}

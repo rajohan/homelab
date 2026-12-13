@@ -1,12 +1,12 @@
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{Postgres, QueryBuilder};
+use sqlx::{Postgres, QueryBuilder, Row};
 use std::{cmp::Ordering, sync::OnceLock};
 use uuid::Uuid;
 
 /// Same English numeric, case- and accent-insensitive collation as dashboard table cells.
-pub fn compare_value(left: &Value, right: &Value, direction: Direction) -> Ordering {
+fn compare_value(left: &Value, right: &Value, direction: Direction) -> Ordering {
     use icu_collator::{
         Collator, CollatorBorrowed, CollatorPreferences,
         options::{CollatorOptions, Strength},
@@ -70,11 +70,24 @@ impl Direction {
     }
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+impl Sort {
+    pub fn descending(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            direction: Direction::Descending,
+        }
+    }
+}
+fn scalar(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"type":["number","string","boolean","null"]})
+}
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Cursor {
     pub id: String,
     pub sort: Sort,
+    #[schemars(schema_with = "scalar")]
     pub value: Value,
 }
 
@@ -91,7 +104,7 @@ pub enum Kind {
 }
 
 /// Add a keyset predicate using a code-owned column and bound, typed cursor values.
-pub fn seek(
+fn seek(
     query: &mut QueryBuilder<Postgres>,
     sort: &Sort,
     cursor: Option<&Cursor>,
@@ -148,7 +161,7 @@ pub fn seek(
     Ok(())
 }
 
-pub fn order(query: &mut QueryBuilder<Postgres>, sort: &Sort, field: &Field) {
+fn order(query: &mut QueryBuilder<Postgres>, sort: &Sort, field: &Field) {
     query
         .push(" ORDER BY ")
         .push(field.sql)
@@ -158,6 +171,109 @@ pub fn order(query: &mut QueryBuilder<Postgres>, sort: &Sort, field: &Field) {
         query.push(" NULLS LAST");
     }
     query.push(",id ").push(sort.direction.sql());
+}
+
+/// The select list must include an id and a sort expression aliased to __key.
+/// The outer projection hides sort-only columns and preserves the inner order.
+pub fn query() -> QueryBuilder<Postgres> {
+    QueryBuilder::new(
+        "SELECT to_jsonb(r)-'__key'-'sort_time' AS data,r.id::text AS cursor_id,to_jsonb(r.__key) AS key FROM (SELECT ",
+    )
+}
+
+pub async fn fetch<'c, T: serde::de::DeserializeOwned + Send + Unpin + 'static>(
+    db: impl sqlx::PgExecutor<'c>,
+    mut q: QueryBuilder<Postgres>,
+    field: Field,
+    sort: Sort,
+    cursor: Option<&Cursor>,
+    limit: i32,
+) -> Result<(Vec<T>, Option<Cursor>), Error> {
+    seek(&mut q, &sort, cursor, &field)?;
+    order(&mut q, &sort, &field);
+    let direction = sort.direction.sql();
+    q.push(" LIMIT ")
+        .push_bind(limit + 1)
+        .push(") r ORDER BY r.__key ")
+        .push(direction);
+    if field.nullable {
+        q.push(" NULLS LAST");
+    }
+    q.push(",r.id ").push(direction);
+    let fetched = q.build().fetch_all(db).await?;
+    let limit = limit as usize;
+    let next = if fetched.len() > limit {
+        let last = &fetched[limit - 1];
+        Some(Cursor {
+            id: last.try_get("cursor_id")?,
+            sort,
+            value: last
+                .try_get::<Option<Value>, _>("key")?
+                .unwrap_or(Value::Null),
+        })
+    } else {
+        None
+    };
+    let rows = fetched
+        .iter()
+        .take(limit)
+        .map(|row| {
+            row.try_get::<sqlx::types::Json<T>, _>("data")
+                .map(|json| json.0)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((rows, next))
+}
+
+/// Sort an inventory snapshot with the same comparison for seeking and ordering.
+/// An unavailable column is treated as missing on every row, including the cursor.
+pub fn inventory(
+    rows: &mut Vec<&Value>,
+    key: &str,
+    unavailable: bool,
+    sort: Sort,
+    cursor: Option<&Cursor>,
+    limit: usize,
+) -> Result<Option<Cursor>, Error> {
+    fn cell<'a>(row: &'a Value, key: &str, unavailable: bool) -> &'a Value {
+        if unavailable { &Value::Null } else { &row[key] }
+    }
+    let compare = |row: &Value, value: &Value, id: &str| {
+        compare_value(cell(row, key, unavailable), value, sort.direction)
+            .then_with(|| row["id"].as_str().unwrap_or("").cmp(id))
+    };
+    if let Some(c) = cursor {
+        if c.sort != sort
+            || c.id.is_empty()
+            || c.id.encode_utf16().count() > 500
+            || c.value.is_object()
+            || c.value.is_array()
+            || c.value
+                .as_str()
+                .is_some_and(|s| s.encode_utf16().count() > 500)
+        {
+            return Err(Error::bad("The sorting cursor does not match this table."));
+        }
+        let value = if unavailable { &Value::Null } else { &c.value };
+        rows.retain(|r| compare(r, value, &c.id).is_gt());
+    }
+    let order = |a: &&Value, b: &&Value| {
+        compare(a, cell(b, key, unavailable), b["id"].as_str().unwrap_or(""))
+    };
+    let more = rows.len() > limit;
+    if more {
+        rows.select_nth_unstable_by(limit, order);
+        rows.truncate(limit);
+    }
+    rows.sort_unstable_by(order);
+    Ok(more.then(|| {
+        let last = rows[limit - 1];
+        Cursor {
+            id: last["id"].as_str().unwrap_or("").to_owned(),
+            sort,
+            value: cell(last, key, unavailable).clone(),
+        }
+    }))
 }
 
 pub fn limit(n: Option<i32>) -> Result<i32, Error> {

@@ -22,6 +22,7 @@ pub(crate) mod http;
 mod inbox;
 mod inventory;
 mod jobs;
+pub(crate) use jobs::public_results;
 mod logs;
 pub(crate) mod maintenance;
 mod metrics;
@@ -50,381 +51,392 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-const TOOLS: &[(&str, &str, &str)] = &[
+// Admission is explicit even when reads and writes share a grant.
+#[derive(Clone, Copy)]
+enum Access {
+    Read,
+    Write,
+    StepUp,
+}
+
+const TOOLS: &[(&str, &str, Access, &str)] = &[
     (
         "ops_releases_overview",
         "updates:read",
+        Access::Read,
         "Read deployed versions, observed identity service versions and the latest release evidence.",
     ),
     (
         "ops_releases_deployment_overview",
         "updates:read",
+        Access::Read,
         "Read prepared release versions, maintenance policies and recent deployment outcomes.",
     ),
     (
         "ops_releases_deployment_policy",
         "updates:configure",
+        Access::StepUp,
         "Set the confirmed deployment scope and daily maintenance window.",
     ),
     (
         "ops_releases_deployment_pause",
         "updates:configure",
+        Access::StepUp,
         "Pause or resume the target's automatic release policy.",
     ),
     (
         "ops_releases_deployment_stopMira",
         "updates:apply",
+        Access::StepUp,
         "Stop the confirmed unresponsive Mira executor before preparing a release again.",
     ),
     (
         "ops_releases_deployment_request",
         "updates:apply",
+        Access::StepUp,
         "Confirm the prepared release and wait for active work to finish before deployment.",
     ),
     (
         "ops_releases_deployment_cancel",
         "updates:apply",
+        Access::StepUp,
         "Cancel a deployment that is still waiting to start.",
     ),
     (
         "ops_applications_request",
         "jobs:run",
+        Access::StepUp,
         "Start, stop or restart the confirmed container or Compose project.",
     ),
     (
         "ops_applications_inventory",
         "applications:read",
+        Access::Read,
         "Read managed containers and Compose projects from the current host allowlist.",
     ),
     (
         "ops_applications_logs",
         "applications:logs",
+        Access::Read,
         "Read a managed container's log history using its configured selectors.",
     ),
     (
         "ops_logs_sources",
         "logs:read",
+        Access::Read,
         "List the hosts and services that sent log lines in the last seven days.",
     ),
     (
         "ops_logs_query",
         "logs:read",
+        Access::Read,
         "Read collected log lines by host, service, level, text or event identifier.",
     ),
     (
         "ops_maintenance_request",
         "maintenance:restart",
+        Access::StepUp,
         "Start the operator-confirmed restart for a host or service at its reviewed revision.",
     ),
     (
         "ops_maintenance_restartAll",
         "maintenance:restart",
+        Access::StepUp,
         "Confirm the exact set of required service restarts across monitored hosts.",
     ),
     (
         "ops_maintenance_plans",
         "updates:read",
+        Access::Read,
         "Read current host and service restart plans and the evidence used for confirmation.",
     ),
     (
         "ops_maintenance_controllerStatus",
         "updates:read",
+        Access::Read,
         "Read the current controller restart or one of your own restart receipts.",
     ),
     (
         "ops_maintenance_batchStatus",
         "updates:read",
+        Access::Read,
         "Read service restart counts and the progress of a selected batch.",
     ),
     (
         "ops_notifications_restartBatch",
         "notifications:read",
+        Access::Read,
         "Read restart results linked to a notification in your inbox. Also requires update read access.",
     ),
     (
         "ops_updates_request",
         "updates:apply",
+        Access::StepUp,
         "Install one approved version on its registered target.",
     ),
     (
         "ops_updates_batchPlan",
         "updates:read",
+        Access::Read,
         "Review eligible updates and the reason for every exclusion across selected hosts.",
     ),
     (
         "ops_updates_batchRequest",
         "updates:apply",
+        Access::StepUp,
         "Queue the reviewed updates, in order per host, against the confirmed batch revision.",
     ),
     (
         "ops_updates_sourceCapture",
         "updates:read",
+        Access::Read,
         "Read the last accepted measurement time and registered publisher for a host inventory source.",
     ),
     (
         "ops_updates_inventory",
         "updates:read",
+        Access::Read,
         "Read current versions, inventory coverage and restart state by source.",
     ),
     (
         "ops_updates_list",
         "updates:read",
+        Access::Read,
         "Browse packages, toolchains and image updates for one monitored source.",
     ),
     (
         "ops_updates_plan",
         "updates:read",
+        Access::Read,
         "Inspect the verified candidate, change class and approval revision of an update.",
     ),
     (
         "ops_updates_policies",
         "updates:read",
+        Access::Read,
         "Read the effective automatic installation policies and revisions.",
     ),
     (
         "ops_updates_policy",
         "updates:configure",
+        Access::StepUp,
         "Confirm the automatic update policy for one installation target.",
     ),
     (
         "ops_updates_policyGroup",
         "updates:configure",
+        Access::StepUp,
         "Atomically set a host or fleet's reviewed automatic update policies.",
     ),
     (
         "ops_updates_publish",
         "updates:publish",
+        Access::Write,
         "Publish a software inventory under its registered machine identity.",
     ),
     (
         "ops_updates_configuration",
         "updates:read",
+        Access::Read,
         "Read how each host's scripts, units and configuration differ from its installed release.",
     ),
     (
         "ops_updates_configurationRequest",
         "updates:apply",
+        Access::StepUp,
         "Confirm one host configuration change: apply the release's files, install or restore a guarded file, restart a unit or remove a retired account.",
     ),
     (
         "ops_updates_check",
         "updates:refresh",
+        Access::Write,
         "Queue a check for upstream and installed software versions.",
     ),
     (
         "ops_updates_prepare",
         "jobs:run",
+        Access::Write,
         "Refresh software observations to prepare a selected update.",
     ),
     (
         "ops_infrastructure_availability",
         "infrastructure:read",
+        Access::Read,
         "Read measured minute status and uptime for a saved resource over the last day, week, month and year.",
     ),
     (
         "ops_infrastructure_inventory",
         "infrastructure:read",
+        Access::Read,
         "Read live resource inventory, including guests, storage, applications and devices.",
     ),
     (
         "ops_infrastructure_history",
         "infrastructure:read",
+        Access::Read,
         "Read CPU, memory, network and disk measurements for a saved host and its devices.",
     ),
     (
         "ops_infrastructure_applicationHistory",
         "infrastructure:read",
+        Access::Read,
         "Read bounded resource history for a monitored application.",
     ),
     (
         "ops_infrastructure_powerHistory",
         "infrastructure:read",
+        Access::Read,
         "Read charge, runtime, load and voltage measurements for a saved UPS.",
     ),
     (
         "ops_releases_dependencies",
         "updates:read",
+        Access::Read,
         "Read deployed source pins, the last upstream check and available versions.",
     ),
     (
         "ops_jobs_run",
         "jobs:run",
+        Access::Write,
         "Queue a registered job with a caller-scoped request ID and its own operation permission.",
     ),
     (
         "ops_schedules_list",
         "schedules:read",
+        Access::Read,
         "List registered schedules, policies and visible active runs.",
     ),
     (
         "ops_schedules_preview",
         "schedules:read",
+        Access::Read,
         "Calculate the next three runs of a schedule in the server's time zone.",
     ),
     (
         "ops_schedules_update",
         "schedules:write",
+        Access::Write,
         "Update the cadence of a registered schedule at its current version.",
     ),
     (
         "ops_schedules_setEnabled",
         "schedules:write",
+        Access::Write,
         "Enable or disable a schedule at its selected version.",
     ),
     (
         "ops_alerts_list",
         "alerts:read",
+        Access::Read,
         "Read current or resolved incidents, counts and freshness.",
     ),
     (
         "ops_alerts_occurrence",
         "alerts:read",
+        Access::Read,
         "Read an incident by ID or from a visible notification.",
     ),
     (
         "ops_alerts_rules",
         "alerts:read",
+        Access::Read,
         "Read the collected monitoring rules.",
     ),
     (
         "ops_backups_inventory",
         "backups:read",
+        Access::Read,
         "Read current backup status and last successful completion for each target.",
     ),
     (
         "ops_backups_catalog",
         "backups:read",
+        Access::Read,
         "Read datastore groups and their most recent backup.",
     ),
     (
         "ops_backups_snapshots",
         "backups:read",
+        Access::Read,
         "Browse verified, failed and unverified snapshots in one backup group.",
     ),
     (
         "ops_infrastructure_summary",
         "infrastructure:read",
+        Access::Read,
         "Read the latest saved infrastructure health summary.",
     ),
     (
         "ops_jobs_list",
         "jobs:read",
-        "Browse the job queue and run history in selected sort order.",
+        Access::Read,
+        "Browse the queue or job history. Filter failures and timeouts by completion in the last 24 hours or across retained history.",
     ),
     (
         "ops_jobs_activity",
         "jobs:read",
+        Access::Read,
         "Read your active jobs, restart batches and recent completions.",
     ),
     (
         "ops_jobs_detail",
         "jobs:read",
+        Access::Read,
         "Read a job's safe result and recorded events.",
     ),
     (
         "ops_jobs_cancel",
         "jobs:cancel",
+        Access::Write,
         "Request cancellation of a queued or running job.",
     ),
     (
         "ops_notifications_list",
         "notifications:read",
+        Access::Read,
         "Read the caller's inbox and filtered counts.",
     ),
     (
         "ops_notifications_publish",
         "notifications:publish",
+        Access::Write,
         "Publish a notification under the calling machine's identity.",
     ),
     (
         "ops_notifications_acknowledge",
         "notifications:read",
+        Access::Write,
         "Mark one notification read, unread or dismissed in your dashboard inbox.",
     ),
     (
         "ops_notifications_acknowledgeBatch",
         "notifications:read",
+        Access::Write,
         "Mark existing notifications read or dismiss read notifications up to a fixed cursor.",
     ),
     (
         "ops_worker_overview",
         "worker:read",
-        "Read worker capacity, queue age and current control state.",
+        Access::Read,
+        "Read worker capacity, queue age, pause state and counts including failures and timeouts in the last 24 hours.",
     ),
     (
         "ops_worker_setPaused",
         "worker:control",
+        Access::Write,
         "Pause or resume new worker claims at the given version.",
     ),
 ];
 
-/// Existing queue and schedule controls use their scoped grants. Integration admissions
-/// that require a fresh operator session are enforced at the common MCP boundary.
-pub(crate) fn requires_fresh(op: &str, _input: &Value) -> bool {
-    if matches!(
-        op,
-        "ops_releases_deployment_overview" | "ops_releases_overview"
-    ) {
-        return false;
-    }
-    if matches!(
-        op,
-        "ops_applications_inventory"
-            | "ops_applications_logs"
-            | "ops_logs_sources"
-            | "ops_logs_query"
-    ) {
-        return false;
-    }
-    if maintenance::is_status(op) {
-        return false;
-    }
-    if op.starts_with("ops_updates_") {
-        return !matches!(
-            op,
-            "ops_updates_inventory"
-                | "ops_updates_configuration"
-                | "ops_updates_sourceCapture"
-                | "ops_updates_batchPlan"
-                | "ops_updates_list"
-                | "ops_updates_plan"
-                | "ops_updates_policies"
-                | "ops_updates_publish"
-                | "ops_updates_check"
-                | "ops_updates_prepare"
-        );
-    }
-    !matches!(
-        op,
-        "ops_jobs_run"
-            | "ops_releases_dependencies"
-            | "ops_jobs_list"
-            | "ops_jobs_detail"
-            | "ops_jobs_cancel"
-            | "ops_jobs_activity"
-            | "ops_schedules_list"
-            | "ops_schedules_preview"
-            | "ops_schedules_update"
-            | "ops_schedules_setEnabled"
-            | "ops_worker_overview"
-            | "ops_worker_setPaused"
-            | "ops_alerts_list"
-            | "ops_alerts_occurrence"
-            | "ops_alerts_rules"
-            | "ops_backups_inventory"
-            | "ops_backups_catalog"
-            | "ops_backups_snapshots"
-            | "ops_infrastructure_summary"
-            | "ops_infrastructure_availability"
-            | "ops_infrastructure_inventory"
-            | "ops_infrastructure_history"
-            | "ops_infrastructure_applicationHistory"
-            | "ops_infrastructure_powerHistory"
-            | "ops_notifications_list"
-            | "ops_notifications_publish"
-            | "ops_notifications_acknowledge"
-            | "ops_notifications_acknowledgeBatch"
-    )
+fn policy(op: &str) -> Option<(&'static str, Access)> {
+    TOOLS
+        .iter()
+        .find(|entry| entry.0 == op)
+        .map(|&(_, grant, access, _)| (grant, access))
+}
+
+pub(crate) fn requires_fresh(op: &str) -> bool {
+    !matches!(policy(op), Some((_, Access::Read | Access::Write)))
 }
 
 pub(crate) fn restart_control(op: &str) -> bool {
@@ -438,65 +450,12 @@ pub(crate) fn human_control(op: &str) -> bool {
 }
 
 pub fn grant(op: &str) -> Option<&'static str> {
-    TOOLS.iter().find(|row| row.0 == op).map(|row| row.1)
+    policy(op).map(|(grant, _)| grant)
 }
 
-/// Report-only readers can inspect data without acknowledging inbox items, scheduling
-/// a check or changing a preference that happens to use the same capability.
+/// Report-only readers must never inherit writes granted by the same capability.
 pub(crate) fn read_only(op: &str) -> bool {
-    if matches!(
-        op,
-        "ops_releases_deployment_overview" | "ops_releases_overview"
-    ) {
-        return true;
-    }
-    if matches!(
-        op,
-        "ops_applications_inventory"
-            | "ops_applications_logs"
-            | "ops_logs_sources"
-            | "ops_logs_query"
-    ) {
-        return true;
-    }
-    if maintenance::is_status(op) {
-        return true;
-    }
-    if op.starts_with("ops_updates_") {
-        return matches!(
-            op,
-            "ops_updates_inventory"
-                | "ops_updates_configuration"
-                | "ops_updates_sourceCapture"
-                | "ops_updates_batchPlan"
-                | "ops_updates_list"
-                | "ops_updates_plan"
-                | "ops_updates_policies"
-        );
-    }
-    matches!(
-        op,
-        "ops_jobs_activity"
-            | "ops_jobs_list"
-            | "ops_jobs_detail"
-            | "ops_schedules_list"
-            | "ops_schedules_preview"
-            | "ops_notifications_list"
-            | "ops_worker_overview"
-            | "ops_releases_dependencies"
-            | "ops_alerts_list"
-            | "ops_alerts_occurrence"
-            | "ops_alerts_rules"
-            | "ops_backups_inventory"
-            | "ops_backups_catalog"
-            | "ops_backups_snapshots"
-            | "ops_infrastructure_summary"
-            | "ops_infrastructure_inventory"
-            | "ops_infrastructure_availability"
-            | "ops_infrastructure_history"
-            | "ops_infrastructure_applicationHistory"
-            | "ops_infrastructure_powerHistory"
-    )
+    matches!(policy(op), Some((_, Access::Read)))
 }
 
 fn object(properties: Value, required: &[&str]) -> Value {
@@ -504,10 +463,9 @@ fn object(properties: Value, required: &[&str]) -> Value {
 }
 
 pub fn catalog() -> Vec<Tool> {
-    TOOLS.iter().map(|(name, _, description)| {
+    TOOLS.iter().map(|(name, _, access, description)| {
         let mut schema = match *name {
-            "ops_applications_inventory" => object(json!({}), &[]),
-            "ops_releases_deployment_overview" | "ops_releases_overview" => object(json!({}),&[]),
+            "ops_applications_inventory" | "ops_worker_overview" | "ops_releases_deployment_overview" | "ops_releases_overview" => object(json!({}),&[]),
             "ops_applications_logs" => applications::logs::schema(),
             "ops_logs_sources" | "ops_logs_query" => logs::schema(name),
             "ops_applications_request" => applications::control::schema(),
@@ -516,7 +474,6 @@ pub fn catalog() -> Vec<Tool> {
             op if maintenance::is_status(op) => maintenance::schema(op),
             op if op.starts_with("ops_updates_")=>updates::schema(op),
             "ops_worker_setPaused" => object(json!({"paused":{"type":"boolean"},"version":{"type":"integer","minimum":1}}), &["paused","version"]),
-            "ops_worker_overview" => object(json!({}), &[]),
             op if op.starts_with("ops_jobs_") => jobs::schema(name),
             op if op.starts_with("ops_schedules_") => schedules::schema(name),
             "ops_alerts_list" | "ops_alerts_occurrence" => alerts::schema(name),
@@ -525,8 +482,8 @@ pub fn catalog() -> Vec<Tool> {
             op if !op.starts_with("ops_notifications_") => snapshots::schema(name),
             _ => inbox::schema(name),
         };
-        if read_only(name) {schema["properties"]["resultPage"]=projection::schema();}
-        Tool::new(*name, *description, schema.as_object().expect("operation schema").clone())
+        if matches!(access, Access::Read) {schema["properties"]["resultPage"]=projection::schema();}
+        Tool::new(*name, *description, crate::mcp::parameters(schema))
     }).collect()
 }
 
@@ -584,7 +541,7 @@ async fn execute(
         "ops_infrastructure_inventory" => {
             empty(&input)?;
             Ok(
-                json!({"configured":snapshots::configured("HOMELAB_DASHBOARD_METRICS_URL"),"inventory":inventory::read(pool).await?}),
+                json!({"configured":snapshots::configured("HOMELAB_DASHBOARD_METRICS_URL"),"inventory":inventory::read(pool).await?.as_deref()}),
             )
         }
         "ops_infrastructure_history" | "ops_infrastructure_applicationHistory" => {

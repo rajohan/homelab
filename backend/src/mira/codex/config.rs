@@ -1,7 +1,6 @@
 use crate::Error;
 use serde::Deserialize;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -25,6 +24,7 @@ pub(super) struct Config {
 pub(super) struct Manifest {
     pub version: String,
     pub entries: BTreeMap<String, Option<String>>,
+    pub catalog: BTreeSet<String>,
 }
 
 pub(super) fn invalid() -> Error {
@@ -43,7 +43,10 @@ fn absent(path: &Path) -> Result<bool, Error> {
     }
 }
 
-pub(super) fn open_regular(path: &Path, maximum: u64) -> Result<fs::File, Error> {
+pub(super) fn open_regular(
+    path: &Path,
+    maximum: u64,
+) -> Result<(fs::File, fs::Metadata), Error> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -61,11 +64,11 @@ pub(super) fn open_regular(path: &Path, maximum: u64) -> Result<fs::File, Error>
     if !meta.is_file() || is_link(&meta) || meta.len() > maximum {
         return Err(invalid());
     }
-    Ok(handle)
+    Ok((handle, meta))
 }
 pub(in crate::mira) fn read_regular(path: &Path, maximum: u64) -> Result<Vec<u8>, Error> {
-    let handle = open_regular(path, maximum)?;
-    let length = handle.metadata().map_err(|_| invalid())?.len();
+    let (handle, meta) = open_regular(path, maximum)?;
+    let length = meta.len();
     let mut bytes = Vec::with_capacity(length as usize);
     handle
         .take(maximum + 1)
@@ -108,8 +111,9 @@ impl Config {
             return Err(invalid());
         }
         let mut magic = [0; 4];
-        fs::File::open(&config.command)
-            .and_then(|mut f| f.read_exact(&mut magic))
+        open_regular(&config.command, u64::MAX)?
+            .0
+            .read_exact(&mut magic)
             .map_err(|_| invalid())?;
         if !matches!(
             magic,
@@ -163,10 +167,15 @@ impl Config {
         let release: Value =
             serde_json::from_str(include_str!("../../../../package.json"))?;
         if release["dependencies"]["@openai/codex"] != manifest.version
-            || !manifest
-                .entries
-                .keys()
-                .any(|key| key.ends_with("/SKILL.md"))
+            || manifest.catalog.is_empty()
+            || manifest.catalog.iter().any(|name| {
+                name.is_empty()
+                    || name.contains(['/', '\\'])
+                    || !matches!(
+                        manifest.entries.get(&format!("{name}/SKILL.md")),
+                        Some(Some(_))
+                    )
+            })
         {
             return Err(invalid_skills());
         }
@@ -237,10 +246,8 @@ impl Config {
                 match (typ.is_dir(), typ.is_file(), expected) {
                     (true, false, None) => stack.push((e.path(), key)),
                     (false, true, Some(expected)) => {
-                        let digest = Sha256::digest(read_regular(&e.path(), 1_000_000)?)
-                            .iter()
-                            .map(|b| format!("{b:02x}"))
-                            .collect::<String>();
+                        let digest =
+                            crate::ops::sha256(&read_regular(&e.path(), 1_000_000)?);
                         if &digest != expected {
                             return Err(invalid_skills());
                         }

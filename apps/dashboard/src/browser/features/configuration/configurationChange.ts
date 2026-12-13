@@ -3,7 +3,10 @@ import type { ToolContracts } from "@homelab/contracts/generated/tools";
 /** One change an operator can confirm for a host. */
 export type ConfigurationChange = {
     readonly source: string;
+    readonly checkedAt: string | null;
     readonly host: string;
+    readonly catalogMatch: boolean | null;
+    readonly changes?: readonly string[];
     readonly action: ToolContracts["ops_updates_configurationRequest"]["input"]["action"];
     readonly item?: string;
     /** The unit to restart is one the worker depends on, so Proxmox restarts it while jobs pause. */

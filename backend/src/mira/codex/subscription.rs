@@ -47,7 +47,7 @@ pub(super) async fn models(rpc: &mut Connection) -> Result<Vec<Value>, Error> {
             .filter(|a| a.len() <= 100)
             .ok_or_else(invalid)?;
         for row in rows {
-            out.push(provider_model(row.clone())?)
+            out.push(provider_model(&ACCOUNT, row.clone())?)
         }
         cursor = page.get("nextCursor").cloned().ok_or_else(invalid)?;
         if cursor.is_null() {

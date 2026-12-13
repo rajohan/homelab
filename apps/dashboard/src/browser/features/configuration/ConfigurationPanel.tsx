@@ -25,10 +25,12 @@ import { configurationSummary } from "./configurationStatus";
  */
 export function ConfigurationPanel() {
     const query = useQuery(configurationQuery);
-    const hosts = query.data ?? [];
+    const hosts = (query.data ?? []).map((host) =>
+        query.isError ? { ...host, current: false } : host
+    );
     const [selected, setSelected] = useState<ConfigurationChange>();
-    const { attention, failed, unchecked } = configurationSummary(hosts);
-    const flagged = hosts.filter((host) => host.error || attention.includes(host));
+    const { attention, failed, stale, unchecked, clear } = configurationSummary(hosts);
+    const selectedHost = hosts.find((host) => host.source === selected?.source);
     const check = useJobOperation(
         (input: ToolContracts["ops_jobs_run"]["input"], signal) =>
             api.jobs.run.mutate(input, { signal }),
@@ -70,7 +72,7 @@ export function ConfigurationPanel() {
                             { label: "Hosts", value: hosts.length },
                             {
                                 label: "Up to date",
-                                value: hosts.length - flagged.length - unchecked.length,
+                                value: clear.length,
                                 tone: "positive",
                             },
                             {
@@ -80,8 +82,8 @@ export function ConfigurationPanel() {
                             },
                             {
                                 label: "Not verified",
-                                value: unchecked.length + failed.length,
-                                attention: failed.length > 0,
+                                value: unchecked.length + failed.length + stale.length,
+                                attention: failed.length + stale.length > 0,
                             },
                         ]}
                     />
@@ -89,28 +91,28 @@ export function ConfigurationPanel() {
                         aria-label="Host configuration"
                         className="divide-y divide-primary-700 overflow-hidden rounded-lg border border-primary-700"
                     >
-                        {[
-                            ...flagged,
-                            ...hosts.filter((host) => !flagged.includes(host)),
-                        ].map((host) => (
-                            <li key={host.source}>
-                                <ConfigurationHost
-                                    host={host}
-                                    disabled={query.isError || check.isPending}
-                                    onChange={setSelected}
-                                />
-                            </li>
-                        ))}
+                        {[...attention, ...failed, ...stale, ...unchecked, ...clear].map(
+                            (host) => (
+                                <li key={host.source}>
+                                    <ConfigurationHost
+                                        host={host}
+                                        disabled={query.isError || check.isPending}
+                                        onChange={setSelected}
+                                    />
+                                </li>
+                            )
+                        )}
                     </ul>
                 </>
             )}
             {selected && (
                 <ConfigurationDialog
                     change={selected}
-                    critical={
-                        hosts.find((host) => host.source === selected.source)?.critical ??
-                        false
-                    }
+                    critical={selectedHost?.critical ?? false}
+                    current={Boolean(
+                        selectedHost?.current &&
+                        selectedHost.checkedAt === selected.checkedAt
+                    )}
                     onClose={() => setSelected(undefined)}
                 />
             )}

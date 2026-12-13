@@ -17,7 +17,13 @@ use uuid::Uuid;
 pub(in crate::mira) enum Item {
     Text(String),
     /// An attached image, written to a file that lives as long as the `Input`.
-    Image(PathBuf),
+    Image {
+        path: PathBuf,
+        /// True for this request, false for an image recovered from history.
+        current: bool,
+        /// The verified bytes need a still frame on providers without GIF support.
+        gif: bool,
+    },
 }
 
 pub(in crate::mira) struct Input {
@@ -254,8 +260,16 @@ async fn due(
     let budget = budget(pool, claim).await?;
     let parts = parts(budget);
     // Measured exactly as `prepare` restores them, newest first.
-    let recent =
-        history::excerpts(pool, p, None, None, previous, parts as i64 * 2, REPLY).await?;
+    let recent = history::excerpts(
+        pool,
+        p,
+        None,
+        previous,
+        history::Order::Newest(None),
+        parts as i64 * 2,
+        REPLY,
+    )
+    .await?;
     let mut sizes = Vec::with_capacity(recent.len());
     for row in &recent {
         sizes.push(serde_json::to_string(row)?.len());
@@ -272,7 +286,17 @@ async fn due(
     let boundary = kept.checked_sub(1).map(|oldest| recent[oldest].message_id);
     let mut transcript = String::new();
     let mut through = None;
-    for row in history::oldest(pool, p, previous, boundary, 400, REPLY).await? {
+    for row in history::excerpts(
+        pool,
+        p,
+        boundary,
+        previous,
+        history::Order::Oldest,
+        400,
+        REPLY,
+    )
+    .await?
+    {
         let mut record = serde_json::to_string(&row)?;
         if transcript.is_empty() && record.len() > TRANSCRIPT {
             record = record.chars().take(TRANSCRIPT / 4).collect();
@@ -351,13 +375,22 @@ pub(in crate::mira) async fn prepare(
     };
     let parts = parts(budget);
     let mut history = if restore {
-        history::excerpts(pool, p, None, None, through, parts as i64 + 1, REPLY).await?
+        history::excerpts(
+            pool,
+            p,
+            None,
+            through,
+            history::Order::Newest(None),
+            parts as i64 + 1,
+            REPLY,
+        )
+        .await?
     } else {
         vec![]
     };
     let mut attachment_ids = claim.files.clone();
-    let mut included = HashSet::new();
-    included.extend(attachment_ids.iter().copied());
+    let remaining = 8_usize.saturating_sub(attachment_ids.len());
+    let mut earlier_files = Vec::new();
     // Set as well when the size limit drops or shortens an entry below.
     let mut omitted = history.len() > parts;
     history.truncate(parts);
@@ -375,24 +408,40 @@ pub(in crate::mira) async fn prepare(
                     .collect::<String>();
                 row.excerpt = excerpt;
                 row.truncated = true;
-                restored.push(json!(row));
+                restored.push(serde_json::to_string(&row)?);
             }
             break;
         }
-        if claim.images && attachment_ids.len() < 8 {
-            let ids = &row.attachment_ids;
-            let images=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_attachments WHERE owner=$1 AND id=ANY($2) AND deleted_at IS NULL AND ready_at IS NOT NULL AND media_type LIKE 'image/%'").bind(&claim.owner).bind(ids).fetch_all(pool).await?;
-            for &id in ids {
-                if attachment_ids.len() < 8 && images.contains(&id) && included.insert(id)
-                {
-                    attachment_ids.push(id)
-                }
-            }
+        if claim.images && remaining > 0 {
+            earlier_files.extend(row.attachment_ids);
         }
         size += encoded.len() + 1;
-        restored.push(json!(row));
+        restored.push(encoded);
     }
     restored.reverse();
+    // Check only files from complete replies that fit. Keep the current request
+    // first and take earlier images in newest-reply order, independent of SQL order.
+    if !earlier_files.is_empty() {
+        let mut images: HashSet<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM mira_attachments WHERE owner=$1 AND id=ANY($2)
+             AND deleted_at IS NULL AND ready_at IS NOT NULL AND media_type LIKE 'image/%'",
+        )
+        .bind(&claim.owner)
+        .bind(&earlier_files)
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect();
+        for id in &attachment_ids {
+            images.remove(id);
+        }
+        attachment_ids.extend(
+            earlier_files
+                .into_iter()
+                .filter(|id| images.remove(id))
+                .take(remaining),
+        );
+    }
     let mut items = Vec::new();
     if let Some(summary) = &summary {
         items.push(text(format!(
@@ -409,7 +458,7 @@ pub(in crate::mira) async fn prepare(
         }
     }
     if !restored.is_empty() {
-        items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. An entry's author names the agent that wrote it; without one, a user message is the operator's and an assistant message is Mira's. An entry's reactions say who reacted to it with which emoji, the operator included. {}\n{}",if omitted||summary.is_some(){"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
+        items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. An entry's author names the agent that wrote it; without one, a user message is the operator's and an assistant message is Mira's. An entry's reactions say who reacted to it with which emoji, the operator included. {}\n[{}]",if omitted||summary.is_some(){"Older entries are available via mira_conversation_history."}else{""},restored.join(","))));
     }
     if p.allows("mira_conversation_history") {
         // A provider thread that already holds the conversation has not seen the reactions
@@ -521,17 +570,31 @@ pub(in crate::mira) async fn prepare(
                 }
             };
             let path = dir.path().join(id.to_string());
+            let gif = bytes.starts_with(b"GIF8");
             tokio::fs::write(&path, bytes).await.map_err(|_| {
                 Error::precondition("The runtime could not prepare an image.")
             })?;
-            items.push(Item::Image(path));
+            items.push(Item::Image {
+                path,
+                current: claim.files.contains(&id),
+                gif,
+            });
         } else {
-            let preview = attachments::preview::text(&file, &bytes).await?;
-            let mut excerpt = preview.text.chars().take(48_000).collect::<String>();
-            if preview.truncated || excerpt.len() < preview.text.len() {
-                excerpt.push_str("\n[Preview truncated.]")
+            let page =
+                crate::mira::files::attachment_page(&file.media_type, &bytes, 0).await?;
+            items.push(text(page.text));
+            if let Some(offset) = page.next {
+                if p.allows("mira_attachment_read") {
+                    items.push(text(format!(
+                        "Preview truncated. Read the next part with mira_attachment_read, id {id}, offset {offset}."
+                    )));
+                } else {
+                    items.push(text("Preview truncated."));
+                }
             }
-            items.push(text(excerpt));
+            if page.extraction_truncated {
+                items.push(text("PDF extraction stopped at the document limit."));
+            }
         }
     }
     items.push(text(claim.prompt.clone()));

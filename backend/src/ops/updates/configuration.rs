@@ -5,7 +5,7 @@ use crate::{
     Error,
     ops::{
         audit, empty, host, lock_queue,
-        maintenance::{self, Restart},
+        maintenance::{self, Restart, RestartPlans},
         registry::{self, Definition},
         responses::updates::{HostConfiguration, HostFiles},
         runtime::{Completion, Registry, claims::Claim},
@@ -16,9 +16,10 @@ use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 use uuid::Uuid;
 
+const CATALOGS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/host_catalog.rs"));
 const OWN_ACCESS: &str = "/etc/sudoers.d/homelab-updater-rust";
 const INSPECT: &str = "configuration.inspect";
 const APPLY: &str = "configuration.apply.";
@@ -34,13 +35,6 @@ const EXPIRED: &str = "The confirmation expired in the queue. Nothing was change
 /// One connection per host: the one its operating system updates use.
 fn hosts(targets: &[Target]) -> impl Iterator<Item = &Target> {
     targets.iter().filter(|t| matches!(t.driver, Driver::Apt))
-}
-
-/// The hosts that must not change together with this one. The host's restart plan
-/// names them, for example the two DNS servers.
-fn peers<'a>(targets: &'a [Target], host: &Target) -> Result<Vec<&'a Target>, Error> {
-    let ids = crate::ops::maintenance::lock_peers(targets, &host.id)?;
-    Ok(targets.iter().filter(|t| ids.contains(&t.id)).collect())
 }
 
 pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
@@ -62,11 +56,12 @@ pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
         admission: None,
     }
     .register(registry)?;
+    let plans = RestartPlans::load(&targets)?;
     for target in hosts(&targets) {
         // Sharing the peers' keys keeps two such hosts from changing at the same time,
         // and from changing while the other one restarts or installs an update.
         let mut keys = target.resource_keys();
-        for peer in peers(&targets, target)? {
+        for peer in plans.peers(target) {
             for key in peer.resource_keys() {
                 if !keys.contains(&key) {
                     keys.push(key);
@@ -141,37 +136,54 @@ async fn save(
     Ok(())
 }
 
-async fn stored<'c>(
+/// Read the selected reports with a single timestamp and database snapshot.
+async fn stored<'c, 'a>(
     db: impl sqlx::Executor<'c, Database = Postgres>,
-    source: &str,
-) -> Result<Option<(Stored, DateTime<Utc>, bool)>, Error> {
-    let row: Option<(Value, DateTime<Utc>, bool)> = sqlx::query_as(
-        "SELECT value,captured_at,captured_at>now()-interval '2 hours' FROM operation_snapshots WHERE key='configuration:'||$1",
+    targets: impl Iterator<Item = &'a Target>,
+) -> Result<HashMap<String, (Stored, DateTime<Utc>, bool)>, Error> {
+    let keys = targets
+        .map(|t| format!("configuration:{}", t.source))
+        .collect::<Vec<_>>();
+    let rows = sqlx::query_as::<_, (String, sqlx::types::Json<Stored>, DateTime<Utc>, bool)>(
+        "SELECT split_part(key,':',2),value,captured_at,captured_at>now()-interval '2 hours'
+         FROM operation_snapshots WHERE key=ANY($1)",
     )
-    .bind(source)
-    .fetch_optional(db)
+    .bind(&keys)
+    .fetch_all(db)
     .await?;
-    row.map(|(value, at, fresh)| Ok((serde_json::from_value(value)?, at, fresh)))
-        .transpose()
+    Ok(rows
+        .into_iter()
+        .map(|(source, sqlx::types::Json(kept), at, fresh)| {
+            let current = fresh && kept.error.is_none() && kept.report.is_some();
+            (source, (kept, at, current))
+        })
+        .collect())
 }
 
 pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {
+    let plans = RestartPlans::load(&conf.targets)?;
+    let mut reports = stored(pool, hosts(&conf.targets)).await?;
     let mut rows = Vec::new();
     for target in hosts(&conf.targets) {
-        let (kept, checked_at) = match stored(pool, &target.source).await? {
-            Some((kept, at, _)) => (kept, Some(at)),
-            None => (Stored::default(), None),
+        let (kept, checked_at, current) = match reports.remove(&target.source) {
+            Some((kept, at, current)) => (kept, Some(at), current),
+            None => (Stored::default(), None, false),
         };
         let mut proxmox_restarts = Vec::new();
         for unit in kept.report.iter().flat_map(|r| &r.restart_required) {
-            if matches!(
-                maintenance::restart_plan(&conf.targets, &target.id, unit)?,
-                Some(Restart::Proxmox)
-            ) {
+            if matches!(plans.restart(target, unit), Some(Restart::Proxmox)) {
                 proxmox_restarts.push(unit.clone());
             }
         }
         rows.push(HostConfiguration {
+            desired_version: env!("CARGO_PKG_VERSION"),
+            catalog_match: kept.report.as_ref().and_then(|report| {
+                let digest = report.catalog.as_deref()?;
+                CATALOGS
+                    .iter()
+                    .find(|(host, _)| *host == target.source)
+                    .map(|(_, expected)| *expected == digest)
+            }),
             label: conf
                 .sources
                 .iter()
@@ -179,10 +191,11 @@ pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {
                 .map_or_else(|| target.source.clone(), |s| s.label.clone()),
             source: target.source.clone(),
             checked_at,
+            current,
             reported_at: kept.reported_at,
             error: kept.error,
             report: kept.report,
-            critical: !peers(&conf.targets, target)?.is_empty(),
+            critical: !plans.peers(target).is_empty(),
             proxmox_restarts,
         });
     }
@@ -203,6 +216,7 @@ enum Action {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Request {
     target: String,
+    checked_at: DateTime<Utc>,
     action: Action,
     item: Option<String>,
     request_id: Uuid,
@@ -212,6 +226,8 @@ struct Request {
 #[serde(deny_unknown_fields)]
 struct Change {
     action: Action,
+    checked_at: DateTime<Utc>,
+    catalog: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     item: Option<String>,
     /// For `apply`, which writes whatever differs: what the operator saw would change.
@@ -221,11 +237,14 @@ struct Change {
 
 /// Everything an `apply` would do according to this report.
 fn pending(report: &HostFiles) -> Vec<String> {
-    let mut all = [&report.changed, &report.removed, &report.not_enabled]
-        .into_iter()
-        .flatten()
-        .cloned()
-        .collect::<Vec<_>>();
+    let mut all = [
+        ("write", &report.changed),
+        ("remove", &report.removed),
+        ("enable", &report.not_enabled),
+    ]
+    .into_iter()
+    .flat_map(|(verb, items)| items.iter().map(move |item| format!("{verb}:{item}")))
+    .collect::<Vec<_>>();
     all.sort();
     all
 }
@@ -247,17 +266,16 @@ fn permits(report: &HostFiles, action: Action, item: Option<&str>) -> bool {
 /// neither the worker nor Proxmox restart it stays listed, and is restarted outside the
 /// dashboard.
 fn plan(
-    targets: &[Target],
+    plans: &RestartPlans<'_>,
     host: &Target,
     action: Action,
     item: Option<&str>,
-) -> Result<Option<(String, Restart)>, Error> {
+) -> Option<(String, Restart)> {
     match (action, item) {
-        (Action::Restart, Some(unit)) => {
-            Ok(maintenance::restart_plan(targets, &host.id, unit)?
-                .map(|plan| (unit.to_owned(), plan)))
-        }
-        _ => Ok(None),
+        (Action::Restart, Some(unit)) => plans
+            .restart(host, unit)
+            .map(|plan| (unit.to_owned(), plan)),
+        _ => None,
     }
 }
 
@@ -304,6 +322,7 @@ pub(super) async fn request(
         if action != def.key
             || payload["action"] != json!(p.action)
             || payload["item"] != json!(p.item)
+            || payload["checked_at"] != json!(p.checked_at)
         {
             return Err(Error::conflict(
                 "The request ID was already used for a different job.",
@@ -311,18 +330,18 @@ pub(super) async fn request(
         }
         return Ok(crate::ops::responses::id(id));
     }
-    let report = match stored(&mut *tx, &target.source).await? {
-        Some((
-            Stored {
-                report: Some(report),
-                error: None,
-                ..
-            },
-            _,
-            true,
-        )) => report,
-        _ => return Err(recheck()),
-    };
+    let plans = RestartPlans::load(&conf.targets)?;
+    let peers = plans.peers(target);
+    let mut reports = stored(
+        &mut *tx,
+        std::iter::once(target).chain(peers.iter().copied()),
+    )
+    .await?;
+    let report = reports
+        .remove(&target.source)
+        .filter(|(_, at, current)| *current && *at == p.checked_at)
+        .and_then(|(kept, _, _)| kept.report)
+        .ok_or_else(recheck)?;
     let item = p.item.as_deref().unwrap_or_default();
     let valid = permits(&report, p.action, p.item.as_deref());
     let label = match p.action {
@@ -340,23 +359,15 @@ pub(super) async fn request(
         ));
     }
     if let Some((_, Restart::External(reason))) =
-        plan(&conf.targets, target, p.action, p.item.as_deref())?
+        plan(&plans, target, p.action, p.item.as_deref())
     {
         return Err(Error::precondition(&reason));
     }
-    for peer in peers(&conf.targets, target)? {
-        if !matches!(
-            stored(&mut *tx, &peer.source).await?,
-            Some((
-                Stored {
-                    report: Some(_),
-                    error: None,
-                    ..
-                },
-                _,
-                true
-            ))
-        ) {
+    for peer in peers {
+        if !reports
+            .get(&peer.source)
+            .is_some_and(|(_, _, current)| *current)
+        {
             return Err(Error::precondition(&format!(
                 "{} shares a critical service with this host and has no successful configuration check from the last two hours. Check configuration first.",
                 peer.source
@@ -365,6 +376,8 @@ pub(super) async fn request(
     }
     let change = Change {
         action: p.action,
+        checked_at: p.checked_at,
+        catalog: report.catalog.clone().ok_or_else(recheck)?,
         item: p.item.clone(),
         reviewed: match p.action {
             Action::Apply => pending(&report),
@@ -383,7 +396,17 @@ pub(super) async fn request(
 pub(in crate::ops) async fn inspect(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
     empty(&claim.payload)?;
     let targets = config::load()?.targets;
-    claim.progress(pool, "Checking every host.").await?;
+    let total = hosts(&targets).count();
+    if total == 0 {
+        return claim.summary("No hosts configured.");
+    }
+    let mut completed = 0;
+    claim
+        .progress(
+            pool,
+            &format!("Checking host configuration · 0 of {total}."),
+        )
+        .await?;
     let mut failed = Vec::new();
     // A few at a time: a host that does not answer takes its whole time allowance.
     async fn check(
@@ -408,6 +431,21 @@ pub(in crate::ops) async fn inspect(pool: &PgPool, claim: &Claim) -> Result<(), 
         let mut tx = claim.transaction(pool).await?;
         save(&mut tx, &target.source, since, &observed).await?;
         tx.commit().await?;
+        completed += 1;
+        let status = if observed.is_ok() {
+            "reported"
+        } else {
+            "check failed"
+        };
+        claim
+            .progress(
+                pool,
+                &format!(
+                    "{completed} of {total} checked · {} {status}.",
+                    target.source
+                ),
+            )
+            .await?;
         if let Ok(report) = observed
             && !report.restart_invocations.is_empty()
         {
@@ -416,15 +454,25 @@ pub(in crate::ops) async fn inspect(pool: &PgPool, claim: &Claim) -> Result<(), 
     }
     // Once every host has answered: the checks still running would wait meanwhile.
     for (target, units) in outdated {
+        claim
+            .progress(
+                pool,
+                &format!("Reviewing restart requirements on {}.", target.source),
+            )
+            .await?;
         maintenance::batch::outdated(pool, claim, &targets, target, &units).await?;
     }
     failed.sort_unstable();
     let message = if failed.is_empty() {
-        "Every host answered.".to_owned()
+        format!("Configuration checked · {total} of {total} answered.")
     } else {
-        format!("No answer from: {}.", failed.join(", "))
+        format!(
+            "{} of {total} answered. Check failed for {}.",
+            total - failed.len(),
+            failed.join(", ")
+        )
     };
-    claim.progress(pool, &message).await
+    claim.summary(&message)
 }
 
 /// Brings the hourly check forward to now, after Proxmox restarted a unit that a host
@@ -464,7 +512,8 @@ pub(in crate::ops) async fn apply(
         return Ok(Completion::Refused(EXPIRED));
     }
     // The other host of a critical pair has to answer right now, not an hour ago.
-    for peer in peers(&targets, target)? {
+    let plans = RestartPlans::load(&targets)?;
+    for peer in plans.peers(target) {
         claim
             .progress(pool, &format!("Checking {} first.", peer.source))
             .await?;
@@ -486,24 +535,25 @@ pub(in crate::ops) async fn apply(
     save(&mut tx, &target.source, since, &observed).await?;
     tx.commit().await?;
     let current = observed?;
-    if !permits(&current, change.action, change.item.as_deref())
+    if current.catalog.as_ref() != Some(&change.catalog)
+        || !permits(&current, change.action, change.item.as_deref())
         || (matches!(change.action, Action::Apply)
             && pending(&current) != change.reviewed)
     {
         claim.progress(pool, MOVED).await?;
         return Ok(Completion::Refused(MOVED));
     }
-    let planned = plan(&targets, target, change.action, change.item.as_deref())?;
+    let planned = plan(&plans, target, change.action, change.item.as_deref());
     if matches!(planned, Some((_, Restart::External(_)))) {
         claim.progress(pool, EXTERNAL).await?;
         return Ok(Completion::Refused(EXTERNAL));
     }
-    claim
-        .progress(pool, "Changing the host's configuration.")
-        .await?;
+    let waiting = format!("Requesting configuration change on {}", target.source);
+    claim.progress(pool, &waiting).await?;
     let mut request = Map::new();
     // The host makes the change only when it is the one named here.
     request.insert("host".into(), json!(target.source));
+    request.insert("catalog".into(), json!(change.catalog));
     request.insert("action".into(), json!(change.action));
     if let Some(item) = &change.item {
         request.insert("target".into(), json!(item));
@@ -515,31 +565,42 @@ pub(in crate::ops) async fn apply(
         request.insert("action".into(), json!("reload"));
         request.remove("target");
     }
-    let mut receipt = host::call(
-        target,
-        "host-files-action",
-        &Value::Object(request),
-        Duration::from_secs(840),
-    )
-    .await;
+    let mut receipt = claim
+        .wait_for_host(
+            pool,
+            &waiting,
+            host::call(
+                target,
+                "host-files-action",
+                &Value::Object(request),
+                Duration::from_secs(840),
+            ),
+        )
+        .await;
     // For a unit Proxmox restarts: whether it was asked to, or why not.
     let mut admitted = None;
     if let (Some((unit, plan)), Ok(reloaded)) = (&planned, &receipt)
         && reloaded["refused"].is_null()
     {
         if matches!(plan, Restart::Proxmox) {
-            match maintenance::restart::controlled(pool, claim, &targets, target, unit)
+            match maintenance::restart::controlled(pool, claim, &plans, target, unit)
                 .await
             {
                 Ok(refusal) => admitted = Some(refusal),
                 Err(e) => receipt = Err(e),
             }
         } else {
-            receipt = maintenance::restart::planned(pool, claim, &targets, target, unit)
+            receipt = maintenance::restart::planned(pool, claim, &plans, target, unit)
                 .await
                 .map(|()| Value::Null);
         }
     }
+    let _ = claim
+        .progress(
+            pool,
+            &format!("Checking configuration again on {}.", target.source),
+        )
+        .await;
     // Whatever the host answered, what it reports now replaces the reviewed report.
     let since = Utc::now();
     let observed = observe(target).await;
@@ -557,20 +618,24 @@ pub(in crate::ops) async fn apply(
         claim.progress(pool, refusal).await?;
         return Ok(Completion::Refused(refusal));
     }
-    if observed.is_err() {
+    let Ok(after) = observed else {
         // Without the check after it, the page would show the old report as current.
         claim.progress(pool, UNCONFIRMED).await?;
         return Err(Error::precondition(UNCONFIRMED));
+    };
+    if after.catalog.as_ref() != Some(&change.catalog)
+        || (admitted.is_none() && permits(&after, change.action, change.item.as_deref()))
+    {
+        let unresolved = "The follow-up check could not confirm this change. Review the new configuration report before retrying.";
+        claim.progress(pool, unresolved).await?;
+        return Err(Error::precondition(unresolved));
     }
     claim
-        .progress(
-            pool,
-            if admitted.is_some() {
+        .summary(if admitted.is_some() {
                 "Proxmox restarts the unit once running jobs have finished. Worker activity shows the result, and the host is checked again after it."
             } else {
-                "The host confirmed the change."
+                "The follow-up check confirmed the requested change."
             },
-        )
-        .await?;
+        )?;
     Ok(Completion::Succeeded)
 }

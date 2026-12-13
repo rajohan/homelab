@@ -1,7 +1,7 @@
 //! Homelab payloads carried by the MCP Events extension and the positions resource.
 //! The MCP SDK continues to own the surrounding JSON-RPC and resource envelopes.
 use super::{POSITIONS_URI, Poll, STREAMS, webhooks};
-use crate::mcp::serialized_schema;
+use crate::mcp::{input_schema, serialized_schema};
 use chrono::{DateTime, Utc};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Serialize;
@@ -118,16 +118,6 @@ pub(super) fn payload_schema() -> Value {
     shape.as_object_mut().unwrap().remove("title");
     shape
 }
-fn input<T: JsonSchema>() -> Value {
-    let mut settings =
-        schemars::generate::SchemaSettings::draft2020_12().for_deserialize();
-    settings.inline_subschemas = true;
-    settings.meta_schema = None;
-    settings
-        .into_generator()
-        .into_root_schema_for::<T>()
-        .to_value()
-}
 fn extension(name: &str, method: &str, input: Value, mut output: Value) -> Value {
     // rmcp adds this discriminator starting with MCP 2026-07-28.
     output["properties"]["resultType"] = json!({"type":"string","const":"complete"});
@@ -155,19 +145,19 @@ pub(crate) fn transports() -> Vec<Value> {
         extension(
             "eventPoll",
             POLL,
-            input::<Poll>(),
+            input_schema::<Poll>(),
             serialized_schema::<PollResult>(),
         ),
         extension(
             "eventSubscribe",
             SUBSCRIBE,
-            input::<webhooks::Subscribe>(),
+            input_schema::<webhooks::Subscribe>(),
             serialized_schema::<Subscription>(),
         ),
         extension(
             "eventUnsubscribe",
             UNSUBSCRIBE,
-            input::<webhooks::Unsubscribe>(),
+            input_schema::<webhooks::Unsubscribe>(),
             empty,
         ),
         json!({"name":"eventDelivery","transport":"webhook","method":"POST","extension":EXTENSION,

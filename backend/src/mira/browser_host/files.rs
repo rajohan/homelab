@@ -124,25 +124,24 @@ impl Transfers {
             return Err(lost());
         }
         self.bytes += head.size;
-        let mut bytes = Vec::with_capacity(head.size);
-        while bytes.len() < head.size {
+        let mut bytes = vec![0; head.size];
+        let mut offset = 0;
+        while offset < head.size {
             let part: Part = serde_json::from_value(
-                io.request("downloadPart", json!({"offset":bytes.len()}))
-                    .await?,
+                io.request("downloadPart", json!({"offset":offset})).await?,
             )?;
-            if part.offset != bytes.len()
-                || part.data.len() > io.chunk_size().div_ceil(3) * 4
+            if part.offset != offset || part.data.len() > io.chunk_size().div_ceil(3) * 4
             {
                 return Err(lost());
             }
-            let chunk = STANDARD.decode(part.data).map_err(|_| lost())?;
-            if chunk.is_empty()
-                || chunk.len() > io.chunk_size()
-                || bytes.len() + chunk.len() > head.size
-            {
+            let end = (offset + io.chunk_size()).min(head.size);
+            let written = STANDARD
+                .decode_slice(part.data, &mut bytes[offset..end])
+                .map_err(|_| lost())?;
+            if written == 0 {
                 return Err(lost());
             }
-            bytes.extend_from_slice(&chunk);
+            offset += written;
         }
         if crate::ops::sha256(&bytes) != head.sha256 {
             return Err(lost());
@@ -157,14 +156,6 @@ async fn accepted(io: &mut Channel, method: &str, value: Value) -> Result<(), Er
     }
     Ok(())
 }
-async fn permitted_site(
-    db: &mut PgConnection,
-    l: &Lease,
-) -> Result<Option<Value>, Error> {
-    let found: Option<(String,Uuid)> = sqlx::query_as("SELECT g.download_origin,g.download_approval FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner AND r.lease_token=g.run_lease WHERE g.id=$1 AND g.owner=$2 AND g.download_origin IS NOT NULL AND g.download_approval IS NOT NULL AND g.state='active' AND g.mode='control' AND r.manual AND r.automation_id IS NULL AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()")
-        .bind(l.access).bind(&l.owner).fetch_optional(db).await?;
-    Ok(found.map(|(origin, approval)| json!({"origin":origin,"approval":approval})))
-}
 pub(super) async fn approval(
     db: &mut PgConnection,
     l: &Lease,
@@ -172,8 +163,9 @@ pub(super) async fn approval(
 ) -> Result<(), Error> {
     let origin = payload["origin"].as_str().ok_or_else(lost)?;
     let approval: Uuid = serde_json::from_value(payload["approval"].clone())?;
-    if permitted_site(db, l).await? != Some(json!({"origin":origin,"approval":approval}))
-    {
+    let found: Option<(String,Uuid)> = sqlx::query_as("SELECT g.download_origin,g.download_approval FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner AND r.lease_token=g.run_lease WHERE g.id=$1 AND g.owner=$2 AND g.download_origin IS NOT NULL AND g.download_approval IS NOT NULL AND g.state='active' AND g.mode='control' AND r.manual AND r.automation_id IS NULL AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()")
+        .bind(l.access).bind(&l.owner).fetch_optional(db).await?;
+    if !found.is_some_and(|(site, id)| site == origin && id == approval) {
         return Err(lost());
     }
     Ok(())

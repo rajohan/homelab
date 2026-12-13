@@ -168,10 +168,9 @@ impl History {
         {
             return Err(invalid());
         }
-        let io = File::from_std(open_regular(path, u64::MAX)?);
-        let info = io.metadata().await.map_err(|_| invalid())?;
+        let (file, info) = open_regular(path, u64::MAX)?;
         let mut h = Self {
-            reader: BufReader::new(io),
+            reader: BufReader::new(File::from_std(file)),
             size: info.len(),
             modified: info.modified().map_err(|_| invalid())?,
             checkpoint: 0,
@@ -179,7 +178,8 @@ impl History {
             items: vec![].into_iter(),
         };
         let mut offset = 0;
-        while let Some((r, n)) = h.record().await? {
+        let mut data = Vec::new();
+        while let Some((r, n)) = h.record(&mut data).await? {
             if offset == 0 && (r.kind != "session_meta" || r.payload["id"] != thread) {
                 return Err(invalid());
             }
@@ -205,11 +205,14 @@ impl History {
             .map_err(|_| invalid())?;
         Ok(h)
     }
-    async fn record(&mut self) -> Result<Option<(Record, u64)>, Error> {
-        let mut data = Vec::new();
+    async fn record(
+        &mut self,
+        data: &mut Vec<u8>,
+    ) -> Result<Option<(Record, u64)>, Error> {
+        data.clear();
         let n = (&mut self.reader)
             .take(RECORD + 1)
-            .read_until(b'\n', &mut data)
+            .read_until(b'\n', data)
             .await
             .map_err(|_| invalid())? as u64;
         if n == 0 {
@@ -219,7 +222,7 @@ impl History {
             return Err(invalid());
         }
         Ok(Some((
-            serde_json::from_slice(&data).map_err(|_| invalid())?,
+            serde_json::from_slice(data).map_err(|_| invalid())?,
             n,
         )))
     }
@@ -236,9 +239,10 @@ impl History {
         Ok(())
     }
     /// Never compact between a tool call and its output. Imported history cannot execute tools.
-    pub async fn next_batch(&mut self) -> Result<Vec<Value>, Error> {
+    pub async fn next_batch(&mut self) -> Result<Vec<(Value, usize)>, Error> {
         self.unchanged().await?;
         let mut batch = Vec::new();
+        let mut data = Vec::new();
         let mut pending = HashSet::new();
         let mut bytes = 0;
         loop {
@@ -256,15 +260,17 @@ impl History {
                     }
                     _ => {}
                 }
-                bytes += serde_json::to_vec(&item)?.len();
+                data.clear();
+                serde_json::to_writer(&mut data, &item)?;
+                bytes += data.len();
                 if bytes > 32 * 1024 * 1024 {
                     return Err(invalid());
                 }
-                batch.push(item);
+                batch.push((item, data.len()));
                 if bytes >= 256 * 1024 && pending.is_empty() {
                     return Ok(batch);
                 }
-            } else if let Some((r, _)) = self.record().await? {
+            } else if let Some((r, _)) = self.record(&mut data).await? {
                 self.items = items(r)?.into_iter();
             } else {
                 self.unchanged().await?;

@@ -19,7 +19,7 @@ struct Send {
     #[schemars(length(min = 1, max = 32000))]
     text: String,
     #[serde(default)]
-    #[schemars(length(max = 8))]
+    #[schemars(length(max = crate::attachments::MAX_PER_MESSAGE))]
     attachment_ids: Vec<Uuid>,
     source_computer: Option<String>,
     initial_settings: Option<Settings>,
@@ -66,7 +66,9 @@ async fn continue_input(
     // A message that holds questions is the operator's answer to them, and its question
     // parts name the agent that asked, none for Mira.
     let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,i.ceiling_conversation_id,
-        m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL) AS available,
+        m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL
+            AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.owner=r.owner AND t.id=r.task_id
+                AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))) AS available,
         EXISTS(SELECT 1 FROM jsonb_array_elements(m.parts) part WHERE part->>'role'='assistant') AS answers,
         (SELECT a.id FROM jsonb_array_elements(m.parts) part JOIN mira_agents a ON a.owner=i.owner AND a.id::text=part->>'agent'
             WHERE part->>'role'='assistant' LIMIT 1) AS asker
@@ -161,9 +163,10 @@ async fn next_addressee(
 ) -> Result<Option<Uuid>, Error> {
     // A stopped or revoked turn ends the round: the others were asked the same thing.
     let carries_on = sqlx::query_scalar::<_, bool>(
-        "SELECT state IN ('completed','failed','needs_attention') AND NOT cancel_requested
-             AND approval_revoked_at IS NULL
-         FROM mira_runs WHERE owner=$1 AND conversation_id=$2 ORDER BY id DESC LIMIT 1",
+        "SELECT state IN ('completed','failed','needs_attention') AND NOT cancel_requested AND approval_revoked_at IS NULL
+             AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.owner=r.owner AND t.id=r.task_id
+                 AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
+         FROM mira_runs r WHERE owner=$1 AND conversation_id=$2 ORDER BY id DESC LIMIT 1",
     )
     .bind(owner)
     .bind(chat)
@@ -412,7 +415,14 @@ pub(super) async fn pass(
     .bind(chat)
     .execute(&mut **tx)
     .await?;
-    crate::event(tx, owner, "chat.guidance_queued", &id.to_string()).await?;
+    // A late assignment answer comes from the worker, outside any request.
+    // Direct handoffs still use the agent run that requested them.
+    let actor = if ceiling.is_some() {
+        "mira:scheduler".to_owned()
+    } else {
+        format!("mira:{run}")
+    };
+    crate::event_as(tx, owner, &actor, "chat.guidance_queued", &id.to_string()).await?;
     Ok(id)
 }
 
@@ -438,8 +448,13 @@ async fn queue(
 ) -> Result<Value, Error> {
     let text = bounded(&q.text, 1, 32000)?;
     let files = &q.attachment_ids;
-    if files.len() > 8 || files.iter().collect::<HashSet<_>>().len() != files.len() {
-        return Err(Error::bad("Attach at most eight distinct files."));
+    if files.len() > crate::attachments::MAX_PER_MESSAGE
+        || files.iter().collect::<HashSet<_>>().len() != files.len()
+    {
+        return Err(Error::bad(&format!(
+            "Attach at most {} distinct files.",
+            crate::attachments::MAX_PER_MESSAGE
+        )));
     }
     if q.source_computer
         .as_deref()
@@ -591,6 +606,10 @@ async fn queue(
 
 /// Resume the oldest eligible queued follow-up per chat without replaying ambiguous deliveries.
 pub(crate) async fn schedule(pool: &PgPool) -> Result<usize, Error> {
+    // Finalize durable job receipts even when the model provider is unavailable.
+    if let Err(error) = super::follow::settle(pool).await {
+        tracing::error!(error = %error.1, "Could not settle dashboard job receipts");
+    }
     // Delegated work comes first: what no one waits for any more stops, and a finished
     // answer becomes a pending message, which the steps below make the next turn. A
     // failure there does not hold up the operator's messages.
@@ -601,8 +620,13 @@ pub(crate) async fn schedule(pool: &PgPool) -> Result<usize, Error> {
     if let Err(error) = delegated.await {
         tracing::error!(error = %error.1, "Delegated work could not be recalled or reported");
     }
-    let ready=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready AND heartbeat_at>clock_timestamp()-interval '45 seconds')")
-        .fetch_one(pool).await?;
+    let ready = sqlx::query_scalar::<_, bool>(concat!(
+        "SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready AND ",
+        fresh_heartbeat!("heartbeat_at"),
+        ")"
+    ))
+    .fetch_one(pool)
+    .await?;
     if !ready {
         return Ok(0);
     }

@@ -67,7 +67,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Request<code::Proposal>>(
         "mira_github_create_pr",
-        "Queue the requested pull request from a successful structured-edit check in this conversation. For a new request use a stable UUID and version 0. Check mira_github_publications for delivery.",
+        "Queue the requested pull request from a successful structured-edit check in this conversation. Use a scoped title such as fix(dashboard): keep sort controls visible. For a new request use a stable UUID and version 0. Check mira_github_publications for delivery.",
     ),
 ];
 pub(in crate::mira) fn handles(op: &str) -> bool {

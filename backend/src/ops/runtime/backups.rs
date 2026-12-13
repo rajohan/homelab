@@ -26,7 +26,7 @@ pub(super) async fn status(
 ) -> Result<Value, Error> {
     let vector = instant(
         source,
-        r#"{__name__=~"homelab_backup_.+|up",job="node"}"#,
+        r#"{__name__=~"homelab_backup_.+|homelab_host_health_last_run_timestamp_seconds|homelab_host_health_collector_success|up",job="node"}"#,
         true,
         None,
     )
@@ -34,8 +34,24 @@ pub(super) async fn status(
     let now = Utc::now();
     let seconds = now.timestamp_millis() as f64 / 1000.0;
     let samples = Samples::live(vector, seconds);
-    let available = |host: &str| {
-        samples.measure("up", &[("host", host), ("job", "node")]) == Some(1.0)
+    report(&samples, now, previous.as_ref())
+}
+
+fn report(
+    samples: &Samples,
+    now: DateTime<Utc>,
+    previous: Option<&Value>,
+) -> Result<Value, Error> {
+    let seconds = now.timestamp_millis() as f64 / 1000.0;
+    let available = |host: &str, task: &str| {
+        let collector = match task {
+            "pve-guest-job" => "pve-tasks",
+            "pbs-config" => "backup-unit",
+            name if name.starts_with("pbs-") => "pbs-tasks",
+            _ => "backup-unit",
+        };
+        samples.host_health_fresh(host, seconds)
+            && samples.host_collector(host, collector)
     };
     let mut subjects = BTreeSet::new();
     for labels in samples.labels("homelab_backup_history_known") {
@@ -49,7 +65,7 @@ pub(super) async fn status(
     if let Some(previous) = previous {
         for row in previous["backups"].as_array().into_iter().flatten() {
             if let (Some(host), Some(task)) = (row["host"].as_str(), row["task"].as_str())
-                && !available(host)
+                && !available(host, task)
             {
                 subjects.insert((host.into(), task.into()));
             }
@@ -57,7 +73,7 @@ pub(super) async fn status(
     }
     let mut backups = Vec::with_capacity(subjects.len());
     for (host, task) in subjects {
-        let online = available(&host);
+        let online = available(&host, &task);
         let measure = |suffix: &str| {
             if online {
                 samples.measure(

@@ -1,7 +1,7 @@
 //! Refreshes the recovery data of the Proxmox host, sends it to Sentinel and backs the
 //! host up to the backup server.
 use super::tools::{
-    Step, Stop, code, listing, lock, printed, root_directory, sha256, succeed, tool,
+    Step, Stop, listing, lock, printed, root_directory, send, sha256, succeed, tool,
     umask_private,
 };
 use std::{fs, path::Path, process::Stdio};
@@ -22,6 +22,9 @@ async fn record(name: &str, args: &[&str], file: &str, errors: bool) -> Step<()>
 
 pub(super) async fn run() -> Step<()> {
     umask_private();
+    if unsafe { libc::geteuid() } != 0 || crate::short_hostname()? != "pve" {
+        return Err(Stop::new("Run as root on the PVE host only"));
+    }
     // Prevent overlapping runs.
     let Some(_lock) = lock(Path::new("/run/lock/pve-backup.lock"))? else {
         return Err(Stop::new("Another PVE backup is already running."));
@@ -65,58 +68,50 @@ pub(super) async fn run() -> Step<()> {
 
     // Build a fresh recovery archive for Sentinel.
     root_directory(Path::new(EXPORT))?;
-    let archive = format!("{EXPORT}/pve-recovery.tar.gz");
-    let members = [
+    let archive = Path::new(EXPORT).join("pve-recovery.tar.gz");
+    let incoming = tempfile::NamedTempFile::new_in(EXPORT)?;
+    let mut members = vec![
         "-czf",
-        &archive,
+        "-",
         "-C",
         "/",
         "etc",
         "root/pve-recovery",
         "usr/local/sbin",
-        "usr/local/lib/homelab-secrets",
         "var/lib/homelab-secrets",
         "var/lib/vz/snippets",
     ];
-    succeed(tool("tar", &members, None), None).await?;
-    succeed(listing(Path::new(&archive), None, false), None).await?;
-    let checksum = sha256(Path::new(&archive))?;
+    // The old Python helper is absent on a fresh host. Keep any local files
+    // still there, without making the retired directory a backup prerequisite.
+    let legacy = "usr/local/lib/homelab-secrets";
+    match Path::new("/").join(legacy).symlink_metadata() {
+        Ok(_) => members.push(legacy),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let mut tar = tool("tar", &members, None);
+    tar.stdout(Stdio::from(incoming.as_file().try_clone()?));
+    succeed(tar, None).await?;
+    succeed(listing(incoming.path(), None, false), None).await?;
+    let checksum = sha256(incoming.path())?;
+    incoming.as_file().sync_all()?;
+    incoming.persist(&archive).map_err(|failed| failed.error)?;
+    fs::File::open(EXPORT)?.sync_all()?;
 
     // The transfer does not depend on the backup server. A failed transfer does not
     // stop the backup, but the job is reported as failed afterwards.
-    let receive = format!("receive {checksum}");
-    let mut transfer = tool(
+    let ssh = tool(
         "ssh",
-        &[
-            "-T",
-            "-i",
-            "/root/.ssh/id_ed25519_pve_recovery",
-            "-o",
-            "IdentitiesOnly=yes",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=yes",
-            "-o",
-            "HostKeyAlgorithms=ssh-ed25519",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "ServerAliveInterval=15",
-            "-o",
-            "ServerAliveCountMax=3",
-            "pve-recovery@10.77.10.12",
-            &receive,
-        ],
+        &["-T", "-i", "/root/.ssh/id_ed25519_pve_recovery"],
         None,
     );
-    transfer.stdin(Stdio::from(fs::File::open(&archive)?));
-    // A transfer that cannot even start counts as a failed one.
-    let transferred = matches!(code(transfer, None).await, Ok(0));
-    if transferred {
-        println!("PVE recovery transfer completed successfully.");
-    } else {
-        eprintln!("PVE recovery transfer failed; continuing with PBS backup.");
+    let transfer = send(ssh, &archive, "pve-recovery", &checksum).await;
+    match &transfer {
+        Ok(()) => println!("PVE recovery transfer completed successfully."),
+        Err(error) => eprintln!(
+            "PVE recovery transfer failed: {} Continuing with PBS backup.",
+            error.message
+        ),
     }
 
     let mut backup = tool(
@@ -146,7 +141,7 @@ pub(super) async fn run() -> Step<()> {
         )
         .env("PBS_PASSWORD_FILE", "/etc/proxmox-backup/pve-token");
     succeed(backup, None).await?;
-    if !transferred {
+    if transfer.is_err() {
         return Err(Stop::new(
             "PBS backup succeeded, but the recovery transfer failed.",
         ));

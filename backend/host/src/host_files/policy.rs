@@ -1,30 +1,6 @@
 //! What the host tool may do on its own when a unit's files change or a release drops
 //! something, and what it leaves to an operator.
 
-/// Units that are restarted without asking when their unit file or a drop-in changes
-/// while they run: collectors, exporters, consoles and the loaders of tables this tool
-/// owns. A
-/// running unit that is not listed keeps its old definition and is reported as needing
-/// a restart, and timers are always restarted, which only re-arms them.
-pub(super) const RESTART: &[&str] = &[
-    "adguard-web-access.service",
-    "adguardhome-sync.service",
-    "alertmanager.service",
-    "alloy.service",
-    "blackbox-exporter.service",
-    "grafana-server.service",
-    "homelab-container-routing.service",
-    "homelab-monitor-access.service",
-    // The database console: a restart only signs its users out.
-    "homelab-pgadmin.service",
-    "loki.service",
-    "node-exporter.service",
-    "pve-exporter.service",
-    "smartctl-exporter.service",
-    "victoriametrics.service",
-    "vmalert.service",
-];
-
 /// `[Service]` settings that systemd takes over into a running unit when it reads the
 /// unit files again, or uses only to stop, reload or restart it. A unit whose file or
 /// drop-in changes only in these, in comments, in its description or in `[Install]`

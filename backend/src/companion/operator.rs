@@ -26,7 +26,7 @@ pub(super) struct Request {
 fn keep() -> bool {
     true
 }
-#[derive(Clone, Copy, Deserialize, serde::Serialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, serde::Serialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Mode {
     View,
@@ -44,17 +44,20 @@ pub(super) async fn list(
     owner: &str,
     filter: Filter,
 ) -> Result<Value, Error> {
-    let mut cx = pool.acquire().await?;
-    let ids:Vec<Uuid>=sqlx::query_scalar("SELECT g.id FROM mira_computer_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner WHERE g.owner=$1
-      AND ($2::uuid IS NULL OR r.id=$2 OR (g.keep_open AND r.conversation_id=(SELECT conversation_id FROM mira_runs WHERE id=$2 AND owner=$1)))
-      ORDER BY g.created_at DESC,g.id DESC LIMIT 50").bind(owner).bind(filter.run_id).fetch_all(&mut *cx).await?;
-    let mut rows = Vec::with_capacity(ids.len());
-    for id in ids {
-        if let Some(row) = consent::read(&mut cx, owner, id).await? {
-            rows.push(consent::summary(&row)?);
-        }
-    }
-    Ok(Value::Array(rows))
+    let rows = sqlx::query(concat!(
+        include_str!("access.sql"),
+        " AND ($2::uuid IS NULL OR r.id=$2 OR (g.keep_open AND r.conversation_id=(
+            SELECT conversation_id FROM mira_runs WHERE id=$2 AND owner=$1)))
+          ORDER BY g.created_at DESC,g.id DESC LIMIT 50"
+    ))
+    .bind(owner)
+    .bind(filter.run_id)
+    .fetch_all(pool)
+    .await?;
+    rows.iter()
+        .map(consent::summary)
+        .collect::<Result<Vec<_>, _>>()
+        .map(Value::Array)
 }
 pub(super) async fn request(
     pool: &PgPool,
@@ -118,13 +121,16 @@ pub(super) async fn reserve(
             "Update the Windows app before sharing the desktop or keeping access open.",
         ));
     }
-    let ids:Vec<Uuid>=sqlx::query_scalar("SELECT id FROM mira_computer_access WHERE owner=$1 AND state IN ('pending','active')").bind(owner).fetch_all(&mut **tx).await?;
-    for id in ids {
-        if !consent::read(tx, owner, id)
-            .await?
-            .is_some_and(|row| row.get("available"))
-        {
-            consent::stop(tx, owner, id, None, actor).await?;
+    let open = sqlx::query(concat!(
+        include_str!("access.sql"),
+        " AND g.state IN ('pending','active')"
+    ))
+    .bind(owner)
+    .fetch_all(&mut **tx)
+    .await?;
+    for row in open {
+        if !row.try_get::<bool, _>("available")? {
+            consent::stop(tx, owner, row.try_get("id")?, None, actor).await?;
         }
     }
     let (busy,recent):(bool,i64)=sqlx::query_as("SELECT coalesce(bool_or(state IN ('pending','active') AND (computer_id=$1 OR run_id=$2 OR (keep_open AND run_id IN

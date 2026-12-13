@@ -894,7 +894,7 @@ export interface HttpContracts {
     };
     browserViewerForeground: {
         input: TransportBrowserViewerForegroundInput;
-        output: Window1 | Verification;
+        output: Window;
         query: QueryParams;
     };
     browserViewerInput: {
@@ -1405,7 +1405,7 @@ export interface TransportBrowserViewerContextInput {
 }
 export interface Context {
     /**
-     * The address of the image at the point. An older Windows app names none.
+     * The address of the image at the point, if any.
      */
     image: string | null;
     link: string | null;
@@ -1437,14 +1437,6 @@ export interface TransportBrowserViewerForegroundInput {
     documentId: string;
     kind: "foreground";
     tabId: string;
-}
-export interface Window1 {
-    focused?: boolean;
-    ok: true;
-}
-export interface Verification {
-    challengeId: string;
-    status: "verify";
 }
 export interface TransportBrowserViewerInputInput {
     documentId: string;
@@ -1672,17 +1664,7 @@ export interface ChromeState {
               }
             | {
                   height: number;
-                  mode: "panel";
-                  width: number;
-              }
-            | {
-                  height: number;
-                  mode: "desktop";
-                  width: number;
-              }
-            | {
-                  height: number;
-                  mode: "mobile";
+                  mode: "mobile" | "desktop" | "panel";
                   width: number;
               };
         warning?: string;
@@ -2131,6 +2113,7 @@ export const httpOperations = {
     attachmentUpload: {
         idHeader: "x-file-id",
         maxBytes: 26214400,
+        maxPerMessage: 8,
         method: "POST",
         nameHeader: "x-file-name",
         path: "/api/mira/files",

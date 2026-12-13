@@ -16,7 +16,7 @@ pub(super) async fn prepared(
 ) -> Result<Prepared, Error> {
     // Confirmation crosses worker and dashboard sessions. Canonicalize the timestamp
     // in UTC so a session's time zone or DateStyle cannot change the same plan's hash.
-    let row:Option<(Value,String)>=sqlx::query_as("SELECT value,rtrim(rtrim(to_char(captured_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US'),'0'),'.')||'+00' FROM operation_snapshots WHERE key=$1 AND captured_at>now()-interval '5 minutes'").bind(format!("homelab.prepare.{}",recipe.id)).fetch_optional(db).await?;
+    let row:Option<(Value,String)>=sqlx::query_as("SELECT value,rtrim(rtrim(to_char(captured_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US'),'0'),'.')||'+00' FROM operation_snapshots WHERE key=$1 AND captured_at>clock_timestamp()-interval '5 minutes' AND captured_at<=clock_timestamp()+interval '1 minute'").bind(format!("homelab.prepare.{}",recipe.id)).fetch_optional(db).await?;
     let mut result = Prepared {
         plan: None,
         revision: None,

@@ -1,5 +1,5 @@
 use super::{consent, device};
-use crate::Error;
+use crate::{Error, browser::image::Image};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -100,45 +100,30 @@ impl Input {
 }
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Element {
-    token: String,
-    label: String,
-    role: String,
+struct Element<'a> {
+    token: &'a str,
+    label: &'a str,
+    role: &'a str,
 }
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Frame {
-    #[schemars(extend("const" = "image"))]
-    r#type: String,
-    #[schemars(extend("enum" = ["image/png", "image/jpeg"]))]
-    media_type: String,
-    #[schemars(length(max = 2796204))]
-    data: String,
-}
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Observation {
+struct Observation<'a> {
     observation_id: Uuid,
     #[schemars(range(min = 1, max = 8192))]
     width: usize,
     #[schemars(range(min = 1, max = 8192))]
     height: usize,
-    content: [Frame; 1],
+    #[serde(borrow)]
+    content: [Image<&'a str>; 1],
     #[schemars(length(max = 200))]
-    elements: Option<Vec<Element>>,
+    #[serde(borrow)]
+    elements: Option<Vec<Element<'a>>>,
     coordinate_input: Option<bool>,
 }
 /// The device result is returned without reserializing it. Optional fields may be
 /// missing or explicitly null, exactly as accepted by the command validator.
 pub(super) fn observation_schema() -> Value {
-    let mut settings =
-        schemars::generate::SchemaSettings::draft2020_12().for_deserialize();
-    settings.inline_subschemas = true;
-    settings.meta_schema = None;
-    settings
-        .into_generator()
-        .into_root_schema_for::<Observation>()
-        .to_value()
+    crate::mcp::input_schema::<Observation>()
 }
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
@@ -161,47 +146,43 @@ pub(super) type CompletedEffect = Effect<Delivered>;
 fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
     let invalid = || Error::bad("Invalid companion command result.");
     if action != "observe" {
-        let effect = serde_json::from_value::<Effect<String>>(data.clone())?.effect;
+        let effect = Effect::<&str>::deserialize(data)?.effect;
         if effect != "unknown" {
-            serde_json::from_value::<Delivered>(Value::String(effect))
-                .map_err(|_| invalid())?;
+            Delivered::deserialize(&data["effect"]).map_err(|_| invalid())?;
         }
         return Ok(None);
     }
-    let o: Observation = serde_json::from_value(data.clone())?;
+    let o = Observation::deserialize(data)?;
     if let Some(elements) = o.elements {
         let mut seen = HashSet::new();
         if elements.len() > 200
             || elements.iter().any(|e| {
-                !element(&e.token)
+                !element(e.token)
                     || e.role.encode_utf16().count() > 64
                     || e.label.encode_utf16().count() > 128
-                    || !seen.insert(&e.token)
+                    || !seen.insert(e.token)
             })
         {
             return Err(invalid());
         }
     }
     let _ = o.coordinate_input;
-    let [f] = o.content;
-    crate::browser::image::validate(
-        &f.r#type,
-        &f.media_type,
-        &f.data,
-        o.width,
-        o.height,
-    )?;
+    o.content[0].check(o.width, o.height)?;
     Ok(Some(o.observation_id))
 }
 
-pub(super) async fn retire(
+pub(super) async fn withdraw(
     db: &mut PgConnection,
     owner: &str,
     id: Uuid,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let retired=sqlx::query("UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
            WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')").bind(owner).bind(id).execute(&mut *db).await?.rows_affected();
-    if retired > 0 {
+    Ok(retired > 0)
+}
+
+async fn retire(db: &mut PgConnection, owner: &str, id: Uuid) -> Result<(), Error> {
+    if withdraw(db, owner, id).await? {
         sqlx::query("UPDATE mira_computer_access SET state='stopped',stopped_at=clock_timestamp() WHERE id=$1 AND owner=$2 AND state<>'stopped'").bind(id).bind(owner).execute(db).await?;
     }
     Ok(())
@@ -223,7 +204,7 @@ async fn bound(
     sqlx::query("SELECT t.id FROM mira_tool_receipts t JOIN mira_computer_commands c ON c.id=t.id WHERE c.access_id=$1 AND c.state IN ('queued','claimed','completed') ORDER BY t.id FOR SHARE OF t").bind(b.access_id).fetch_all(&mut *db).await?;
     Ok(consent::read(db, owner, b.access_id).await?.filter(|r| {
         r.get::<bool, _>("available")
-            && r.get::<String, _>("state") == "active"
+            && r.get::<&str, _>("state") == "active"
             && r.get::<Uuid, _>("computerId") == dev
             && r.get::<Uuid, _>("connectionId") == b.connection_id
             && r.get::<Option<Uuid>, _>("targetId") == Some(b.target_id)
@@ -234,7 +215,7 @@ pub(super) async fn reconcile(db: &mut PgConnection, owner: &str) -> Result<(), 
     for (id, expired) in items {
         if expired
             || !consent::read(db, owner, id).await?.is_some_and(|r| {
-                r.get::<bool, _>("available") && r.get::<String, _>("state") == "active"
+                r.get::<bool, _>("available") && r.get::<&str, _>("state") == "active"
             })
         {
             retire(db, owner, id).await?;

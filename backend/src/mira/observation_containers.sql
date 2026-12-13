@@ -14,5 +14,5 @@ WITH reports AS (
     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(inventory->'items')='array'
         THEN inventory->'items' ELSE '[]'::jsonb END) item
     WHERE item->>'kind'='container' AND starts_with(lower(item->>'image'), 'ghcr.io/'||lower(release.value->>'repository')||'/')
-    ORDER BY source, container LIMIT 101
+    ORDER BY source, container LIMIT $1
 ) i

@@ -181,8 +181,11 @@ async fn preview(opts: Options) -> Result<()> {
     ]);
     auth_env.extend(keys);
     fixture::identity(&auth_env, user).await?;
+    let attachments = files.path().join("files");
+    fs::create_dir(&attachments)?;
     let token = fixture::dashboard(
         db.dashboard.as_str(),
+        &attachments,
         user,
         env::var_os("HOMELAB_PREVIEW_MCP_TOKEN_FILE").map(PathBuf::from),
         opts.computer.is_some(),
@@ -190,14 +193,18 @@ async fn preview(opts: Options) -> Result<()> {
     .await?;
     // Share only the temporary files and database with the worker. Browser session,
     // OIDC client and identity secrets belong only to their respective services.
+    let sources = ["a","b","c","d","e"].map(|host|json!({"id":format!("preview-{host}"),"label":format!("Preview {}", host.to_uppercase()),"publisher":Uuid::now_v7()}));
     let worker_env = Environment::from([
+        (
+            "HOMELAB_DASHBOARD_UPDATE_SOURCES".into(),
+            json!(sources).to_string(),
+        ),
         ("DATABASE_URL".into(), db.dashboard.to_string()),
         (
             "HOMELAB_MIRA_FILES_DIR".into(),
-            files.path().join("files").to_string_lossy().into_owned(),
+            attachments.to_string_lossy().into_owned(),
         ),
     ]);
-    fs::create_dir(files.path().join("files"))?;
     let mut dashboard_env = worker_env.clone();
     dashboard_env.extend(Environment::from([
         ("NODE_ENV".into(), "development".into()),
@@ -235,11 +242,9 @@ async fn preview(opts: Options) -> Result<()> {
         ("Worker", &backend, "worker", &worker_env),
     ] {
         let mut command = isolated(exe, env);
-        command
-            .arg(arg)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        // Keep service diagnostics visible, while private setup commands
+        // and their generated credentials stay captured separately.
+        command.arg(arg).stdin(Stdio::null()).stdout(Stdio::null());
         children.start(label, command)?;
     }
     wait_ready(&mut children, &format!("{auth_origin}/health/ready")).await?;

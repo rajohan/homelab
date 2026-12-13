@@ -17,7 +17,7 @@ pub(super) struct Memory {
     id: Uuid,
     title: String,
     content: String,
-    /// Attached to every run that uses saved memory, whether or not it matches.
+    /// Prioritized within the shared character budget for standing preferences.
     general: bool,
     version: i32,
     updated_at: String,
@@ -60,9 +60,6 @@ struct List {
     #[serde(default)]
     #[schemars(length(max = 160))]
     search: String,
-    // Older dashboard clients share their page shape with archived conversations.
-    #[serde(default, rename = "archived")]
-    _archived: bool,
     /// List the deleted memories that can still be restored instead.
     #[serde(default)]
     deleted: bool,
@@ -75,7 +72,7 @@ struct Create {
     title: String,
     #[schemars(length(max = 32000))]
     content: String,
-    /// A standing preference to attach to every run. Leave out for ordinary memories.
+    /// Prioritize this as a standing preference. Leave out for ordinary memories.
     #[serde(default)]
     general: bool,
 }
@@ -90,7 +87,7 @@ struct Update {
     title: String,
     #[schemars(length(max = 32000))]
     content: String,
-    /// Whether to attach it to every run. Leave out to keep the current choice.
+    /// Whether to prioritize it as a standing preference. Omit to keep the current choice.
     general: Option<bool>,
 }
 
@@ -153,6 +150,7 @@ pub(super) async fn call(
                     deleted_at::text AS "deletedAt"
                 FROM mira_memory WHERE owner=$1 AND ($2::uuid IS NULL OR id < $2)
                     AND (deleted_at IS NOT NULL) = $4
+                AND (deleted_at IS NULL OR deleted_at >= now() - make_interval(days => $5))
                     AND (strpos(lower(title || ' ' || content), lower($3)) > 0
                         OR to_tsvector('simple', title || ' ' || content)
                             @@ plainto_tsquery('simple', $3)
@@ -160,13 +158,14 @@ pub(super) async fn call(
                             @@ plainto_tsquery('norwegian', $3)
                         OR to_tsvector('english', title || ' ' || content)
                             @@ plainto_tsquery('english', $3))
-                ORDER BY id DESC LIMIT 30
+                ORDER BY id DESC LIMIT 31
             ) m"#,
         )
         .bind(owner)
         .bind(q.before)
         .bind(bounded(&q.search, 0, 160)?)
         .bind(q.deleted)
+        .bind(KEPT)
         .fetch_all(pool)
         .await?;
         return Ok(output::Page::from_rows(rows, 30, |m| m.id));
@@ -251,12 +250,13 @@ pub(super) async fn write_in(
             let q: Versioned = serde_json::from_value(input)?;
             let row = sqlx::query_as::<_, (i32, String, String)>(
                 "UPDATE mira_memory SET deleted_at=NULL,version=version+1
-                 WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NOT NULL
+                 WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at >= now() - make_interval(days => $4)
                  RETURNING version,title,content",
             )
             .bind(q.id)
             .bind(owner)
             .bind(q.version)
+            .bind(KEPT)
             .fetch_optional(&mut **tx)
             .await?;
             let Some((version, title, content)) = row else {

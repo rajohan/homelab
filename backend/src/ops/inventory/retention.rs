@@ -60,12 +60,12 @@ pub(super) fn apply(current: &mut Value, previous: &Value, samples: &Samples, no
             ][..],
         ),
     ] {
-        let mut out: IndexMap<String, Value> = current[collection]
-            .take()
-            .as_array()
+        let Value::Array(rows) = current[collection].take() else {
+            continue;
+        };
+        let mut out: IndexMap<String, Value> = rows
             .into_iter()
-            .flatten()
-            .filter_map(|r| Some((r["id"].as_str()?.to_owned(), r.clone())))
+            .filter_map(|r| Some((r["id"].as_str()?.to_owned(), r)))
             .collect();
         for r in previous[collection].as_array().into_iter().flatten() {
             let Some(id) = r["id"].as_str() else {
@@ -99,14 +99,8 @@ pub(super) fn apply(current: &mut Value, previous: &Value, samples: &Samples, no
                             && r["name"].as_str().is_some_and(|n| probes.contains(n)))
                 }
                 "diskHealth" => smart.contains(host),
-                // A failed UPS read publishes no readings, only its failure.
-                "power" => {
-                    node.contains(host)
-                        || samples.measure(
-                            "homelab_host_health_collector_success",
-                            &[("host", host), ("collector", "ups")],
-                        ) == Some(0.0)
-                }
+                // A partial read can still report a critical battery flag.
+                "power" => !out.contains_key(id) && !samples.host_health_fresh(host, now),
                 _ => node.contains(host),
             };
             if !failed {

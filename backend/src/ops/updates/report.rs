@@ -19,14 +19,17 @@ pub(super) fn time(value: &Value) -> Option<DateTime<Utc>> {
 }
 pub(super) fn stale(report: &Value) -> bool {
     let now = Utc::now();
+    let outdated = |timestamp: &Value, hours: i64| {
+        time(timestamp).is_none_or(|t| {
+            !(-60_000..=hours * 3_600_000).contains(&(now - t).num_milliseconds())
+        })
+    };
     report["complete"] != true
-        || time(&report["capturedAt"])
-            .is_none_or(|t| (now - t).num_milliseconds() > 26 * 3_600_000)
+        || outdated(&report["capturedAt"], 26)
         || report["coveredKinds"]
             .as_array()
             .is_some_and(|l| l.iter().any(|k| k == "os"))
-            && time(&report["repositoryMetadataAt"])
-                .is_none_or(|t| (now - t).num_milliseconds() > 48 * 3_600_000)
+            && outdated(&report["repositoryMetadataAt"], 48)
 }
 pub(super) fn apt_fresh(report: &Value) -> bool {
     time(&report["aptObservedAt"]).is_some_and(|t| {
@@ -41,12 +44,18 @@ pub(super) async fn inventory(pool: &PgPool, sources: &[Source]) -> Result<Value
     let rows=sqlx::query(r#"WITH sources AS(SELECT unnest($1::text[]) AS id)
         SELECT s.id,orig.captured_at<now()-interval '26 hours' AS stale,
             (r.value-'items')||jsonb_build_object('total',jsonb_array_length(r.value->'items'),
-                'available',(SELECT count(*) FROM jsonb_array_elements(r.value->'items') i WHERE i->>'status'='available'),
-                'security',(SELECT count(*) FROM jsonb_array_elements(r.value->'items') i WHERE i->>'status'='available' AND i->>'security'='true')) AS report,
-            rest.value||jsonb_build_object('stale',rest.captured_at<now()-interval '3 minutes') AS restart
+                'available',counts.available,
+                'security', counts.security, 'unknown', counts.unknown) AS report,
+            rest.value||jsonb_build_object('stale',rest.captured_at NOT BETWEEN now()-interval '3 minutes' AND now()+interval '1 minute') AS restart
         FROM sources s LEFT JOIN operation_snapshots orig ON orig.key='updates:'||s.id
-        LEFT JOIN operation_snapshots resolved ON resolved.key='updates.resolved:'||s.id AND resolved.value->>'capturedAt'=orig.value->>'capturedAt' AND resolved.captured_at>=now()-interval '26 hours'
+        LEFT JOIN operation_snapshots resolved ON resolved.key='updates.resolved:'||s.id AND resolved.value->>'capturedAt'=orig.value->>'capturedAt' AND resolved.captured_at BETWEEN now()-interval '26 hours' AND now()+interval '1 minute'
         CROSS JOIN LATERAL(SELECT coalesce(resolved.value,orig.value) AS value) r
+        CROSS JOIN LATERAL (
+            SELECT count(*) FILTER (WHERE i->>'status'='available') AS available,
+                   count(*) FILTER (WHERE i->>'status'='available' AND i->>'security'='true') AS security,
+                   count(*) FILTER (WHERE i->>'status'='unknown') AS unknown
+            FROM jsonb_array_elements(r.value->'items') i
+        ) counts
         LEFT JOIN operation_snapshots rest ON rest.key='updates.restart:'||s.id"#).bind(ids).fetch_all(pool).await?;
     let mut out = Vec::new();
     for s in sources {
@@ -67,7 +76,7 @@ pub(super) async fn read<'c>(
     db: impl sqlx::Executor<'c, Database = Postgres>,
     source: &str,
 ) -> Result<Option<Value>, Error> {
-    Ok(sqlx::query_scalar("SELECT coalesce(r.value,o.value)||jsonb_build_object('checkedAt',r.captured_at::text) FROM operation_snapshots o LEFT JOIN operation_snapshots r ON r.key='updates.resolved:'||$1 AND r.value->>'capturedAt'=o.value->>'capturedAt' AND r.captured_at>now()-interval '26 hours' WHERE o.key='updates:'||$1").bind(source).fetch_optional(db).await?)
+    Ok(sqlx::query_scalar("SELECT coalesce(r.value,o.value)||jsonb_build_object('checkedAt',r.captured_at::text) FROM operation_snapshots o LEFT JOIN operation_snapshots r ON r.key='updates.resolved:'||$1 AND r.value->>'capturedAt'=o.value->>'capturedAt' AND r.captured_at BETWEEN now()-interval '26 hours' AND now()+interval '1 minute' WHERE o.key='updates:'||$1").bind(source).fetch_optional(db).await?)
 }
 const KINDS: [&str; 4] = ["os", "runtime", "application", "container"];
 fn properties(v: &Value, allowed: &[&str]) -> bool {

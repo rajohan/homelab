@@ -39,6 +39,10 @@ struct Entry {
     kind: Kind,
     tool: String,
     state: String,
+    /// Status of the submitted job, independent of tool submission.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "crate::mira::follow::JobStatus")]
+    job_status: Option<crate::mira::follow::JobStatus>,
     message: Option<String>,
     created_at: String,
     file_path: Option<String>,

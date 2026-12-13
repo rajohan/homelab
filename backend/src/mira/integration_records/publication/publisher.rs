@@ -70,9 +70,6 @@ fn normalized(s: &str) -> String {
         .collect::<Vec<_>>()
         .join(";")
 }
-fn version_id(s: &str) -> bool {
-    (1..=128).contains(&s.encode_utf16().count()) && !s.chars().any(char::is_control)
-}
 impl Upload {
     fn target(&self, files: &[File]) -> Result<(Url, usize), Error> {
         let idx = files
@@ -243,13 +240,19 @@ impl Attempt<'_> {
         }
         self.guard(None).await?;
         let site = self.provider.site(key, slug).await?;
+        result.verify(&self.site, &site)
+    }
+}
+
+impl Final {
+    fn verify(&self, approved: &Site<File>, site: &Value) -> Result<String, Error> {
         let observed = site["manifest"].as_array().ok_or_else(invalid)?;
-        if site["currentVersionId"] != result.current_version_id
-            || site["displayName"] != self.site.title
+        if site["currentVersionId"] != self.current_version_id
+            || site["displayName"] != approved.title
             || site["access"]["mode"] != "anyone_with_link"
             || site["manifestTruncated"] != false
-            || observed.len() != self.site.files.len()
-            || !self.site.files.iter().all(|f| {
+            || observed.len() != approved.files.len()
+            || !approved.files.iter().all(|f| {
                 observed.iter().any(|item| {
                     item["path"] == f.selection.path
                         && item["size"] == f.bytes
@@ -262,12 +265,16 @@ impl Attempt<'_> {
         {
             return Err(invalid());
         }
-        Ok(result.publish_status.expires_at.map_or_else(
-            || {
-                "Published and verified. Anyone with the link can view these files."
-                    .into()
-            },
-            |date| format!("Published. Existing expiry: {}.", date.to_rfc3339()),
-        ))
+        let evidence = if observed.iter().all(|item| item.get("hash").is_some()) {
+            "All file hashes verified."
+        } else {
+            "File paths, sizes and types verified. here.now did not return every file hash."
+        };
+        let mut message =
+            format!("Published. Anyone with the link can view these files. {evidence}");
+        if let Some(date) = self.publish_status.expires_at {
+            message.push_str(&format!(" Existing expiry: {}.", date.to_rfc3339()));
+        }
+        Ok(message)
     }
 }

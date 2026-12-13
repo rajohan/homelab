@@ -1,8 +1,8 @@
 //! Sends a small archive of the backup server's configuration to Sentinel. Datastore
 //! data is never copied.
 use super::tools::{
-    Step, Stop, code, interruptible, listing, lock, root_directory, sha256,
-    short_hostname, sync_filesystem, tool, umask_private,
+    MAX_BYTES, Step, Stop, code, interruptible, listing, lock, root_directory, send,
+    sha256, sync_filesystem, tool, umask_private,
 };
 use std::{
     fs,
@@ -19,7 +19,6 @@ const EXPORT: &str = "/var/lib/pbs-recovery-export";
 const KEY: &str = "/root/.ssh/id_ed25519_pbs_recovery";
 const KNOWN_HOSTS: &str = "/root/.ssh/known_hosts_pbs_recovery";
 const MOUNT: &str = r"etc/systemd/system/mnt-datastore-pve\x2dbackups.mount";
-const MAX_BYTES: u64 = 33_554_432;
 
 fn fail(message: &str) -> Stop {
     Stop::new(format!("PBS recovery: {message}"))
@@ -44,7 +43,7 @@ fn absent_or_file(path: &Path) -> bool {
 
 pub(super) async fn run() -> Step<()> {
     umask_private();
-    if unsafe { libc::geteuid() } != 0 || short_hostname()? != "pbs" {
+    if unsafe { libc::geteuid() } != 0 || crate::short_hostname()? != "pbs" {
         return Err(fail("run as root on PBS only."));
     }
     if !kind(Path::new("/etc/proxmox-backup")).is_some_and(|meta| meta.is_dir()) {
@@ -167,8 +166,7 @@ async fn export_and_send(export: &Path, archive: &Path) -> Step<()> {
     // Use only the dedicated private key and the explicitly verified host key of
     // Sentinel. The receiver is a forced command of an account that is not root.
     let known_hosts = format!("UserKnownHostsFile={KNOWN_HOSTS}");
-    let receive = format!("receive {checksum}");
-    let mut transfer = tool(
+    let ssh = tool(
         "ssh",
         &[
             "-F",
@@ -179,38 +177,22 @@ async fn export_and_send(export: &Path, archive: &Path) -> Step<()> {
             "-o",
             "IdentityAgent=none",
             "-o",
-            "IdentitiesOnly=yes",
-            "-o",
-            "BatchMode=yes",
-            "-o",
             "PreferredAuthentications=publickey",
-            "-o",
-            "StrictHostKeyChecking=yes",
             "-o",
             &known_hosts,
             "-o",
             "GlobalKnownHostsFile=/dev/null",
             "-o",
             "UpdateHostKeys=no",
-            "-o",
-            "HostKeyAlgorithms=ssh-ed25519",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "ServerAliveInterval=15",
-            "-o",
-            "ServerAliveCountMax=3",
-            "pbs-recovery@10.77.10.12",
-            &receive,
         ],
         PATH,
     );
-    transfer.stdin(Stdio::from(fs::File::open(archive)?));
-    if code(transfer, Some(Duration::from_secs(180))).await? != 0 {
-        return Err(fail(
-            "transfer failed; the validated local archive and earlier receiver archives remain available.",
-        ));
-    }
+    send(ssh, archive, "pbs-recovery", &checksum)
+        .await
+        .map_err(|error| fail(&format!(
+            "{} The validated archive is available locally. Check the latest copy on Sentinel.",
+            error.message
+        )))?;
     println!("PBS recovery transfer completed: {size} bytes; SHA256 {checksum}");
     Ok(())
 }

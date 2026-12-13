@@ -21,7 +21,6 @@ export function useTaskColumn(
             api.mira.tasks.list.query(
                 {
                     search,
-                    archived: false,
                     status,
                     ...(assignee === "all" ? {} : { assignee }),
                     ...(pageParam ? { before: pageParam } : {}),

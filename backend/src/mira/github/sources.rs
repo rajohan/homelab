@@ -1,5 +1,5 @@
 use super::*;
-use crate::mira::text_page::Page;
+use crate::mira::text_page::Index;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use homelab_workspace::{repo_path, text_ok};
 use std::cell::RefCell;
@@ -25,21 +25,30 @@ pub(super) struct FileQuery {
     offset: Option<usize>,
 }
 
+const PAGE_UNITS: usize = 8192;
+
 struct Cached {
     info: Value,
     text: String,
-    length: usize,
+    index: Index,
 }
 impl Cached {
+    fn new(info: Value, text: String) -> Self {
+        let index = Index::new(&text);
+        Self { info, text, index }
+    }
+
     fn page(&self, offset: usize) -> Result<Value, Error> {
-        let page = Page::read(&self.text, offset, 8192)
+        let page = self
+            .index
+            .read(&self.text, offset, PAGE_UNITS)
             .ok_or_else(|| Error::bad("Choose a valid UTF-16 offset within the file."))?;
         let mut data = self.info.clone();
         data["status"] = json!("slice");
         data["content"] = json!(page.text);
         data["offset"] = json!(offset);
         data["nextOffset"] = json!(page.next);
-        data["length"] = json!(self.length);
+        data["length"] = json!(self.index.length);
         Ok(data)
     }
 }
@@ -121,7 +130,8 @@ impl Reader<'_> {
         if blob.encoding != "base64" || blob.size != size || blob.sha != entry.sha {
             return Err(invalid());
         }
-        let base64 = blob.content.replace(['\r', '\n'], "");
+        let mut base64 = blob.content;
+        base64.retain(|ch| !matches!(ch, '\r' | '\n'));
         if base64.len() != encoded {
             return Err(invalid());
         }
@@ -194,11 +204,7 @@ impl Reader<'_> {
                 data["gitSha"] = json!(e.sha);
                 data["sha256"] = json!(crate::ops::sha256(text.as_bytes()));
                 if let Some(offset) = q.offset {
-                    let cached = Cached {
-                        info: data,
-                        length: text.encode_utf16().count(),
-                        text,
-                    };
+                    let cached = Cached::new(data, text);
                     data = cached.page(offset)?;
                     let _ = FILE.try_with(|slot| slot.replace(Some(cached)));
                 } else {

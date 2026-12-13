@@ -36,7 +36,7 @@ enum Operation {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum Tab {
+pub(super) enum Tab {
     Open {
         #[serde(skip_serializing_if = "Option::is_none")]
         url: Option<String>,
@@ -84,9 +84,9 @@ enum Tab {
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Element {
-    observation_id: Uuid,
+    pub(super) observation_id: Uuid,
     #[serde(rename = "ref")]
-    reference: String,
+    pub(super) reference: String,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -99,6 +99,15 @@ pub(super) struct File {
 }
 
 impl Command {
+    pub(super) fn tabs(id: Uuid, epoch: Uuid, command_id: Uuid, input: Tab) -> Self {
+        Self {
+            id,
+            epoch,
+            command_id,
+            operation: Operation::Tabs { input },
+        }
+    }
+
     pub(super) fn navigation(&self) -> Option<(windows::Navigation, Option<String>)> {
         use windows::Navigation;
         let Operation::Tabs { input } = &self.operation else {
@@ -233,23 +242,17 @@ async fn enqueue_to(
         Operation::Download { .. } | Operation::Upload { .. }
     );
     let beside = access.try_get::<&str, _>("controller")? == "mira";
-    let shared = beside
-        && (transfer
-            || matches!(
-                req.operation,
-                Operation::Tabs { .. } | Operation::Observe {}
-            ));
-    let row = sqlx::query("SELECT CASE WHEN frame_at>clock_timestamp()-interval '60 seconds' THEN frame END AS frame,
-        CASE WHEN file_frame_at>clock_timestamp()-interval '60 seconds' THEN file_frame END AS file_frame
+    let row = sqlx::query("SELECT CASE WHEN $4 AND NOT $3 AND frame_at>clock_timestamp()-interval '60 seconds' THEN frame - 'content' END AS frame,
+        CASE WHEN $4 AND file_frame_at>clock_timestamp()-interval '60 seconds' THEN file_frame END AS file_frame
         FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND state='idle' AND (controller='human' OR $3) FOR UPDATE")
-        .bind(req.id).bind(req.epoch).bind(shared).fetch_optional(&mut *tx).await?
+        .bind(req.id).bind(req.epoch).bind(beside).bind(transfer).fetch_optional(&mut *tx).await?
         .ok_or_else(|| Error::precondition("Browser control changed. Refresh before continuing."))?;
     if !matches!(req.operation, Operation::Observe {})
-        && access.try_get::<String, _>("mode")? != "control"
+        && access.try_get::<&str, _>("mode")? != "control"
     {
         return Err(Error::forbidden("This browser is read only."));
     }
-    if !shared && console::model_busy(&mut tx, req.id).await? {
+    if !beside && console::model_busy(&mut tx, req.id).await? {
         return Err(Error::conflict("Mira is finishing a browser action."));
     }
     let policy: Value = access.try_get("policy")?;
@@ -262,7 +265,7 @@ async fn enqueue_to(
         pressed
             .as_ref()
             .filter(|p| p["observationId"] == json!(input.observation_id))
-            .or(frame.as_ref().filter(|_| !beside))
+            .or(frame.as_ref())
             .unwrap_or(&Value::Null)
     };
     let method = match &mut req.operation {

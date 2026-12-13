@@ -109,11 +109,15 @@ impl SessionView {
         v.endpoint.viewing()
             || v.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(3))
     }
-    pub(super) fn publish(&self, strip: Value, epoch: Option<Uuid>) {
+    pub(super) fn publish(
+        &self,
+        strip: crate::browser::console::Tabs,
+        epoch: Option<Uuid>,
+    ) {
         let mut v = self.view.lock().expect("display view");
         v.epoch = epoch;
         v.read = Some(Instant::now());
-        v.tabs = Some(strip);
+        v.tabs = Some(serde_json::json!(strip));
     }
 }
 

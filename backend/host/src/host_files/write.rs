@@ -26,7 +26,7 @@ const RETRY_SERVICE: &str = "homelab-host-files.service";
 /// The retry service and timer.
 const RETRY_UNITS: &str = "/etc/systemd/system/homelab-host-files.";
 
-fn pending() -> Result<Vec<&'static str>> {
+fn pending(host: &str) -> Result<Vec<&'static str>> {
     let listed = match fs::read_to_string(PENDING) {
         Ok(listed) => listed,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -35,7 +35,8 @@ fn pending() -> Result<Vec<&'static str>> {
     // Only units this release reloads count, whatever the file says.
     let mut units = Vec::new();
     for entry in table::FILES {
-        if let Rollout::Checked { unit, .. } = entry.rollout
+        if entry.hosts.contains(&host)
+            && let Rollout::Checked { unit, .. } = entry.rollout
             && listed.lines().any(|line| line == unit)
             && !units.contains(&unit)
         {
@@ -71,32 +72,12 @@ fn lock() -> Result<fs::File> {
     Ok(lock)
 }
 
-pub(super) fn host() -> Result<String> {
-    let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
-    Ok(name.trim().split('.').next().unwrap_or_default().to_owned())
-}
-
-fn group(name: &str) -> Result<u32> {
-    if name == "root" {
-        return Ok(0);
-    }
-    fs::read_to_string("/etc/group")?
-        .lines()
-        .find_map(|line| {
-            let mut fields = line.split(':');
-            (fields.next() == Some(name))
-                .then(|| fields.nth(1)?.parse().ok())
-                .flatten()
-        })
-        .ok_or_else(|| "host_file_group_missing".into())
-}
-
-fn matches(entry: &Entry) -> Result<bool> {
+fn matches(entry: &Entry, gid: Option<u32>) -> Result<bool> {
     match fs::symlink_metadata(entry.path) {
         Ok(found) if found.is_file() => Ok(found.permissions().mode() & 0o7777
             == entry.mode
             && found.uid() == 0
-            && found.gid() == group(entry.group)?
+            && found.gid() == gid.ok_or("host_file_group_missing")?
             && fs::read(entry.path)? == entry.body),
         // An operator masked this unit, and it stays masked.
         Ok(_) if units::masked(entry.path) => Ok(true),
@@ -160,7 +141,7 @@ async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
 /// `lenient` is for a host that is still being built: such files and the units that
 /// cannot start yet are listed instead, and the run succeeds with the marker left.
 pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
-    let host = host()?;
+    let host = crate::short_hostname()?;
     // A host this release has no files for is a new or renamed one, not an up-to-date one.
     if !table::FILES
         .iter()
@@ -178,6 +159,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         None
     };
     // Compare everything first, so an unexpected path stops the run before any file is written.
+    let groups = bootstrap::group_ids()?;
     let mut stale = Vec::new();
     let mut guarded = Vec::new();
     let mut waiting = Vec::new();
@@ -185,17 +167,22 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         .iter()
         .filter(|e| e.hosts.contains(&host.as_str()))
     {
-        // A file whose group or validator is not installed yet cannot be written. The
-        // rest is, so a host under construction gets each file as soon as it can.
-        if apply && let Some((kind, name)) = bootstrap::deferred(entry)? {
-            // Without its group a file cannot even be compared. One that only lacks
-            // its validator and already is as released waits for nothing.
-            if kind == "group" || !matches(entry)? {
-                waiting.push(json!({"path":entry.path,"needs":format!("{kind} {name}")}));
-            }
+        let gid = groups.get(entry.group).copied();
+        if apply && gid.is_none() {
+            waiting
+                .push(json!({"path":entry.path,"needs":format!("group {}",entry.group)}));
             continue;
         }
-        if matches(entry)? {
+        if matches(entry, gid)? {
+            continue;
+        }
+        // Matching files and guarded changes do not need their validator here.
+        if apply
+            && let Rollout::Checked { check, .. } = entry.rollout
+            && let Some(program) = check.first()
+            && !Path::new(program).try_exists()?
+        {
+            waiting.push(json!({"path":entry.path,"needs":format!("program {program}")}));
             continue;
         }
         match entry.rollout {
@@ -237,7 +224,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
                 .any(|path| path.starts_with("/etc/systemd/system/")));
     let mut retiring = Vec::new();
     // A reload that failed last time is tried again, even when no file differs now.
-    let mut units = if apply { pending()? } else { Vec::new() };
+    let mut units = if apply { pending(&host)? } else { Vec::new() };
     if apply {
         // The retry timer is written and enabled before anything is validated, so a
         // failure below is retried even on a host that gets these units for the first time.
@@ -259,7 +246,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         }
         for entry in &retry {
             let path = Path::new(entry.path);
-            let temp = stage(path, entry.body, entry.mode, group(entry.group)?, true)?;
+            let temp = stage(path, entry.body, entry.mode, groups[entry.group], true)?;
             persist(temp, path)?;
         }
         if table::FILES
@@ -278,7 +265,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
                 Path::new(entry.path),
                 entry.body,
                 entry.mode,
-                group(entry.group)?,
+                groups[entry.group],
                 true,
             )?;
             if let Rollout::Checked { check, unit } = entry.rollout {
@@ -356,6 +343,19 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     let mut idle = Vec::new();
     if apply {
         for unit in &disabled {
+            // systemctl --now would otherwise block on an absent storage device
+            // on every bootstrap pass. Leave the unit disabled and name the disk.
+            if unit.ends_with(".mount")
+                && let Some(entry) =
+                    entries().find(|e| units::unit_of(e.path) == Some(unit.as_str()))
+                && let Some(device) = super::plan::mount_device(entry)
+                && !Path::new(device).try_exists()?
+            {
+                waiting
+                    .push(json!({"path":entry.path,"needs":format!("device {device}")}));
+                idle.push(unit.as_str());
+                continue;
+            }
             match units::enable(unit).await {
                 Ok(()) => enabled.push(unit.as_str()),
                 Err(_) if lenient => idle.push(unit.as_str()),
@@ -363,23 +363,31 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
             }
         }
     }
-    // The secrets come first: the other units read what that service writes.
-    units.sort_by_key(|unit| *unit != "homelab-secrets.service");
-    // A unit that is not running is left alone and reads the new file when it starts.
-    let mut unloaded = Vec::new();
-    for &unit in &units {
-        if software::run("/usr/bin/systemctl", &["try-reload-or-restart", unit], 300)
-            .await
-            .is_err()
-        {
-            unloaded.push(unit);
-        }
-    }
     let mut restarted = Vec::new();
+    let mut reloaded = Vec::new();
     if apply {
+        // Keep failed reloads pending. Never fall back to a restart.
+        units.sort_by_key(|unit| *unit != units::SECRETS);
+        let mut unloaded = Vec::new();
+        let mut deferred = Vec::new();
+        for unit in units {
+            match units::refresh(unit, &mut deferred).await {
+                Ok(true) => {
+                    reloaded.push(unit);
+                    if unit == units::SECRETS {
+                        deferred.extend(units::secret_consumers(entries()).await?);
+                    }
+                }
+                Ok(false) => {}
+                Err(_) => unloaded.push(unit),
+            }
+        }
+        if !deferred.is_empty() {
+            units::note(&deferred).await?;
+            units::read().await?;
+        }
         set_pending(&unloaded)?;
         failed.extend(unloaded);
-        // After the reloads: a unit one of them restarted already has the new files.
         let (done, stuck) = units::settle().await?;
         restarted = done;
         if !stuck.is_empty() {
@@ -416,13 +424,16 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     }
     let mut report = json!({
         "host": host,
+        "toolVersion": env!("CARGO_PKG_VERSION"),
+        "catalog": super::catalog(&host),
+        "managedFiles": entries().count(),
         "applied": apply,
         "changed": changed,
         "removed": removed,
         "guarded": guarded,
         "missing": missing,
         "restorable": restorable,
-        "reloaded": units,
+        "reloaded": reloaded,
         "notEnabled": if apply { &[] } else { disabled.as_slice() },
         "enabled": enabled,
         "restarted": restarted,
@@ -486,12 +497,12 @@ pub(super) async fn reloaded() -> Result<Value> {
 /// Removes an account, with its home directory, that no release uses any more.
 pub(super) async fn retire_account(name: &str) -> Result<Value> {
     let _lock = lock()?;
-    units::retire_account(&host()?, name).await?;
+    units::retire_account(&crate::short_hostname()?, name).await?;
     Ok(json!({"account":name,"removed":true}))
 }
 
 fn guarded_entry(path: &str) -> Result<(&'static Entry, &'static [&'static str])> {
-    let host = host()?;
+    let host = crate::short_hostname()?;
     table::FILES
         .iter()
         .find_map(|entry| match entry.rollout {
@@ -541,6 +552,25 @@ fn rooted(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The saved file can belong to the original user. Both it and the marker
+/// for an originally absent file rely on a private, root-owned directory.
+fn vault(create: bool) -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    let path = Path::new(PREVIOUS);
+    rooted(path)?;
+    if create {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)?;
+    }
+    let dir = fs::symlink_metadata(path)?;
+    if !dir.is_dir() || dir.uid() != 0 || dir.mode() & 0o077 != 0 {
+        return Err("host_file_previous_invalid".into());
+    }
+    Ok(())
+}
+
 /// Replaces one guarded file and keeps what was there. Nothing is reloaded: the operator
 /// decides when the service reads the new file.
 pub(super) async fn guarded(path: &str) -> Result<Value> {
@@ -549,18 +579,21 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
     // with the release's own content.
     let _lock = lock()?;
     rooted(Path::new(entry.path))?;
-    if matches(entry)? {
+    let gid = bootstrap::group_ids()?
+        .get(entry.group)
+        .copied()
+        .ok_or("host_file_group_missing")?;
+    if matches(entry, Some(gid))? {
         return Ok(json!({"path":path,"changed":false}));
     }
     let target = Path::new(entry.path);
     // A rebuilt host may not have the directory yet.
-    let temp = stage(target, entry.body, entry.mode, group(entry.group)?, true)?;
+    let temp = stage(target, entry.body, entry.mode, gid, true)?;
     if !accepted(check, temp.path()).await? {
         return Err(format!("host_file_rejected: {path}").into());
     }
     let kept = target.try_exists()?;
-    fs::create_dir_all(PREVIOUS)?;
-    fs::set_permissions(PREVIOUS, fs::Permissions::from_mode(0o700))?;
+    vault(true)?;
     if kept {
         let found = fs::symlink_metadata(target)?;
         let copy = stage(
@@ -589,7 +622,17 @@ pub(super) async fn restore(path: &str) -> Result<Value> {
     let (entry, _) = guarded_entry(path)?;
     let _lock = lock()?;
     rooted(Path::new(entry.path))?;
+    vault(false)?;
     if absent(path).try_exists()? {
+        let marker = fs::symlink_metadata(absent(path))?;
+        if !marker.is_file()
+            || marker.uid() != 0
+            || marker.len() != 0
+            || marker.mode() & 0o077 != 0
+            || previous(path).try_exists()?
+        {
+            return Err("host_file_previous_invalid".into());
+        }
         stale_unit(path, None).await?;
         remove(Path::new(entry.path))?;
         remove(&absent(path))?;
@@ -597,13 +640,7 @@ pub(super) async fn restore(path: &str) -> Result<Value> {
     }
     let kept = previous(path);
     let found = fs::symlink_metadata(&kept)?;
-    // The copy carries the owner the file had, so only the directory vouches for it.
-    let vault = fs::symlink_metadata(PREVIOUS)?;
-    if !found.is_file()
-        || !vault.is_dir()
-        || vault.uid() != 0
-        || vault.permissions().mode() & 0o077 != 0
-    {
+    if !found.is_file() {
         return Err("host_file_previous_invalid".into());
     }
     let body = fs::read(&kept)?;

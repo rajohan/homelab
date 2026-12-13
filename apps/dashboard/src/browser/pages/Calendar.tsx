@@ -98,11 +98,8 @@ export function Calendar() {
             <PageHeader
                 title="Calendar"
                 icon={CalendarDays}
-                compactActions
-                description="Appointments shared with Mira."
                 actions={
-                    <Button onClick={() => setCreating(true)}>
-                        <Plus size={16} aria-hidden="true" />
+                    <Button icon={Plus} onClick={() => setCreating(true)}>
                         New event
                     </Button>
                 }
@@ -121,7 +118,10 @@ export function Calendar() {
                     events={eventsOnDay(events, day)}
                     onSelect={(item) =>
                         void navigate({
-                            search: { event: item.id, day: format(day, "yyyy-MM-dd") },
+                            search: {
+                                event: item.id,
+                                day: format(day, "yyyy-MM-dd"),
+                            },
                             resetScroll: false,
                         })
                     }

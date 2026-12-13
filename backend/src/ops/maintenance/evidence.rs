@@ -1,5 +1,5 @@
-use super::super::updates::regex;
 use chrono::{DateTime, Utc};
+pub(super) use homelab_versions::targets::valid_invocation as invocation;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -188,13 +188,11 @@ pub(super) struct Observation {
 fn unit_name(s: &str) -> bool {
     !s.is_empty() && s.encode_utf16().count() <= 255
 }
-pub(super) fn invocation(s: &str) -> bool {
-    regex!(r"^[a-f0-9]{32}$").is_match(s)
-}
 impl Observation {
     pub fn parse(v: &Value) -> Option<Self> {
         let o: Self = serde_json::from_value(v.clone()).ok()?;
-        if o.canonical_unit.as_deref().is_some_and(|s| !unit_name(s))
+        if o.boot_id.is_nil()
+            || o.canonical_unit.as_deref().is_some_and(|s| !unit_name(s))
             || o.invocation_id.as_deref().is_some_and(|s| !invocation(s))
             || o.fleet.as_ref().is_some_and(|fleet| {
                 fleet.services.len() > 1024

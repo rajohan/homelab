@@ -1,4 +1,4 @@
-use crate::ops::metrics::Labels;
+use crate::ops::metrics::{self, Labels};
 use crate::{Error, ops::http::failed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -109,7 +109,7 @@ impl Source {
         }
         if let Some(time) = &self.freshness {
             let age = format!("(time() - {})", time.reading());
-            q = format!("({q}) and ({age} < 180) and ({age} >= -60)");
+            q = metrics::while_fresh(&format!("({q})"), "and", &age);
         }
         q
     }
@@ -122,7 +122,7 @@ impl Source {
             return None;
         }
         if let Some(s) = &self.freshness
-            && !(-60.0..180.0).contains(&(at as f64 - read(s)?))
+            && !metrics::fresh(at as f64, read(s)?)
         {
             return None;
         }

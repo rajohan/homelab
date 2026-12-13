@@ -41,7 +41,7 @@ pub(in crate::mira) struct Fallback {
 struct Candidate {
     model: String,
     name: String,
-    listed: bool,
+    provider: String,
     connected: bool,
     images: bool,
     /// Whether the model offers the thinking level and speed the work chose.
@@ -63,6 +63,7 @@ pub(super) enum Next {
 /// The model a claimed run starts on.
 pub(super) struct Choice {
     pub model: String,
+    pub provider: String,
     pub images: bool,
     pub effort: Option<String>,
     pub tier: Option<String>,
@@ -84,11 +85,11 @@ async fn candidates(
     effort: Option<&str>,
     tier: Option<&str>,
 ) -> Result<Vec<Candidate>, Error> {
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT c.model,coalesce(nullif(m.entry->>'displayName',''),c.model) AS name,
-            m.entry IS NOT NULL AS listed,
+            coalesce(m.entry->>'provider','') AS provider,
             EXISTS(SELECT 1 FROM jsonb_array_elements(s.providers) p
-                WHERE p->>'provider'=m.entry->>'provider' AND p->>'state'='connected') AS connected,
+                WHERE p->>'provider'=m.entry->>'provider' AND ",connected_account!(),") AS connected,
             coalesce(m.entry->'inputModalities','[\"text\",\"image\"]'::jsonb)?'image' AS images,
             coalesce(m.entry->'supportedReasoningEfforts','[]'::jsonb)
                 @> jsonb_build_array(jsonb_build_object('reasoningEffort',$2::text)) AS effort,
@@ -98,8 +99,8 @@ async fn candidates(
          JOIN mira_runtime_status s ON s.id=1
          LEFT JOIN LATERAL (SELECT v AS entry FROM jsonb_array_elements(s.models) v
              WHERE v->>'model'=c.model LIMIT 1) m ON true
-         ORDER BY c.n",
-    )
+         ORDER BY c.n"
+    ))
     .bind(models)
     .bind(effort)
     .bind(tier)
@@ -110,7 +111,7 @@ async fn candidates(
             Ok(Candidate {
                 model: row.try_get("model")?,
                 name: row.try_get("name")?,
-                listed: row.try_get("listed")?,
+                provider: row.try_get("provider")?,
                 connected: row.try_get("connected")?,
                 images: row.try_get("images")?,
                 effort: row.try_get::<Option<bool>, _>("effort")?.unwrap_or(false),
@@ -125,11 +126,11 @@ fn first(candidates: Vec<Candidate>) -> (Vec<Skipped>, Option<(Candidate, Vec<St
     let mut skipped = Vec::new();
     let mut rest = candidates.into_iter();
     for candidate in rest.by_ref() {
-        if candidate.listed && candidate.connected {
+        if candidate.connected {
             return (skipped, Some((candidate, rest.map(|c| c.model).collect())));
         }
         skipped.push(Skipped {
-            reason: if candidate.listed {
+            reason: if !candidate.provider.is_empty() {
                 Unavailable::Disconnected
             } else {
                 Unavailable::NotOffered
@@ -204,6 +205,7 @@ pub(super) async fn choose(
         effort: effort.filter(|_| own || chosen.effort).map(str::to_owned),
         tier: tier.filter(|_| own || chosen.tier).map(str::to_owned),
         model: chosen.model,
+        provider: chosen.provider,
         images: chosen.images,
         fallback,
     }))
@@ -315,6 +317,7 @@ pub(super) async fn next(
     .await?;
     tx.commit().await?;
     claim.model = chosen.model;
+    claim.provider = chosen.provider;
     claim.images = chosen.images;
     claim.settings["effort"] = json!(effort);
     claim.settings["serviceTier"] = json!(tier);

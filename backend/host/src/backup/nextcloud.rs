@@ -1,13 +1,16 @@
 //! Prepares Nextcloud for the ordinary backup of its virtual machine and resumes it
 //! afterwards. The database dump it writes is part of that backup, not a job of its own.
-use super::tools::{Step, Stop, lock, sha256, short_hostname, umask_private};
+use super::tools::{Step, Stop, lock, sha256, umask_private};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     fs,
     io::{self, Write},
     mem::MaybeUninit,
-    os::{fd::AsRawFd, unix::fs::PermissionsExt},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{MetadataExt, PermissionsExt},
+    },
     path::Path,
     process::Stdio,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -30,8 +33,7 @@ const FAILED: &str = "Nextcloud backup operation failed; inspect the named local
 const DATABASE: &str = "Nextcloud does not use the expected database";
 const CONFIG: &str = "require '/srv/workspaces/nextcloud/config/config.php'; $base = $CONFIG; require '/srv/workspaces/nextcloud/config/doppler.config.php'; $CONFIG = array_replace($base, $CONFIG); echo json_encode(array_intersect_key($CONFIG,array_flip(['dbhost','dbport','dbname','dbuser','dbpassword'])));";
 
-/// Written before Nextcloud is paused, so that a later run knows what to undo. The
-/// script this verb replaced wrote the same file, and either one resumes the other's.
+/// Written durably before Nextcloud is paused so recovery knows what to undo.
 #[derive(Serialize, Deserialize)]
 struct State {
     started: f64,
@@ -115,16 +117,29 @@ fn atomic(path: &str, value: &impl Serialize) -> Step<()> {
     file.write_all(b"\n")?;
     file.as_file()
         .set_permissions(fs::Permissions::from_mode(0o600))?;
+    file.as_file().sync_all()?;
     file.persist(path)
         .map_err(|failed| Stop::from(failed.error))?;
+    fs::File::open(ROOT)?.sync_all()?;
     Ok(())
 }
 
+fn resumable(unit: &str) -> bool {
+    UNITS.contains(&unit) && (unit.ends_with(".timer") || unit == "php8.4-fpm.service")
+}
+
 fn state() -> Step<Option<State>> {
-    if !Path::new(STATE).exists() {
-        return Ok(None);
+    match fs::symlink_metadata(STATE) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+        Ok(meta) if meta.is_file() && meta.uid() == 0 && meta.len() <= 16384 => {}
+        _ => return Err(Stop::new("Invalid Nextcloud backup state")),
     }
-    let state = serde_json::from_slice(&fs::read(STATE)?).map_err(io::Error::from)?;
+    let state: State =
+        serde_json::from_slice(&fs::read(STATE)?).map_err(io::Error::from)?;
+    if !state.restart.iter().all(|unit| resumable(unit)) {
+        return Err(Stop::new("Unexpected service in Nextcloud backup state"));
+    }
     Ok(Some(state))
 }
 
@@ -140,6 +155,7 @@ async fn resume() -> Step<()> {
         step(tool("systemctl", &["start", unit]), 60, None).await?;
     }
     fs::remove_file(STATE)?;
+    fs::File::open(ROOT)?.sync_all()?;
     println!("Nextcloud resumed after PBS preparation/backup.");
     Ok(())
 }
@@ -218,12 +234,12 @@ async fn quiesce(status: &Value, deadline: Instant) -> Step<()> {
             Ok(())
         });
     }
-    umask_private();
     step(dump, 180, deadline).await?;
     // This reads every data block and not only the table of contents, so a dump that
     // is cut off or damaged fails here.
     let restore = tool("/usr/bin/pg_restore", &["--file=/dev/null", PENDING]);
     step(restore, 180, deadline).await?;
+    fs::File::open(PENDING)?.sync_all()?;
     let checksum = sha256(Path::new(PENDING))?;
     let stored = format!("{ROOT}/nextcloud.dump");
     fs::rename(PENDING, &stored)?;
@@ -244,7 +260,7 @@ async fn quiesce(status: &Value, deadline: Instant) -> Step<()> {
 }
 
 async fn prepare() -> Step<()> {
-    if Path::new(STATE).exists() {
+    if state()?.is_some() {
         return Err(Stop::new("Existing backup preparation requires review"));
     }
     if free_bytes()? <= 1 << 30 {
@@ -263,15 +279,15 @@ async fn prepare() -> Step<()> {
         ));
     }
     let mut active = Vec::new();
-    for unit in UNITS {
+    for unit in UNITS.into_iter().filter(|unit| resumable(unit)) {
         let left = deadline.saturating_duration_since(Instant::now());
         let limit = left.clamp(Duration::from_secs(1), Duration::from_secs(10));
         let mut check = tool("systemctl", &["is-active", "--quiet", unit]);
         let mut child = check.spawn().map_err(|_| Stop::new(FAILED))?;
         match tokio::time::timeout(limit, child.wait()).await {
-            Ok(Ok(status)) if status.success() => active.push(unit),
-            Ok(_) => {}
-            Err(_) => return Err(Stop::new(FAILED)),
+            Ok(Ok(status)) if status.success() => active.push(unit.to_owned()),
+            Ok(Ok(status)) if status.code() == Some(3) => {}
+            _ => return Err(Stop::new(FAILED)),
         }
     }
     // Restart the timers and FPM, not the scans that have finished. The timers start
@@ -280,36 +296,38 @@ async fn prepare() -> Step<()> {
         started: now(),
         boot_id: boot_id()?,
         owns_maintenance: true,
-        restart: active
-            .into_iter()
-            .filter(|unit| unit.ends_with(".timer") || *unit == "php8.4-fpm.service")
-            .map(str::to_owned)
-            .collect(),
+        restart: active,
     };
     atomic(STATE, &state)?;
     let outcome = quiesce(&status, deadline).await;
     if outcome.is_err() {
-        match fs::remove_file(PENDING) {
+        // A cleanup error must not prevent recovery of the running service.
+        let cleanup = fs::remove_file(PENDING);
+        resume().await?;
+        match cleanup {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 return Err(error.into());
             }
             _ => {}
         }
-        // Resuming must not be cut short by a budget the preparation has already spent.
-        resume().await?;
     }
     outcome
 }
 
 pub(super) async fn run(mode: &str) -> Step<()> {
-    if unsafe { libc::geteuid() } != 0 || short_hostname()? != "nextcloud" {
+    if unsafe { libc::geteuid() } != 0 || crate::short_hostname()? != "nextcloud" {
         return Err(Stop::new("Run as root on the Nextcloud host only"));
     }
+    umask_private();
     match fs::create_dir(ROOT) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
             return Err(error.into());
         }
         _ => {}
+    }
+    let meta = fs::symlink_metadata(ROOT)?;
+    if !meta.is_dir() || meta.uid() != 0 || fs::canonicalize(ROOT)? != Path::new(ROOT) {
+        return Err(Stop::new("Invalid Nextcloud backup directory"));
     }
     fs::set_permissions(ROOT, fs::Permissions::from_mode(0o700))?;
     let Some(_lock) = lock(&Path::new(ROOT).join("lock"))? else {

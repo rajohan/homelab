@@ -1,20 +1,28 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
-    Card,
     EmptyState,
     ErrorNotice,
     LoadingState,
     queryRefresh,
-    SectionHeader,
+    SectionPanel,
+    Select,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { History, ListTodo } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { jobPage, sortedListQuery } from "../../api/sortedListQuery";
+import { jobPage, listContinuation, sortedListQuery } from "../../api/sortedListQuery";
 import { JobRunTable } from "./JobRunTable";
 import { RunDetailDialog } from "./RunDetailDialog";
+
+const emptyMessages = {
+    active: "No queued or running jobs.",
+    all: "No runs yet.",
+    recent: "No completed runs yet.",
+    failures24h: "No failures or timeouts in the last 24 hours.",
+    failures: "No failures or timeouts in retained history.",
+};
 
 /**
  * Reuse independently paginated run views for the queue, recent history and one job.
@@ -23,11 +31,13 @@ import { RunDetailDialog } from "./RunDetailDialog";
 export function JobHistory({
     action,
     view = "recent",
-    title = "Recent run history",
+    title = "Job history",
     embedded = false,
+    onHistoryChange,
 }: {
     readonly action?: string;
-    readonly view?: "all" | "active" | "recent";
+    readonly view?: "all" | "active" | "recent" | "failures" | "failures24h";
+    readonly onHistoryChange?: (view: "recent" | "failures" | "failures24h") => void;
     readonly title?: string;
     readonly embedded?: boolean;
 }) {
@@ -35,7 +45,6 @@ export function JobHistory({
     const [sort, setSort] = useState<TableSort | null>(null);
     const query = useInfiniteQuery({
         ...sortedListQuery(["operations", "jobs", "history", action, view], sort),
-        initialPageParam: {},
         queryFn: ({ pageParam, signal }) =>
             api.jobs.list.query(
                 {
@@ -45,29 +54,29 @@ export function JobHistory({
                 },
                 { signal }
             ),
-        getNextPageParam: (page) => {
-            if (sort)
-                return page.nextSortCursor ? { cursor: page.nextSortCursor } : undefined;
-            return page.nextCursor ? { before: page.nextCursor } : undefined;
-        },
         ...queryRefresh("fast"),
         retry: false,
     });
     const rows = query.data?.pages.flatMap((page) => page.runs) ?? [];
-    const Container = embedded ? "section" : Card;
-    return (
-        <Container className="space-y-4">
-            {!embedded && (
-                <SectionHeader
-                    title={title}
-                    description={
-                        view === "active"
-                            ? "Queued and running jobs, including pending retries."
-                            : "Inspect attempts, outcomes and the event history of each run."
-                    }
-                    icon={view === "active" ? ListTodo : History}
-                />
-            )}
+    const filter = onHistoryChange && view !== "active" && view !== "all" && (
+        <div className="w-full @min-[35rem]/section-header:w-64">
+            <Select
+                label="Job history filter"
+                value={view}
+                options={[
+                    { value: "recent", label: "All completed runs" },
+                    {
+                        value: "failures24h",
+                        label: "Failures and timeouts · 24h",
+                    },
+                    { value: "failures", label: "All failures and timeouts" },
+                ]}
+                onChange={onHistoryChange}
+            />
+        </div>
+    );
+    const content = (
+        <>
             {query.isPending && <LoadingState label="Loading jobs…" />}
             {query.isError && rows.length === 0 && <ErrorNotice error={query.error} />}
             {rows.length > 0 && (
@@ -76,31 +85,31 @@ export function JobHistory({
                     sort={sort}
                     onSortChange={setSort}
                     onSelect={setSelected}
-                    continuation={{
-                        hasMore: query.hasNextPage,
-                        loading: query.isFetchingNextPage,
-                        refreshing: query.isRefetching || query.isPlaceholderData,
-                        error: query.isError ? query.error : undefined,
-                        loadingLabel: "Loading more runs…",
-                        onLoadMore: () =>
-                            void (query.isRefetchError
-                                ? query.refetch()
-                                : query.fetchNextPage()),
-                    }}
+                    continuation={listContinuation(query, "Loading more runs…")}
                 />
             )}
             {!query.isPending && !query.isError && rows.length === 0 && (
-                <EmptyState
-                    message={
-                        view === "active"
-                            ? "No queued or running jobs."
-                            : "No completed runs yet."
-                    }
-                />
+                <EmptyState message={emptyMessages[view]} />
             )}
             {selected && (
                 <RunDetailDialog id={selected} onClose={() => setSelected(undefined)} />
             )}
-        </Container>
+        </>
+    );
+    return embedded ? (
+        <section className="space-y-4">
+            {filter}
+            {content}
+        </section>
+    ) : (
+        <SectionPanel
+            tableSort
+            title={title}
+            icon={view === "active" ? ListTodo : History}
+            actions={filter}
+            {...(view === "active" ? { description: "Includes pending retries." } : {})}
+        >
+            {content}
+        </SectionPanel>
     );
 }

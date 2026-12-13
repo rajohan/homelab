@@ -17,15 +17,15 @@ impl<T: Serialize> Page<T> {
     ) -> Value {
         json!(Self::with_cursor(rows, size, id))
     }
+    /// Each query reads one extra record to distinguish a full last page.
     pub(super) fn with_cursor(
-        rows: Vec<sqlx::types::Json<T>>,
+        mut rows: Vec<sqlx::types::Json<T>>,
         size: usize,
         id: impl Fn(&T) -> Uuid,
     ) -> Self {
-        let next_cursor = rows
-            .last()
-            .filter(|_| rows.len() == size)
-            .map(|row| id(row));
+        let more = rows.len() > size;
+        rows.truncate(size);
+        let next_cursor = rows.last().filter(|_| more).map(|row| id(row));
         Self {
             next_cursor,
             rows: rows.into_iter().map(|row| row.0).collect(),
@@ -50,7 +50,9 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
     Some(match name {
         "mira_dashboard_state" => observations::output_schema(),
         "mira_runtime_models" => serialized_schema::<settings::Catalog>(),
-        "mira_runs_list" => serialized_schema::<Page<runs::Summary, runs::Next>>(),
+        "mira_runs_list" => {
+            serialized_schema::<Page<runs::Summary, crate::ops::page::Cursor>>()
+        }
         "mira_runs_read" => serialized_schema::<runs::Details>(),
         "mira_task_work_history" => serialized_schema::<runs::TaskHistory>(),
         "mira_chatgpt_login" => serialized_schema::<connection::Requested>(),
@@ -68,6 +70,7 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
             serialized_schema::<voice::SessionAnswer>()
         }
         "mira_voice_models" => serialized_schema::<voice::VoiceModels>(),
+        "mira_proposals_inbox" => serialized_schema::<Vec<questions::InboxEntry>>(),
         "mira_proposals_list" => serialized_schema::<Vec<questions::Pending>>(),
         "mira_proposals_decide" => serialized_schema::<proposals::DecisionResult>(),
         "mira_request_user_input" => serialized_schema::<questions::Asked>(),

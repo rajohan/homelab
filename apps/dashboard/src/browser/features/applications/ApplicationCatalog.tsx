@@ -5,6 +5,7 @@ import {
     formatMetric,
     GroupedDirectory,
     LoadingState,
+    Notice,
     SearchInput,
     SectionPanel,
     SortControl,
@@ -32,11 +33,9 @@ const projectKey = (host: string, project: string) => JSON.stringify([host, proj
 export function ApplicationCatalog({
     inventory,
     stale,
-    loading,
 }: {
     readonly inventory: InfrastructureInventory | null | undefined;
     readonly stale: boolean;
-    readonly loading: boolean;
 }) {
     const control = useApplicationControl();
     const [search, setSearch] = useState("");
@@ -134,7 +133,7 @@ export function ApplicationCatalog({
         <SectionPanel
             title="Applications"
             icon={Boxes}
-            actions={<SortControl label="applications" {...sort} />}
+            order={<SortControl label="applications" {...sort} />}
         >
             {(monitored || managed) && (
                 <SummaryStrip
@@ -162,11 +161,11 @@ export function ApplicationCatalog({
             <SearchInput
                 value={search}
                 onChange={setSearch}
-                label="Search applications"
+                label="Search applications, images, projects or hosts"
                 clearLabel="Clear application search"
-                placeholder="Find an application, image, project or host…"
+                placeholder="Search applications…"
             />
-            {(control.query.isPending || loading) && (
+            {control.query.isPending && (
                 <LoadingState label="Loading application inventory…" />
             )}
             {control.query.isError && <ErrorNotice error={control.query.error} />}
@@ -178,10 +177,10 @@ export function ApplicationCatalog({
             {control.query.data?.configured &&
                 (!control.query.data.fresh ||
                     control.hosts.some((host) => !host.available)) && (
-                    <p className="text-sm text-amber-300">
+                    <Notice tone="warning">
                         Container controls are unavailable on hosts without a fresh worker
                         observation.
-                    </p>
+                    </Notice>
                 )}
             <GroupedDirectory
                 ordered
@@ -253,7 +252,7 @@ export function ApplicationCatalog({
                     setSelected({ id, host, name, project })
                 }
             />
-            {groups.size === 0 && !loading && !control.query.isPending && (
+            {groups.size === 0 && !control.query.isPending && (
                 <EmptyState
                     icon={Boxes}
                     title={

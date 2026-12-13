@@ -1,4 +1,5 @@
 use super::*;
+use crate::ops::updates::is_hex_64;
 use serde::Deserialize;
 use uuid::Uuid;
 #[derive(Deserialize)]
@@ -18,11 +19,6 @@ struct Move<'a> {
     installed: &'a str,
 }
 
-fn hex(s: &str) -> bool {
-    s.len() == 64
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-}
 fn move_id(
     rows: &mut [Value],
     m: Move<'_>,
@@ -55,9 +51,9 @@ fn move_id(
     if !row["id"]
         .as_str()
         .and_then(|s| s.strip_prefix("docker:"))
-        .is_some_and(hex)
-        || !hex(m.previous)
-        || !hex(m.current)
+        .is_some_and(is_hex_64)
+        || !is_hex_64(m.previous)
+        || !is_hex_64(m.current)
     {
         return Err(changed());
     }
@@ -96,7 +92,7 @@ pub(super) async fn record(
     {
         return Err(changed());
     }
-    let locks = scope(target, &conf)?;
+    let locks = scope(target, &conf, &RestartPlans::load(&conf.targets)?)?;
     let covered = sqlx::query_scalar::<_, bool>(
         "SELECT resource_keys @> $2 FROM job_runs WHERE id=$1",
     )
@@ -109,11 +105,11 @@ pub(super) async fn record(
     }
     let previous = receipt["previousId"]
         .as_str()
-        .filter(|s| hex(s))
+        .filter(|s| is_hex_64(s))
         .ok_or_else(changed)?;
     let current = receipt["containerId"]
         .as_str()
-        .filter(|s| hex(s))
+        .filter(|s| is_hex_64(s))
         .ok_or_else(changed)?;
     let moves: Vec<Peer> =
         serde_json::from_value(receipt["recreatedContainers"].clone())?;
@@ -122,9 +118,9 @@ pub(super) async fn record(
     let mut new_ids = BTreeSet::from([current]);
     if moves.len() > 30
         || moves.iter().any(|p| {
-            !hex(&p.previous_id)
-                || !hex(&p.container_id)
-                || !p.installed.strip_prefix("sha256:").is_some_and(hex)
+            !is_hex_64(&p.previous_id)
+                || !is_hex_64(&p.container_id)
+                || !p.installed.strip_prefix("sha256:").is_some_and(is_hex_64)
                 || p.image.is_empty()
                 || !names.insert(&p.name)
                 || !old_ids.insert(&p.previous_id)

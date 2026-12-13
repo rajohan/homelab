@@ -95,6 +95,59 @@ fn command(cmd: &[String], max: usize) -> bool {
         && cmd.iter().all(|s| text(s, max) && !s.contains('\0'))
 }
 impl Recipe {
+    /// Only a configured exporter with a known idle check can use the local
+    /// post-update path. Worker independence alone says nothing about users.
+    pub(super) fn idle_restart(&self) -> bool {
+        self.kind == Kind::Service
+            && self.worker_independent
+            && self.proxmox.is_none()
+            && self.home_assistant != Some(true)
+            && homelab_versions::targets::monitored_exporter(
+                self.service.as_deref(),
+                &self.health,
+            )
+    }
+
+    /// The worker's own restart uses the independent Proxmox drain and receipt.
+    /// All other services without a usage signal need a separate decision.
+    pub(super) fn follow_up(&self) -> Result<(), Error> {
+        if self.idle_restart()
+            || (self.kind == Kind::Service
+                && self.proxmox.is_some()
+                && !self.worker_independent
+                && self.service.as_deref() == Some("homelab-dashboard-worker.service"))
+        {
+            return Ok(());
+        }
+        let reason = match self.service.as_deref().unwrap_or_default() {
+            "homelab-auth.service" => {
+                "Sign-in may be interrupted. Confirm the Auth restart separately."
+            }
+            unit if unit.starts_with("postgresql")
+                || matches!(
+                    unit,
+                    "homelab-pgbouncer.service" | "valkey-server.service"
+                ) =>
+            {
+                "Database activity requires a separate restart decision."
+            }
+            unit if unit.starts_with("homelab-mira") => {
+                "Review active agent work before confirming this restart."
+            }
+            "keepalived.service"
+            | "AdGuardHome.service"
+            | "traefik-edge.service"
+            | "docker.service"
+            | "containerd.service" => {
+                "Connectivity or dependent services may be interrupted. Confirm this restart separately."
+            }
+            _ => {
+                "Service usage cannot be verified. Review and confirm the restart manually."
+            }
+        };
+        Err(Error::precondition(reason))
+    }
+
     fn valid(&self, connections: &[Connection]) -> bool {
         let has = |id: &str| connections.iter().any(|c| c.id == id);
         let ha = self.home_assistant == Some(true);
@@ -194,54 +247,47 @@ fn validate(rows: &[Recipe], connections: &[Connection]) -> Result<(), Error> {
     }
     Ok(())
 }
+
 pub(super) fn load(connections: &[Connection]) -> Result<Vec<Recipe>, Error> {
     let config = std::env::var("HOMELAB_DASHBOARD_MAINTENANCE_TARGETS")
         .unwrap_or_else(|_| "[]".to_owned());
-    let mut rows: Vec<Recipe> = serde_json::from_str(&config).map_err(|_| invalid())?;
-    validate(&rows, connections)?;
     match std::env::var("HOMELAB_DASHBOARD_MAINTENANCE_PROFILE").as_deref() {
-        Err(_) | Ok("") => return Ok(rows),
+        Err(_) | Ok("") => {
+            let rows: Vec<Recipe> =
+                serde_json::from_str(&config).map_err(|_| invalid())?;
+            validate(&rows, connections)?;
+            return Ok(rows);
+        }
         Ok("homelab") => (),
         _ => return Err(invalid()),
     }
-    let catalog: Vec<Recipe> = serde_json::from_str(include_str!(
-        "../../../../apps/dashboard/config/maintenance-targets.homelab.json"
-    ))
-    .map_err(|_| invalid())?;
-    for r in &mut rows {
-        if let Some(shipped) = catalog.iter().find(|s| {
-            s.id == r.id
-                && s.connection == r.connection
-                && s.kind == r.kind
-                && s.service == r.service
-                && s.worker_independent == r.worker_independent
-        }) {
-            r.system_bus_profile = r
-                .system_bus_profile
-                .take()
-                .or_else(|| shipped.system_bus_profile.clone());
-            r.proxmox = r.proxmox.take().or_else(|| shipped.proxmox.clone());
-            r.physical_node = r.physical_node.or(shipped.physical_node);
-            r.restart_reported_services = r
-                .restart_reported_services
-                .or(shipped.restart_reported_services);
-            if r.id == "db-pgbouncer"
-                && r.health == ["/usr/bin/pg_isready", "-h", "127.0.0.1", "-p", "5432"]
-            {
-                r.health.clone_from(&shipped.health);
-            }
-        }
-    }
-    if let Some(ha) = catalog.into_iter().find(|r| r.home_assistant == Some(true))
-        && connections.iter().any(|c| {
-            c.id == ha.connection
-                && matches!(&c.driver,Driver::HomeAssistant{item,..} if item=="ha:os")
+    static CATALOG: std::sync::LazyLock<Result<Vec<Recipe>, serde_json::Error>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!(
+                "../../../../apps/dashboard/config/maintenance-targets.homelab.json"
+            ))
+        });
+    let catalog = CATALOG.as_ref().map_err(|_| invalid())?;
+    let ids: Vec<String> = serde_json::from_str(&config).map_err(|_| invalid())?;
+    let mut rows = ids
+        .iter()
+        .map(|id| {
+            catalog
+                .iter()
+                .find(|r| r.id == *id)
+                .cloned()
+                .ok_or_else(invalid)
         })
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(ha) = catalog.iter().find(|r| r.home_assistant == Some(true))
+        && connections
+            .iter()
+            .any(|c| c.id == ha.connection && c.restarts_vm())
         && !rows
             .iter()
             .any(|r| r.connection == ha.connection || r.id == ha.id)
     {
-        rows.push(ha);
+        rows.push(ha.clone());
     }
     validate(&rows, connections)?;
     Ok(rows)

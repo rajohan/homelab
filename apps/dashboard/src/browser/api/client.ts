@@ -1,5 +1,3 @@
-import { queryRefresh } from "@homelab/ui";
-
 import { DashboardError } from "./mcp";
 import { miraActions } from "./miraActions";
 import { miraChat } from "./miraChat";
@@ -30,16 +28,4 @@ export const api = {
     ...monitoring,
     ...operations,
     ...updates,
-};
-
-export const systemStatusQuery = {
-    queryKey: ["system", "status"] as const,
-    /**
-     * Fetch the passive system status for the dashboard query cache.
-     * @returns The current system status response.
-     */
-    queryFn: () => api.system.status.query(),
-    staleTime: 30_000,
-    ...queryRefresh("slow"),
-    retry: 1,
 };

@@ -36,28 +36,11 @@ impl Runtime {
         request: &str,
     ) -> Result<String, Error> {
         let workspace = &self.config.workspace;
-        let started = rpc
-            .request(
-                "thread/start",
-                json!({
-                    "model":model,"cwd":workspace,"sandbox":"read-only",
-                    "approvalPolicy":"untrusted","developerInstructions":COMPACTION,
-                    "config":{"web_search":"disabled","features.image_generation":false},
-                    "dynamicTools":[],"allowProviderModelFallback":false,"ephemeral":true,
-                }),
-            )
-            .await?;
-        let thread = threads::validate(&started, workspace, true)?;
-        let (started, mut early) = rpc
-            .start_turn(json!({
-                "threadId":thread,"summary":"auto",
-                "input":[{"type":"text","text":request}],
-                "environments":[{"environmentId":"local","cwd":workspace,
-                    "runtimeWorkspaceRoots":[workspace]}],
-                "approvalPolicy":"untrusted",
-                "sandboxPolicy":{"type":"readOnly","networkAccess":false},
-            }))
-            .await?;
+        let thread = threads::ephemeral(rpc, workspace, model, COMPACTION, false).await?;
+        let mut params =
+            threads::turn(workspace, &thread, json!([{"type":"text","text":request}]));
+        params["summary"] = json!("auto");
+        let (started, mut early) = rpc.start_turn(params).await?;
         let turn = started["turn"]["id"]
             .as_str()
             .filter(|id| !id.is_empty())
@@ -78,6 +61,7 @@ impl Runtime {
                     "message":"This request is unavailable for this turn."}}))
                     .await?;
             } else if params["threadId"] != thread {
+                continue;
             } else if method == "item/completed"
                 && params["turnId"] == turn
                 && params["item"]["type"] == "agentMessage"

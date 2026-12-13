@@ -12,10 +12,12 @@ import { UpdatePolicyControl } from "./UpdatePolicyControl";
  */
 export function AutomaticUpdates({
     source,
-    category = "software",
+    category,
+    sourceLabel,
 }: {
     readonly source: string;
-    readonly category?: "software" | "toolchains";
+    readonly sourceLabel: string;
+    readonly category: "software" | "toolchains";
 }) {
     const query = useQuery({
         queryKey: ["operations", "updates", "policies"],
@@ -23,19 +25,16 @@ export function AutomaticUpdates({
         ...queryRefresh("slow"),
         retry: false,
     });
-    const targets =
-        query.data?.filter(
-            (policy) =>
-                policy.source === source && (policy.category ?? "software") === category
-        ) ?? [];
     const policies = query.data ?? [];
-    const hostIds = [
-        ...new Set(
-            policies
-                .filter((policy) => policy.source === source)
-                .map((policy) => policy.host)
-        ),
-    ];
+    const local = policies.filter((policy) => policy.source === source);
+    const targets = local.filter((policy) => policy.category === category);
+    const hosts = Map.groupBy(local, (policy) => policy.host);
+    if (query.isSuccess && policies.length === 0)
+        return (
+            <p className="text-sm text-primary-400">
+                Automatic updates are not configured.
+            </p>
+        );
     return (
         <section className="space-y-3" aria-label="Automatic updates">
             <h3 className="text-sm font-semibold text-primary-100">Automatic updates</h3>
@@ -49,22 +48,19 @@ export function AutomaticUpdates({
                         policies={policies}
                         disabled={query.isError}
                     />
-                    {hostIds.map((host) => {
-                        const peers = policies.filter((policy) => policy.host === host);
-                        const label =
-                            hostIds.length === 1
-                                ? source.charAt(0).toUpperCase() + source.slice(1)
-                                : peers.find((policy) => policy.source === source)!.label;
-                        return (
-                            <PolicyGroupControl
-                                key={host}
-                                label={label}
-                                host={host}
-                                policies={peers}
-                                disabled={query.isError}
-                            />
-                        );
-                    })}
+                    {[...hosts].map(([host, group]) => (
+                        <PolicyGroupControl
+                            key={host}
+                            label={
+                                hosts.size === 1
+                                    ? sourceLabel
+                                    : group.map((policy) => policy.label).join(", ")
+                            }
+                            host={host}
+                            policies={policies.filter((policy) => policy.host === host)}
+                            disabled={query.isError}
+                        />
+                    ))}
                 </div>
             )}
             {targets.length > 0 && (
@@ -72,7 +68,6 @@ export function AutomaticUpdates({
                     label="Automatic update targets"
                     rows={targets}
                     getKey={(policy) => policy.target}
-                    className="max-h-[min(26rem,50dvh)]"
                     framed
                     renderItem={(policy) => (
                         <UpdatePolicyControl policy={policy} disabled={query.isError} />
@@ -81,7 +76,7 @@ export function AutomaticUpdates({
             )}
             {query.isSuccess && targets.length === 0 && (
                 <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
-                    Update installation is not configured for this source.
+                    No automatic update targets for this selection.
                 </p>
             )}
         </section>

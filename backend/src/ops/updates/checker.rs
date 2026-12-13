@@ -12,6 +12,7 @@ use crate::{
 };
 use chrono::{SecondsFormat, Utc};
 use futures_util::{StreamExt, stream};
+use homelab_versions::targets::ha;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use std::{
@@ -55,9 +56,10 @@ fn now() -> String {
 fn invalid() -> Error {
     Error::precondition("The update source returned an incomplete or invalid inventory.")
 }
-fn items(value: &Value) -> Result<&Vec<Value>, Error> {
-    value["items"]
-        .as_array()
+fn items_mut(value: &mut Value) -> Result<&mut Vec<Value>, Error> {
+    value
+        .get_mut("items")
+        .and_then(Value::as_array_mut)
         .filter(|v| v.len() <= 5000)
         .ok_or_else(invalid)
 }
@@ -82,54 +84,42 @@ fn unknown(item: &mut Value) {
 type Lookups = HashMap<String, Arc<OnceCell<Option<Value>>>>;
 async fn resolve(mut report: Value, lookups: &mut Lookups) -> Result<Value, Error> {
     let deadline = Instant::now() + Duration::from_secs(30);
-    let work = items(&report)?
-        .iter()
-        .cloned()
-        .map(|item| {
-            let key = if let Some(release) = item["release"].as_str() {
-                json!([
-                    "release",
-                    release,
-                    // These lookups depend on the installed version.
-                    if matches!(release, "nextcloud" | "homelab-host") {
-                        &item["installed"]
-                    } else {
-                        &Value::Null
-                    }
-                ])
-            } else {
-                json!([
-                    "image",
-                    item["image"],
-                    item["installed"],
-                    item["imageTag"],
-                    item["platform"],
-                    item["pinned"]
-                ])
-            };
-            let cell = lookups.entry(key.to_string()).or_default().clone();
-            (item, cell)
-        })
-        .collect::<Vec<_>>();
-    let resolved = stream::iter(work)
-        .map(|(mut item, cell)| async move {
-            // The bootloader's candidate is an image its APT package ships on the host,
-            // and Nextcloud's app store offers each app the release that suits this
-            // installation, so the host's report stands the way its APT updates do.
-            if matches!(
-                item["release"].as_str(),
-                Some("rpi-eeprom" | "nextcloud-app")
-            ) {
-                item["candidateVerified"] = (item["status"] == "available"
-                    && item["available"].as_str().is_some())
-                .into();
-                return item;
-            }
-            item["candidateVerified"] = false.into();
-            if item["release"].is_null() && item["image"].is_null() {
-                return item;
-            }
-            unknown(&mut item);
+    let work = items_mut(&mut report)?.iter_mut().filter_map(|item| {
+        // APT, firmware and Nextcloud apps use the candidate observed on this host.
+        if matches!(
+            item["release"].as_str(),
+            Some("rpi-eeprom" | "nextcloud-app")
+        ) {
+            item["candidateVerified"] = (item["status"] == "available"
+                && item["available"].as_str().is_some())
+            .into();
+            return None;
+        }
+        item["candidateVerified"] = false.into();
+        if item["release"].is_null() && item["image"].is_null() {
+            return None;
+        }
+        let key = if let Some(release) = item["release"].as_str() {
+            let installed = matches!(release, "nextcloud" | "homelab-host")
+                .then_some(&item["installed"]);
+            serde_json::to_string(&("release", release, installed))
+        } else {
+            serde_json::to_string(&(
+                "image",
+                &item["image"],
+                &item["installed"],
+                &item["imageTag"],
+                &item["platform"],
+                &item["pinned"],
+            ))
+        }
+        .expect("JSON lookup key");
+        let cell = lookups.entry(key).or_default().clone();
+        Some((item, cell))
+    });
+    stream::iter(work)
+        .for_each_concurrent(4, |(item, cell)| async move {
+            unknown(item);
             let found = cell
                 .get_or_init(|| async {
                     for _ in 0..2 {
@@ -147,7 +137,7 @@ async fn resolve(mut report: Value, lookups: &mut Lookups) -> Result<Value, Erro
                                 .await?;
                                 Ok(json!({"available":latest,"candidateVerified":true}))
                             } else {
-                                oci::update(&item).await
+                                oci::update(item).await
                             }
                         };
                         if let Ok(Ok(data)) = tokio::time::timeout_at(finish, check).await
@@ -169,14 +159,10 @@ async fn resolve(mut report: Value, lookups: &mut Lookups) -> Result<Value, Erro
                 }
             }
             if item["release"] == "nextcloud" {
-                feeds::rollout(&mut item);
+                feeds::rollout(item);
             }
-            item
         })
-        .buffered(4)
-        .collect::<Vec<_>>()
         .await;
-    report["items"] = resolved.into();
     Ok(report)
 }
 
@@ -192,34 +178,23 @@ async fn local_software(target: &Target, raw: &Value) -> Result<Value, Error> {
         return Ok(raw.clone());
     }
     let mut out = raw.clone();
-    let mut rows: Vec<_> = items(raw)?
-        .iter()
-        .filter(|i| i["kind"] == "os")
-        .cloned()
-        .collect();
+    items_mut(&mut out)?.retain(|i| i["kind"] == "os");
     if response != json!({"empty":true}) {
-        let fresh = report::checked_report(response, Utc::now())?;
-        let mut kinds: Vec<_> = raw["coveredKinds"]
-            .as_array()
-            .ok_or_else(invalid)?
-            .iter()
-            .filter(|v| *v == "os")
-            .cloned()
-            .collect();
+        let mut fresh = report::checked_report(response, Utc::now())?;
+        let kinds = out["coveredKinds"].as_array_mut().ok_or_else(invalid)?;
+        kinds.retain(|k| k == "os");
         let extra = fresh["coveredKinds"].as_array().ok_or_else(invalid)?;
         if extra.iter().any(|k| k == "os") {
             return Err(invalid());
         }
-        kinds.extend(extra.clone());
-        rows.extend(items(&fresh)?.clone());
-        out["coveredKinds"] = kinds.into();
+        kinds.extend_from_slice(extra);
+        items_mut(&mut out)?.append(items_mut(&mut fresh)?);
         out["complete"] = (raw["complete"] == true && fresh["complete"] == true).into();
     }
-    out["items"] = rows.into();
     Ok(out)
 }
 
-async fn live_apt(target: &Target, mut out: Value) -> Result<Value, Error> {
+async fn live_apt(target: &Target, out: &mut Value) -> Result<(), Error> {
     let fresh = host::call(
         target,
         "apt-inventory",
@@ -227,52 +202,64 @@ async fn live_apt(target: &Target, mut out: Value) -> Result<Value, Error> {
         Duration::from_secs(15),
     )
     .await?;
-    let metadata = fresh.get("repositoryMetadataAt").ok_or_else(invalid)?;
-    if !metadata.is_null() && report::time(metadata).is_none() {
+    merge_apt(out, fresh)
+}
+
+fn merge_apt(out: &mut Value, mut fresh: Value) -> Result<(), Error> {
+    let metadata = fresh
+        .get_mut("repositoryMetadataAt")
+        .ok_or_else(invalid)?
+        .take();
+    if !metadata.is_null() && report::time(&metadata).is_none() {
         return Err(invalid());
     }
-    let mut combined = items(&out)?
-        .iter()
-        .filter(|i| i["kind"] != "os")
-        .cloned()
-        .collect::<Vec<_>>();
+    // Leave the previous rows intact if any part of this sample is invalid.
+    let packages = items_mut(&mut fresh)?;
     let mut ids = HashSet::new();
-    for mut package in items(&fresh)?.clone() {
-        report::checked_item(&mut package, false)?;
+    for package in &mut *packages {
+        report::checked_item(package, false)?;
         if package["kind"] != "os" || !ids.insert(package["id"].clone()) {
             return Err(invalid());
         }
         package["candidateVerified"] = false.into();
-        combined.push(package);
     }
+    let rows = items_mut(out)?;
+    rows.retain(|i| i["kind"] != "os");
+    rows.append(packages);
     out["aptObservedAt"] = now().into();
-    out["repositoryMetadataAt"] = metadata.clone();
-    out["items"] = combined.into();
-    Ok(out)
+    out["repositoryMetadataAt"] = metadata;
+    Ok(())
 }
 
 async fn live_ha(target: &Target) -> Result<Value, Error> {
     let Driver::HomeAssistant { vmid, guest, .. } = &target.driver else {
         return Err(invalid());
     };
-    let answer = host::call(
+    let mut answer = host::call(
         target,
         "ha-inventory",
         &json!({"vmid":vmid,"guest":guest}),
         Duration::from_secs(90),
     )
     .await?;
-    let list = items(&answer)?;
-    if !answer["complete"].is_boolean() || !(3..=518).contains(&list.len()) {
+    let complete = answer["complete"].as_bool().ok_or_else(invalid)?;
+    let rows = items_mut(&mut answer)?;
+    if !(3..=ha::MAX_ADDONS + 7).contains(&rows.len()) {
         return Err(invalid());
     }
     let mut ids = HashSet::new();
-    let mut rows = list.clone();
-    for i in &mut rows {
+    let mut addons = 0;
+    for i in rows.iter_mut() {
         report::checked_item(i, true)?;
         let id = i["id"].as_str().ok_or_else(invalid)?;
-        let kind = if id == "ha:os" { "os" } else { "application" };
-        if i["kind"]!=kind || !super::regex!(r"^ha:(core|os|supervisor|card:bubble-card|program:(?:certificate-receive|core-restart)|app:homelab-alloy|addon:[a-z0-9][a-z0-9_-]{0,99})$").is_match(id) || !ids.insert(id.to_owned()){
+        let update = ha::Update::reported(id).ok_or_else(invalid)?;
+        let kind = if update == ha::Update::OperatingSystem {
+            "os"
+        } else {
+            "application"
+        };
+        addons += usize::from(id.starts_with("ha:addon:"));
+        if i["kind"] != kind || addons > ha::MAX_ADDONS || !ids.insert(id.to_owned()) {
             return Err(invalid());
         }
     }
@@ -283,9 +270,9 @@ async fn live_ha(target: &Target) -> Result<Value, Error> {
         return Err(invalid());
     }
     let at = now();
-    Ok(
-        json!({"capturedAt":at,"repositoryMetadataAt":at,"coveredKinds":["os","application"],"items":rows,"complete":answer["complete"]}),
-    )
+    let mut report = json!({"capturedAt":at,"repositoryMetadataAt":at,"coveredKinds":["os","application"],"complete":complete});
+    report["items"] = answer["items"].take();
+    Ok(report)
 }
 
 struct Observation<'a> {
@@ -294,8 +281,41 @@ struct Observation<'a> {
     resolved: Value,
     apt: Option<&'a Target>,
 }
-impl Observation<'_> {
-    async fn save(mut self, pool: &PgPool, claim: &Claim) -> Result<bool, Error> {
+#[derive(Default)]
+struct Coverage {
+    warnings: Vec<Value>,
+    superseded: bool,
+}
+impl Coverage {
+    fn warn(&mut self, source: &Source, reason: &str) {
+        self.warnings
+            .push(ops::jobs::version_warning(&source.label, reason));
+    }
+
+    fn record(&mut self, (source, current, resolved): (&Source, bool, Value)) {
+        if !current {
+            self.superseded = true;
+            self.warn(
+                source,
+                "Inventory changed during the check. Check again for current versions.",
+            );
+        } else if report::stale(&resolved) {
+            self.warn(source, "The inventory is incomplete or out of date.");
+        } else if resolved["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|i| i["status"] == "unknown"))
+        {
+            self.warn(source, "Some versions could not be checked.");
+        }
+    }
+}
+
+impl<'a> Observation<'a> {
+    async fn save(
+        mut self,
+        pool: &PgPool,
+        claim: &Claim,
+    ) -> Result<(&'a Source, bool, Value), Error> {
         let source = &self.source.id;
         let owned = self.source.publisher.is_none();
         let mut warning = None;
@@ -309,19 +329,16 @@ impl Observation<'_> {
                     ),
                 )
                 .await?;
-            match live_apt(target, self.resolved.clone()).await {
-                Ok(v) => self.resolved = v,
-                Err(_) => {
-                    self.resolved
-                        .as_object_mut()
-                        .unwrap()
-                        .remove("aptObservedAt");
-                    self.resolved["complete"] = false.into();
-                    warning = Some((
-                        "update check unavailable",
-                        "Current package status could not be read. This source is excluded from updates; other sources can continue.",
-                    ));
-                }
+            if live_apt(target, &mut self.resolved).await.is_err() {
+                self.resolved
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("aptObservedAt");
+                self.resolved["complete"] = false.into();
+                warning = Some((
+                    "update check unavailable",
+                    "Current package status could not be read. This source is excluded from updates; other sources can continue.",
+                ));
             }
         } else if owned
             && self.resolved["complete"] == false
@@ -370,7 +387,7 @@ impl Observation<'_> {
             .await?;
         }
         tx.commit().await?;
-        Ok(current)
+        Ok((self.source, current, self.resolved))
     }
 }
 async fn observe<'a>(
@@ -389,9 +406,18 @@ async fn observe<'a>(
             Ok(v) => v,
             Err(_) => {
                 let prior = raw.as_ref();
-                let mut rows = prior.map(items).transpose()?.cloned().unwrap_or_default();
-                rows.iter_mut().for_each(unknown);
-                json!({"capturedAt":prior.and_then(|v|v["capturedAt"].as_str()).map(str::to_owned).unwrap_or_else(now),"repositoryMetadataAt":prior.map(|v|&v["repositoryMetadataAt"]),"coveredKinds":["os","application"],"items":rows,"complete":false})
+                let mut fallback = json!({
+                    "capturedAt": prior.and_then(|v| v["capturedAt"].as_str()).map(str::to_owned).unwrap_or_else(now),
+                    "repositoryMetadataAt": prior.map(|v| &v["repositoryMetadataAt"]),
+                    "coveredKinds": ["os", "application"],
+                    "items": [],
+                    "complete": false,
+                });
+                if let Some(report) = prior {
+                    fallback["items"] = report["items"].clone();
+                    items_mut(&mut fallback)?.iter_mut().for_each(unknown);
+                }
+                fallback
             }
         };
         return Ok(Some(Observation {
@@ -487,12 +513,17 @@ pub(super) async fn refresh(
     });
     let mut lookups = Lookups::new();
     let mut apt = Vec::new();
-    let mut stable = true;
-    for source in sources {
+    let mut coverage = Coverage::default();
+    let total = sources.len();
+    for (index, source) in sources.into_iter().enumerate() {
         claim
             .progress(
                 pool,
-                &format!("Checking available versions for {}.", source.label),
+                &format!(
+                    "{} of {total} · Checking versions for {}.",
+                    index + 1,
+                    source.label
+                ),
             )
             .await?;
         if let Some(observation) =
@@ -501,13 +532,26 @@ pub(super) async fn refresh(
             if observation.apt.is_some() {
                 apt.push(observation);
             } else {
-                stable &= observation.save(pool, claim).await?;
+                coverage.record(observation.save(pool, claim).await?);
             }
         } else if prepare && requested.is_some() {
             return Err(Error::precondition(
                 "A current source inventory is required to prepare updates.",
             ));
+        } else {
+            coverage.warn(source, "No current inventory was received.");
         }
+    }
+    if !apt.is_empty() {
+        claim
+            .progress(
+                pool,
+                &format!(
+                    "Saving package checks for {} of {total} sources.",
+                    apt.len()
+                ),
+            )
+            .await?;
     }
     let mut pending = apt.into_iter();
     let mut checking = futures_util::stream::FuturesUnordered::new();
@@ -515,15 +559,26 @@ pub(super) async fn refresh(
         checking.push(item.save(pool, claim));
     }
     while let Some(result) = checking.next().await {
-        stable &= result?;
+        coverage.record(result?);
         if let Some(item) = pending.next() {
             checking.push(item.save(pool, claim));
         }
     }
-    if prepare && !stable {
+    if prepare && coverage.superseded {
         return Err(Error::conflict(
             "Update inventory changed during preparation.",
         ));
     }
-    Ok(())
+    let complete = total - coverage.warnings.len();
+    let message = match total {
+        0 => "No update sources configured.".to_owned(),
+        _ if complete < total => format!("Fully checked {complete} of {total} sources."),
+        1 => "Checked all reported versions for one source.".to_owned(),
+        _ => format!("Checked all reported versions for all {total} sources."),
+    };
+    if claim.action == "updates.releases" {
+        claim.finish_report(&message, Some(Value::Array(coverage.warnings)))
+    } else {
+        claim.progress(pool, &message).await
+    }
 }

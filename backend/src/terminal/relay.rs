@@ -1,4 +1,5 @@
 //! Dashboard side: authenticate the browser and relay one terminal view to the host.
+use super::socket;
 use super::wire::{
     self, Catalog, ClientMessage, CloseReason, EndRequest, ErrorCode, HostReply,
     HostRequest, MAX_FRAME, Record, ServerMessage, frame,
@@ -18,7 +19,6 @@ use axum::{
 use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use std::{
     io,
-    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -81,53 +81,52 @@ async fn collect(pool: &sqlx::PgPool) {
     else {
         return;
     };
-    if collected.0 != Some(epoch) {
-        *collected = (Some(epoch), 0);
+    let after = if collected.0 == Some(epoch) {
+        collected.1
+    } else {
+        0
+    };
+    let Some(last) = records.last() else {
+        *collected = (Some(epoch), after);
+        return;
+    };
+    if !matches!(
+        timeout(Duration::from_secs(5), store(pool, &records)).await,
+        Ok(Ok(_))
+    ) {
+        tracing::error!(
+            count = records.len(),
+            "Terminal audit could not be recorded"
+        );
+        return;
     }
-    for record in records {
-        if !matches!(
-            timeout(Duration::from_secs(5), store(pool, &record)).await,
-            Ok(Ok(_))
-        ) {
-            tracing::error!(
-                action = %record.action,
-                session = %record.session,
-                "Terminal audit could not be recorded"
-            );
-            return;
-        }
-        collected.1 = record.sequence;
+    // After a dashboard restart earlier records may already be in the audit.
+    if after > 0 && last.sequence.saturating_sub(after) > records.len() as u64 {
+        tracing::warn!(
+            after,
+            through = last.sequence,
+            "Terminal journal rolled over between collections"
+        );
     }
+    *collected = (Some(epoch), last.sequence);
 }
 
-/// The record's own identifier is the row's key, so a record that is read again after a
-/// dashboard restart is stored once.
+/// Commit a journal page atomically. The original event IDs make retries and
+/// dashboard restarts safe even if the previous write timed out after commit.
 async fn store(
     pool: &sqlx::PgPool,
-    record: &Record,
+    records: &[Record],
 ) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
-    let message = format!("Session {}. {}", record.session, record.reason);
     sqlx::query(
-        "INSERT INTO operation_audit(id,actor,action,target,message,created_at) VALUES($1,$2,$3,$4,left($5,500),to_timestamp($6)) ON CONFLICT (id) DO NOTHING",
+        "INSERT INTO operation_audit(id, actor, action, target, message, created_at)
+         SELECT id, owner, action, target, left('Session ' || session::text || '. ' || reason, 500), to_timestamp(at)
+         FROM jsonb_to_recordset($1) AS r(id uuid, owner text, action text, target text,
+                                           session uuid, reason text, at double precision)
+         ON CONFLICT (id) DO NOTHING",
     )
-    .bind(record.id)
-    .bind(&record.owner)
-    .bind(&record.action)
-    .bind(&record.target)
-    .bind(message)
-    .bind(record.at as f64)
+    .bind(sqlx::types::Json(records))
     .execute(pool)
     .await
-}
-
-/// Only the deployment chooses the socket. The browser never supplies a path.
-fn socket() -> Option<PathBuf> {
-    if !cfg!(unix) {
-        return None;
-    }
-    std::env::var_os("HOMELAB_TERMINAL_SOCKET")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
 }
 
 async fn connect(path: &std::path::Path) -> io::Result<Stream> {
@@ -166,9 +165,13 @@ async fn exchange(
         .map_err(|_| unavailable())?
         .map_err(|_| unavailable())?;
     let (read, mut write) = tokio::io::split(stream);
-    wire::write_line(&mut write, request)
-        .await
-        .map_err(|_| unavailable())?;
+    timeout(
+        Duration::from_secs(5),
+        wire::write_line(&mut write, request),
+    )
+    .await
+    .map_err(|_| unavailable())?
+    .map_err(|_| unavailable())?;
     let mut read = BufReader::new(read);
     // Opening checks the operator with Auth before the shell starts.
     let reply = timeout(
@@ -582,14 +585,17 @@ async fn forward_input(
     while let Some(Ok(message)) = stream.next().await {
         *seen.lock().expect("terminal heartbeat") = Instant::now();
         let (kind, payload) = match message {
-            Message::Binary(data) => (frame::INPUT, data.to_vec()),
+            Message::Binary(data) => (frame::INPUT, data),
             Message::Text(text) => match serde_json::from_str(text.as_str()) {
                 Ok(ClientMessage::Resize { cols, rows }) if wire::size_ok(cols, rows) => {
-                    (frame::RESIZE, wire::encode_size(cols, rows).to_vec())
+                    (
+                        frame::RESIZE,
+                        Bytes::copy_from_slice(&wire::encode_size(cols, rows)),
+                    )
                 }
                 // Only this says the operator is present. It is not `seen`, which
                 // also counts pongs.
-                Ok(ClientMessage::Activity) => (frame::ACTIVITY, Vec::new()),
+                Ok(ClientMessage::Activity) => (frame::ACTIVITY, Bytes::new()),
                 _ => return Input::Invalid,
             },
             Message::Ping(_) | Message::Pong(_) => continue,

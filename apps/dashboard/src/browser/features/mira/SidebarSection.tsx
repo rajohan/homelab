@@ -1,6 +1,6 @@
 import { useDroppable } from "@dnd-kit/react";
 import { buttonStyles, DropdownMenu } from "@homelab/ui";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, type LucideIcon, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import type { DropTarget } from "./conversationMove";
@@ -39,8 +39,12 @@ export function SidebarSection({
     readonly initiallyOpen?: boolean;
     /** Show the section open whatever was remembered, as a search does. */
     readonly forceOpen?: boolean;
-    /** What the section adds, such as New channel. */
-    readonly add?: { readonly label: string; readonly onSelect: () => void };
+    /** The action beside the title, such as New channel or Manage agents. */
+    readonly add?: {
+        readonly icon?: LucideIcon;
+        readonly label: string;
+        readonly onSelect: () => void;
+    };
     /** What dropping a conversation on the section does, such as archiving it. */
     readonly drop?: DropTarget;
     readonly children: ReactNode;
@@ -49,6 +53,7 @@ export function SidebarSection({
     const open = forceOpen || remembered;
     const content = useId();
     const menu = useMenuPoint();
+    const ActionIcon = add?.icon ?? Plus;
     const Chevron = open ? ChevronDown : ChevronRight;
     const { ref: dropRef, isDropTarget } = useDroppable({
         id: `drop:section:${id}`,
@@ -121,7 +126,7 @@ export function SidebarSection({
                             className: `${SIDEBAR_ADD} ${SIDEBAR_MENU_ROOM}`,
                         })}
                     >
-                        <Plus size={16} aria-hidden="true" />
+                        <ActionIcon size={16} aria-hidden="true" />
                     </button>
                 )}
                 {menu.point && add && (
@@ -132,7 +137,7 @@ export function SidebarSection({
                             {
                                 id: "add",
                                 label: add.label,
-                                icon: Plus,
+                                icon: ActionIcon,
                                 onSelect: add.onSelect,
                             },
                         ]}

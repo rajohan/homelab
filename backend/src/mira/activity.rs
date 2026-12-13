@@ -41,14 +41,17 @@ pub(super) async fn call(
     match op {
         "mira_activity_list" => {
             let q: Timeline = serde_json::from_value(input)?;
-            sqlx::query_scalar::<_, Json<output::Timeline>>(include_str!("activity.sql"))
-                .bind(owner)
-                .bind(q.conversation_id)
-                .bind(q.before)
-                .fetch_optional(pool)
-                .await?
-                .map(|r| json!(r.0))
-                .ok_or_else(|| Error::missing("Conversation not found."))
+            sqlx::query_scalar::<_, Json<output::Timeline>>(concat!(
+                include_str!("receipts.sql"),
+                include_str!("activity.sql")
+            ))
+            .bind(owner)
+            .bind(q.conversation_id)
+            .bind(q.before)
+            .fetch_optional(pool)
+            .await?
+            .map(|r| json!(r.0))
+            .ok_or_else(|| Error::missing("Conversation not found."))
         }
         "mira_activity_output" => {
             let q: Command = serde_json::from_value(input)?;

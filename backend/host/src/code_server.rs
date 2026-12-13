@@ -28,7 +28,7 @@ fn hash(password: &str) -> Result<String> {
 
 /// `homelab-host code-server-password`, with `{"password": "..."}` on standard input.
 pub(crate) async fn set_password() -> Result<()> {
-    if !local::root() || local::host()? != "main" {
+    if !local::root() || crate::short_hostname()? != "main" {
         return Err("code_server_requires_root_on_main".into());
     }
     // Read as plain JSON: a typed read would quote an unexpected value in its error.

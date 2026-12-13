@@ -1,5 +1,5 @@
 use super::{LIMIT, Metadata};
-use crate::Error;
+use crate::{Error, mira::TextPage};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,17 +15,6 @@ pub(crate) struct Text {
 fn failed() -> Error {
     Error::bad("The document could not be read within the document limits.")
 }
-fn prefix(text: &str, maximum: usize) -> (&str, bool) {
-    let mut n = 0;
-    for (i, ch) in text.char_indices() {
-        n += ch.len_utf16();
-        if n > maximum {
-            return (&text[..i], true);
-        }
-    }
-    (text, false)
-}
-
 /// Extract in a confined helper child; closing the request also kills the child.
 pub(crate) async fn pdf(bytes: &[u8]) -> Result<Text, Error> {
     let result = super::helper::run(&["pdf-text"], bytes, 2_000_000)
@@ -66,7 +55,7 @@ pub(crate) fn extract() -> Result<(), Box<dyn std::error::Error>> {
             doc.extract_text(&[*number])
                 .map_err(|_| "Invalid page contents.")?
         );
-        let (part, shortened) = prefix(&page, remaining);
+        let (part, shortened) = TextPage::prefix(&page, remaining);
         result.text.push_str(part);
         remaining -= part.encode_utf16().count();
         if shortened || remaining == 0 {
@@ -127,31 +116,26 @@ pub(crate) async fn text(file: &Metadata, body: &[u8]) -> Result<Text, Error> {
     if file.media_type.starts_with("image/") {
         return Err(Error::bad("Use the image preview for this file."));
     }
-    let document = if file.media_type == "application/pdf" {
-        pdf(body).await?
-    } else {
-        let raw = std::str::from_utf8(body)
-            .map_err(|_| failed())?
-            .trim_start_matches('\u{feff}');
-        let text = if file
-            .name
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("json"))
-            || file.media_type == "application/json"
-            || file.media_type.ends_with("+json")
-        {
-            formatted_json(raw).unwrap_or_else(|| raw.to_owned())
-        } else {
-            raw.to_owned()
-        };
+    let bounded = |source: &str, truncated: bool| {
+        let (part, shortened) = TextPage::prefix(source, 64_000);
         Text {
-            text,
-            truncated: false,
+            text: part.to_owned(),
+            truncated: truncated || shortened,
         }
     };
-    let (text, shortened) = prefix(&document.text, 64_000);
-    Ok(Text {
-        text: text.to_string(),
-        truncated: shortened || document.truncated,
-    })
+    if file.media_type == "application/pdf" {
+        let document = pdf(body).await?;
+        return Ok(bounded(&document.text, document.truncated));
+    }
+    let raw = std::str::from_utf8(body)
+        .map_err(|_| failed())?
+        .trim_start_matches('\u{feff}');
+    let json = file
+        .name
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("json"))
+        || file.media_type == "application/json"
+        || file.media_type.ends_with("+json");
+    let formatted = if json { formatted_json(raw) } else { None };
+    Ok(bounded(formatted.as_deref().unwrap_or(raw), false))
 }

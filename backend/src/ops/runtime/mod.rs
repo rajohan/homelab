@@ -85,15 +85,24 @@ fn configured_number(key: &str, default: i32, maximum: i32) -> Result<i32, Error
 async fn schedule(pool: &PgPool, entries: &Registry) -> Result<(), Error> {
     let mut tx = pool.begin().await?;
     lock_queue(&mut tx).await?;
-    let mut keys = Vec::new();
-    for (key, (def, _)) in entries {
-        let Some(interval) = def.interval_seconds else {
-            continue;
-        };
-        keys.push(key.clone());
-        sqlx::query("INSERT INTO job_schedules(id,action,schedule,next_run_at) VALUES($1,$2,$3,now()) ON CONFLICT(action) DO NOTHING")
-            .bind(Uuid::now_v7()).bind(key).bind(json!({"kind":"interval","intervalSeconds":interval})).execute(&mut *tx).await?;
-    }
+    // Keep existing IDs, operator schedules and disabled switches untouched.
+    let (keys, intervals): (Vec<_>, Vec<_>) = entries
+        .iter()
+        .filter_map(|(key, (def, _))| def.interval_seconds.map(|n| (key.as_str(), n)))
+        .unzip();
+    let ids: Vec<_> = keys.iter().map(|_| Uuid::now_v7()).collect();
+    sqlx::query(
+        "INSERT INTO job_schedules(id,action,schedule,next_run_at)
+         SELECT id,action,jsonb_build_object('kind','interval','intervalSeconds',seconds),now()
+         FROM unnest($1::uuid[], $2::text[], $3::integer[]) AS pending(id, action, seconds)
+         WHERE NOT EXISTS (SELECT FROM job_schedules s WHERE s.action=pending.action)
+         ON CONFLICT(action) DO NOTHING",
+    )
+    .bind(ids)
+    .bind(&keys)
+    .bind(intervals)
+    .execute(&mut *tx)
+    .await?;
     let now: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
         .fetch_one(&mut *tx)
         .await?;
@@ -181,7 +190,7 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
                 super::releases::published::collect().await?,
             )
             .await?;
-            claim.progress(pool, "Inventory refreshed.").await
+            claim.summary("Published release inventory refreshed.")
         }
         action
             if action.starts_with("maintenance.restart.")
@@ -213,15 +222,15 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
         }
         "homelab.dependencies" => {
             super::empty(&claim.payload)?;
-            claim.progress(pool,"Check skill, Windows tool and runtime updates from the root manifest.").await?;
+            let observation = super::dependencies::collect(pool, claim).await?;
+            observation.report(claim)?;
             collectors::store(
                 pool,
                 claim,
                 "homelab.dependencies",
-                super::dependencies::collect().await?,
+                serde_json::to_value(observation)?,
             )
-            .await?;
-            claim.progress(pool, "Inventory refreshed.").await
+            .await
         }
         "updates.automatic" | "updates.apt-continue" => {
             super::updates::automatic::run(pool, claim).await
@@ -380,8 +389,7 @@ async fn lanes(
     health: &health::Health,
 ) -> Result<(), Error> {
     let (stop, _) = watch::channel(false);
-    let mut running = JoinSet::new();
-    let mut free: Vec<bool> = vec![true; capacity as usize];
+    let mut running = JoinSet::<Result<(), Error>>::new();
     let keys: Vec<_> = entries.keys().cloned().collect();
     let mut poll = tokio::time::interval(Duration::from_millis(500));
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -400,7 +408,7 @@ async fn lanes(
                 biased;
                 _ = shutdown.changed() => return Ok(()),
                 Some(done) = running.join_next(), if !running.is_empty() => {
-                    let (lane, outcome): (usize, Result<(),Error>) = done.map_err(|_|Error::conflict("A worker lane terminated."))?;
+                    let outcome = done.map_err(|_|Error::conflict("A worker lane terminated."))?;
                     // A job that did not start is back in the queue, and one that could not be
                     // settled is recovered when its lease expires.
                     // A one-shot worker reports its first failure after the other jobs have
@@ -410,7 +418,6 @@ async fn lanes(
                         Err(error) if !once && !error.permanent() => tracing::error!(error = %error.1, "A job did not finish"),
                         outcome => outcome?,
                     }
-                    free[lane] = true;
                 }
                 _ = poll.tick() => {
                     let started = std::time::Instant::now();
@@ -429,16 +436,11 @@ async fn lanes(
                         next_control = Instant::now() + Duration::from_secs(5);
                     }
                     if !accepting { return Ok(()); }
-                    for (lane, available) in free.iter_mut().enumerate() {
-                        if !*available { continue; }
-                        let reserved = capacity > 1 && lane == 0;
-                        if let Some(job) = claims::claim(pool,id,&keys,reserved).await? {
-                            let db = pool.clone();
-                            let stopped = stop.subscribe();
-                            let metrics=health.start_job();
-                            *available = false;
-                            running.spawn(async move { (lane, execute(db, job, days, stopped, metrics).await) });
-                        }
+                    // The locked claim query enforces both total and general capacity.
+                    // A free slot has no identity. Once no eligible work remains, stop polling.
+                    while running.len() < capacity as usize {
+                        let Some(job) = claims::claim(pool, id, &keys).await? else { break };
+                        running.spawn(execute(pool.clone(), job, days, stop.subscribe(), health.start_job()));
                     }
                     accepting = !once;
                     Ok(())
@@ -454,7 +456,7 @@ async fn lanes(
     while let Some(done) = running.join_next().await {
         let settled = done
             .map_err(|_| Error::conflict("A worker lane terminated."))
-            .and_then(|(_, outcome)| outcome);
+            .and_then(|outcome| outcome);
         if result.is_ok() {
             result = settled;
         }

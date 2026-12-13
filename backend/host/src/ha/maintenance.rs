@@ -1,5 +1,6 @@
-use super::{Guest, Session, valid_slug};
+use super::{Guest, Session, addons};
 use crate::{Result, digest::bytes_hash};
+use homelab_versions::targets::ha::valid_slug;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -106,31 +107,12 @@ fn components(info: &Value) -> Result<Vec<Component>> {
             state: None,
         },
     ];
-    let mut slugs = HashSet::new();
-    for a in info["addons"]
-        .as_array()
-        .filter(|r| r.len() <= 512)
-        .ok_or("incomplete_ha_components")?
-    {
-        let slug = a["slug"]
-            .as_str()
-            .filter(|s| valid_slug(s))
-            .ok_or("invalid_ha_addon")?;
-        let name = a["name"]
-            .as_str()
-            .filter(|s| {
-                !s.trim().is_empty()
-                    && s.chars().count() <= 160
-                    && !s.chars().any(char::is_control)
-            })
-            .ok_or("invalid_ha_addon")?;
-        let state = a["state"].as_str().ok_or("invalid_ha_addon")?;
-        if !slugs.insert(slug) {
-            return Err("duplicate_ha_addon".into());
-        }
+    for addon in addons(info)? {
+        let slug = addon.slug;
+        let state = addon.info["state"].as_str().ok_or("invalid_ha_addon")?;
         components.push(Component {
             unit: format!("ha:addon:{slug}"),
-            label: name.into(),
+            label: addon.name.into(),
             names: vec![format!("app_{slug}"), format!("addon_{slug}")],
             state: Some(state.into()),
         });

@@ -63,10 +63,9 @@ impl PullRecord {
         if self.base.name != "main"
             || self.head.name != branch
             || self.head.repo != self.base.repo
-            || self
-                .user
-                .as_ref()
-                .is_none_or(|u| u.id != ACCOUNT_ID || u.login != "mira-2026")
+            || self.user.as_ref().is_none_or(|u| {
+                u.id != ACCOUNT_ID || u.login != homelab_versions::github::LOGIN
+            })
         {
             return Err(invalid());
         }
@@ -201,10 +200,9 @@ impl Reader<'_> {
             return Err(Error::conflict("The pull request changed. Read it again."));
         }
         let body = before.pull.body.as_deref().unwrap_or("");
-        let excerpt =
-            crate::mira::text_page::Page::read(body, 0, 8000).ok_or_else(invalid)?;
-        data["body"] = json!(excerpt.text);
-        data["bodyTruncated"] = json!(excerpt.next.is_some());
+        let (excerpt, truncated) = crate::mira::text_page::Page::prefix(body, 8000);
+        data["body"] = json!(excerpt);
+        data["bodyTruncated"] = json!(truncated);
         data["totalFiles"] = json!(before.changed_files);
         data["page"] = json!(page);
         data["nextPage"] = json!(

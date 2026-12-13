@@ -28,12 +28,8 @@ pub(super) struct Reply {
 }
 impl Reply {
     pub fn validate(&self) -> Result<(), Error> {
-        let id = |value: &str| {
-            (1..=320).contains(&value.len())
-                && value.bytes().all(|b| (0x21..=0x7e).contains(&b))
-        };
-        if !id(&self.message_id)
-            || !id(&self.thread_id)
+        if !crate::mail::valid_id(&self.message_id)
+            || !crate::mail::valid_id(&self.thread_id)
             || self.from.encode_utf16().count() > 1000
             || self.subject.encode_utf16().count() > 5000
             || self.reply_to.as_ref().is_some_and(|v| {

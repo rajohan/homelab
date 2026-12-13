@@ -68,9 +68,21 @@ const TOOLS: &[(&str, &str)] = &[
 #[derive(Clone)]
 pub(super) struct Homelab(Arc<App>);
 
+/// Describe accepted JSON, including optional fields and deserialization defaults.
+pub(crate) fn input_schema<T: schemars::JsonSchema>() -> Value {
+    inline_schema::<T>(
+        schemars::generate::SchemaSettings::draft2020_12().for_deserialize(),
+    )
+}
+
 /// Describe the JSON Rust serializes, including required nullable output fields.
 pub(crate) fn serialized_schema<T: schemars::JsonSchema>() -> Value {
-    let mut settings = schemars::generate::SchemaSettings::draft2020_12().for_serialize();
+    inline_schema::<T>(schemars::generate::SchemaSettings::draft2020_12().for_serialize())
+}
+
+fn inline_schema<T: schemars::JsonSchema>(
+    mut settings: schemars::generate::SchemaSettings,
+) -> Value {
     settings.inline_subschemas = true;
     settings.meta_schema = None;
     settings
@@ -79,20 +91,32 @@ pub(crate) fn serialized_schema<T: schemars::JsonSchema>() -> Value {
         .to_value()
 }
 
-fn tool(op: &str, description: &str) -> Tool {
+/// A tool always takes an object. Move the schema into the catalog once.
+pub(crate) fn parameters(schema: Value) -> serde_json::Map<String, Value> {
+    let Value::Object(fields) = schema else {
+        panic!("tool input must be an object");
+    };
+    fields
+}
+
+pub(crate) fn typed_tool<T: schemars::JsonSchema>(
+    name: &'static str,
+    description: &'static str,
+) -> Tool {
+    Tool::new(
+        name,
+        description,
+        parameters(schemars::schema_for!(T).to_value()),
+    )
+}
+
+fn tool(op: &str, description: &'static str) -> Tool {
     let schema = if op.starts_with("tasks.") {
         super::tasks::schema(op)
     } else {
         super::calendar::schema(op)
     };
-    Tool::new(
-        op.replace('.', "_"),
-        description.to_owned(),
-        schema
-            .as_object()
-            .expect("tool schema must be an object")
-            .clone(),
-    )
+    Tool::new(op.replace('.', "_"), description, parameters(schema))
 }
 
 fn caller(context: &RequestContext<RoleServer>) -> Result<Caller, ErrorData> {
@@ -113,36 +137,20 @@ pub(crate) fn catalog() -> &'static [(String, Tool)] {
                 .iter()
                 .map(|&(op, description)| (op.to_owned(), tool(op, description)))
                 .collect();
-            entries.extend(
-                crate::ops::catalog()
-                    .into_iter()
-                    .map(|tool| (tool.name.to_string(), tool)),
-            );
-            entries.extend(
-                crate::system::catalog()
-                    .into_iter()
-                    .map(|tool| (tool.name.to_string(), tool)),
-            );
-            entries.extend(
-                crate::automation::catalog()
-                    .into_iter()
-                    .map(|tool| (tool.name.to_string(), tool)),
-            );
-            entries.extend(
-                crate::companion::catalog()
-                    .into_iter()
-                    .map(|tool| (tool.name.to_string(), tool)),
-            );
-            entries.extend(
-                crate::browser::catalog()
-                    .into_iter()
-                    .map(|tool| (tool.name.to_string(), tool)),
-            );
-            entries.extend(
-                crate::mira::catalog()
-                    .into_iter()
-                    .map(|tool| (tool.name.to_string(), tool)),
-            );
+            for catalog in [
+                crate::ops::catalog(),
+                crate::system::catalog(),
+                crate::automation::catalog(),
+                crate::companion::catalog(),
+                crate::browser::catalog(),
+                crate::mira::catalog(),
+            ] {
+                entries.extend(
+                    catalog
+                        .into_iter()
+                        .map(|tool| (tool.name.to_string(), tool)),
+                );
+            }
             for (op, tool) in &mut entries {
                 if let Some(schema) = outputs::schema(op) {
                     tool.output_schema = Some(Arc::new(outputs::envelope(schema)));
@@ -289,7 +297,11 @@ impl ServerHandler for Homelab {
         let browser = matches!(caller, Caller::Browser(_));
         let input = Value::Object(r.arguments.unwrap_or_default());
         let (value, failed) = match self.0.call(caller, op, input).await {
-            Ok(value) => (json!({"result":value}), false),
+            Ok(value) => {
+                let mut envelope = json!({});
+                envelope["result"] = value;
+                (envelope, false)
+            }
             Err(e) => (json!({"status": e.0.as_u16(), "message": e.1}), true),
         };
         let result = match (browser, failed) {

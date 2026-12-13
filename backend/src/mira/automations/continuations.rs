@@ -1,4 +1,4 @@
-use super::{DateTime, Error, Row, Turn, Tx, Utc, Uuid, events, turns};
+use super::{DateTime, Error, Row, Turn, Tx, Utc, Uuid, turns};
 
 const CANDIDATES: &str = include_str!("continuations.sql");
 
@@ -13,14 +13,21 @@ pub(in crate::mira) async fn request_continuation(
         SELECT r.assistant_message_id,r.owner,'mira:executor',
             CASE WHEN r.state='completed' THEN 'run.check_pending'
                  WHEN previous.id IS NULL THEN 'run.recovery_requested' ELSE 'run.recovery_exhausted' END,r.id::text,clock_timestamp()
-        FROM mira_runs r LEFT JOIN mira_audit previous ON previous.id=r.id AND previous.owner=r.owner
+        FROM mira_runs r
+        JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.parent_run_id IS NULL
+        LEFT JOIN mira_audit previous ON previous.id=r.id AND previous.owner=r.owner
             AND previous.action='run.recovery_queued' AND previous.actor='mira:scheduler'
         WHERE r.id=$1 AND r.manual AND r.automation_id IS NULL AND r.provider_turn IS NOT NULL
         AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
         AND ((r.state='needs_attention' AND (previous.id IS NULL OR r.task_id IS NOT NULL))
-             OR (r.state='completed' AND r.task_id IS NOT NULL AND EXISTS (
-                SELECT FROM mira_code_jobs j JOIN mira_tool_receipts t ON t.id=j.source_receipt_id AND t.run_id=r.id
-                WHERE j.owner=r.owner AND j.conversation_id=r.conversation_id AND j.task_id=r.task_id)))
+             OR (r.state='completed' AND r.task_id IS NOT NULL AND (
+                EXISTS (SELECT FROM mira_code_jobs j JOIN mira_tool_receipts t ON t.id=j.source_receipt_id AND t.run_id=r.id
+                    WHERE j.owner=r.owner AND j.conversation_id=r.conversation_id AND j.task_id=r.task_id)
+                OR (previous.id IS NULL AND (
+                    EXISTS (SELECT FROM mira_tool_receipts t WHERE t.run_id=r.id AND
+                        (t.proposal ? 'follow' OR (t.tool='mira_service_restart_propose' AND t.state='awaiting_approval')))
+                    OR EXISTS (SELECT FROM mira_progress p WHERE p.task_id=r.task_id AND p.actor='system:jobs:'||r.id::text)
+                )))))
         ON CONFLICT (id) DO NOTHING")
         .bind(run).execute(&mut **tx).await?;
     Ok(())
@@ -48,7 +55,7 @@ pub(super) async fn dispatch(
             continue;
         }
         if let Some(task) = task
-            && !events::lock_task(tx, &owner, task).await?
+            && !crate::tasks::try_lock(tx, &owner, task).await?
         {
             continue;
         }

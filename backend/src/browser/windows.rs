@@ -90,16 +90,9 @@ impl Binding {
     }
 }
 
-#[derive(Clone)]
-enum Action {
-    Tabs(Command),
-    Foreground(Value),
-}
-
 #[derive(serde::Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Navigation {
-    Foreground,
     Open,
     Navigate,
     Close,
@@ -119,48 +112,12 @@ pub(super) struct Verification {
     fresh: bool,
 }
 
-impl Action {
-    fn description(&self) -> (Navigation, Option<String>) {
-        match self {
-            Self::Foreground(_) => (Navigation::Foreground, None),
-            Self::Tabs(c) => c.navigation().expect("tab command"),
-        }
-    }
-    async fn apply(
-        self,
-        pool: &PgPool,
-        b: &Binding,
-        until: Instant,
-    ) -> Result<Value, Error> {
-        if Instant::now() >= until || b.opener.expired() {
-            return Err(ended());
-        }
-        match self {
-            Self::Tabs(c) => {
-                commands::enqueue(pool, &b.opener.owner, c, Some((b, until))).await
-            }
-            Self::Foreground(req) => {
-                let v=host_http::json_request(b.host,"/viewer",json!({"owner":b.opener.owner,"accessId":b.id,"epoch":b.epoch,"request":req}),64*1024,viewer::RESPONSE_TIMEOUT).await?;
-                if v["ok"] != true || v.get("focused").is_some_and(|f| !f.is_boolean()) {
-                    return Err(ended());
-                }
-                b.live(pool).await?;
-                let mut out = json!({"ok":true});
-                if let Some(f) = v.get("focused") {
-                    out["focused"] = f.clone();
-                }
-                Ok(out)
-            }
-        }
-    }
-}
-
 struct Pending {
     parent: Uuid,
     child: Arc<Uuid>,
     child_login: Option<Browser>,
     deadline: Instant,
-    action: Action,
+    command: Command,
     done: watch::Sender<()>,
 }
 
@@ -234,7 +191,7 @@ impl Window {
     async fn operate(
         &mut self,
         pool: &PgPool,
-        action: Action,
+        command: Command,
         device: bool,
     ) -> Result<Value, Error> {
         self.binding.live(pool).await?;
@@ -253,17 +210,20 @@ impl Window {
             verified = fresh(proof).await.unwrap_or(false);
         }
         if verified {
-            let attach = matches!(action, Action::Foreground(_));
-            let result = action.apply(pool, &self.binding, self.lease).await?;
-            self.attached |= attach;
-            return Ok(result);
+            return commands::enqueue(
+                pool,
+                &self.binding.opener.owner,
+                command,
+                Some((&self.binding, self.lease)),
+            )
+            .await;
         }
         let p = Pending {
             parent: Uuid::new_v4(),
             child: Arc::new(Uuid::new_v4()),
             deadline: Instant::now() + LEASE,
             child_login: None,
-            action,
+            command,
             done: watch::channel(()).0,
         };
         let result = prompt(&p, device);
@@ -324,9 +284,20 @@ pub(super) async fn foreground(
     }
     let window = entry.as_mut().ok_or_else(ended)?;
     window.binding.live(pool).await?;
-    let result = Action::Foreground(req)
-        .apply(pool, &window.binding, window.lease)
-        .await?;
+    if !window.alive() {
+        return Err(ended());
+    }
+    let b = &window.binding;
+    let result = host_http::json_request(
+        b.host,
+        "/viewer",
+        json!({"owner":b.opener.owner,"accessId":b.id,"epoch":b.epoch,"request":req}),
+        64 * 1024,
+        viewer::RESPONSE_TIMEOUT,
+    )
+    .await?;
+    let result = viewer::window(&result)?;
+    b.live(pool).await?;
     window.attached = true;
     Ok(result)
 }
@@ -345,7 +316,7 @@ pub(super) async fn dashboard(
                 && w.binding.epoch == c.epoch
                 && w.binding.opener.same_login(&who)
         }) {
-            return w.operate(pool, Action::Tabs(c), false).await;
+            return w.operate(pool, c, false).await;
         }
     }
     who.revalidate(true).await?;
@@ -403,26 +374,20 @@ pub(crate) fn device_prompt(owner: &str, id: Uuid, connection: Uuid) -> Option<V
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DeviceCommand {
+pub(crate) struct DeviceCommand {
     epoch: Uuid,
     command_id: Uuid,
-    command: Value,
-    connection_id: Uuid,
+    command: commands::Tab,
+    pub(crate) connection_id: Uuid,
     access_id: Uuid,
 }
 
-pub(crate) fn device_connection(input: &Value) -> Result<Uuid, Error> {
-    Ok(serde_json::from_value::<DeviceCommand>(input.clone())?.connection_id)
-}
 pub(crate) async fn device(
     pool: &PgPool,
     owner: &str,
-    input: Value,
+    req: DeviceCommand,
 ) -> Result<Value, Error> {
-    let req: DeviceCommand = serde_json::from_value(input)?;
-    let c: Command = serde_json::from_value(
-        json!({"id":req.access_id,"epoch":req.epoch,"commandId":req.command_id,"operation":{"method":"tabs","input":req.command}}),
-    )?;
+    let c = Command::tabs(req.access_id, req.epoch, req.command_id, req.command);
     if matches!(
         c.navigation(),
         Some((Navigation::Devtools | Navigation::Viewport, _))
@@ -438,7 +403,7 @@ pub(crate) async fn device(
                 && w.binding.pc == req.connection_id
                 && w.binding.opener.owner == owner
         }) {
-            return w.operate(pool, Action::Tabs(c), true).await;
+            return w.operate(pool, c, true).await;
         }
     }
     Ok(json!({"status":"unavailable"}))
@@ -525,7 +490,7 @@ pub(super) async fn inspect(
     let Some(p) = w.pending() else {
         return Ok(Value::Null);
     };
-    let (action, destination) = p.action.description();
+    let (action, destination) = p.command.navigation().ok_or_else(ended)?;
     Ok(json!(Verification {
         action,
         destination,
@@ -552,11 +517,13 @@ pub(super) async fn resolve(
     let p = w.pending.take().ok_or_else(ended)?;
     drop(p.child);
     if req.approve {
-        let attach = matches!(p.action, Action::Foreground(_));
-        p.action
-            .apply(pool, &w.binding, w.lease.min(p.deadline))
-            .await?;
-        w.attached |= attach;
+        commands::enqueue(
+            pool,
+            &w.binding.opener.owner,
+            p.command,
+            Some((&w.binding, w.lease.min(p.deadline))),
+        )
+        .await?;
         w.receipt = Some((Instant::now() + Duration::from_secs(300), who));
     }
     Ok(json!(true))

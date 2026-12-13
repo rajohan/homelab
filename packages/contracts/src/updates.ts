@@ -1,9 +1,8 @@
 import type { ToolContracts } from "./generated/tools";
 
 export type UpdateItem = ToolContracts["ops_updates_plan"]["unpagedOutput"]["item"];
-export type UpdateControl = NonNullable<
-    ToolContracts["ops_updates_batchPlan"]["unpagedOutput"]["entries"][number]["control"]
->;
+export type UpdateRow =
+    ToolContracts["ops_updates_list"]["unpagedOutput"]["items"][number];
 export type UpdatePolicy = ToolContracts["ops_updates_policies"]["unpagedOutput"][number];
 export type UpdatePolicyGroupInput = ToolContracts["ops_updates_policyGroup"]["input"];
 

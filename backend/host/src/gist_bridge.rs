@@ -692,7 +692,9 @@ async fn bridge(args: &[String]) -> Result<()> {
     ensure(!entry.is_null(), "Wrong service account")?;
     let owner = unsafe { (*entry).pw_uid };
     ensure(
-        !local::root() && local::host()? == "main" && unsafe { libc::geteuid() } == owner,
+        !local::root()
+            && crate::short_hostname()? == "main"
+            && unsafe { libc::geteuid() } == owner,
         "Run only as unprivileged code-server on Main",
     )?;
     ensure(

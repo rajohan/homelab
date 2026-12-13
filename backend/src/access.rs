@@ -14,6 +14,19 @@ pub struct Machine {
 }
 
 impl Machine {
+    fn from_row(row: &sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
+        let owner: Option<Uuid> = row.try_get("owner")?;
+        let account = row.try_get("account_id")?;
+        let capabilities: sqlx::types::Json<Vec<String>> = row.try_get("capabilities")?;
+        Ok(Self {
+            subject: owner.unwrap_or(account).to_string(),
+            personal_owner: owner.is_some(),
+            id: account,
+            credential: row.try_get("id")?,
+            capabilities: capabilities.0,
+        })
+    }
+
     pub fn capabilities(&self) -> &[String] {
         &self.capabilities
     }
@@ -102,19 +115,12 @@ pub async fn authenticate(
     if !bool::from(presented.as_slice().ct_eq(expected)) {
         return Err(invalid);
     }
-    let row = row.ok_or(invalid)?;
-    let owner = row
-        .try_get::<Option<Uuid>, _>("owner")
-        .map_err(unavailable)?;
-    let account: Uuid = row.try_get("account_id").map_err(unavailable)?;
-    let credential: Uuid = row.try_get("id").map_err(unavailable)?;
-    let caps: sqlx::types::Json<Vec<String>> =
-        row.try_get("capabilities").map_err(unavailable)?;
+    let machine = Machine::from_row(&row.ok_or(invalid)?).map_err(unavailable)?;
     let count: i32 = sqlx::query_scalar("INSERT INTO operation_rate_windows (key,count,expires_at)
         VALUES ($1,1,now()+interval '1 minute') ON CONFLICT(key) DO UPDATE
         SET count=CASE WHEN operation_rate_windows.expires_at<=now() THEN 1 ELSE operation_rate_windows.count+1 END,
         expires_at=CASE WHEN operation_rate_windows.expires_at<=now() THEN now()+interval '1 minute' ELSE operation_rate_windows.expires_at END
-        RETURNING count").bind(account.to_string()).fetch_one(&mut *tx).await.map_err(unavailable)?;
+        RETURNING count").bind(machine.id.to_string()).fetch_one(&mut *tx).await.map_err(unavailable)?;
     if count > 120 {
         return Err(StatusCode::TOO_MANY_REQUESTS);
     }
@@ -122,40 +128,23 @@ pub async fn authenticate(
         "UPDATE automation_credentials SET last_used_at=now()
         WHERE id=$1 AND (last_used_at IS NULL OR last_used_at<now()-interval '1 minute')",
     )
-    .bind(credential)
+    .bind(machine.credential)
     .execute(&mut *tx)
     .await
     .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
-    Ok(Machine {
-        subject: owner.unwrap_or(account).to_string(),
-        personal_owner: owner.is_some(),
-        id: account,
-        credential,
-        capabilities: caps.0,
-    })
+    Ok(machine)
 }
 
 /// Recheck a previously authorized subscription against the exact credential and live grants.
-pub(crate) async fn current(
-    pool: &PgPool,
+pub(crate) async fn current<'a>(
+    pool: impl sqlx::Executor<'a, Database = sqlx::Postgres>,
     account: Uuid,
     credential: Uuid,
 ) -> Result<Option<Machine>, sqlx::Error> {
-    let row=sqlx::query("SELECT a.capabilities,o.owner FROM automation_accounts a JOIN automation_credentials c ON c.account_id=a.id
+    let row=sqlx::query("SELECT c.id,c.account_id,a.capabilities,o.owner FROM automation_accounts a JOIN automation_credentials c ON c.account_id=a.id
         LEFT JOIN automation_personal_owners o ON o.account_id=a.id WHERE a.id=$1 AND c.id=$2 AND a.disabled_at IS NULL
         AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>now())")
         .bind(account).bind(credential).fetch_optional(pool).await?;
-    row.map(|row| {
-        let owner: Option<Uuid> = row.try_get("owner")?;
-        let capabilities: sqlx::types::Json<Vec<String>> = row.try_get("capabilities")?;
-        Ok(Machine {
-            subject: owner.unwrap_or(account).to_string(),
-            personal_owner: owner.is_some(),
-            id: account,
-            credential,
-            capabilities: capabilities.0,
-        })
-    })
-    .transpose()
+    row.as_ref().map(Machine::from_row).transpose()
 }

@@ -21,7 +21,7 @@ pub(super) fn schema(op: &str) -> Value {
     let cursor = json!({"type":"string","pattern":"^[1-9][0-9]{0,18}$"});
     match op {
         "ops_notifications_list" => object(
-            json!({"state":{"enum":["all","unread","read"]},"severity":severity,"before":cursor,"limit":{"type":"integer","minimum":1,"maximum":100,"default":30}}),
+            json!({"state":{"enum":["all","unread","read"]},"severity":severity,"before":cursor,"limit":{"type":"integer","description":"Use 0 to return counts without notification content.","minimum":0,"maximum":100,"default":30}}),
             &[],
         ),
         "ops_notifications_publish" => object(
@@ -66,6 +66,7 @@ fn target_id(
             ("restartBatchId", key.strip_prefix("restart-batch:")?)
         }
         ("calendar", Some("calendar")) => ("calendarEventId", key.split(':').next()?),
+        ("mira", Some("mira")) if severity == "warning" => ("agentRunId", key),
         ("jobs", Some("jobs")) => ("jobRunId", key),
         ("updates", Some("jobs")) => {
             let mut parts = key.split(':');
@@ -93,10 +94,22 @@ async fn list(pool: &PgPool, actor: &str, req: Page) -> Result<Value, Error> {
     let before = req.before.as_deref().map(publication_order).transpose()?;
     let limit = req.limit.unwrap_or(30);
     let state = req.state.as_deref().unwrap_or("all");
-    if !(1..=100).contains(&limit) || !["all", "read", "unread"].contains(&state) {
+    if !(0..=100).contains(&limit) || !["all", "read", "unread"].contains(&state) {
         return Err(Error::bad("Invalid notification filter."));
     }
     validate_severity(req.severity.as_deref())?;
+    const COUNTS: &str = r#"SELECT jsonb_build_object(
+        'unreadCount',count(*) FILTER(WHERE r.read_at IS NULL),'readCount',count(*) FILTER(WHERE r.read_at IS NOT NULL),
+        'notifications','[]'::jsonb,'nextCursor',NULL,'through',max(n.publication_order)::text) FROM dashboard_notifications n
+        LEFT JOIN notification_receipts r ON r.notification_id=n.id AND r.actor=$1
+        WHERE (n.recipient IS NULL OR n.recipient=$1) AND r.dismissed_at IS NULL AND ($2::text IS NULL OR n.severity=$2)"#;
+    if limit == 0 {
+        return Ok(sqlx::query_scalar(COUNTS)
+            .bind(actor)
+            .bind(req.severity)
+            .fetch_one(pool)
+            .await?);
+    }
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -108,12 +121,11 @@ async fn list(pool: &PgPool, actor: &str, req: Page) -> Result<Value, Error> {
         WHERE (n.recipient IS NULL OR n.recipient=$1) AND r.dismissed_at IS NULL AND ($2::bigint IS NULL OR n.publication_order<$2)
         AND ($3::text IS NULL OR n.severity=$3) AND ($4='all' OR ($4='read' AND r.read_at IS NOT NULL) OR ($4='unread' AND r.read_at IS NULL))
         ORDER BY n.publication_order DESC LIMIT $5"#).bind(actor).bind(before).bind(&req.severity).bind(state).bind(limit+1).fetch_all(&mut *tx).await?;
-    let mut output: Value = sqlx::query_scalar(r#"SELECT jsonb_build_object(
-        'unreadCount',count(*) FILTER(WHERE r.read_at IS NULL),'readCount',count(*) FILTER(WHERE r.read_at IS NOT NULL),
-        'through',max(n.publication_order)::text) FROM dashboard_notifications n
-        LEFT JOIN notification_receipts r ON r.notification_id=n.id AND r.actor=$1
-        WHERE (n.recipient IS NULL OR n.recipient=$1) AND r.dismissed_at IS NULL AND ($2::text IS NULL OR n.severity=$2)"#)
-        .bind(actor).bind(req.severity).fetch_one(&mut *tx).await?;
+    let mut output: Value = sqlx::query_scalar(COUNTS)
+        .bind(actor)
+        .bind(req.severity)
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
     let limit = limit as usize;
     let next: Option<String> = if rows.len() > limit {
@@ -224,6 +236,22 @@ struct Acknowledge {
     action: String,
 }
 
+// A notification row lock cannot refresh a receipt already read by a
+// waiting join. Serialize this operator's writes before selecting a batch.
+async fn receipt_write(
+    pool: &PgPool,
+    actor: &str,
+) -> Result<Transaction<'static, Postgres>, Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('inbox:receipts:'||$1,0))",
+    )
+    .bind(actor)
+    .execute(&mut *tx)
+    .await?;
+    Ok(tx)
+}
+
 async fn acknowledge(
     pool: &PgPool,
     actor: &str,
@@ -232,7 +260,7 @@ async fn acknowledge(
     if !["read", "unread", "dismiss"].contains(&req.action.as_str()) {
         return Err(Error::bad("Invalid acknowledgement."));
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = receipt_write(pool, actor).await?;
     let visible: Option<Uuid>=sqlx::query_scalar("SELECT id FROM dashboard_notifications WHERE id=$1 AND (recipient IS NULL OR recipient=$2) FOR UPDATE")
         .bind(req.id).bind(actor).fetch_optional(&mut *tx).await?;
     if visible.is_none() {
@@ -268,7 +296,7 @@ async fn batch(pool: &PgPool, actor: &str, req: Bulk) -> Result<Value, Error> {
     }
     let through = publication_order(&req.through)?;
     validate_severity(req.severity.as_deref())?;
-    let mut tx = pool.begin().await?;
+    let mut tx = receipt_write(pool, actor).await?;
     let ids:Vec<Uuid>=sqlx::query_scalar(r#"SELECT n.id FROM dashboard_notifications n LEFT JOIN notification_receipts r ON r.notification_id=n.id AND r.actor=$1
         WHERE (n.recipient IS NULL OR n.recipient=$1) AND n.publication_order<=$2 AND r.dismissed_at IS NULL AND ($3::text IS NULL OR n.severity=$3)
         AND (($4='read' AND r.read_at IS NULL) OR ($4='dismissRead' AND r.read_at IS NOT NULL)) ORDER BY n.publication_order DESC LIMIT 101 FOR UPDATE OF n"#)

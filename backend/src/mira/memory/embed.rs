@@ -54,7 +54,10 @@ async fn request(
     for item in reply.data {
         let valid = item.embedding.len() == DIMENSIONS
             && item.embedding.iter().all(|value| value.is_finite());
-        let Some(slot) = vectors.get_mut(item.index).filter(|_| valid) else {
+        let Some(slot) = vectors
+            .get_mut(item.index)
+            .filter(|slot| valid && slot.is_none())
+        else {
             return Err(http::failed());
         };
         let values: Vec<String> = item.embedding.iter().map(f32::to_string).collect();
@@ -73,7 +76,7 @@ async fn request(
 /// @returns The vector as a pgvector literal, or `None`.
 pub(super) async fn query(text: &str) -> Option<String> {
     let key = key()?;
-    if text.trim().is_empty() {
+    if text.trim().is_empty() || SECRET.is_match(text) {
         return None;
     }
     match request(&key, &[text.to_owned()], Duration::from_secs(4)).await {

@@ -116,6 +116,12 @@ fn text(value: &Value, key: &str) -> io::Result<String> {
     value[key].as_str().map(str::to_owned).ok_or_else(invalid)
 }
 impl Tab {
+    fn shown(&self) -> homelab_browser::page::Tab {
+        homelab_browser::page::Tab {
+            id: self.id,
+            session: self.session.clone(),
+        }
+    }
     pub(super) fn call(
         &self,
         browser: &mut Browser,
@@ -175,6 +181,11 @@ impl Tabs {
             if restored.urls.is_empty()
                 || restored.urls.len() > 8
                 || restored.selected >= restored.urls.len()
+                || restored
+                    .urls
+                    .iter()
+                    .flatten()
+                    .any(|url| homelab_browser::website(url, scope).is_none())
             {
                 return Err(invalid());
             }
@@ -185,11 +196,6 @@ impl Tabs {
                 0,
             )
         };
-        for url in urls.iter().flatten() {
-            if homelab_browser::website(url, scope).is_none() {
-                return Err(invalid());
-            }
-        }
         let mut this = Self {
             browser: Browser::open(network, saved, grant.mode == Mode::Control)?,
             scope: scope.clone(),
@@ -219,26 +225,23 @@ impl Tabs {
     }
 
     fn targets(&mut self) -> io::Result<Vec<Value>> {
-        let result = self.browser.call(
+        let mut result = self.browser.call(
             None,
             "Target.getTargets",
             json!({"filter":[{"type":"page"},{"exclude":true}]}),
         )?;
-        result["targetInfos"]
-            .as_array()
-            .map(|list| {
-                list.iter()
-                    .filter(|v| v["type"] == "page")
-                    .cloned()
-                    .collect()
-            })
-            .ok_or_else(invalid)
+        let Some(Value::Array(mut pages)) =
+            result.get_mut("targetInfos").map(Value::take)
+        else {
+            return Err(invalid());
+        };
+        pages.retain(|v| v["type"] == "page");
+        Ok(pages)
     }
     /// Shows the selected tab to the viewers and sends the operator's input to it.
     fn publish(&self) {
-        if let (Ok(tab), Ok((width, height))) =
-            (self.current(), self.viewport.current.dimensions())
-        {
+        if let Ok(tab) = self.current() {
+            let (width, height) = self.viewport.dimensions();
             self.browser.hub().select(Page {
                 session: tab.session,
                 width,
@@ -512,11 +515,7 @@ impl Tabs {
                         // Mira does not close a tab under an operator who enters a
                         // secret there, and what they type next is not for its successor.
                         // The tab stays, and her next look at it says why.
-                        let shown = homelab_browser::page::Tab {
-                            id: tab.id,
-                            session: tab.session.clone(),
-                        };
-                        if homelab_browser::page::shielded(self, &shown) {
+                        if homelab_browser::page::shielded(self, &tab.shown()) {
                             return Ok(None);
                         }
                         if self.selected == Some(tab.id) {
@@ -575,25 +574,32 @@ impl Tabs {
                             ));
                         }
                     }
-                    Reload { .. } => {
+                    Reload { .. } | Refresh { .. } | Cookies { .. } | Cache { .. } => {
                         let frame = tab.frame(&mut self.browser)?;
-                        if text(&frame, "url").ok().is_some_and(|u| {
-                            homelab_browser::website(&u, &self.scope).is_some()
-                        }) {
-                            tab.call(&mut self.browser, "Page.reload", json!({}))?;
-                        }
-                    }
-                    Refresh { .. } | Cookies { .. } | Cache { .. } => {
-                        let frame = tab.frame(&mut self.browser)?;
-                        if text(&frame, "url").ok().is_some_and(|u| {
-                            homelab_browser::website(&u, &self.scope).is_some()
-                        }) {
-                            let clean = match cmd {
-                                Cookies { .. } => homelab_browser::page::clear_cookies,
-                                Cache { .. } => homelab_browser::page::clear_cache,
-                                _ => homelab_browser::page::refresh,
-                            };
-                            clean(&mut self.browser, &tab.session)?;
+                        if frame["url"]
+                            .as_str()
+                            .and_then(|url| homelab_browser::website(url, &self.scope))
+                            .is_some()
+                        {
+                            use homelab_browser::page;
+                            match cmd {
+                                Cookies { .. } => {
+                                    page::clear_cookies(&mut self.browser, &tab.session)?
+                                }
+                                Cache { .. } => {
+                                    page::clear_cache(&mut self.browser, &tab.session)?
+                                }
+                                Refresh { .. } => {
+                                    page::refresh(&mut self.browser, &tab.session)?
+                                }
+                                _ => {
+                                    tab.call(
+                                        &mut self.browser,
+                                        "Page.reload",
+                                        json!({}),
+                                    )?;
+                                }
+                            }
                         }
                     }
                     Back { .. } | Forward { .. } => {
@@ -726,11 +732,7 @@ impl Tabs {
         // Mira does not take a tab away from an operator who enters a secret there. The
         // tab stays where it is, and its address tells her so. A page that waits in a
         // dialog answers no question about its frame: the browser's own list does.
-        let shown = homelab_browser::page::Tab {
-            id: tab.id,
-            session: tab.session.clone(),
-        };
-        if homelab_browser::page::shielded(self, &shown) {
+        if homelab_browser::page::shielded(self, &tab.shown()) {
             let url = pages
                 .iter()
                 .find(|p| p["targetId"] == tab.target)

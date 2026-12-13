@@ -125,6 +125,8 @@ const fn dir(
 }
 
 pub(super) const DIRECTORIES: &[Directory] = &[
+    // maintenance-submit creates the private journal under this trusted parent.
+    dir("/var/lib/homelab-dashboard", "root", "root", 0o700, ALL),
     dir("/etc/alloy", "root", "alloy", 0o750, ALL),
     dir("/var/lib/node_exporter", "root", "root", 0o755, ALL),
     dir(
@@ -280,19 +282,54 @@ pub(super) const DIVERSIONS: &[Diversion] = &[Diversion {
 /// Not a full inventory either.
 pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/bin/doppler", ALL),
+    ("/usr/bin/systemd-run", ALL),
+    ("/usr/sbin/needrestart", ALL),
+    ("/usr/bin/ss", ALL),
+    ("/usr/bin/curl", ALL),
+    ("/usr/sbin/upsmon", &["pve", "sentinel"]),
+    ("/usr/sbin/upssched", &["sentinel"]),
+    ("/usr/sbin/qm", &["pve"]),
     ("/usr/bin/proxmox-backup-client", &["pve"]),
     ("/usr/bin/docker", &["db", "edge", "main"]),
+    ("/usr/bin/psql", &["db"]),
+    ("/usr/bin/pg_dump", &["db"]),
+    ("/usr/bin/pg_dumpall", &["db"]),
+    ("/usr/bin/pg_restore", &["db"]),
+    ("/usr/lib/postgresql/19/bin/postgres", &["db"]),
+    ("/usr/sbin/runuser", &["db"]),
+    (
+        "/usr/bin/openssl",
+        &["db", "adguard", "main", "monitor", "pbs", "pve", "sentinel"],
+    ),
+    ("/usr/bin/ssh", &["edge"]),
     ("/usr/local/bin/gh", &["main"]),
 ];
 
-/// Tokens, keys and host-specific lists that are never in a release. `bootstrap` only says which are absent;
-/// an operator restores them. The list covers what the host tool itself reads and is
-/// not a full inventory of a host's secrets.
+/// External inputs for the host tool and deployed services. Check for missing paths
+/// without reading credentials. Directory presence cannot prove its contents or access.
 pub(super) const SECRETS: &[(&str, &[&str])] = &[
     ("/etc/homelab-secrets/doppler.token", ALL),
+    // Restore approved policies separately. A file placement never grants restart authority.
+    (crate::maintenance::LOCAL_AUTHORITY, ALL),
+    (crate::maintenance::AUTHORITY, &["pve"]),
+    (crate::maintenance::HA_AUTHORITY, &["pve"]),
     // Host-specific settings that only an operator has.
     ("/etc/homelab-database/backup.json", &["db"]),
+    ("/etc/homelab-database/plan.json", &["db"]),
+    ("/etc/homelab-database/userlist.txt", &["db"]),
+    ("/etc/homelab-database/tls/fullchain.pem", &["db"]),
+    ("/etc/homelab-database/tls/privkey.pem", &["db"]),
+    ("/var/lib/homelab-pg-dumps/.owner", &["db"]),
     ("/etc/homelab-updates/inventory.json", &["main"]),
+    // Bind sources on Main. Worker identities are materialized separately from Doppler.
+    ("/etc/homelab-dashboard/update-known-hosts", &["main"]),
+    ("/etc/homelab-mira/runtime.json", &["main"]),
+    ("/etc/homelab-mira/browser.json", &["main"]),
+    ("/etc/homelab-mira/code.json", &["main"]),
+    ("/etc/homelab-mira/operations.json", &["main"]),
+    ("/var/lib/homelab-mira/operations", &["main"]),
+    ("/etc/homelab-terminal/terminal.json", &["main"]),
+    ("/etc/homelab-terminal/keys", &["main"]),
     ("/etc/code-server/config.yaml", &["main"]),
     // The account's home is application data, restored from a backup with its content.
     ("/srv/appdata/code-server", &["main"]),

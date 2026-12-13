@@ -3,6 +3,56 @@ use crate::Error;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+const SAMPLE_AGE: std::ops::Range<f64> = -60.0..180.0;
+
+pub(super) fn fresh(now: f64, at: f64) -> bool {
+    SAMPLE_AGE.contains(&(now - at))
+}
+
+pub(super) fn while_fresh(value: &str, join: &str, age: &str) -> String {
+    format!(
+        "{value} {join} ({age} < {}) {join} ({age} >= {})",
+        SAMPLE_AGE.end, SAMPLE_AGE.start
+    )
+}
+
+pub(super) fn app_rates(selector: &str, native: bool, historical: bool) -> [String; 5] {
+    let (rate, window) = if historical {
+        ("rate", "5m")
+    } else {
+        ("irate", "1m")
+    };
+    let metric = |name: &str, family: &str| {
+        if native {
+            let running = format!("homelab_native_unit_running{{{selector}}} == 1");
+            let sum = format!(
+                "sum by(host,project,service) ({rate}(homelab_native_unit_{name}{{{selector}}}[{window}]) and on(host,project,service,unit) ({running}))"
+            );
+            if family == "cpu" {
+                format!("100 * {sum}")
+            } else {
+                format!(
+                    "{sum} and on(host,project,service) (homelab_native_{family}_available{{{selector}}} == 1)"
+                )
+            }
+        } else {
+            let r = format!("{rate}(homelab_container_{name}{{{selector}}}[{window}])");
+            if family == "cpu" {
+                format!("100 * {r}")
+            } else {
+                r
+            }
+        }
+    };
+    [
+        metric("cpu_usage_seconds_total", "cpu"),
+        metric("network_rx_bytes_total", "network"),
+        metric("network_tx_bytes_total", "network"),
+        metric("block_read_bytes_total", "block"),
+        metric("block_write_bytes_total", "block"),
+    ]
+}
+
 pub(super) type Labels = BTreeMap<String, String>;
 #[derive(Deserialize)]
 pub struct Sample {
@@ -127,8 +177,18 @@ pub(super) async fn aggregate(
         .transpose()
 }
 impl Samples {
-    pub fn record(&mut self, name: &str, sample: Sample) {
-        let value = sample.value.1.parse::<f64>().ok().filter(|n| n.is_finite());
+    pub fn record(&mut self, name: Option<&str>, sample: Sample, now: f64) {
+        let Some(name) =
+            name.or_else(|| sample.metric.get("__name__").map(String::as_str))
+        else {
+            return;
+        };
+        let value = sample
+            .value
+            .1
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite() && *n >= 0.0 && fresh(now, sample.value.0));
         self.0
             .entry(name.to_owned())
             .or_default()
@@ -140,28 +200,36 @@ impl Samples {
     pub fn exporter(&self, host: &str, job: &str) -> bool {
         self.measure("up", &[("host", host), ("job", job)]) == Some(1.0)
     }
+    /// Node exporter can keep serving a collector's last text file after it stops.
+    pub fn host_health_fresh(&self, host: &str, now: f64) -> bool {
+        self.exporter(host, "node")
+            && self
+                .measure(
+                    "homelab_host_health_last_run_timestamp_seconds",
+                    &[("host", host)],
+                )
+                .is_some_and(|at| fresh(now, at))
+    }
+    pub fn host_collector(&self, host: &str, section: &str) -> bool {
+        self.measure(
+            "homelab_host_health_collector_success",
+            &[("host", host), ("collector", section)],
+        ) == Some(1.0)
+    }
     pub fn app_fresh(&self, host: &str, now: f64) -> bool {
         self.exporter(host, "node")
             && self.measure("homelab_app_collector_success", &[("host", host)])
                 == Some(1.0)
             && self
                 .measure("homelab_app_last_run_timestamp_seconds", &[("host", host)])
-                .is_some_and(|v| (-60.0..180.0).contains(&(now - v)))
+                .is_some_and(|v| fresh(now, v))
     }
     pub fn live(rows: Vec<Sample>, now: f64) -> Self {
-        let mut values = BTreeMap::new();
-        for sample in rows {
-            if let Some(name) = sample.metric.get("__name__") {
-                let value = sample.value.1.parse::<f64>().ok().filter(|n| {
-                    n.is_finite() && *n >= 0.0 && now - sample.value.0 < 180.0
-                });
-                values
-                    .entry(name.clone())
-                    .or_insert_with(Vec::new)
-                    .push((sample.metric, value));
-            }
+        let mut samples = Self::default();
+        for row in rows {
+            samples.record(None, row, now);
         }
-        Self(values)
+        samples
     }
     pub fn labels(&self, metric: &str) -> impl Iterator<Item = &Labels> {
         self.0
@@ -180,7 +248,7 @@ impl Samples {
         if matches.next().is_some() {
             None
         } else {
-            value.filter(|v| *v >= 0.0)
+            *value
         }
     }
 }

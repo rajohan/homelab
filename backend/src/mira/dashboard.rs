@@ -2,8 +2,12 @@
 use crate::{Error, access::Machine, ops};
 use serde_json::Value;
 
+/// Report readers share one rule across delegation, provider hints and receipts.
+pub(super) fn report(op: &str) -> bool {
+    ops::grant(op).is_some() && ops::read_only(op)
+}
 pub(super) fn read(op: &str) -> bool {
-    matches!(op, "system_weather" | "system_status") || ops::read_only(op)
+    matches!(op, "system_weather" | "system_status") || report(op)
 }
 pub(crate) fn operation(op: &str) -> bool {
     matches!(op, "system_weather" | "system_status") || ops::grant(op).is_some()

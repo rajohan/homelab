@@ -1,10 +1,12 @@
 [Unit]
 Description=Homelab metric rule evaluation
 Wants=network-online.target
-After=network-online.target
+After=network-online.target victoriametrics.service alertmanager.service
 [Service]
 User=vmalert
 Group=vmalert
+# Type=simple marks VictoriaMetrics active before the query port is ready.
+ExecStartPre=/usr/bin/curl -q --noproxy * --fail --silent --max-time 2 --retry 8 --retry-delay 1 --retry-connrefused --output /dev/null http://127.0.0.1:8428/health
 ExecStart=/usr/local/bin/vmalert -httpListenAddr=127.0.0.1:8880 -datasource.url=http://127.0.0.1:8428 -remoteWrite.url=http://127.0.0.1:8428 -remoteRead.url=http://127.0.0.1:8428 -rule=/etc/victoriametrics/rules/*.yml -evaluationInterval=30s -disableAlertgroupLabel -enableTCP6 -notifier.url=http://127.0.0.1:9093
 Restart=on-failure
 RestartSec=5

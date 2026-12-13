@@ -212,8 +212,9 @@ impl Connection {
     ) -> Result<u64, Error> {
         self.sequence = self.sequence.checked_add(1).ok_or_else(broken)?;
         self.authentication_failed = false;
-        self.send(json!({"id":self.sequence,"method":method,"params":params}))
-            .await?;
+        let mut frame = json!({"id":self.sequence,"method":method});
+        frame["params"] = params;
+        self.send(frame).await?;
         Ok(self.sequence)
     }
     pub(super) fn result(

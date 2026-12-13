@@ -44,7 +44,7 @@ struct Batch {
 
 fn validate(target: &str, revision: &str) -> Result<(), Error> {
     if !regex!(r"^[a-z][a-z0-9-]{0,63}$").is_match(target)
-        || !regex!(r"^[a-f0-9]{64}$").is_match(revision)
+        || !crate::ops::updates::is_hex_64(revision)
     {
         return Err(Error::bad("Invalid restart confirmation."));
     }
@@ -198,6 +198,14 @@ pub(super) async fn dispatch(
 ) -> Result<Uuid, Error> {
     let plan = &entry.plan;
     let r = &entry.target;
+    if actor == "system:updates" {
+        if entry.plan.discovered {
+            return Err(Error::precondition(
+                "A discovered service needs an operator-confirmed restart.",
+            ));
+        }
+        r.follow_up()?;
+    }
     let state = entry
         .observation
         .as_ref()

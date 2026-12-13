@@ -267,11 +267,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         items.sort_by_key(|i| !tools.iter().any(|t| selection::owns(t, i)));
         for item in items {
             available += 1;
-            let mut matches = config
-                .targets
-                .iter()
-                .filter(|t| t.source == source.id && selection::owns(t, item));
-            let target = matches.next().filter(|_| matches.next().is_none());
+            let target = selection::owner(&config.targets, &source.id, item);
             let decision = if let Some(t) = target {
                 let p = settings.iter().find(|p| p.target == t.id);
                 let control = selection::control(t, &data, item);
@@ -329,5 +325,5 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
     parts.push(format!("{skipped} skipped"));
     parts.extend(examples);
     let message = parts.join(" · ").chars().take(500).collect::<String>();
-    claim.progress(pool, &message).await
+    claim.summary(&message)
 }

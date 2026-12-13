@@ -30,6 +30,5 @@ export const monitoring = {
     },
     system: {
         weather: query("system_weather"),
-        status: query("system_status"),
     },
 };

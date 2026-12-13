@@ -15,19 +15,22 @@ pub(in crate::mira) struct Proposal {
 impl Proposal {
     pub(in crate::mira) fn validate(&self) -> Result<(), Error> {
         static TITLE: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"^(feat|fix|perf|refactor|docs|test|build|ci|chore)(\([a-z0-9-]+\))?!?: [^\r\n]+$").expect("PR title")
+            Regex::new(r"^(build|chore|ci|docs|feat|fix|perf|refactor|revert|test)\([a-z0-9-]+\)!?: \S[^\r\n]*\z").expect("PR title")
         });
         if !TITLE.is_match(&self.title)
             || self.title.encode_utf16().count() > 160
-            || self.title.contains('\0')
-            || self.body.is_empty()
+            || self.title.contains(char::is_control)
+        {
+            return Err(Error::bad(
+                "Use a scoped PR title of at most 160 characters, for example fix(dashboard): keep sort controls visible.",
+            ));
+        }
+        if self.body.trim().is_empty()
             || self.body.contains('\0')
             || self.body.encode_utf16().count() > 16000
             || !code_job::commit_id(&self.commit)
         {
-            return Err(Error::bad(
-                "Invalid pull-request title, body or base commit.",
-            ));
+            return Err(Error::bad("Invalid pull-request body or base commit."));
         }
         Ok(())
     }
@@ -70,7 +73,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Approve>(
         "mira_code_approve",
-        "Queue the reviewed PR title, body and exactly the changes that passed the selected check.",
+        "Queue the reviewed scoped PR title, body and exactly the changes that passed the selected check.",
     ),
     Operation::new::<Record>(
         "mira_code_source",
@@ -91,8 +94,10 @@ async fn captured(
         .bind(owner).bind(q.check_id).bind(chat).fetch_optional(&mut **tx).await?.ok_or_else(||Error::precondition("Choose a successful edit check from this conversation with confirmed cleanup."))?;
     let mut job: code_job::Content = serde_json::from_value(row)?;
     job.normalize()?;
-    let profile = job.completed_profile(q.check_id).map_err(|_| {
-        Error::conflict("The check does not match the exact base and edit plan.")
+    let profile = job.fixed(q.check_id).map_err(|_| {
+        Error::conflict(
+            "Run a current structured edit check for this base and edit plan.",
+        )
     })?;
     let ([input], Check::Edits { commit, .. }) = (job.inputs.as_slice(), profile) else {
         return Err(Error::bad("Choose the fixed structured-edit check."));

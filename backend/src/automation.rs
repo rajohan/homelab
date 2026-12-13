@@ -1,9 +1,10 @@
-use crate::{Caller, Error};
+use crate::mcp::typed_tool as tool;
+use crate::{Caller, Empty, Error};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use indexmap::IndexMap;
 use rmcp::model::Tool;
-use schemars::{JsonSchema, schema_for};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -65,10 +66,6 @@ struct Disable {
     id: Uuid,
     version: i32,
 }
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 
 fn grant_names(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({
@@ -142,16 +139,6 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
     })
 }
 
-fn tool<T: JsonSchema>(name: &'static str, description: &'static str) -> Tool {
-    Tool::new(
-        name,
-        description,
-        json!(schema_for!(T))
-            .as_object()
-            .expect("input schema")
-            .clone(),
-    )
-}
 pub(super) fn catalog() -> Vec<Tool> {
     vec![
         tool::<Empty>(

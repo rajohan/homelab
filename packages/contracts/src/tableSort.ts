@@ -1,7 +1,7 @@
 import type { ToolContracts } from "./generated/tools";
 
 export type TableCursor = NonNullable<
-    ToolContracts["ops_jobs_list"]["unpagedOutput"]["nextSortCursor"]
+    ToolContracts["ops_jobs_list"]["unpagedOutput"]["nextCursor"]
 >;
 export type TableSort = TableCursor["sort"];
 export type TableSortValue = TableCursor["value"] | undefined;
@@ -39,7 +39,7 @@ export function compareTableValues(
 /**
  * Restrict the selected column and continuation to the list's published sorting options.
  * @param columns - Sort identifiers from the operation's MCP contract.
- * @returns A builder that preserves the page's other filters.
+ * @returns Validated cursor and sort parameters for the requested page.
  */
 export function tablePage<const Column extends string>(columns: readonly Column[]) {
     function order(sort: TableSort) {
@@ -47,11 +47,7 @@ export function tablePage<const Column extends string>(columns: readonly Column[
         if (id === undefined) throw new Error("Unknown sort column");
         return { id, direction: sort.direction };
     }
-    return <Page extends object>(
-        { cursor, ...page }: Page & { cursor?: TableCursor },
-        sort?: TableSort | null
-    ) => ({
-        ...page,
+    return (cursor: TableCursor | undefined, sort?: TableSort | null) => ({
         ...(sort ? { sort: order(sort) } : {}),
         ...(cursor ? { cursor: { ...cursor, sort: order(cursor.sort) } } : {}),
     });

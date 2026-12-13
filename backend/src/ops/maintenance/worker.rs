@@ -140,6 +140,9 @@ pub(in crate::ops) async fn inspect_source(
     let observed_at = sqlx::query_scalar("SELECT clock_timestamp()")
         .fetch_one(pool)
         .await?;
+    claim
+        .progress(pool, &format!("Checking reboot requirements on {source}."))
+        .await?;
     let required = if target.sole_endpoint_for_source(&connections) {
         observe(target, None, false, false, &host::call)
             .await
@@ -151,7 +154,20 @@ pub(in crate::ops) async fn inspect_source(
     let mut tx = claim.transaction(pool).await?;
     report::restart(&mut tx, source, json!(required), observed_at).await?;
     tx.commit().await?;
-    Ok(())
+    restart_summary(claim, source, required)
+}
+
+fn restart_summary(
+    claim: &Claim,
+    target: &str,
+    required: Option<bool>,
+) -> Result<(), Error> {
+    let status = match required {
+        Some(true) => "restart required",
+        Some(false) => "no restart required",
+        None => "restart requirement unknown",
+    };
+    claim.summary(&format!("{target} · {status}."))
 }
 
 pub(super) async fn observe(
@@ -270,5 +286,11 @@ pub(in crate::ops) async fn inspect(
             .await?;
     }
     tx.commit().await?;
-    result.map(|_| ())
+    let observed = result?;
+    let required = if is_host {
+        observed.reboot_required
+    } else {
+        observed.service_restart_required
+    };
+    restart_summary(claim, &recipe.label, required)
 }

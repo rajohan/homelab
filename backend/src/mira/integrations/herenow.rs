@@ -4,7 +4,7 @@ use super::{
     owner_hash,
 };
 use crate::{
-    Error,
+    Empty, Error,
     mira::{Operation, active_run},
     ops::http,
 };
@@ -94,9 +94,6 @@ impl Provider {
         .await
     }
 }
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Slug {

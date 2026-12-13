@@ -28,14 +28,16 @@ pub(super) async fn auth(
          value->'coveredKinds' ? 'container' AS containers, (SELECT coalesce(jsonb_agg(item ORDER BY ordinal),'[]'::jsonb)
          FROM jsonb_array_elements(value->'items') WITH ORDINALITY a(item,ordinal) WHERE starts_with(item->>'image',$2)) AS items
          FROM operation_snapshots WHERE key=ANY($1)").bind(keys).bind(format!("ghcr.io/{}/auth:",repo.to_lowercase())).fetch_all(&mut *db).await?;
-    let stale_before = Utc::now() - Duration::hours(26);
+    let now = Utc::now();
+    let stale_before = now - Duration::hours(26);
+    let latest = now + Duration::minutes(1);
     let mut sources = HashMap::<String, Source>::new();
     for row in records {
         let stamp: String = row.try_get("captured")?;
         let time = DateTime::parse_from_rfc3339(&stamp)
             .map_err(|_| http::failed())?
             .to_utc();
-        let complete: bool = row.try_get("complete")?;
+        let complete = time <= latest && row.try_get::<bool, _>("complete")?;
         let inventory: Value = row.try_get("items")?;
         let rows=inventory.as_array().into_iter().flatten().filter_map(|i|{
             let image=i["image"].as_str()?;
@@ -87,6 +89,9 @@ pub(super) async fn auth(
             else {
                 continue;
             };
+            if time > latest {
+                continue;
+            }
             let Some(image) = release["images"]
                 .as_array()
                 .and_then(|im| im.iter().find(|v| v["app"] == "auth"))
@@ -121,7 +126,11 @@ pub(super) async fn auth(
                             c["name"].is_string() && c["name"] == o.public["name"]
                         })
                 };
-                if inventory.rows.iter().any(|o| matches(o) && o.time >= time) {
+                if inventory
+                    .rows
+                    .iter()
+                    .any(|o| matches(o) && o.time <= latest && o.time >= time)
+                {
                     continue;
                 }
                 inventory.rows.retain(|o| !matches(o));

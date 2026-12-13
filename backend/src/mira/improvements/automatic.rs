@@ -55,10 +55,6 @@ pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
     })
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Empty {}
-
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct File {

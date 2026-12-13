@@ -1,5 +1,4 @@
 //! Backup and recovery jobs of the Proxmox host, the backup server, Sentinel and Nextcloud.
-//! Each verb prints the same lines and ends with the same exit code as the script it replaced.
 #[cfg(unix)]
 mod nextcloud;
 #[cfg(unix)]
@@ -29,8 +28,8 @@ pub(crate) async fn run(verb: &str, options: &[String]) -> Result<()> {
     let outcome = match (verb, options) {
         ("pve-backup", []) => pve::run().await,
         ("pbs-recovery", []) => pbs::run().await,
-        ("receive-pbs-recovery", []) => receive::pbs().await,
-        ("receive-pve-recovery", []) => receive::pve().await,
+        ("receive-pbs-recovery", []) => receive::run("pbs", 8).await,
+        ("receive-pve-recovery", []) => receive::run("pve", 6).await,
         ("nextcloud-backup", [mode]) => nextcloud::run(mode).await,
         ("vzdump-hook", [phase, rest @ ..]) => vzdump::run(phase, rest).await,
         _ => return Err("invalid_backup_arguments".into()),

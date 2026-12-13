@@ -199,18 +199,20 @@ and verify both report and package-list timestamps. Do not install the drop-in g
 
 ### Isolated browser web access
 
-`compose.browser.yaml` adds the trusted browser host and two separate browser slots. Merge it with the dashboard's deployment Compose project so the host can reach the same database. The dashboard, Mira model executor and browser workers do not receive the Docker socket. The browser host alone controls that local engine; a read-only socket mount still permits Docker API mutations and must be treated as host administrative authority.
+Main already defines all six proxies in [its site configuration](sites/main/compose.yaml). Follow the [browser network guide](../docs/mira-browser.md#combined-network-access) for the matching network modes. Slots A, E and F provide internet access. B, C and D also reach the configured home networks. The [shared limit](../backend/browser/src/lib.rs) is three simultaneous sessions across the six slots.
 
-The overlay requires Docker's `isolated` bridge gateway mode and Compose support for `interface_name` (2.36 or newer). Each slot is internal and has no host bridge address. It contains only its dedicated proxy and, while reserved, one browser. The two proxy containers share a separate outbound network, publish no ports and use their immutable, baked configuration. Public IPv4 HTTP/HTTPS on ports 80/443 is supported. IPv6-only sites and other destination ports are deliberately unavailable. TLS remains end to end; the proxy does not intercept certificates.
+For a generic public-only deployment, `compose.browser.yaml` adds the trusted host and six browser slots. Merge it with the dashboard's deployment Compose project so the host can reach the same database. The dashboard, Mira model executor and browser workers do not receive the Docker socket. The browser host alone controls that local engine; a read-only socket mount still permits Docker API mutations and must be treated as host administrative authority.
+
+The overlay requires Docker's `isolated` bridge gateway mode and Compose support for `interface_name` (2.36 or newer). Each slot is internal and has no host bridge address. It contains only its dedicated proxy and, while reserved, one browser. The public-only browser proxies share a separate outbound network, publish no ports and use their immutable, baked configuration. Public IPv4 HTTP/HTTPS on ports 80/443 is supported. IPv6-only sites and other destination ports are deliberately unavailable. TLS remains end to end; the proxy does not intercept certificates.
 
 Squid resolves through 1.1.1.1 and 9.9.9.9 inside its own namespace. Both its address ACL and an independent nftables output policy reject loopback, private, link-local, CGNAT, reserved and multicast destinations, including DNS rebinding and redirects. The firewall permits DNS only to those two resolvers. The startup process installs namespace-local rules, then drops every capability before Squid serves requests. The health check requires that capless process. An unprivileged browser has no direct outbound route, and Chromium's fixed proxy policy includes loopback destinations rather than silently bypassing the proxy.
 
-Provisioning uses the standard Compose overlay, not a second setup framework:
+Use the following steps for the generic public-only overlay.
 
-1. Pull the exact Mira image from `container-images.json` and both browser images from `browser-image.json` for the same reviewed release. Keep their immutable digest references. The release publisher publishes only images already qualified in CI.
+1. Pull the dashboard image for the Mira role from `container-images.json` and both browser images from `browser-image.json` for the same reviewed release. Keep their immutable digest references. The release publisher publishes only images already qualified in CI.
 2. Set `HOMELAB_MIRA_BROWSER_PROXY_IMAGE`, `HOMELAB_MIRA_IMAGE`, `HOMELAB_DOCKER_GID`, `HOMELAB_DOCKER_SOCKET`, `HOMELAB_DASHBOARD_DATABASE_URL`, `HOMELAB_MIRA_FILES_DIR` and `HOMELAB_MIRA_BROWSER_CONFIG`. The config file is nonsecret and must exist before starting the host. Do not pass model/provider credentials to this service.
 3. Start only `mira-browser-proxy-a` to `mira-browser-proxy-f` with Compose. Read their immutable container IDs and image IDs with `docker inspect`, and the slot network IDs with `docker network inspect`. The browser worker image ID comes from `docker image inspect` after pulling its published digest.
-4. Write the configuration below with those exact IDs and a stable host UUID. Inside the host container the canonical socket path is `/run/docker.sock`. Apply the dashboard migrations before starting `mira-browser-host`.
+4. Write the configuration below with those exact IDs and a stable host UUID. Inside the host container the canonical socket path is `/run/docker.sock`. Verify the dashboard database baseline before starting `mira-browser-host`.
 5. Start the host, verify its private health check, and qualify a disposable human-granted Chat session before enabling browser access for normal use.
 
 ```json

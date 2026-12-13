@@ -133,6 +133,7 @@ export function ActivityPanel({
         );
     return (
         <SettingsSection
+            tableSort
             id="security-activity"
             title="Security activity"
             description="A read-only history for your account. Passwords, codes and private credentials are never included."

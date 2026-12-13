@@ -38,7 +38,7 @@ pub(crate) async fn notify(pool: &PgPool) -> Result<usize, Error> {
     Ok(due.len())
 }
 
-/// Admit due Mira wakeups at most once, only with an available default provider model.
+/// Admit due Mira wakeups at most once, when the default or its fallback can run.
 /// Same scheduler, owner and queue locks as operator actions, including during rollout.
 pub(crate) async fn wake(pool: &PgPool) -> Result<usize, Error> {
     let mut tx = pool.begin().await?;
@@ -47,9 +47,16 @@ pub(crate) async fn wake(pool: &PgPool) -> Result<usize, Error> {
     )
     .execute(&mut *tx)
     .await?;
-    let ready=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready
-        AND heartbeat_at>clock_timestamp()-interval '45 seconds' AND EXISTS(SELECT 1 FROM jsonb_array_elements(models) m JOIN jsonb_array_elements(providers) p ON p->>'provider'=m->>'provider' AND p->>'state'='connected' WHERE m->>'model'=model))")
-        .fetch_one(&mut *tx).await?;
+    let ready = sqlx::query_scalar::<_, bool>(concat!(
+        "SELECT EXISTS(SELECT 1 FROM mira_runtime_status s WHERE s.id=1 AND s.ready
+         AND ",
+        fresh_heartbeat!("s.heartbeat_at"),
+        " AND ",
+        connected_model!("s.model", "s.fallback_models"),
+        ")"
+    ))
+    .fetch_one(&mut *tx)
+    .await?;
     if !ready {
         tx.commit().await?;
         return Ok(0);
@@ -64,12 +71,7 @@ pub(crate) async fn wake(pool: &PgPool) -> Result<usize, Error> {
     let owners: std::collections::BTreeSet<_> =
         candidates.iter().map(|(_, owner)| owner).collect();
     for owner in owners {
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:' || $1,0))",
-        )
-        .bind(owner)
-        .execute(&mut *tx)
-        .await?;
+        automations::controls(&mut tx, owner).await?;
     }
     let ids: Vec<_> = candidates.into_iter().map(|(id, _)| id).collect();
     let due=sqlx::query_as::<_,(Uuid,String,String)>("SELECT id,owner,title FROM mira_calendar_events e WHERE id=ANY($1) AND mira_reminder_run_id IS NULL

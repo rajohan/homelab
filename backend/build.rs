@@ -1,0 +1,22 @@
+//! Only host names and expected digests belong in the dashboard executable.
+//! Compile the same inventory and rollout rules as the host tool at build time.
+#[path = "host/src/host_files/manifest.rs"]
+mod manifest;
+#[path = "host/src/host_files/table.rs"]
+mod table;
+use manifest::{Entry, Rollout};
+use std::{collections::BTreeSet, env, fs, path::PathBuf};
+
+fn main() {
+    println!("cargo:rerun-if-changed=host/src/host_files/manifest.rs");
+    println!("cargo:rerun-if-changed=host/src/host_files/table.rs");
+    println!("cargo:rerun-if-changed=host/files");
+    let hosts: BTreeSet<_> = table::FILES.iter().flat_map(|entry| entry.hosts).collect();
+    let digests: Vec<_> = hosts
+        .into_iter()
+        .map(|host| (host, manifest::catalog(host)))
+        .collect();
+    let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo build directory"));
+    fs::write(output.join("host_catalog.rs"), format!("&{digests:?}"))
+        .expect("write host catalog");
+}

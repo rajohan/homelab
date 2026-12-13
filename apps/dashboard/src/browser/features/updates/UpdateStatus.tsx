@@ -1,4 +1,4 @@
-import type { UpdateItem } from "@homelab/contracts/updates";
+import type { UpdateRow } from "@homelab/contracts/updates";
 import { Badge } from "@homelab/ui";
 
 /**
@@ -8,11 +8,9 @@ import { Badge } from "@homelab/ui";
 export function UpdateStatus({
     item,
     stale,
-    manualReview,
 }: {
-    readonly item: UpdateItem;
+    readonly item: UpdateRow;
     readonly stale: boolean;
-    readonly manualReview?: boolean;
 }) {
     if (stale) return <Badge tone="warning">Stale check</Badge>;
     if (item.held)
@@ -25,9 +23,9 @@ export function UpdateStatus({
         return (
             <Badge tone={item.security ? "danger" : "warning"}>
                 {item.security && "Security update"}
-                {item.security && manualReview && " · "}
-                {manualReview && "Manual review required"}
-                {!item.security && !manualReview && "Update available"}
+                {item.security && item.manualReview && " · "}
+                {item.manualReview && "Manual review required"}
+                {!item.security && !item.manualReview && "Update available"}
             </Badge>
         );
     if (item.rollout)
@@ -40,7 +38,7 @@ export function UpdateStatus({
             </Badge>
         );
     return (
-        <Badge tone={item.status === "current" ? "positive" : "neutral"}>
+        <Badge tone={item.status === "current" ? "positive" : "warning"}>
             {item.status === "current" ? "Current" : "Not checked"}
         </Badge>
     );

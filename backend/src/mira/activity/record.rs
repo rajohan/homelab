@@ -1,3 +1,4 @@
+use crate::mira::TextPage;
 use regex::RegexSet;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -28,17 +29,6 @@ fn clean(value: &str) -> String {
         .collect()
 }
 
-pub(in crate::mira) fn prefix(text: &str, max_units: usize) -> (&str, bool) {
-    let mut units = 0;
-    for (i, c) in text.char_indices() {
-        units += c.len_utf16();
-        if units > max_units {
-            return (&text[..i], true);
-        }
-    }
-    (text, false)
-}
-
 /// Only operator-visible fields enter the record. Suppress an entire transcript if a
 /// credential occurs in it, including material past the retained display limit.
 pub(crate) fn tool(
@@ -51,8 +41,8 @@ pub(crate) fn tool(
     let title = clean(title);
     let output = clean(output);
     let withheld = [&title, &output].into_iter().any(|s| PRIVATE.is_match(s));
-    let (title, long_title) = prefix(&title, 512);
-    let (output, long_output) = prefix(&output, 4096);
+    let (title, long_title) = TextPage::prefix(&title, 512);
+    let (output, long_output) = TextPage::prefix(&output, 4096);
     json!({
         "kind":kind, "text":if withheld { "Sensitive operation" } else { title }, "target":target,
         "exitCode":null, "hasOutput":!withheld && !output.is_empty(), "withheld":withheld,
@@ -82,8 +72,8 @@ pub(in crate::mira) fn command(
     let output = clean(output);
     let hide_command = PRIVATE_COMMAND.is_match(&title) || PRIVATE.is_match(&title);
     let withheld = hide_command || PRIVATE.is_match(&output);
-    let (title, long_title) = prefix(&title, 2048);
-    let (output, long_output) = prefix(&output, 4096);
+    let (title, long_title) = TextPage::prefix(&title, 2048);
+    let (output, long_output) = TextPage::prefix(&output, 4096);
     json!({"text":if hide_command {"Sensitive command"}else{title},"target":target,"exitCode":exit,
         "hasOutput":!withheld && !output.is_empty(),"withheld":withheld,"truncated":long_title||long_output,
         "log":if withheld{""}else{output},"stdout":"","stderr":""})

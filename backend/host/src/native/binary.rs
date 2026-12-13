@@ -233,7 +233,7 @@ fn signature(path: &Path, limit: u64) -> Result<(File, [u64; 6], String)> {
             m.mode().into(),
             m.uid().into(),
         ],
-        crate::digest::hex(&hash.finalize()),
+        hex::encode(hash.finalize()),
     ))
 }
 #[cfg(not(unix))]
@@ -349,15 +349,25 @@ pub(super) async fn first(
     Ok(())
 }
 
+pub(super) struct Activation<'a> {
+    pub service: Option<&'a str>,
+    pub health: &'a [String],
+    pub automatic: bool,
+}
+
 pub(super) async fn install(
     component: &str,
     path: &Path,
-    service: Option<&str>,
+    activation: Activation<'_>,
     old: &str,
     new: &str,
     fetch: &Fetch<'_>,
-    health: &[String],
 ) -> Result<Active> {
+    let Activation {
+        service,
+        health,
+        automatic,
+    } = activation;
     let (_, _, _, arg, _) = spec(component).ok_or("unknown_native_provider")?;
     let parent = path.parent().ok_or("invalid_native_path")?;
     let _lock = lock(parent)?;
@@ -384,6 +394,25 @@ pub(super) async fn install(
         return Err("native_version_changed".into());
     }
     let was = active(service).await?;
+    // Activation restarts the running exporter as part of this install, before
+    // any later needrestart follow-up could protect an active scrape.
+    let exporter = if automatic
+        && was == Active::Running
+        && service == Some("node-exporter.service")
+    {
+        Some(crate::maintenance::idle_exporter().await?)
+    } else {
+        None
+    };
+    let dns = if was == Active::Running && service == Some("AdGuardHome.service") {
+        Some(
+            crate::maintenance::dns_preflight()
+                .await
+                .map_err(|_| "dns_peer_unavailable")?,
+        )
+    } else {
+        None
+    };
     let (dir, staged) = release(component, parent, new, fetch).await?;
     if version(&staged, arg, component).await? != new
         || version(path, arg, component).await? != old
@@ -406,6 +435,16 @@ pub(super) async fn install(
         // to compare them all, so a host it cannot handle keeps its tool and stays pending.
         let tool = staged.to_str().ok_or("invalid_native_path")?;
         crate::software::run(tool, &["host-files"], 300).await?;
+    }
+    if let Some(expected) = exporter
+        && crate::maintenance::idle_exporter().await? != expected
+    {
+        return Err("usage-unknown".into());
+    }
+    if let Some(expected) = &dns
+        && crate::maintenance::dns_preflight().await.as_ref().ok() != Some(expected)
+    {
+        return Err("dns_peer_unavailable".into());
     }
     // A program that is still a plain file at its stable path becomes a link to that
     // same file first, so this update can return to it like any later one.
@@ -455,13 +494,9 @@ pub(super) async fn install(
     if works && probed {
         // A service can start and still not work. While the version it replaced is one
         // rename away, the target's own health command decides.
-        works = tokio::time::timeout(std::time::Duration::from_secs(60), async {
-            while super::invoke(health, &[], 10).await.is_err() {
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            }
-        })
-        .await
-        .is_ok();
+        works = super::readiness(health, "native_activation_failed")
+            .await
+            .is_ok();
     }
     if !works {
         if let (Some(previous), Some(fresh)) = (&linked, &fresh) {
@@ -472,6 +507,9 @@ pub(super) async fn install(
         }
         started?;
         return Err("native_activation_failed".into());
+    }
+    if let Some(check) = dns {
+        super::readiness(&check.health, "dns_health_failed").await?;
     }
     if let (Some(previous), Some(fresh)) = (&linked, &fresh) {
         // The replaced version stays for a manual return; older ones go.

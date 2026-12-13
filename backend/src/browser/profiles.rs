@@ -2,16 +2,23 @@ use super::*;
 use sqlx::{Postgres, Transaction};
 
 pub(super) async fn list(pool: &PgPool, owner: &str) -> Result<Value, Error> {
-    let rows:Vec<sqlx::types::Json<output::SavedProfile>>=sqlx::query_scalar("SELECT jsonb_build_object('id',p.id,'name',p.name,'origins',p.origins,'homeNetwork',p.home_network,
-        'state',p.state,'createdAt',p.created_at,'busy',EXISTS(SELECT 1 FROM mira_browser_access g WHERE g.profile_id=p.id AND g.state<>'closed'))
-        FROM mira_browser_profiles p WHERE p.owner=$1 AND p.state<>'deleted' ORDER BY p.created_at,p.id LIMIT 4").bind(owner).fetch_all(pool).await?;
+    let rows:Vec<sqlx::types::Json<output::SavedProfile>>=sqlx::query_scalar(concat!("SELECT jsonb_build_object('id',p.id,'name',p.name,'origins',p.origins,'homeNetwork',p.home_network,
+        'state',p.state,'createdAt',p.created_at,'busy',",include_str!("profile_busy.sql"),")
+        FROM mira_browser_profiles p WHERE p.owner=$1 AND p.state<>'deleted' ORDER BY p.created_at,p.id LIMIT 4")).bind(owner).fetch_all(pool).await?;
     Ok(json!(rows))
 }
 pub(super) async fn delete(pool: &PgPool, owner: &str, id: Uuid) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
     grants::lock(&mut tx, owner).await?;
-    let busy:Option<bool>=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mira_browser_access a WHERE a.profile_id=p.id AND (a.state<>'closed' OR
-        EXISTS(SELECT 1 FROM mira_browser_processes b WHERE b.access_id=a.id AND b.state<>'removed'))) FROM mira_browser_profiles p WHERE p.id=$1 AND p.owner=$2 AND p.state='active'").bind(id).bind(owner).fetch_optional(&mut *tx).await?;
+    let busy: Option<bool> = sqlx::query_scalar(concat!(
+        "SELECT ",
+        include_str!("profile_busy.sql"),
+        " FROM mira_browser_profiles p WHERE p.id=$1 AND p.owner=$2 AND p.state='active'"
+    ))
+    .bind(id)
+    .bind(owner)
+    .fetch_optional(&mut *tx)
+    .await?;
     match busy {
         None => return Ok(Value::Null),
         Some(true) => {
@@ -33,16 +40,19 @@ pub(super) async fn delete(pool: &PgPool, owner: &str, id: Uuid) -> Result<Value
     tx.commit().await?;
     Ok(Value::Null)
 }
+/// Use temporary storage if the requested profile is still in use.
 pub(super) async fn reserve(
     tx: &mut Transaction<'_, Postgres>,
     owner: &str,
     origins: &Value,
     connected: bool,
-) -> Result<Uuid, Error> {
-    let existing=sqlx::query_scalar("SELECT id FROM mira_browser_profiles WHERE owner=$1 AND state='active' AND origins=$2 AND home_network=$3 ORDER BY created_at,id LIMIT 1")
-        .bind(owner).bind(origins).bind(connected).fetch_optional(&mut **tx).await?;
-    if let Some(id) = existing {
-        return Ok(id);
+) -> Result<Option<Uuid>, Error> {
+    let existing: Option<(Uuid, bool)> = sqlx::query_as(concat!(
+        "SELECT p.id, ", include_str!("profile_busy.sql"),
+        " FROM mira_browser_profiles p WHERE owner=$1 AND state='active' AND origins=$2 AND home_network=$3 ORDER BY created_at,id LIMIT 1"
+    )).bind(owner).bind(origins).bind(connected).fetch_optional(&mut **tx).await?;
+    if let Some((id, busy)) = existing {
+        return Ok((!busy).then_some(id));
     }
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM mira_browser_profiles WHERE owner=$1 AND state<>'deleted'",
@@ -62,5 +72,5 @@ pub(super) async fn reserve(
     sqlx::query("INSERT INTO mira_browser_profiles(id,owner,name,origins,home_network,quota_slot) VALUES($1,$2,'Mira',$3,$4,$5)")
         .bind(id).bind(owner).bind(origins).bind(connected).bind(slot).execute(&mut **tx).await?;
     crate::event(tx, owner, "browser.profile_created", &id.to_string()).await?;
-    Ok(id)
+    Ok(Some(id))
 }

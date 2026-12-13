@@ -11,7 +11,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -119,7 +119,8 @@ struct Alert {
     fingerprint: String,
     labels: Labels,
     starts_at: String,
-    ends_at: DateTime<Utc>,
+    #[serde(rename = "endsAt")]
+    _ends_at: DateTime<Utc>,
     status: Status,
 }
 #[derive(Deserialize)]
@@ -171,7 +172,6 @@ async fn read_alerts(source: &Endpoint) -> Result<Vec<Incident>, Error> {
         let started = DateTime::parse_from_rfc3339(&alert.starts_at)
             .map_err(|_| failed())?
             .to_utc();
-        let _ = alert.ends_at;
         if !(16..=64).contains(&alert.fingerprint.len())
             || !alert
                 .fingerprint
@@ -230,16 +230,29 @@ pub(super) async fn sync(
 ) -> Result<(), Error> {
     let alerts = read_alerts(source).await?;
     let mut tx = claim.transaction(pool).await?;
-    let current=sqlx::query("SELECT id,source_key,name,host,state FROM operational_incidents WHERE state!='resolved' FOR UPDATE").fetch_all(&mut *tx).await?;
-    let mut old = HashMap::<String, String>::new();
-    for row in &current {
-        old.insert(row.try_get("source_key")?, row.try_get("state")?);
-    }
-    let mut keys = HashSet::new();
+    // The snapshot:alerts lease serializes full observations. Validate the entire
+    // response above before treating a missing episode as resolved.
+    let mut keys = Vec::with_capacity(alerts.len());
     for a in alerts {
-        let inserted=sqlx::query("INSERT INTO operational_incidents(id,source_key,name,host,service,severity,state,started_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(source_key) DO NOTHING")
-            .bind(Uuid::now_v7()).bind(&a.key).bind(&a.name).bind(&a.host).bind(&a.service).bind(a.severity).bind(a.state).bind(a.started).execute(&mut *tx).await?;
-        if inserted.rows_affected() == 1 {
+        let (id, inserted, changed): (Uuid, bool, bool) = sqlx::query_as(
+            "INSERT INTO operational_incidents
+                (id,source_key,name,host,service,severity,state,started_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+            ON CONFLICT (source_key) DO UPDATE
+                SET state=excluded.state,resolved_at=NULL,observed_at=now()
+            RETURNING new.id, old.id IS NULL, old.state IS DISTINCT FROM new.state",
+        )
+        .bind(Uuid::now_v7())
+        .bind(&a.key)
+        .bind(&a.name)
+        .bind(&a.host)
+        .bind(&a.service)
+        .bind(a.severity)
+        .bind(a.state)
+        .bind(a.started)
+        .fetch_one(&mut *tx)
+        .await?;
+        if inserted {
             let host = a
                 .host
                 .as_ref()
@@ -260,8 +273,7 @@ pub(super) async fn sync(
             )
             .await?;
         }
-        let id:Uuid=sqlx::query_scalar("UPDATE operational_incidents SET state=$1,resolved_at=NULL,observed_at=now() WHERE source_key=$2 RETURNING id").bind(a.state).bind(&a.key).fetch_one(&mut *tx).await?;
-        if old.get(&a.key).is_none_or(|state| state != a.state) {
+        if changed {
             crate::events::append(
                 &mut tx,
                 "system:operations",
@@ -270,13 +282,19 @@ pub(super) async fn sync(
             )
             .await?;
         }
-        keys.insert(a.key);
+        keys.push(a.key);
     }
-    for r in current {
-        let key: String = r.try_get("source_key")?;
-        if keys.contains(&key) {
-            continue;
-        }
+    let resolved = sqlx::query(
+        "UPDATE operational_incidents
+            SET state='resolved',resolved_at=now(),observed_at=now()
+            WHERE state!='resolved' AND NOT (source_key=ANY($1::text[]))
+            RETURNING id,source_key,name,host",
+    )
+    .bind(&keys)
+    .fetch_all(&mut *tx)
+    .await?;
+    for r in resolved {
+        let key: &str = r.try_get("source_key")?;
         let id: Uuid = r.try_get("id")?;
         let name: &str = r.try_get("name")?;
         let host = r
@@ -284,8 +302,6 @@ pub(super) async fn sync(
             .filter(|s| !s.is_empty())
             .map(|h| format!(" on {h}"))
             .unwrap_or_default();
-        sqlx::query("UPDATE operational_incidents SET state='resolved',resolved_at=now(),observed_at=now() WHERE id=$1")
-            .bind(id).execute(&mut *tx).await?;
         crate::events::append(
             &mut tx,
             "system:operations",

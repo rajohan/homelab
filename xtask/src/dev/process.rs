@@ -48,6 +48,14 @@ pub(super) fn build_programs(names: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Keep Ctrl+C with the launcher so it can shut down children in order.
+#[cfg(windows)]
+pub(super) fn separate_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
 /// Run a native application with exactly the preview configuration. In particular,
 /// never inherit real identity, database, provider or integration credentials.
 pub(super) fn isolated(path: &Path, env: &Environment) -> Command {
@@ -55,8 +63,7 @@ pub(super) fn isolated(path: &Path, env: &Environment) -> Command {
     command.env_clear().envs(env);
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
+        separate_console(&mut command);
         if let Some(root) = std::env::var_os("SystemRoot") {
             command.env("SystemRoot", root);
         }

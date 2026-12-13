@@ -63,6 +63,7 @@ export function HistoryEntry({
                             <Button
                                 variant="secondary"
                                 className="hidden @3xl/history-entry:inline-flex"
+                                {...(inline.icon && { icon: inline.icon })}
                                 disabled={inline.disabled}
                                 onClick={inline.onSelect}
                             >

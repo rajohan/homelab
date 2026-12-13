@@ -35,22 +35,8 @@ pub(crate) fn token(source: &str) -> String {
 /// which holds the dashboard origin and the publisher credential. Doppler keeps an
 /// encrypted copy in the state directory for a start without network.
 pub(crate) fn under_doppler(source: &str) -> Result<()> {
-    const SOURCES: [&str; 11] = [
-        "adguard",
-        "db",
-        "edge",
-        "main",
-        "mesh",
-        "monitor",
-        "nas",
-        "nextcloud",
-        "pbs",
-        "pve",
-        "sentinel",
-    ];
-    if !SOURCES.contains(&source) {
-        return Err("invalid_update_source".into());
-    }
+    crate::inventory::check_source(source)?;
+    crate::inventory::registered(source)?;
     let config = config(source);
     let token = crate::files::read(std::path::Path::new(&token(source)), 4096)?;
     let token = String::from_utf8(token)?;

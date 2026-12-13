@@ -1,5 +1,5 @@
 use super::device;
-use crate::Error;
+use crate::{Error, browser::host_http::unavailable};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -8,9 +8,9 @@ use uuid::Uuid;
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Poll {
-    pub(crate) protocol: u8,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) poll_id: Option<Uuid>,
+    protocol: u8,
+    #[serde(default)]
+    pub(crate) poll_id: Uuid,
     pub(crate) connection_id: Uuid,
     pub(crate) ready: bool,
     #[serde(deserialize_with = "session")]
@@ -35,7 +35,7 @@ pub(crate) struct Reply {
 
 impl Poll {
     pub(crate) fn valid(&self) -> bool {
-        matches!(self.protocol, 6 | 7) && self.check_profiles != Some(false)
+        self.protocol == 7 && !self.poll_id.is_nil() && self.check_profiles != Some(false)
     }
 }
 
@@ -46,70 +46,52 @@ pub(super) async fn poll(
     poll_id: Option<Uuid>,
 ) -> Result<Value, Error> {
     let mut p: Poll = serde_json::from_value(input)?;
-    p.poll_id = poll_id;
+    p.poll_id = poll_id.ok_or_else(|| Error::bad("Missing browser poll ID."))?;
     if !p.valid() {
         return Err(Error::bad("Invalid desktop browser protocol."));
     }
     let mut tx = pool.begin().await?;
     let (dev, owner) = device::require(&mut tx, token, Some(p.connection_id)).await?;
     tx.commit().await?;
-    let Some(reply) = relay(&owner, dev, &p).await? else {
+    let Some(mut reply) = relay(&owner, dev, &p).await? else {
         return Ok(json!({"kind":if p.session_id.is_some(){"close"}else{"idle"}}));
     };
-    if !matches!(reply["kind"].as_str(), Some("work" | "idle" | "close")) {
-        return Err(unavailable());
-    }
-    if reply["kind"] == "work" {
-        if serde_json::from_value::<Uuid>(reply["id"].clone()).is_err()
-            || serde_json::from_value::<Uuid>(reply["sessionId"].clone()).is_err()
-            || !reply["body"]["method"].is_string()
-            || reply["body"].get("params").is_none()
+    let mut response = match reply["kind"].as_str() {
+        Some("close") => return Ok(json!({"kind":"close"})),
+        Some("idle") if p.session_id.is_none() && p.check_profiles.is_none() => {
+            return Ok(json!({"kind":"idle"}));
+        }
+        Some("idle") => json!({"kind":"idle"}),
+        Some("work")
+            if Uuid::deserialize(&reply["id"]).is_ok()
+                && Uuid::deserialize(&reply["sessionId"]).is_ok()
+                && reply["body"]["method"].is_string()
+                && reply["body"].get("params").is_some() =>
         {
-            return Err(unavailable());
+            let mut work = json!({"kind":"work","sessionId":reply["sessionId"],"id":reply["id"],"body":{"method":reply["body"]["method"]}});
+            work["body"]["params"] = reply["body"]["params"].take();
+            work
         }
-        let mut tx = pool.begin().await?;
-        device::require(&mut tx, token, Some(p.connection_id)).await?;
-        tx.commit().await?;
-        let mut work = json!({"kind":"work","sessionId":reply["sessionId"],"id":reply["id"],"body":{"method":reply["body"]["method"],"params":reply["body"]["params"]}});
-        if let Some(session) = p.session_id
-            && let Some(prompt) =
-                crate::browser::windows::device_prompt(&owner, session, p.connection_id)
-        {
-            work["verification"] = prompt;
-        }
-        return Ok(work);
-    }
-    if reply["kind"] == "close" {
-        return Ok(json!({"kind":"close"}));
-    }
-    let mut idle = json!({"kind":"idle"});
-    if let Some(session) = p.session_id {
-        let mut tx = pool.begin().await?;
-        device::require(&mut tx, token, Some(p.connection_id)).await?;
-        tx.commit().await?;
-        if let Some(prompt) =
-            crate::browser::windows::device_prompt(&owner, session, p.connection_id)
-        {
-            idle["verification"] = prompt;
-        }
-    }
-    if p.check_profiles == Some(true) && p.session_id.is_none() {
-        let mut tx = pool.begin().await?;
-        device::require(&mut tx, token, Some(p.connection_id)).await?;
-        let ids:Vec<Uuid>=sqlx::query_scalar("SELECT id FROM mira_browser_profiles WHERE owner=$1 AND state<>'deleted' ORDER BY id LIMIT 5").bind(&owner).fetch_all(&mut *tx).await?;
-        tx.commit().await?;
-        if ids.len() <= 4 {
-            idle["profiles"] = json!({"ownerId":owner,"profileIds":ids});
-        }
-    }
-    Ok(idle)
-}
+        _ => return Err(unavailable()),
+    };
 
-fn unavailable() -> Error {
-    Error(
-        axum::http::StatusCode::SERVICE_UNAVAILABLE,
-        "Private browser host unavailable.".into(),
-    )
+    // The connection may have been revoked while the private host was waiting.
+    let mut tx = pool.begin().await?;
+    device::require(&mut tx, token, Some(p.connection_id)).await?;
+    if p.session_id.is_none() && response["kind"] == "idle" {
+        let ids:Vec<Uuid>=sqlx::query_scalar("SELECT id FROM mira_browser_profiles WHERE owner=$1 AND state<>'deleted' ORDER BY id LIMIT 5").bind(&owner).fetch_all(&mut *tx).await?;
+        if ids.len() <= 4 {
+            response["profiles"] = json!({"ownerId":owner,"profileIds":ids});
+        }
+    }
+    tx.commit().await?;
+    if let Some(session) = p.session_id
+        && let Some(prompt) =
+            crate::browser::windows::device_prompt(&owner, session, p.connection_id)
+    {
+        response["verification"] = prompt;
+    }
+    Ok(response)
 }
 
 pub(super) async fn navigate(
@@ -117,11 +99,11 @@ pub(super) async fn navigate(
     token: &str,
     input: Value,
 ) -> Result<Value, Error> {
-    let connection = crate::browser::windows::device_connection(&input)?;
+    let command: crate::browser::windows::DeviceCommand = serde_json::from_value(input)?;
     let mut tx = pool.begin().await?;
-    let (_, owner) = device::require(&mut tx, token, Some(connection)).await?;
+    let (_, owner) = device::require(&mut tx, token, Some(command.connection_id)).await?;
     tx.commit().await?;
-    crate::browser::windows::device(pool, &owner, input).await
+    crate::browser::windows::device(pool, &owner, command).await
 }
 
 async fn relay(owner: &str, dev: Uuid, p: &Poll) -> Result<Option<Value>, Error> {

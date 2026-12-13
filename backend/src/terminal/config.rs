@@ -1,6 +1,6 @@
 //! The reviewed, operator-owned terminal target catalog.
 use serde::Deserialize;
-use std::{collections::HashSet, path::Path};
+use std::{collections::HashSet, io::Read, os::unix::fs::OpenOptionsExt};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -90,11 +90,22 @@ pub(super) fn load() -> Result<Config, String> {
     if !path(&file) {
         return Err(invalid());
     }
-    let metadata = std::fs::metadata(Path::new(&file)).map_err(|_| invalid())?;
-    if !metadata.is_file() || metadata.len() > 256 * 1024 {
+    const LIMIT: u64 = 256 * 1024;
+    let file = std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(file)
+        .map_err(|_| invalid())?;
+    if !file.metadata().map_err(|_| invalid())?.is_file() {
         return Err(invalid());
     }
-    let bytes = std::fs::read(&file).map_err(|_| invalid())?;
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| invalid())?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(invalid());
+    }
     let config: Config = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     if !config.valid() {
         return Err(invalid());

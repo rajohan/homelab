@@ -195,42 +195,7 @@ pub(super) fn memory_capacity(limit: &str, host_total: &str) -> String {
         r#"min by(host,project,service) (label_replace(({limit} > 0), "capacity_source", "limit", "", "") or label_replace(({host}), "capacity_source", "host", "", ""))"#
     )
 }
-pub(super) fn app_rates(selector: &str, native: bool, historical: bool) -> [String; 5] {
-    let (rate, window) = if historical {
-        ("rate", "5m")
-    } else {
-        ("irate", "1m")
-    };
-    let metric = |name: &str, family: &str| {
-        if native {
-            let running = format!("homelab_native_unit_running{{{selector}}} == 1");
-            let sum = format!(
-                "sum by(host,project,service) ({rate}(homelab_native_unit_{name}{{{selector}}}[{window}]) and on(host,project,service,unit) ({running}))"
-            );
-            if family == "cpu" {
-                format!("100 * {sum}")
-            } else {
-                format!(
-                    "{sum} and on(host,project,service) (homelab_native_{family}_available{{{selector}}} == 1)"
-                )
-            }
-        } else {
-            let r = format!("{rate}(homelab_container_{name}{{{selector}}}[{window}])");
-            if family == "cpu" {
-                format!("100 * {r}")
-            } else {
-                r
-            }
-        }
-    };
-    [
-        metric("cpu_usage_seconds_total", "cpu"),
-        metric("network_rx_bytes_total", "network"),
-        metric("network_tx_bytes_total", "network"),
-        metric("block_read_bytes_total", "block"),
-        metric("block_write_bytes_total", "block"),
-    ]
-}
+
 fn app_expr(inventory: &Value, id: &str) -> Result<Expressions, Error> {
     let app = find(inventory, "applications", id).ok_or_else(|| {
         Error::missing("This application is not in the latest inventory.")
@@ -253,11 +218,13 @@ fn app_expr(inventory: &Value, id: &str) -> Result<Expressions, Error> {
         "homelab_container_"
     };
     let age = format!("time() - {prefix}last_sample_timestamp_seconds{{{selector}}}");
-    let healthy = format!(
-        "({prefix}metrics_success{{{selector}}} == 1) and on(host,project,service) ({age} < 180) and on(host,project,service) ({age} >= -60)"
+    let healthy = metrics::while_fresh(
+        &format!("({prefix}metrics_success{{{selector}}} == 1)"),
+        "and on(host,project,service)",
+        &age,
     );
     let gate = |v: String| Some(format!("{v} and on(host,project,service) ({healthy})"));
-    let [cpu, rx, tx, read, write] = app_rates(&selector, native, true);
+    let [cpu, rx, tx, read, write] = metrics::app_rates(&selector, native, true);
     Ok(Expressions {
         cpu: gate(cpu),
         memory: gate(format!("{prefix}memory_working_set_bytes{{{selector}}}")),
@@ -321,15 +288,16 @@ pub(super) async fn read(pool: &PgPool, op: &str, input: Value) -> Result<Value,
     let source = Endpoint::optional("METRICS")?.ok_or_else(|| {
         Error::precondition("Historical metrics have not been configured.")
     })?;
-    let inventory = super::inventory::read(pool).await?.unwrap_or(Value::Null);
+    let inventory = super::inventory::read(pool).await?;
+    let inventory = inventory.as_deref().unwrap_or(&Value::Null);
     let (expr, range) = if op == "ops_infrastructure_history" {
         let args: HostRequest = serde_json::from_value(input)?;
         check_id(&args.id)?;
-        (host_expr(&inventory, &args)?, args.range)
+        (host_expr(inventory, &args)?, args.range)
     } else {
         let args: AppRequest = serde_json::from_value(input)?;
         check_id(&args.id)?;
-        (app_expr(&inventory, &args.id)?, args.range)
+        (app_expr(inventory, &args.id)?, args.range)
     };
     let (cpu, memory, capacity, rx, tx, read, write) = tokio::try_join!(
         series(&source, range, "cpu", "CPU", expr.cpu),
@@ -354,17 +322,22 @@ pub(super) async fn power(pool: &PgPool, input: Value) -> Result<Value, Error> {
     let source = Endpoint::optional("METRICS")?.ok_or_else(|| {
         Error::precondition("Historical metrics have not been configured.")
     })?;
-    let inventory = super::inventory::read(pool).await?.unwrap_or(Value::Null);
+    let inventory = super::inventory::read(pool).await?;
+    let inventory = inventory.as_deref().unwrap_or(&Value::Null);
     let args: AppRequest = serde_json::from_value(input)?;
     check_id(&args.id)?;
-    let ups = find(&inventory, "power", &args.id)
+    let ups = find(inventory, "power", &args.id)
         .ok_or_else(|| Error::missing("This UPS is not in the latest inventory."))?;
     // Node exporter keeps serving the collector's last file. A reading counts only while
     // the collector's run was fresh at that sample, so an outage is a gap in the chart.
     let host = &ups["host"];
+    let age =
+        format!("time() - homelab_host_health_last_run_timestamp_seconds{{host={host}}}");
     let of = |metric: &str| {
-        Some(format!(
-            "homelab_ups_{metric}{{host={host}}} and on(host) ((time() - homelab_host_health_last_run_timestamp_seconds{{host={host}}}) < 180)"
+        Some(metrics::while_fresh(
+            &format!("homelab_ups_{metric}{{host={host}}}"),
+            "and on(host)",
+            &age,
         ))
     };
     let range = args.range;

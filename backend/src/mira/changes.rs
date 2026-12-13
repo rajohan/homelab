@@ -85,15 +85,7 @@ pub(crate) fn router(pool: PgPool) -> Router {
 }
 
 pub(crate) fn transport() -> Value {
-    let mut settings =
-        schemars::generate::SchemaSettings::draft2020_12().for_deserialize();
-    settings.inline_subschemas = true;
-    settings.meta_schema = None;
-    let query = json!(
-        settings
-            .into_generator()
-            .into_root_schema_for::<ChatWatched>()
-    );
+    let query = crate::mcp::input_schema::<ChatWatched>();
     json!({"name":"miraChatChanges","method":"GET","path":PATH,"transport":"websocket",
         "querySchema":query,"subprotocol":PROTOCOL,"payloadProtocol":"json",
         "serverSchema":crate::mcp::serialized_schema::<ChatNotice>()})
@@ -148,9 +140,10 @@ async fn observe(pool: PgPool, key: Key, sender: watch::Sender<Seen>) {
         let active = match row {
             Ok(Some((mark, active))) => {
                 sender.send_if_modified(|seen| {
-                    let changed = *seen != Seen::Mark(mark.clone());
+                    let mark = Seen::Mark(mark);
+                    let changed = *seen != mark;
                     if changed {
-                        *seen = Seen::Mark(mark);
+                        *seen = mark;
                     }
                     changed
                 });
@@ -203,7 +196,7 @@ async fn follow(
     let mut recheck = tokio::time::interval(RECHECK);
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // What the watcher has already seen is not a change for this connection.
-    let mut known = seen.borrow_and_update().clone() != Seen::Unread;
+    let mut known = *seen.borrow_and_update() != Seen::Unread;
     while opened.elapsed() < LIFETIME {
         tokio::select! {
             changed = seen.changed() => {

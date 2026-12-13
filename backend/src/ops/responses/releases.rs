@@ -211,7 +211,6 @@ pub(super) enum PlatformName {
 #[serde(rename_all = "kebab-case")]
 pub(super) enum RuntimeRole {
     CodeCheck,
-    DaytonaCheck,
     MiraBrowser,
     MiraBrowserProxy,
 }

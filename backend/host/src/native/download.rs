@@ -2,10 +2,10 @@ use crate::{Result, software::hex};
 use reqwest_mcp::{Client, Url, header::LOCATION, redirect::Policy};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{io::Write, time::Duration};
+use std::{io::Write, sync::OnceLock, time::Duration};
 
 pub(super) struct Fetch<'a> {
-    client: Client,
+    client: OnceLock<reqwest_mcp::Result<Client>>,
     token: Option<&'a str>,
 }
 impl<'a> Fetch<'a> {
@@ -16,17 +16,29 @@ impl<'a> Fetch<'a> {
         }) {
             return Err("invalid_release_credential".into());
         }
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let client = Client::builder()
-            .no_proxy()
-            .https_only(true)
-            .redirect(Policy::none())
-            .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(30))
-            .timeout(Duration::from_secs(240))
-            .user_agent("Homelab-Updater")
-            .build()?;
-        Ok(Self { client, token })
+        Ok(Self {
+            client: OnceLock::new(),
+            token,
+        })
+    }
+
+    /// Local checks and offline operations do not depend on the host TLS setup.
+    fn client(&self) -> Result<&Client> {
+        self.client
+            .get_or_init(|| {
+                let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+                Client::builder()
+                    .no_proxy()
+                    .https_only(true)
+                    .redirect(Policy::none())
+                    .connect_timeout(Duration::from_secs(15))
+                    .read_timeout(Duration::from_secs(30))
+                    .timeout(Duration::from_secs(240))
+                    .user_agent("Homelab-Updater")
+                    .build()
+            })
+            .as_ref()
+            .map_err(|_| "release_client_unavailable".into())
     }
     pub async fn copy(
         &self,
@@ -60,7 +72,7 @@ impl<'a> Fetch<'a> {
             let auth = url.host_str() == Some("api.github.com")
                 && url.path().starts_with("/repos/")
                 && self.token.is_some();
-            let mut get = self.client.get(url.clone());
+            let mut get = self.client()?.get(url.clone());
             if auth {
                 get = get.bearer_auth(self.token.unwrap_or_default());
             }
@@ -113,7 +125,7 @@ impl<'a> Fetch<'a> {
             if expected.is_some_and(|s| s != total as u64) {
                 return Err("incomplete_release_artifact".into());
             }
-            return Ok(crate::digest::hex(&hash.finalize()));
+            return Ok(hex::encode(hash.finalize()));
         }
         Err("unexpected_release_redirect".into())
     }

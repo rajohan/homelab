@@ -1,3 +1,4 @@
+use super::runs::agent_name;
 use super::*;
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
@@ -13,7 +14,7 @@ pub(super) struct Pending {
     input: serde_json::Map<String, Value>,
     created_at: String,
     message: Option<String>,
-    /// The specialist agent whose turn made the request, when its run was one's.
+    /// Who requested this decision, as shown in the operator inbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,6 +148,10 @@ struct Answer {
 }
 
 pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<Empty>(
+        "mira_proposals_inbox",
+        "List active conversations with questions or changes waiting for the operator.",
+    ),
     Operation::operator::<Request>(
         "mira_request_user_input",
         "Ask the operator one to three questions that affect this work. Continue independent work while awaiting answers. Use the relevant approval flow for actions.",
@@ -197,36 +202,79 @@ pub(super) async fn ask(pool: &PgPool, input: Value) -> Result<Value, Error> {
     }))
 }
 
+// The overview and the chat must agree on ownership, expiry, cancellation and revocation.
+macro_rules! pending_requests {
+    () => {
+    "
+       FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id
+       WHERE r.owner=$1 AND c.owner=$1 AND c.deleted_at IS NULL AND c.archived_at IS NULL
+       AND (t.tool NOT IN ('mira_homelab_command','mira_service_restart_propose','mira_request_user_input') OR (r.manual AND r.automation_id IS NULL AND r.state IN ('running','completed') AND NOT r.cancel_requested
+         AND (t.tool='mira_request_user_input' OR r.approval_revoked_at::text IS NOT DISTINCT FROM t.proposal->>'permissionEpoch')
+         AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))))
+       AND t.state='awaiting_approval' AND t.proposal IS NOT NULL AND t.created_at>now()-interval '24 hours'"
+    };
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct InboxEntry {
+    conversation_id: Uuid,
+    title: String,
+    agent: Option<String>,
+    question: bool,
+}
+
+/// Return only routing metadata. Payloads and the actual review stay in the chat.
+pub(super) async fn inbox(
+    pool: &PgPool,
+    owner: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    let _: Empty = serde_json::from_value(input)?;
+    let entries = sqlx::query_scalar::<_, sqlx::types::Json<InboxEntry>>(concat!(
+        include_str!("integration_records/drafts.sql"),
+        r#", waiting AS (SELECT c.id AS "conversationId", c.title,
+            "#,
+        agent_name!(),
+        r#",
+            t.tool='mira_request_user_input' AS question, t.created_at
+         "#,
+        pending_requests!(),
+        r#" UNION ALL
+             SELECT c.id, c.title, "#,agent_name!(),r#", false, d.created_at
+             FROM owned d JOIN mira_conversations c ON c.id=d.chat
+             LEFT JOIN mira_tool_receipts t ON t.id=d.receipt
+             LEFT JOIN mira_runs r ON r.id=t.run_id AND r.owner=c.owner AND r.conversation_id=c.id
+             WHERE c.archived_at IS NULL
+         )
+         SELECT to_jsonb(q) FROM (
+             SELECT "conversationId",title,agent,question FROM waiting
+             GROUP BY "conversationId",title,agent,question
+             ORDER BY min(created_at),"conversationId",agent,question) q"#
+    ))
+    .bind(owner)
+    .bind(integration_records::reviews::allowed_kinds())
+    .fetch_all(pool)
+    .await?;
+    Ok(json!(entries))
+}
+
 pub(super) async fn list(
     pool: &PgPool,
     owner: &str,
     input: Value,
 ) -> Result<Value, Error> {
     let q: Record = serde_json::from_value(input)?;
-    let rows:Vec<sqlx::types::Json<Pending>>=sqlx::query_scalar("SELECT to_jsonb(p) FROM (
+    let rows:Vec<sqlx::types::Json<Pending>>=sqlx::query_scalar(concat!("SELECT to_jsonb(p) FROM (
        SELECT t.id,t.tool,t.input_hash AS \"inputHash\",t.proposal AS input,t.created_at::text AS \"createdAt\",t.message,
-         (SELECT a.name FROM mira_agents a WHERE a.owner=r.owner AND a.id::text=r.settings->>'agent') AS agent
-       FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id
-       WHERE r.owner=$1 AND c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL
-       AND (t.tool NOT IN ('mira_homelab_command','mira_service_restart_propose','mira_request_user_input') OR (r.manual AND r.automation_id IS NULL AND r.state IN ('running','completed') AND NOT r.cancel_requested
-         AND (t.tool='mira_request_user_input' OR r.approval_revoked_at::text IS NOT DISTINCT FROM t.proposal->>'permissionEpoch')
-         AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))))
-       AND t.state='awaiting_approval' AND t.proposal IS NOT NULL AND t.created_at>now()-interval '24 hours' ORDER BY t.id LIMIT 20) p")
+         ", agent_name!(), pending_requests!(), " AND c.id=$2 ORDER BY t.id LIMIT 20) p"))
        .bind(owner).bind(q.id).fetch_all(pool).await?;
-    let entries = if rows.iter().any(|r| r.tool == "mira_homelab_command") {
-        operations::registered_catalog(pool, owner).await?
-    } else {
-        Vec::new()
-    };
     let rows = rows
         .into_iter()
         .map(|row| {
             let mut item = row.0;
             let payload = Value::Object(item.input.clone());
-            let registered =
-                operations::reviewed_registration(&payload, &item.input_hash, &entries);
-            item.decision =
-                proposals::review(&item.tool, &payload, &item.input_hash, registered);
+            item.decision = proposals::review(&item.tool, &payload, &item.input_hash);
             item
         })
         .collect::<Vec<_>>();
@@ -257,8 +305,11 @@ pub(super) async fn answer(
     // The agent whose turn asked. One deleted since leaves its questions to Mira.
     let row=sqlx::query("SELECT t.state,t.input_hash,t.proposal,t.message,t.created_at>clock_timestamp()-interval '24 hours' AS fresh,
         (r.state IN ('running','completed') AND NOT r.cancel_requested AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))) AS allowed,
-        r.id AS run,a.id AS agent,a.name AS asker
+        r.id AS run,a.id AS agent,r.settings->>'agent' AS original,
+        coalesce(a.name,CASE WHEN r.settings->>'agent' IS NOT NULL THEN 'Former specialist'
+            WHEN c.parent_run_id IS NOT NULL THEN 'Helper' ELSE 'Mira' END) AS asker
         FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
+        JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
         LEFT JOIN mira_agents a ON a.owner=r.owner AND a.id::text=r.settings->>'agent'
         WHERE t.id=$1 FOR UPDATE OF t,r").bind(q.id).fetch_one(&mut *tx).await?;
     if row.try_get::<String, _>("input_hash")? != q.input_hash {
@@ -296,9 +347,9 @@ pub(super) async fn answer(
         run: row.try_get("run")?,
         agent: row.try_get("agent")?,
     };
-    let name = row
-        .try_get::<Option<String>, _>("asker")?
-        .unwrap_or_else(|| "Mira".into());
+    // Preserve the question's author even if only Mira can take the next turn.
+    let original: Option<String> = row.try_get("original")?;
+    let name: String = row.try_get("asker")?;
     let mut text = format!("Answers to {name}'s questions:\n\n");
     let mut parts = Vec::new();
     for item in &request.questions {
@@ -310,7 +361,7 @@ pub(super) async fn answer(
             let mut part = json!({"id":Uuid::now_v7(),"offset":text.chars().count(),"createdAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"role":role});
             // A question names the agent that asked it. Mira's own questions name none.
             if role == "assistant"
-                && let Some(agent) = asker.agent
+                && let Some(agent) = &original
             {
                 part["agent"] = json!(agent);
             }

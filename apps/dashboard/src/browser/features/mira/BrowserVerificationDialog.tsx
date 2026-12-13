@@ -23,7 +23,6 @@ const actions = {
     clear: "Clear cookies or cache",
     devtools: "Open developer tools",
     viewport: "Resize the viewport",
-    foreground: "Open on PC",
 };
 
 function verificationHost() {
@@ -48,11 +47,9 @@ function signedOut(error: unknown) {
 export function BrowserVerificationDialog({
     id,
     standalone = false,
-    allowForeground,
 }: {
     readonly id: string;
     readonly standalone?: boolean;
-    readonly allowForeground?: () => Promise<void> | undefined;
 }) {
     const identity = useIdentityClient();
     const [content, setContent] = useState<HTMLElement | null>(null);
@@ -82,7 +79,6 @@ export function BrowserVerificationDialog({
     };
     const decision = useMutation({
         mutationFn: async (approve: boolean) => {
-            if (approve && query.data?.action === "foreground") await allowForeground?.();
             return api.mira.browser.resolveVerification.mutate({ id, approve });
         },
         retry: false,

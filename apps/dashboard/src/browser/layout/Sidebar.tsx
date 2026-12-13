@@ -1,5 +1,5 @@
-import { Brand, IconButton, type PageOutline } from "@homelab/ui";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Brand, IconButton } from "@homelab/ui";
+import { Link } from "@tanstack/react-router";
 import {
     Archive,
     BellRing,
@@ -49,17 +49,14 @@ const navigationGroups = [
  * @returns The component's rendered content for its current state.
  */
 export function Sidebar({
-    outline,
     onClose,
     onNavigate,
     compact = false,
 }: {
-    readonly outline: PageOutline | null;
     readonly compact?: boolean;
     readonly onClose?: (() => void) | undefined;
     readonly onNavigate?: (() => void) | undefined;
 }) {
-    const path = useLocation({ select: (location) => location.pathname });
     const unread = useUnreadTotals().data?.total ?? 0;
     return (
         <>
@@ -89,43 +86,15 @@ export function Sidebar({
                 {navigationGroups.map((group) => (
                     <div className="grid gap-0.5 py-3" key={group[0][0]}>
                         {group.map(([to, label, icon]) => (
-                            <div key={to}>
-                                <NavigationLink
-                                    to={to}
-                                    label={label}
-                                    icon={icon}
-                                    onNavigate={onNavigate}
-                                    compact={compact}
-                                    unread={to === "/mira" ? unread : 0}
-                                />
-                                {!compact && path === to && outline?.path === to && (
-                                    <ul
-                                        aria-label={outline.label}
-                                        className="mt-0.5 mb-2 ml-6 grid"
-                                    >
-                                        {outline.items.map((item) => (
-                                            <li key={item.id}>
-                                                <a
-                                                    href={`#${item.id}`}
-                                                    onClick={onNavigate}
-                                                    aria-current={
-                                                        outline.current === item.id
-                                                            ? "location"
-                                                            : undefined
-                                                    }
-                                                    className="flex min-h-11 items-center gap-2 rounded px-2 text-xs leading-snug text-primary-400 hover:bg-primary-800 hover:text-primary-100 focus-visible:outline-2 focus-visible:outline-accent-300 aria-[current=location]:font-semibold aria-[current=location]:text-accent-200 lg:min-h-8"
-                                                >
-                                                    <span
-                                                        aria-hidden="true"
-                                                        className={`size-1.5 shrink-0 rounded-full ${outline.current === item.id ? "bg-accent-400" : "bg-transparent"}`}
-                                                    />
-                                                    {item.label}
-                                                </a>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </div>
+                            <NavigationLink
+                                key={to}
+                                to={to}
+                                label={label}
+                                icon={icon}
+                                onNavigate={onNavigate}
+                                compact={compact}
+                                unread={to === "/mira" ? unread : 0}
+                            />
                         ))}
                     </div>
                 ))}

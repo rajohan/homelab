@@ -93,7 +93,7 @@ impl Attempt {
             })
             .unwrap_or_default();
         let report=reports::create_as(tx,&self.owner,json!({"title":format!("Automatic code change: {}",state.replace('_'," ")),"kind":"improvement","taskId":null,
-            "markdown":format!("{message}\n\n[Code jobs and code changes](/jobs){link}")}),Some(self.run),&self.actor()).await?;
+            "markdown":format!("{message}\n\n[Code jobs](/jobs#code-jobs) · [Code changes](/jobs#code-changes){link}")}),Some(self.run),&self.actor()).await?;
         let report: Uuid = serde_json::from_value(report["id"].clone())?;
         sqlx::query("UPDATE mira_improvements SET state=$2,message=$3,report_id=$4,updated_at=clock_timestamp() WHERE id=$1")
             .bind(self.id).bind(state).bind(message).bind(report).execute(&mut **tx).await?;
@@ -134,10 +134,11 @@ impl Attempt {
         Ok(())
     }
     async fn cancel_children(&self, tx: &mut Tx<'_>) -> Result<(), Error> {
-        sqlx::query("UPDATE mira_code_jobs SET cancel_requested=true,outcome='cancelled',state=CASE WHEN cleanup='not_needed' THEN 'cancelled' ELSE state END,
-            phase=CASE WHEN cleanup='not_needed' THEN 'closed' ELSE phase END,version=version+1,updated_at=now() WHERE id=$1 AND owner=$2 AND cleanup IN ('not_needed','pending')
-            AND state IN ('draft','queued','running','needs_attention') AND NOT cancel_requested")
-            .bind(self.id).bind(&self.owner).execute(&mut **tx).await?;
+        sqlx::query(crate::mira::code_job::cancel_job!(""))
+            .bind(&self.owner)
+            .bind(self.id)
+            .execute(&mut **tx)
+            .await?;
         sqlx::query("UPDATE mira_code_publications SET state='cancelled',version=version+1,updated_at=now(),message='Automatic code permission changed.' WHERE id=$1 AND owner=$2 AND state IN ('draft','queued')")
             .bind(self.id).bind(&self.owner).execute(&mut **tx).await?;
         Ok(())
@@ -295,14 +296,14 @@ impl Attempt {
             .await?;
         let mut tx = self.guarded(pool).await?;
         attachment.accept(&mut tx, &self.actor()).await?;
-        let changed=sqlx::query("UPDATE mira_messages m SET attachment_ids=CASE WHEN attachment_ids @> jsonb_build_array($1::text) THEN attachment_ids ELSE attachment_ids || jsonb_build_array($1::text) END FROM mira_runs r
-          WHERE r.id=$2 AND r.owner=$3 AND r.conversation_id=$4 AND m.id=r.assistant_message_id AND m.conversation_id=r.conversation_id AND (jsonb_array_length(attachment_ids)<8 OR attachment_ids @> jsonb_build_array($1::text))")
-            .bind(self.id.to_string()).bind(self.run).bind(&self.owner).bind(self.chat).execute(&mut *tx).await?.rows_affected();
-        if changed != 1 {
-            return Err(Error::conflict(
-                "The attachment can no longer be linked to this conversation.",
-            ));
-        }
+        crate::attachments::link_reply(
+            &mut tx,
+            &self.owner,
+            self.chat,
+            self.run,
+            self.id,
+        )
+        .await?;
         let hash = integration_records::execution::scheduled(
             &mut tx,
             &self.owner,

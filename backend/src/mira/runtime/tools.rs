@@ -93,57 +93,89 @@ impl Order {
     }
 }
 
-/// Whether a call of `tool` only reads, whatever its arguments, so it may run alongside
-/// other such calls. A provider is told so, and may then send several at once. Only the
-/// dashboard's report-only readers do: the browser and the screen take one command at a
-/// time, and Mira's own tools keep the order the model called them in.
+/// How a run records a permitted invocation. The principal still decides access,
+/// and each destination rechecks authority. Unknown calls never qualify as reads.
+#[derive(Clone, Copy, PartialEq)]
+enum Policy {
+    /// Report-only dashboard readers may overlap and support result projection.
+    Report,
+    Read,
+    Change,
+    /// The destination can record an uncertain outcome before returning an error.
+    Remote,
+    /// Settled by the destination, sometimes only after approval.
+    Transaction,
+    ScreenObservation,
+    ScreenInput,
+    Tabs,
+    ScreenWait,
+}
+
+fn policy(op: &str) -> Policy {
+    use crate::mira::{authority, dashboard, operations, product};
+    if dashboard::operation(op) {
+        return if dashboard::report(op) {
+            Policy::Report
+        } else if dashboard::read(op) {
+            Policy::Read
+        } else {
+            Policy::Remote
+        };
+    }
+    match op {
+        "mira_computer_observe" => Policy::ScreenObservation,
+        "mira_computer_input" => Policy::ScreenInput,
+        "mira_computer_wait" => Policy::ScreenWait,
+        "mira_browser_tabs" => Policy::Tabs,
+        operations::PUBLISH => Policy::Remote,
+        "mira_request_user_input" | operations::PROPOSE => Policy::Transaction,
+        _ if product::change(op) => Policy::Transaction,
+        // A wait that consumes answers promotes its receipt in the same transaction.
+        "mira_wait"
+        | "mira_browser_observe"
+        | "mira_checkout_read"
+        | "mira_checkout_search"
+        | "mira_improvement_status"
+        | "mira_dependency_package"
+        | "mira_conversation_history"
+        | "mira_history_read"
+        | "mira_history_search"
+        | "mira_homelab_targets"
+        | "mira_homelab_inspect"
+        | operations::DIAGNOSE => Policy::Read,
+        _ if authority::delegated_read(op) => Policy::Read,
+        _ => Policy::Change,
+    }
+}
+
+impl Policy {
+    fn read_only(self, input: &Value) -> bool {
+        match self {
+            Self::Read | Self::Report | Self::ScreenObservation => true,
+            Self::Tabs => input["action"] == "list",
+            Self::ScreenWait => input.get("requestMode").is_none(),
+            _ => false,
+        }
+    }
+
+    fn transactional(self) -> bool {
+        matches!(
+            self,
+            Self::Transaction | Self::ScreenObservation | Self::ScreenInput
+        )
+    }
+
+    fn may_settle_error(self) -> bool {
+        matches!(
+            self,
+            Self::Remote | Self::ScreenObservation | Self::ScreenInput
+        )
+    }
+}
+
+/// Use the same concurrency rule for provider hints and the run's lock.
 pub(in crate::mira) fn concurrent(tool: &str) -> bool {
-    crate::mcp::operation(tool).is_some_and(|operation| {
-        crate::ops::grant(operation).is_some() && crate::ops::read_only(operation)
-    })
-}
-
-/// Whether calling `operation` with `input` changes nothing, so its receipt is read-only.
-fn read_only(operation: &str, input: &Value) -> bool {
-    let browser_mutation = crate::browser::model::handles(operation)
-        && !(matches!(operation, "mira_browser_observe" | "mira_browser_wait")
-            || operation == "mira_browser_tabs" && input["action"] == "list");
-    let dashboard_write =
-        crate::ops::grant(operation).is_some() && !crate::ops::read_only(operation);
-    operation == "mira_computer_observe"
-        || !dashboard_write
-            && !matches!(
-                operation,
-                crate::mira::operations::PUBLISH | crate::mira::operations::RESUME
-            )
-            && !browser_mutation
-            && operation != "mira_computer_input"
-            && !(operation == "mira_computer_wait" && input.get("requestMode").is_some())
-            && !transactional(operation)
-            && !matches!(
-                operation,
-                "browser_request"
-                    | "browser_stop"
-                    | "mira_code_workspace_open"
-                    | "mira_agents_delegate"
-                    | "mira_checkout_exec"
-                    | "mira_checkout_write"
-                    | "mira_checkout_edit"
-                    | "mira_agents_pass"
-                    | "mira_message_react"
-            )
-}
-
-/// Whether `operation` settles its own receipt, because its effect is decided later or
-/// elsewhere.
-fn transactional(operation: &str) -> bool {
-    matches!(
-        operation,
-        "mira_computer_observe"
-            | "mira_computer_input"
-            | "mira_request_user_input"
-            | crate::mira::operations::PROPOSE
-    ) || crate::mira::product::change(operation)
+    crate::mcp::operation(tool).is_some_and(|op| policy(op) == Policy::Report)
 }
 
 /// One tool call a model made during a run.
@@ -184,12 +216,8 @@ pub(in crate::mira) async fn call(
         return Err(refused);
     }
     let rid = Uuid::now_v7();
-    let native_command =
-        matches!(operation, "mira_computer_observe" | "mira_computer_input");
-    let transactional = transactional(operation);
-    let dashboard_write =
-        crate::ops::grant(operation).is_some() && !crate::ops::read_only(operation);
-    let read_only = read_only(operation, input);
+    let policy = policy(operation);
+    let read_only = policy.read_only(input);
     let saved=sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,read_only) SELECT $1,id,$4,$5,encode(sha256(convert_to($6,'UTF8')),'hex'),'running',$8 FROM mira_runs WHERE id=$2 AND lease_token=$3 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND provider_turn=$7 ON CONFLICT(run_id,call_id) DO NOTHING")
       .bind(rid).bind(claim.id).bind(claim.token).bind(call).bind(tool).bind(serde_json::to_string(input)?).bind(turn).bind(read_only).execute(pool).await?;
     if saved.rows_affected() != 1 {
@@ -227,7 +255,7 @@ pub(in crate::mira) async fn call(
             .await
     };
     let note = note.lock().unwrap_or_else(PoisonError::into_inner).take();
-    if !transactional || result.is_err() {
+    if !policy.transactional() || result.is_err() {
         let current = principal.refresh_for(pool, operation).await?;
         let allowed = current.allows(operation);
         let (state, message) = match &result {
@@ -242,17 +270,21 @@ pub(in crate::mira) async fn call(
                 result.as_ref().unwrap_or(&failed),
             )
         });
-        let saved=sqlx::query("UPDATE mira_tool_receipts t SET state=$2,message=$3,command_record=COALESCE(command_record,$5),finished_at=clock_timestamp()
+        let follow =
+            result.as_ref().ok().filter(|_| allowed).and_then(|value| {
+                crate::mira::follow::submitted(&current, operation, value)
+            });
+        let message = if follow.is_some() {
+            Some("Job queued. Waiting for the outcome.")
+        } else {
+            message
+        };
+        let saved=sqlx::query("UPDATE mira_tool_receipts t SET state=$2,message=$3,command_record=COALESCE(command_record,$5),proposal=COALESCE($7,proposal),finished_at=clock_timestamp()
             FROM mira_runs r WHERE t.id=$1 AND t.run_id=r.id AND t.state='running' AND r.state='running'
                AND NOT r.cancel_requested AND r.lease_token=$4 AND r.lease_expires_at>clock_timestamp() AND r.provider_turn=$6")
-            .bind(rid).bind(state).bind(message).bind(claim.token).bind(detail).bind(turn).execute(pool).await?;
+            .bind(rid).bind(state).bind(message).bind(claim.token).bind(detail).bind(turn).bind(follow).execute(pool).await?;
         if saved.rows_affected() != 1 {
-            if (native_command
-                || dashboard_write
-                || matches!(
-                    operation,
-                    crate::mira::operations::PUBLISH | crate::mira::operations::RESUME
-                ))
+            if policy.may_settle_error()
                 && let Err(err) = result
             {
                 return Err(err);
@@ -267,7 +299,7 @@ pub(in crate::mira) async fn call(
     let mut content = if super::visual::observation(operation) {
         super::visual::content(result, operation)?
     } else {
-        let result = if crate::ops::read_only(operation) {
+        let result = if policy == Policy::Report {
             crate::ops::projection::for_model(result)?
         } else {
             result

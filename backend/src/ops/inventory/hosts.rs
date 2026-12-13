@@ -36,13 +36,21 @@ fn measures(
             .labels("up")
             .any(|l| label(l, "host") == Some(h) && label(l, "job") == Some("node"))
     });
-    json!({"cpuPercent":cpu,"cores":cores,"memoryUsed":guest_used.or(pve_used),"memoryTotal":total.or_else(||pve_value("pve_memory_size_bytes")),
-        "allocatedMemory":if pve.is_some(){capacity("pve_memory_size_bytes")}else{total},
-        "memorySource":if guest_used.is_some(){"guest"}else if pve_used.is_some(){"hypervisor"}else{"unavailable"},
-        "swapUsed":difference(swap,node("node_memory_SwapFree_bytes")),"swapTotal":swap,
-        "load":[node("node_load1"),node("node_load5"),node("node_load15")],
-        "uptime":node("node_boot_time_seconds").map(|t|(now-t).max(0.0)).or_else(||pve_value("pve_uptime_seconds")),
-        "provisionedDisk":capacity("pve_disk_size_bytes"),"guestMetricsAvailable":guest,"guestMetricsConfigured":configured})
+    json!({
+        "cpuPercent": cpu,
+        "cores": cores,
+        "memoryUsed": guest_used.or(pve_used),
+        "memoryTotal": total.or_else(||pve_value("pve_memory_size_bytes")),
+        "allocatedMemory": if pve.is_some(){capacity("pve_memory_size_bytes")}else{total},
+        "memorySource": if guest_used.is_some(){"guest"}else if pve_used.is_some(){"hypervisor"}else{"unavailable"},
+        "swapUsed": difference(swap, node("node_memory_SwapFree_bytes")),
+        "swapTotal": swap,
+        "load": [node("node_load1"), node("node_load5"), node("node_load15")],
+        "uptime": node("node_boot_time_seconds").map(|t| (now-t).max(0.0)).or_else(||pve_value("pve_uptime_seconds")),
+        "provisionedDisk": capacity("pve_disk_size_bytes"),
+        "guestMetricsAvailable": guest,
+        "guestMetricsConfigured": configured
+    })
 }
 pub(super) fn build(samples: &Samples, previous: &Value, now: f64) -> Vec<Value> {
     let mut inventory: Vec<Labels> = samples
@@ -116,8 +124,21 @@ pub(super) fn build(samples: &Samples, previous: &Value, now: f64) -> Vec<Value>
         );
         let mut row =
             measures(samples, host, Some((instance, id)), status, reachable, now);
-        row.as_object_mut().unwrap().extend(json!({"id":key(&["pve",instance,id]),"name":name,"kind":if id.starts_with("node/"){"node"}else if id.starts_with("lxc/"){"container"}else{"vm"},
-            "node":label(item,"node"),"guestId":id,"host":host,"pveInstance":instance,"state":status}).as_object().unwrap().clone());
+        row["id"] = key(&["pve", instance, id]).into();
+        row["name"] = json!(name);
+        row["kind"] = if id.starts_with("node/") {
+            "node"
+        } else if id.starts_with("lxc/") {
+            "container"
+        } else {
+            "vm"
+        }
+        .into();
+        row["node"] = json!(label(item, "node"));
+        row["guestId"] = id.into();
+        row["host"] = json!(host);
+        row["pveInstance"] = instance.into();
+        row["state"] = status.into();
         out.push(row);
     }
     for l in samples.labels("up") {
@@ -133,7 +154,14 @@ pub(super) fn build(samples: &Samples, previous: &Value, now: f64) -> Vec<Value>
             "unknown"
         };
         let mut row = measures(samples, Some(h), None, status, false, now);
-        row.as_object_mut().unwrap().extend(json!({"id":key(&["node",h]),"name":h,"kind":"host","node":null,"guestId":null,"host":h,"pveInstance":null,"state":status}).as_object().unwrap().clone());
+        row["id"] = key(&["node", h]).into();
+        row["name"] = h.into();
+        row["kind"] = "host".into();
+        row["node"] = Value::Null;
+        row["guestId"] = Value::Null;
+        row["host"] = h.into();
+        row["pveInstance"] = Value::Null;
+        row["state"] = status.into();
         out.push(row);
     }
     out.sort_by_cached_key(|h| h["name"].as_str().unwrap_or_default().to_lowercase());

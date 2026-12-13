@@ -1,4 +1,4 @@
-use super::device;
+use super::{device, operator::Mode};
 use crate::Error;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -29,13 +29,6 @@ struct Permit {
     mode: Mode,
 }
 
-#[derive(Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-enum Mode {
-    View,
-    Control,
-}
-
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Id {
@@ -47,15 +40,16 @@ pub(super) async fn read(
     owner: &str,
     id: Uuid,
 ) -> Result<Option<PgRow>, Error> {
-    Ok(sqlx::query(include_str!("access.sql"))
-        .bind(id)
-        .bind(owner)
-        .fetch_optional(db)
-        .await?)
+    Ok(
+        sqlx::query(concat!(include_str!("access.sql"), " AND g.id=$2"))
+            .bind(owner)
+            .bind(id)
+            .fetch_optional(db)
+            .await?,
+    )
 }
 pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
-    let state: String = row.try_get("state")?;
-    let effective = match state.as_str() {
+    let effective = match row.try_get::<&str, _>("state")? {
         "stopped" => "stopped",
         _ if row.try_get::<bool, _>("expired")? => "expired",
         _ if !row.try_get::<bool, _>("available")? => "unavailable",
@@ -82,7 +76,7 @@ async fn current(
 ) -> Result<PgRow, Error> {
     let row = read(db, owner, id).await?.ok_or_else(device::refused)?;
     if !row.try_get::<bool, _>("available")?
-        || row.try_get::<String, _>("state")? != state
+        || row.try_get::<&str, _>("state")? != state
         || row.try_get::<Uuid, _>("computerId")? != dev
         || row.try_get::<Uuid, _>("connectionId")? != conn
     {
@@ -150,7 +144,7 @@ pub(super) async fn call(
             let (dev, owner) =
                 device::require(&mut tx, token, Some(connection_id)).await?;
             let row = current(&mut tx, &owner, id, dev, connection_id, "active").await?;
-            let actual: String = row.try_get("mode")?;
+            let actual: &str = row.try_get("mode")?;
             let valid: i32 = row.try_get("validForMs")?;
             if valid <= 0
                 || row.try_get::<Option<Uuid>, _>("targetId")? != Some(target_id)
@@ -183,8 +177,7 @@ pub(super) async fn stop(
     if exists.is_none() {
         return Ok(());
     }
-    sqlx::query("UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
-         WHERE access_id=$1 AND owner=$2 AND state IN ('queued','claimed','completed')").bind(id).bind(owner).execute(&mut **tx).await?;
+    super::commands::withdraw(tx, owner, id).await?;
     if exists.as_deref() != Some("stopped") {
         sqlx::query("UPDATE mira_computer_access SET state='stopped',stopped_at=clock_timestamp() WHERE id=$1 AND owner=$2").bind(id).bind(owner).execute(&mut **tx).await?;
         crate::event_as(tx, owner, actor, "computer.access_stopped", &id.to_string())

@@ -9,20 +9,16 @@ pub(crate) use output::output_schema;
 mod receiver;
 mod update;
 
-use crate::Error;
+use crate::{Empty, Error};
 use chrono::{DateTime, Utc};
 use rmcp::model::Tool;
-use schemars::{JsonSchema, schema_for};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 pub(crate) use receiver::serve_if_configured;
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -38,16 +34,7 @@ struct Revoke {
 }
 
 pub(crate) fn catalog() -> Vec<Tool> {
-    fn tool<T: JsonSchema>(name: &'static str, description: &'static str) -> Tool {
-        Tool::new(
-            name,
-            description,
-            json!(schema_for!(T))
-                .as_object()
-                .expect("schema object")
-                .clone(),
-        )
-    }
+    use crate::mcp::typed_tool as tool;
     vec![
         tool::<Empty>(
             "mira_computer_observe",

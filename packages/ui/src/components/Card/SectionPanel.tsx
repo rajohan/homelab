@@ -1,6 +1,7 @@
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/classNames";
+import { TableSortTarget } from "../../lib/tableSortTarget";
 import { SectionHeader } from "../SectionHeader/SectionHeader";
 import { Card } from "./Card";
 
@@ -14,15 +15,33 @@ export function SectionPanel({
     className,
     id,
     compactActions = true,
+    tableSort = false,
     ...heading
 }: Omit<ComponentProps<typeof SectionHeader>, "title"> & {
     readonly title: string;
+    /** Place a child table’s narrow-layout sort picker in the header. */
+    readonly tableSort?: boolean;
     readonly className?: string;
     readonly id?: string;
     readonly children: ReactNode;
 }) {
+    const [target, setTarget] = useState<HTMLDivElement | null>(null);
     const header = (
-        <SectionHeader title={title} {...heading} compactActions={compactActions} />
+        <SectionHeader
+            title={title}
+            {...heading}
+            order={
+                tableSort ? (
+                    <div
+                        ref={setTarget}
+                        className="contents @3xl/section-header:hidden"
+                    />
+                ) : (
+                    heading.order
+                )
+            }
+            compactActions={compactActions}
+        />
     );
     // A section with nothing under its heading gets no divider.
     if (
@@ -44,7 +63,9 @@ export function SectionPanel({
             className={cn("flex flex-col", className)}
             header={header}
         >
-            <div className="flex min-w-0 flex-1 flex-col gap-3 pt-3">{children}</div>
+            <div className="flex min-w-0 flex-1 flex-col gap-3 pt-3">
+                <TableSortTarget value={target}>{children}</TableSortTarget>
+            </div>
         </Card>
     );
 }

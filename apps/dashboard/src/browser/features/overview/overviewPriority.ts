@@ -1,5 +1,6 @@
 import { formatDateTime } from "@homelab/ui";
 
+import { incidentTitle } from "../alerts/incidentTitle";
 import {
     configurationIssues,
     configurationSummary,
@@ -11,13 +12,7 @@ type Priority = {
     tone: "danger" | "warning" | "clear" | "unknown";
     title: string;
     detail: string;
-    to:
-        | "/alerts"
-        | "/backups"
-        | "/infrastructure"
-        | "/applications"
-        | "/jobs"
-        | "/updates";
+    to: "/alerts" | "/backups" | "/infrastructure" | "/jobs" | "/updates";
     hash?: string;
     incident?: string;
     action: string;
@@ -29,14 +24,15 @@ type Priority = {
  */
 export function overviewPriorities(r: OverviewReadings): Priority[] {
     const problems: Priority[] = [];
-    const activeRows = r.alerts?.incidents.filter((i) => i.state === "active") ?? [];
-    const urgent = activeRows.find((i) => i.severity === "error");
-    const backup = r.issueBackups.find((b) => b.state === "failed") ?? r.issueBackups[0];
-    const incident = urgent ?? activeRows[0];
+    const backup = r.protection.issue;
+    const incident = r.alerts?.incidents.find((i) => i.state === "active");
+    const urgent = incident?.severity === "error";
     if (r.active > 0)
         problems.push({
             tone: urgent ? "danger" : "warning",
-            title: incident?.name ?? `${r.active} active incidents`,
+            title: incident
+                ? incidentTitle(incident.name)
+                : `${r.active} active incidents`,
             detail: incident
                 ? [
                       incident.host,
@@ -107,11 +103,10 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (r.security > 0)
         problems.push({
             tone: "warning",
-            title:
-                r.security === 1
-                    ? "Security update available"
-                    : "Security updates available",
-            detail: `${r.security} security ${r.security === 1 ? "update" : "updates"} reported by current sources.`,
+            title: `${r.security} security ${r.security === 1 ? "update" : "updates"} available`,
+            detail: r.incompleteSources
+                ? `${r.incompleteSources} ${r.incompleteSources === 1 ? "source has" : "sources have"} incomplete checks.`
+                : `${r.reports.length} ${r.reports.length === 1 ? "source" : "sources"} checked.`,
             to: "/updates",
             action: "Inspect updates",
         });
@@ -169,6 +164,8 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     const unverified = [
         configuration.failed.length > 0 &&
             `Check failed on ${configuration.failed.map((host) => host.label).join(", ")}`,
+        configuration.stale.length > 0 &&
+            `Check expired on ${configuration.stale.map((host) => host.label).join(", ")}`,
         configuration.unchecked.length > 0 &&
             `Not checked on ${configuration.unchecked.map((host) => host.label).join(", ")}`,
     ].filter(Boolean);
@@ -178,8 +175,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             title: `${configuration.attention.length} ${configuration.attention.length === 1 ? "host needs" : "hosts need"} configuration attention`,
             detail: [
                 ...configuration.attention.map(
-                    (host) =>
-                        `${host.label}: ${configurationIssues(host.report).join(", ")}`
+                    (host) => `${host.label}: ${configurationIssues(host).join(", ")}`
                 ),
                 ...unverified,
             ].join(" · "),
@@ -227,7 +223,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 action: "Inspect monitoring",
             },
         ];
-    if (r.backupRows.length === 0 || r.backupRows.some((b) => b.state === "unknown"))
+    if (r.protection.rows.length === 0 || r.protection.counts.unknown > 0)
         return [
             {
                 tone: "warning",
@@ -237,14 +233,30 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 action: "Inspect backups",
             },
         ];
-    if (r.reports.length === 0 || r.missingSources)
+    if (r.reports.length === 0 || r.incompleteSources)
         return [
             {
                 tone: "warning",
                 title: "Update inventory is incomplete",
-                detail: "One or more software sources have no current report.",
+                detail:
+                    r.unknown > 0
+                        ? `${r.unknown} ${r.unknown === 1 ? "package has" : "packages have"} no confirmed update status.`
+                        : "One or more software sources have no current report.",
                 to: "/updates",
                 action: "Inspect updates",
+            },
+        ];
+    if (!r.dependencies.fresh || r.dependencies.unknown > 0)
+        return [
+            {
+                tone: "warning",
+                title: "Source dependency checks are incomplete",
+                detail: r.dependencies.unknown
+                    ? `No current version for ${r.dependencies.unknown} of ${r.dependencies.items.length} dependencies.`
+                    : "No current report for this release.",
+                to: "/updates",
+                hash: "dependencies",
+                action: "Inspect dependencies",
             },
         ];
     if (
@@ -269,14 +281,15 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 action: "Review restarts",
             },
         ];
-    if (!r.hostConfiguration || unverified.length > 0)
+    if (!r.hostConfiguration?.length || unverified.length > 0)
         return [
             {
                 tone: "warning",
                 title: "Configuration status is incomplete",
-                detail: r.hostConfiguration
-                    ? `${unverified.join(" · ")}.`
-                    : "Host configuration reports could not be read.",
+                detail:
+                    unverified.length > 0
+                        ? `${unverified.join(" · ")}.`
+                        : "No current host configuration reports are available.",
                 to: "/updates",
                 hash: "configuration",
                 action: "Review configuration",

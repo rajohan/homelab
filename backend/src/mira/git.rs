@@ -1,12 +1,11 @@
 //! Git object identities used by both public release imports and Homelab repository reads.
+pub(super) use homelab_versions::github::{ACCOUNT_ID, blob_id};
 use homelab_workspace::commit_id;
 use serde::{Deserialize, Serialize};
-use sha1::{Digest, Sha1};
 use std::collections::HashSet;
 
 pub(super) const REPOSITORY: &str = "rajohan/homelab";
 pub(super) const REPO_ID: u64 = 1_370_070_466;
-pub(super) const ACCOUNT_ID: u64 = 264_348_558;
 
 #[derive(Deserialize)]
 pub(super) struct Object {
@@ -71,11 +70,4 @@ impl Tree {
                         ))
             })
     }
-}
-// Git's SHA-1 object name includes the exact byte length and a NUL delimiter.
-pub(super) fn blob_id(bytes: &[u8]) -> String {
-    let mut hash = Sha1::new();
-    hash.update(format!("blob {}\0", bytes.len()));
-    hash.update(bytes);
-    hex::encode(hash.finalize())
 }

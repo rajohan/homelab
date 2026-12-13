@@ -2,7 +2,10 @@
 //!
 //! The operator's events arrive over the input stream; the model's come with a fresh
 //! observation. Both end as the same few `Input.*` calls.
-use super::stream::{Choice, Context, Hub, Menu, Page};
+use super::{
+    pipe::TIMEOUT,
+    stream::{Choice, Context, Hub, Interaction, Menu, Page},
+};
 use homelab_browser::page::ALT;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,8 +14,6 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 fn invalid() -> io::Error {
     io::Error::other("Invalid browser input.")
@@ -272,11 +273,14 @@ impl Operator {
         pressed?;
         released?;
         if seen?["result"]["value"] != true {
-            self.hub.context(Context {
-                id,
-                link: at.link,
-                image: at.image,
-            });
+            self.hub.context(
+                page,
+                Context {
+                    id,
+                    link: at.link,
+                    image: at.image,
+                },
+            );
         }
         Ok(())
     }
@@ -302,6 +306,7 @@ impl Operator {
         // The page chooses this word, so only a known one is passed on.
         let name = found["result"]["value"].as_str().unwrap_or("");
         self.hub.cursor(
+            page,
             CURSORS
                 .iter()
                 .find(|known| **known == name)
@@ -329,30 +334,23 @@ impl Operator {
     }
     pub(super) fn handle(&mut self, message: &[u8]) -> io::Result<()> {
         let event: Event = serde_json::from_slice(message).map_err(|_| invalid())?;
-        let Some(page) = self.hub.selected() else {
-            return Ok(());
-        };
-        if self.held.as_ref().is_some_and(|held| held.0 != page) {
-            self.release();
-        }
-        self.hub.after_action(&page.session);
-        // A pointer that only moves changes nothing Mira saw. Anything else may, also a
-        // move with a button down, which drags.
-        if !matches!(
-            event,
+        // A hover changes nothing Mira saw. A move with a button down drags.
+        let input = match event {
             Event::Pointer {
                 phase: Phase::Move,
                 buttons: 0,
                 ..
+            } => Interaction::Hover,
+            Event::Pointer { .. } | Event::Key { .. } | Event::Text { .. } => {
+                Interaction::Press
             }
-        ) {
-            self.hub.touched(
-                &page.session,
-                matches!(
-                    event,
-                    Event::Pointer { .. } | Event::Key { .. } | Event::Text { .. }
-                ),
-            );
+            _ => Interaction::Change,
+        };
+        let Some(page) = self.hub.input_page(input)? else {
+            return Ok(());
+        };
+        if self.held.as_ref().is_some_and(|held| held.0 != page) {
+            self.release();
         }
         if self.keys.iter().any(|held| held.0 != page.session) {
             self.lift();
@@ -390,15 +388,16 @@ impl Operator {
                 let Some(menu) = self.hub.take_menu(id) else {
                     return Ok(());
                 };
-                if let Some(index) = index {
+                if let Some(index) = index
+                    && menu
+                        .options
+                        .get(index as usize)
+                        .is_some_and(|o| !o.disabled)
+                {
                     let _ = self.hub.cdp().call(Some(&menu.session), "Runtime.callFunctionOn", json!({"objectId":menu.object,"userGesture":true,"returnByValue":true,"arguments":[{"value":index}],
-                        "functionDeclaration":"function(i){const o=this.options[i];if(!o||o.disabled)return false;this.focus();if(this.selectedIndex!==i){this.selectedIndex=i;this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}))}return true}"}), TIMEOUT);
+                        "functionDeclaration":"function(i){const o=this.options[i];if(!this.isConnected||this.matches(':disabled')||!o||o.matches(':disabled'))return false;this.focus();if(this.selectedIndex!==i){this.selectedIndex=i;this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}))}return true}"}), TIMEOUT);
                 }
-                self.hub.cdp().post(
-                    Some(&menu.session),
-                    "Runtime.releaseObject",
-                    json!({"objectId":menu.object}),
-                );
+                self.hub.release_menu(menu);
             }
             Event::Context { id, x, y } => {
                 let (x, y) = Self::point(&page, x, y)?;
@@ -434,7 +433,7 @@ impl Operator {
                         if number == 0
                             && let Some(menu) = self.select(&page, x, y)
                         {
-                            self.hub.open_menu(menu);
+                            self.hub.open_menu(&page, menu);
                             return Ok(());
                         }
                         self.held = Some((page.clone(), name, x, y));
@@ -506,7 +505,7 @@ impl Operator {
                         _ => false,
                     };
                 if opens && let Some(menu) = self.focused_select(&page) {
-                    self.hub.open_menu(menu);
+                    self.hub.open_menu(&page, menu);
                     return Ok(());
                 }
                 let text = text.filter(|_| down);

@@ -143,12 +143,7 @@ fn docker_client() -> Result<Client> {
 async fn read_stats(client: &Client, row: &Value) -> Result<BTreeMap<&'static str, f64>> {
     let id = row["id"]
         .as_str()
-        .filter(|id| {
-            (12..=64).contains(&id.len())
-                && id
-                    .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        })
+        .filter(|id| super::docker::docker_id(id))
         .ok_or("invalid_docker_id")?;
     let mut response = client
         .get(format!(

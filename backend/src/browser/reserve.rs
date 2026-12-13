@@ -72,7 +72,7 @@ pub(super) async fn open(
             .ok_or_else(|| {
                 Error::missing("This chat's former browser is unavailable.")
             })?;
-        if former.try_get::<String, _>("state")? != "closed"
+        if former.try_get::<&str, _>("state")? != "closed"
             || !former.try_get::<bool, _>("slept")?
         {
             let out = grants::summary(&former, ())?;
@@ -129,8 +129,7 @@ pub(super) async fn open(
         let operators = match run {
             Some(_) if a.try_get::<bool, _>("retained")? => true,
             Some((rid, _)) if a.try_get::<Option<Uuid>, _>("run_id")? == Some(rid) => {
-                sqlx::query_scalar("SELECT policy ? 'operators' FROM mira_browser_access WHERE owner=$1 AND id=$2")
-                    .bind(owner).bind(id).fetch_optional(&mut *tx).await?.unwrap_or(false)
+                a.try_get::<bool, _>("operator_session")?
             }
             _ => false,
         };
@@ -202,12 +201,10 @@ pub(super) async fn open(
         // starts with temporary storage instead of waiting for it.
         let profile = if saved {
             let id = profiles::reserve(&mut tx, owner, &origins, connected).await?;
-            let taken:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_browser_access WHERE owner=$1 AND profile_id=$2 AND state<>'closed')")
-                .bind(owner).bind(id).fetch_one(&mut *tx).await?;
-            if taken {
+            if id.is_none() {
                 policy["savedRequested"] = json!(true);
             }
-            (!taken).then_some(id)
+            id
         } else {
             None
         };

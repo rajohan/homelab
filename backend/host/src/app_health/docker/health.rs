@@ -1,5 +1,5 @@
 use super::{Metrics, Project};
-use crate::Result;
+use crate::{Result, app_health::Service};
 use chrono::DateTime;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -11,17 +11,6 @@ pub(super) fn running(row: &Value) -> bool {
             .all(|&key| row[key] == false)
 }
 
-#[derive(Default)]
-struct Service {
-    present: bool,
-    running: bool,
-    healthcheck: bool,
-    healthy: bool,
-    namespace_ready: bool,
-    restarts: u64,
-    started: f64,
-}
-
 impl Service {
     fn observe(matches: &[&Value], now: f64) -> Result<Self> {
         let [row] = matches else {
@@ -30,7 +19,6 @@ impl Service {
         let health = row.get("health").ok_or("missing_container_health")?;
         let started = match row["started_at"].as_str() {
             Some(s) if !s.starts_with("0001-") => {
-                // datetime.fromisoformat truncates the nanoseconds Docker supplies to microseconds.
                 let micros = DateTime::parse_from_rfc3339(s)?.timestamp_micros();
                 let timestamp = micros as f64 / 1_000_000.0;
                 if !(0.0..=now + 300.0).contains(&timestamp) {
@@ -45,7 +33,6 @@ impl Service {
             running: running(row),
             healthcheck: !health.is_null(),
             healthy: health == "healthy",
-            namespace_ready: row["vpn_namespace_ready"] == true,
             restarts: row["restart_count"]
                 .as_u64()
                 .ok_or("invalid_container_restart_count")?,
@@ -103,36 +90,15 @@ pub(super) fn render(
         &[project_label],
     );
     for (service, state) in project.services.iter().zip(states) {
-        let labels = [project_label, ("service", service.as_str())];
-        let mut emit =
-            |name, value| metrics.emit(name, format_args!("{value:.6}"), &labels);
-        let mut ready = state.running && (!state.healthcheck || state.healthy);
-        if project
+        let namespace_ready = project
             .namespace
             .as_ref()
-            .is_some_and(|ns| ns.dependents.contains(service))
-        {
-            emit(
-                "homelab_app_vpn_namespace_ready",
-                f64::from(state.namespace_ready),
-            );
-            ready &= state.namespace_ready;
-        }
-        for (name, value) in [
-            ("homelab_app_expected", 1.0),
-            ("homelab_app_present", f64::from(state.present)),
-            ("homelab_app_running", f64::from(state.running)),
-            (
-                "homelab_app_healthcheck_present",
-                f64::from(state.healthcheck),
-            ),
-            ("homelab_app_healthy", f64::from(state.healthy)),
-            ("homelab_app_ready", f64::from(ready)),
-            ("homelab_app_restart_count", state.restarts as f64),
-            ("homelab_app_start_timestamp_seconds", state.started),
-        ] {
-            emit(name, value);
-        }
+            .filter(|ns| ns.dependents.contains(service))
+            .map(|_| {
+                let rows = &groups[service.as_str()];
+                matches!(rows.as_slice(), [row] if row["vpn_namespace_ready"] == true)
+            });
+        state.emit(metrics, &project.project, service, namespace_ready);
     }
     Ok(())
 }

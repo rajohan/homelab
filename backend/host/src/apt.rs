@@ -5,7 +5,7 @@ use crate::{Result, command};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry},
     fs,
     path::Path,
     time::SystemTime,
@@ -39,6 +39,7 @@ struct Policy {
     security: bool,
     /// Whether any source besides dpkg's own status file lists the package.
     archived: bool,
+    indexes: BTreeSet<String>,
     /// Whether the archive still rolls the candidate out to a share of the machines.
     phased: bool,
 }
@@ -85,23 +86,21 @@ fn read_policies(
     native: &str,
 ) -> Result<BTreeMap<String, Policy>> {
     let mut policies = BTreeMap::new();
-    let mut current: Option<Policy> = None;
-    let mut name = String::new();
+    let mut current = None;
     let mut candidate_sources = false;
     let mut repository_sources = false;
     for ln in data.lines() {
         if !ln.starts_with(char::is_whitespace)
             && let Some(header) = ln.trim().strip_suffix(':')
         {
-            if let Some(prev) = current.take() {
-                policies.insert(std::mem::take(&mut name), prev);
-            }
             let (pkg, arch) = header.split_once(':').unwrap_or((header, native));
             if !package(pkg) || !platform(arch) {
                 return Err("Invalid package policy identity".into());
             }
-            name = format!("{pkg}:{arch}");
-            current = Some(Policy::default());
+            let Entry::Vacant(entry) = policies.entry(format!("{pkg}:{arch}")) else {
+                return Err("Duplicate package policy".into());
+            };
+            current = Some(entry.insert(Policy::default()));
             candidate_sources = false;
             repository_sources = false;
             continue;
@@ -140,15 +139,17 @@ fn read_policies(
             && priority.parse::<i32>().is_ok()
         {
             let location = location.trim();
-            policy.archived |= location != "/var/lib/dpkg/status";
+            if location != "/var/lib/dpkg/status" {
+                policy.archived = true;
+                if candidate_sources {
+                    policy.indexes.insert(location.to_owned());
+                }
+            }
             if (candidate_sources || repository_sources) && security.contains(location) {
                 policy.security |= candidate_sources;
                 policy.repository_security |= repository_sources;
             }
         }
-    }
-    if let Some(policy) = current {
-        policies.insert(name, policy);
     }
     Ok(policies)
 }
@@ -176,13 +177,47 @@ fn metadata() -> Result<Option<String>> {
         DateTime::<Utc>::from(time).to_rfc3339_opts(SecondsFormat::Micros, true)
     }))
 }
-pub async fn observe() -> Result<Observation> {
-    let native = command::run("/usr/bin/dpkg", ["--print-architecture"]).await?;
-    let native = native.trim();
-    if !platform(native) {
+async fn native_arch() -> Result<String> {
+    let arch = command::run("/usr/bin/dpkg", ["--print-architecture"]).await?;
+    let arch = arch.trim();
+    if !platform(arch) {
         return Err("Invalid local package architecture".into());
     }
-    let installed=command::run("/usr/bin/dpkg-query",["--show","--showformat=${db:Status-Status}\t${db:Status-Want}\t${Package}\t${Architecture}\t${Version}\n"]).await?;
+    Ok(arch.to_owned())
+}
+
+async fn newer(candidate: &str, installed: &str) -> Result<bool> {
+    let (result, _) = command::capture(
+        "/usr/bin/dpkg",
+        ["--compare-versions", candidate, "gt", installed],
+        false,
+    )
+    .await?;
+    match result.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err("APT candidate version could not be compared".into()),
+    }
+}
+
+async fn upgrade() -> Result<String> {
+    command::run(
+        "/usr/bin/apt-get",
+        [
+            "--simulate",
+            "--no-remove",
+            "--no-install-recommends",
+            "--with-new-pkgs",
+            "upgrade",
+        ],
+    )
+    .await
+}
+
+pub async fn observe() -> Result<Observation> {
+    let native = native_arch().await?;
+    let format = "--showformat=${db:Status-Status}\t${db:Status-Want}\t${Package}\t${Architecture}\t${Version}\n";
+    let installed = command::run("/usr/bin/dpkg-query", ["--show", format]).await?;
     let mut packages = BTreeMap::new();
     for line in installed.lines() {
         let cols = line.split('\t').collect::<Vec<_>>();
@@ -199,7 +234,11 @@ pub async fn observe() -> Result<Observation> {
         {
             return Err("Invalid installed package".into());
         }
-        let arch = if cols[3] == "all" { native } else { cols[3] };
+        let arch = if cols[3] == "all" {
+            native.as_str()
+        } else {
+            cols[3]
+        };
         let name = format!("{}:{arch}", cols[2]);
         if packages
             .insert(name, (cols[4].to_owned(), cols[1] == "hold"))
@@ -223,7 +262,7 @@ pub async fn observe() -> Result<Observation> {
             std::iter::once("policy").chain(chunk.iter().copied()),
         )
         .await?;
-        let mut policies = read_policies(&data, &security, native)?;
+        let mut policies = read_policies(&data, &security, &native)?;
         for &name in chunk {
             let (installed, held) = &packages[name];
             let policy = policies
@@ -241,48 +280,26 @@ pub async fn observe() -> Result<Observation> {
             let status = match &policy.candidate {
                 None => "unknown",
                 Some(version) if version == installed => "current",
-                Some(version) => {
-                    let (result, _) = command::capture(
-                        "/usr/bin/dpkg",
-                        ["--compare-versions", version, "gt", installed],
-                        false,
-                    )
-                    .await?;
-                    match result.code() {
-                        Some(0) => "available",
-                        Some(1) => "current",
-                        _ => {
-                            return Err(
-                                "APT candidate version could not be compared".into()
-                            );
-                        }
-                    }
-                }
+                Some(version) if newer(version, installed).await? => "available",
+                Some(_) => "current",
             };
             // A local build is pinned above the repository, so APT never offers what
             // the distribution publishes after it. A newer revision there is shown as
             // its own entry, outside the installable apt: namespace: it is rebuilt.
-            if let (Some((base, _)), Some(newer)) =
+            if let (Some((base, _)), Some(revision)) =
                 (installed.split_once("+local"), &policy.repository)
+                && newer(revision, base).await?
             {
-                let (result, _) = command::capture(
-                    "/usr/bin/dpkg",
-                    ["--compare-versions", newer, "gt", base],
-                    false,
-                )
-                .await?;
-                if result.code() == Some(0) {
-                    items.push(Package {
-                        id: format!("local-build:{name}"),
-                        name: format!("{name} (manual rebuild of the local package)"),
-                        kind: "os",
-                        installed: installed.to_owned(),
-                        available: Some(newer.clone()),
-                        status: "available",
-                        held: false,
-                        security: policy.repository_security,
-                    });
-                }
+                items.push(Package {
+                    id: format!("local-build:{name}"),
+                    name: format!("{name} (manual rebuild of the local package)"),
+                    kind: "os",
+                    installed: installed.to_owned(),
+                    available: Some(revision.clone()),
+                    status: "available",
+                    held: false,
+                    security: policy.repository_security,
+                });
             }
             if status == "available" && policy.phased {
                 phased.push(items.len());
@@ -303,17 +320,7 @@ pub async fn observe() -> Result<Observation> {
     // the candidate everywhere, and installs it only where the rollout has arrived. Until
     // then it is no update for this machine, as in APT's own list of upgrades.
     if !phased.is_empty() {
-        let plan = command::run(
-            "/usr/bin/apt-get",
-            [
-                "--simulate",
-                "--no-remove",
-                "--no-install-recommends",
-                "--with-new-pkgs",
-                "upgrade",
-            ],
-        )
-        .await?;
+        let plan = upgrade().await?;
         let offered = plan::changes_from_upgrade(&plan)?;
         for at in phased {
             let item = &mut items[at];
@@ -331,7 +338,7 @@ pub async fn observe() -> Result<Observation> {
     if packages.keys().any(|name| {
         postgres::server_major(name.split(':').next().unwrap_or(name)).is_some()
     }) {
-        match postgres::migrations(&packages, native).await {
+        match postgres::migrations(&packages, &native).await {
             Ok(migrations) => items.extend(migrations),
             Err(_) => items.push(Package {
                 id: "postgresql:cluster-discovery".into(),

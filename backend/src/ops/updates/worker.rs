@@ -8,7 +8,7 @@ use crate::{
     Error,
     ops::{
         Publication, host,
-        maintenance::batch,
+        maintenance::{RestartPlans, batch},
         publish_notification,
         registry::{self, Definition},
         runtime::{Completion, Registry, claims::Claim},
@@ -27,11 +27,14 @@ fn sources(t: &Target, c: &Config) -> Result<BTreeSet<String>, Error> {
         Ok(BTreeSet::from([t.source.clone()]))
     }
 }
-fn scope(t: &Target, c: &Config) -> Result<Vec<String>, Error> {
+/// A release can stop a resolver during activation. Its peer must stay available
+/// for single and bulk installations, just as for configuration and restart jobs.
+fn scope(t: &Target, c: &Config, plans: &RestartPlans<'_>) -> Result<Vec<String>, Error> {
     let sources = sources(t, c)?;
     Ok(c.targets
         .iter()
         .filter(|other| sources.contains(&other.source))
+        .chain(plans.peers(t))
         .flat_map(Target::resource_keys)
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -39,10 +42,11 @@ fn scope(t: &Target, c: &Config) -> Result<Vec<String>, Error> {
 }
 pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
     let config = config::load()?;
+    let plans = RestartPlans::load(&config.targets)?;
     for t in &config.targets {
         let description = if t.latest() {
             "Install the latest release after individual operator confirmation."
-        } else if matches!(&t.driver,Driver::HomeAssistant{item,..} if item=="ha:os") {
+        } else if t.restarts_vm() {
             "Install the approved Home Assistant OS version, restart its VM and verify the active boot slot."
         } else {
             "Install an explicitly approved version and verify the result without rebooting the host."
@@ -53,7 +57,7 @@ pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
             description: description.into(),
             resource_class: "interactive".into(),
             capability: "updates:apply".into(),
-            resource_keys: scope(t, &config)?,
+            resource_keys: scope(t, &config, &plans)?,
             timeout_ms: 1_500_000,
             attempt_limit: 1,
             retry_safe: false,
@@ -62,7 +66,7 @@ pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
         }
         .register(entries)?;
     }
-    bulk::register(entries, &config)
+    bulk::register(entries, &config, &plans)
 }
 
 #[derive(Deserialize)]
@@ -93,8 +97,7 @@ async fn prepare(
     let (active,actor,locks):(bool,String,Vec<String>)=sqlx::query_as("SELECT created_at>=now()-interval '5 minutes',requested_by,resource_keys FROM job_runs WHERE id=$1")
         .bind(claim.id).fetch_one(&mut *tx).await?;
     let single = claim.action.starts_with("updates.install.");
-    let needs_human =
-        t.latest() || matches!(&t.driver,Driver::HomeAssistant{item,..} if item=="ha:os");
+    let needs_human = t.latest() || t.restarts_vm();
     if needs_human && (!single || !actor.starts_with("human:") || input.automatic)
         || input.install_latest != t.latest().then_some(true)
         || single && !active
@@ -220,16 +223,13 @@ async fn record(
     let source_reboot = reboot.filter(|_| sole_endpoint);
     let health = match &target.driver {
         Driver::Apt if reboot.is_some() => "not-checked",
-        Driver::Native { .. } => receipt["health"]
+        Driver::Docker { .. } if receipt.get("restartChanges").is_some() => {
+            return Err(changed());
+        }
+        Driver::Native { .. } | Driver::Docker { .. } => receipt["health"]
             .as_str()
             .filter(|s| matches!(*s, "passed" | "not-checked" | "preserved-stopped"))
             .ok_or_else(changed)?,
-        Driver::Docker { .. } if receipt.get("restartChanges").is_none() => {
-            receipt["health"]
-                .as_str()
-                .filter(|s| matches!(*s, "passed" | "not-checked" | "preserved-stopped"))
-                .ok_or_else(changed)?
-        }
         Driver::HomeAssistant { .. } => receipt["health"]
             .as_str()
             .filter(|s| matches!(*s, "passed" | "preserved-stopped"))
@@ -308,7 +308,19 @@ async fn record(
         None => (),
     }
     let result = json!([{"label":item["name"],"operation":"update","installed":version,"health":health,"rebootRequired":reboot,"warnings":warnings}]);
-    sqlx::query("UPDATE job_runs SET results=results||$2 WHERE id=$1 AND jsonb_array_length(results)<400").bind(claim.id).bind(result).execute(&mut *tx).await?;
+    let saved = sqlx::query(
+        "UPDATE job_runs SET results=results||$2 WHERE id=$1 AND jsonb_array_length(results)<$3",
+    )
+    .bind(claim.id)
+    .bind(result)
+    .bind(crate::ops::jobs::RESULT_LIMIT)
+    .execute(&mut *tx)
+    .await?;
+    if saved.rows_affected() != 1 {
+        return Err(Error::precondition(
+            "Could not record the installed version. Review the host before retrying.",
+        ));
+    }
     if reboot.is_some() {
         report::restart(&mut tx, source, json!(source_reboot), observed).await?;
     }
@@ -344,7 +356,7 @@ pub(in crate::ops) async fn install(
         pool,
         claim,
         target,
-        &scope(target, &config)?,
+        &scope(target, &config, &RestartPlans::load(&config.targets)?)?,
         &input,
         "",
         &config,
@@ -392,8 +404,18 @@ async fn apply(
             json!({"guest":{"guest":guest,"vmid":vmid},"item":input.item,"installed":item["installed"],"available":item["available"],"mode":if target.latest(){"latest"}else if input.automatic{"automatic"}else{"manual"},"tlsServerName":tls_server_name,"checksum":item["availableChecksum"]}),
         ),
     };
-    let receipt =
-        host::call(target, operation, &request, Duration::from_secs(1480)).await?;
+    let waiting = format!(
+        "{prefix}Waiting for {} to report the update result for {name}",
+        target.source
+    );
+    claim.progress(pool, &waiting).await?;
+    let receipt = claim
+        .wait_for_host(
+            pool,
+            &waiting,
+            host::call(target, operation, &request, Duration::from_secs(1480)),
+        )
+        .await?;
     if let Some(refusal) = receipt.get("refused") {
         if let Some(message) = refusal
             .as_str()
@@ -416,7 +438,15 @@ async fn apply(
         target.sole_endpoint_for_source(&config.targets),
     )
     .await?;
-    let message=match count {0=>"The installed version has been verified.".into(),1=>"The installed version has been verified. Restart follow-up recorded for 1 service.".into(),_=>format!("The installed version has been verified. Restart follow-up recorded for {count} services.")};
-    claim.progress(pool, &format!("{prefix}{message}")).await?;
+    let mut message = String::from("The installed version has been verified.");
+    if count > 0 {
+        let unit = if count == 1 { "service" } else { "services" };
+        message.push_str(&format!(" Restart follow-up recorded for {count} {unit}."));
+    }
+    if prefix.is_empty() {
+        claim.summary(&message)?;
+    } else {
+        claim.progress(pool, &format!("{prefix}{message}")).await?;
+    }
     Ok(Completion::Succeeded)
 }

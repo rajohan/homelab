@@ -1,5 +1,5 @@
 use super::*;
-use futures_util::{TryStreamExt, stream::FuturesOrdered};
+use futures_util::{Stream, StreamExt, TryStreamExt, stream};
 use reqwest::{Certificate, Client, Identity, Url};
 use std::time::Duration;
 
@@ -321,22 +321,25 @@ impl<'a> Docker<'a> {
         }
         Ok(row)
     }
+    /// Keep up to four read-only inspections in flight and preserve selection order.
+    pub(super) fn members(
+        &self,
+        ids: Vec<String>,
+    ) -> impl Stream<Item = Result<Member, Error>> {
+        stream::iter(ids)
+            .map(move |id| async move { self.member(&id).await })
+            .buffered(4)
+    }
     pub(super) async fn inventory(&self) -> Result<Vec<App>, Error> {
         let mut apps = vec![];
         let mut total = 2;
-        for group in self.list().await?.chunks(4) {
-            let mut rows = FuturesOrdered::new();
-            for id in group {
-                rows.push_back(self.inspect(id));
+        let mut rows = self.members(self.list().await?);
+        while let Some(member) = rows.try_next().await? {
+            total += serde_json::to_vec(&member.app)?.len() + 1;
+            if total > 1024 * 1024 {
+                return Err(http::failed());
             }
-            while let Some(detail) = rows.try_next().await? {
-                let a = detail.into_app(self.target)?;
-                total += serde_json::to_vec(&a)?.len() + 1;
-                if total > 1024 * 1024 {
-                    return Err(http::failed());
-                }
-                apps.push(a);
-            }
+            apps.push(member.app);
         }
         Ok(apps)
     }

@@ -101,7 +101,7 @@ async fn open(
             Ok(Err(_)) => return Err(Refusal::from(UNAVAILABLE)),
             Err(_) => return Err(busy(Reason::Network, vec![])),
         }
-        let start = Live::start(ctx, key, grant.clone());
+        let start = Live::start(ctx, grant.clone());
         time::timeout(Duration::from_secs(160), start)
             .await
             .unwrap_or_else(|_| {
@@ -153,17 +153,19 @@ impl Workspace {
         if &current != grant {
             return Err(StatusCode::FORBIDDEN.into());
         }
-        if !(live.authorized(key, grant) || live.admits(grant)) {
+        if !live.admits(grant) {
             return Err(BUSY.into());
         }
         let operate = async {
             let result = match action {
                 Action::Prepare => return self.prepared(),
                 // A delegated run edits in the workspace but cannot capture it for publication.
-                Action::Snapshot(_) if grant.host.is_some() => Err(StatusCode::FORBIDDEN),
+                Action::Snapshot(_) if grant.workspace != key => {
+                    Err(StatusCode::FORBIDDEN)
+                }
                 Action::Snapshot(base) => live.snapshot(&self.ctx, base).await,
                 Action::Tool => live.tool().await.map(|mut channel| {
-                    if grant.host.is_some() {
+                    if grant.workspace != key {
                         channel.stop = access::guest_stop(
                             &self.ctx,
                             key,
@@ -191,7 +193,7 @@ impl Workspace {
         let (engine, host, run) = (
             self.ctx.engine.clone(),
             self.ctx.target.host_id,
-            self.live.key.run,
+            self.live.owner().run,
         );
         let saved = self.live.close(&self.ctx).await.is_ok();
         if !saved && engine.recover_workspace(host, run).await.is_err() {

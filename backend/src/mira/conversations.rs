@@ -354,9 +354,11 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
                 c.created_at::text AS "createdAt",c.updated_at::text AS "updatedAt",
                 c.read_through AS "readThrough",
                 CASE WHEN c.parent_run_id IS NOT NULL THEN jsonb_build_object('by',
-                    (SELECT a.name FROM mira_runs p JOIN mira_agents a
-                        ON a.owner=p.owner AND a.id::text=p.settings->>'agent'
-                     WHERE p.id=c.parent_run_id)) END AS assignment,"#,
+                    (SELECT coalesce(a.name,CASE WHEN p.settings->>'agent' IS NOT NULL THEN 'Former specialist'
+                            WHEN parent.parent_run_id IS NOT NULL THEN 'Helper' END)
+                     FROM mira_runs p JOIN mira_conversations parent ON parent.id=p.conversation_id AND parent.owner=p.owner
+                     LEFT JOIN mira_agents a ON a.owner=p.owner AND a.id::text=p.settings->>'agent'
+                     WHERE p.id=c.parent_run_id AND p.owner=c.owner)) END AS assignment,"#,
             unread_count!(),
             r#" AS unread
             FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL
@@ -393,25 +395,26 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     .await?;
     // A run on a fallback model still shows the model it chose, which its settings keep;
     // the reply names the model that answered.
-    let run=sqlx::query_scalar::<_,Json<output::Run>>(r#"
-        SELECT to_jsonb(r) FROM (
-            SELECT id,manual,workspace_request AS "workspaceRequest",coalesce(k.chosen->>'model',settings->>'model') AS model,
+    let run=sqlx::query_scalar::<_,Json<output::Run>>(concat!(r#"
+        SELECT to_jsonb(latest) FROM (
+            SELECT r.id,r.manual,r.workspace_request AS "workspaceRequest",coalesce(k.chosen->>'model',r.settings->>'model') AS model,
                 k.chosen->>'effort' AS effort,k.chosen->>'serviceTier' AS "serviceTier",
-                effective_settings IS NOT NULL AS "settingsResolved",conversation_id AS "conversationId",automation_id AS "automationId",
-                task_id AS "taskId",(SELECT a.name FROM mira_agents a
-                    WHERE a.owner=mira_runs.owner AND a.id::text=mira_runs.settings->>'agent') AS agent,activity,state,cancel_requested AS "cancelRequested",message,created_at::text AS "createdAt",
-                started_at::text AS "startedAt",finished_at::text AS "finishedAt"
-            FROM mira_runs CROSS JOIN LATERAL (SELECT CASE
-                WHEN jsonb_array_length(coalesce(effective_settings->'unavailable','[]'::jsonb))>0 THEN settings
-                ELSE coalesce(effective_settings,settings) END AS chosen) k
-            WHERE owner=$1 AND conversation_id=$2 ORDER BY id DESC LIMIT 1
-        ) r"#).bind(owner).bind(q.id).fetch_optional(&mut *tx).await?;
+                r.effective_settings IS NOT NULL AS "settingsResolved",r.conversation_id AS "conversationId",r.automation_id AS "automationId",
+                r.task_id AS "taskId","#, super::runs::agent_name!("NULL"), r#",r.activity,r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
+                r.started_at::text AS "startedAt",r.finished_at::text AS "finishedAt"
+            FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+            CROSS JOIN LATERAL (SELECT CASE
+                WHEN jsonb_array_length(coalesce(r.effective_settings->'unavailable','[]'::jsonb))>0 THEN r.settings
+                ELSE coalesce(r.effective_settings,r.settings) END AS chosen) k
+            WHERE r.owner=$1 AND r.conversation_id=$2 ORDER BY r.id DESC LIMIT 1
+        ) latest"#)).bind(owner).bind(q.id).fetch_optional(&mut *tx).await?;
     let mut tools = if let Some(run) = run.as_ref() {
         let id = run.id;
-        sqlx::query_scalar::<_,Json<output::Receipt>>(r#"SELECT to_jsonb(t) FROM (
-            SELECT id,tool,state,message,created_at::text AS "createdAt",finished_at::text AS "finishedAt"
-            FROM mira_tool_receipts WHERE run_id=$1 ORDER BY created_at DESC,id DESC LIMIT 32) t"#)
-            .bind(id).fetch_all(&mut *tx).await?
+        sqlx::query_scalar::<_,Json<output::Receipt>>(concat!(include_str!("receipts.sql"),r#" SELECT to_jsonb(x) FROM (
+                SELECT id, tool, state, message, job_status AS "jobStatus",
+                    created_at::text AS "createdAt",finished_at::text AS "finishedAt"
+                FROM receipts WHERE run_id=$2 ORDER BY created_at DESC,id DESC LIMIT 32) x"#))
+            .bind(owner).bind(id).fetch_all(&mut *tx).await?
     } else {
         Vec::new()
     };

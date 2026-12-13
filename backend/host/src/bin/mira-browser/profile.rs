@@ -14,7 +14,7 @@ use std::{
 };
 
 const DIRECTORY: &str = "/var/lib/mira-browser-profile";
-const ENCODED: usize = 25 << 20;
+pub(super) const ENCODED: usize = 25 << 20;
 const RAW: usize = 96 << 20;
 const CONTENT: usize = 64 << 20;
 const ENTRIES: usize = 5000;
@@ -30,9 +30,9 @@ fn invalid() -> io::Error {
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Record {
+struct Record<T = String> {
     name: String,
-    data: String,
+    data: T,
 }
 
 fn relative(name: &str) -> bool {
@@ -53,6 +53,7 @@ fn limited(mut input: impl Read, limit: usize) -> io::Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+type Restored = Vec<Record<Vec<u8>>>;
 struct Records(Vec<Record>);
 impl<'de> Deserialize<'de> for Records {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -80,18 +81,20 @@ impl<'de> Deserialize<'de> for Records {
     }
 }
 impl Records {
-    fn decode(input: &[u8]) -> io::Result<Self> {
+    fn decode(input: &[u8]) -> io::Result<Restored> {
         if input.len() > ENCODED {
             return Err(invalid());
         }
         let gzip = STANDARD.decode(input).map_err(|_| invalid())?;
         let raw = limited(MultiGzDecoder::new(&gzip[..]), RAW)?;
+        drop(gzip);
         let rows: Self = serde_json::from_slice(&raw).map_err(|_| invalid())?;
         drop(raw);
+        let mut decoded = Vec::with_capacity(rows.0.len());
         let mut total = 0;
         let mut names = HashSet::new();
-        for row in &rows.0 {
-            if !relative(&row.name) || !names.insert(row.name.as_str()) {
+        for row in rows.0 {
+            if !relative(&row.name) || !names.insert(row.name.clone()) {
                 return Err(invalid());
             }
             let remaining = CONTENT - total;
@@ -103,6 +106,10 @@ impl Records {
                 return Err(invalid());
             }
             total += data.len();
+            decoded.push(Record {
+                name: row.name,
+                data,
+            });
         }
         if names.iter().any(|name| {
             name.match_indices('/')
@@ -110,7 +117,7 @@ impl Records {
         }) {
             return Err(invalid());
         }
-        Ok(rows)
+        Ok(decoded)
     }
     fn encode(&self) -> io::Result<String> {
         let serialized = serde_json::to_vec(&self.0).map_err(|_| invalid())?;
@@ -141,12 +148,6 @@ pub(super) fn restore(data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn run(op: &str) -> io::Result<()> {
-    match op {
-        "prepare" => prepare(),
-        "capture" => io::stdout().lock().write_all(capture()?.as_bytes()),
-        "validate" => Records::decode(&limited(io::stdin().lock(), ENCODED)?).map(|_| ()),
-        "restore" => restore(&limited(io::stdin().lock(), ENCODED)?),
-        _ => Err(invalid()),
-    }
+pub(super) fn validate() -> io::Result<()> {
+    Records::decode(&limited(io::stdin().lock(), ENCODED)?).map(|_| ())
 }

@@ -1,8 +1,8 @@
 use super::{
-    admission, discovered,
+    RestartPlans, admission, discovered,
     evidence::{Active, Observation},
     plans,
-    recipe::{self, Kind, Recipe},
+    recipe::{Kind, Recipe},
     worker::{observe, save},
 };
 use crate::{
@@ -79,9 +79,17 @@ impl Run<'_> {
     async fn refuse(&self, message: &str) -> Result<(), Error> {
         refusal(self.pool, self.claim, &self.target.label, message, false).await
     }
-    async fn confirmation(&self) -> Result<(i64, bool), Error> {
+    async fn confirmation(&self) -> Result<(i64, bool, bool), Error> {
         let mut tx = self.claim.transaction(self.pool).await?;
-        let row=sqlx::query_as::<_,(i64,bool)>("SELECT floor(extract(epoch FROM created_at))::bigint+300, created_at+interval '5 minutes'>clock_timestamp() FROM job_runs WHERE id=$1").bind(self.claim.id).fetch_one(&mut *tx).await?;
+        let row = sqlx::query_as::<_, (i64, bool, bool)>(
+            "SELECT floor(extract(epoch FROM created_at))::bigint + 300,
+                    created_at + interval '5 minutes' > clock_timestamp(),
+                    requested_by = 'system:updates'
+             FROM job_runs WHERE id=$1",
+        )
+        .bind(self.claim.id)
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(row)
     }
@@ -94,12 +102,7 @@ impl Run<'_> {
         let unit = self.target.service.as_deref();
         let ha = matches!(self.connection.driver, Driver::HomeAssistant { .. });
         let required = request.required_only || request.unit.is_some() && !ha;
-        let revision_valid = request.revision.len() == 64
-            && request
-                .revision
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if !revision_valid
+        if !crate::ops::updates::is_hex_64(&request.revision)
             || self.target.id != request.target
             || self.target.revision(
                 self.connections,
@@ -112,12 +115,27 @@ impl Run<'_> {
                 .refuse("The confirmed target or its restart policy has changed.")
                 .await;
         }
-        let (expires, fresh) = self.confirmation().await?;
+        let (expires, fresh, automatic) = self.confirmation().await?;
+        if automatic
+            && (!request.required_only
+                || request.unit.is_some()
+                || !self.target.idle_restart())
+        {
+            return self
+                .refuse("This service needs an operator-confirmed restart.")
+                .await;
+        }
         if !fresh {
             return self
                 .refuse("The restart confirmation expired in the queue.")
                 .await;
         }
+        self.claim
+            .progress(
+                self.pool,
+                "Checking current identity against the restart request.",
+            )
+            .await?;
         let before =
             match observe(self.connection, unit, unit.is_none(), false, call).await {
                 Ok(state) => state,
@@ -141,7 +159,9 @@ impl Run<'_> {
         self.claim
             .progress(
                 self.pool,
-                if unit.is_none() {
+                if automatic {
+                    "Asking the host to check that Node Exporter is idle before restarting."
+                } else if unit.is_none() {
                     "Requesting the confirmed host restart."
                 } else {
                     "Restarting the confirmed service."
@@ -154,6 +174,9 @@ impl Run<'_> {
                 .await;
         }
         let mut intent = json!({"id":self.claim.id,"scope":if ha{"home-assistant"}else{"local"},"authority":self.base,"unit":request.unit,"bootId":expected.boot_id,"invocationId":expected.invocation_id,"requiredOnly":required,"wasRequired":if unit.is_some(){expected.service_restart_required==Some(true)}else{expected.reboot_required==Some(true)},"expires":expires});
+        if automatic {
+            intent["idleOnly"] = json!(true);
+        }
         intent.sort_all_objects();
         let hash = sha256(&serde_json::to_vec(&intent)?);
         // Only send once. A fresh SSH connection reads the durable host receipt even if the original connection was lost.
@@ -165,10 +188,7 @@ impl Run<'_> {
         )
         .await;
         self.claim
-            .progress(
-                self.pool,
-                "Verifying recovery through a fresh host connection.",
-            )
+            .progress(self.pool, "Waiting for the host restart receipt.")
             .await?;
         let budget = if unit.is_none() {
             520
@@ -179,6 +199,7 @@ impl Run<'_> {
         };
         let deadline = Instant::now() + Duration::from_secs(budget);
         let query = json!({"id":self.claim.id});
+        let mut last_stage = "";
         while Instant::now() < deadline {
             let receipt = call(
                 self.connection,
@@ -204,7 +225,35 @@ impl Run<'_> {
                         )
                         .await;
                     }
+                    if automatic {
+                        let message = match r["reason"].as_str() {
+                            Some("service-in-use") => {
+                                "Node Exporter was in use. Check the service before confirming a restart."
+                            }
+                            Some("usage-unknown") => {
+                                "The host could not verify that Node Exporter was idle. Review the restart manually."
+                            }
+                            _ => {
+                                "The host declined the automatic restart. Refresh the restart status."
+                            }
+                        };
+                        return self.refuse(message).await;
+                    }
                     return self.refuse("The host declined the restart before dispatch. Refresh the restart status.").await;
+                }
+                let stage = match r["state"].as_str() {
+                    Some("accepted") => {
+                        "Request accepted. Waiting for the host to start the restart."
+                    }
+                    Some("verifying") => "Waiting for the host to verify recovery.",
+                    Some("verified") => {
+                        "Confirming identity and health over a fresh connection."
+                    }
+                    _ => "",
+                };
+                if !stage.is_empty() && stage != last_stage {
+                    self.claim.progress(self.pool, stage).await?;
+                    last_stage = stage;
                 }
                 if r["state"] == "verified"
                     && let Ok(after) =
@@ -310,9 +359,12 @@ impl Run<'_> {
             .await?;
         }
         tx.commit().await?;
-        self.claim
-            .progress(self.pool, "Restart completed and health verified.")
-            .await
+        let message = "Restart completed and health verified.";
+        if self.claim.action.starts_with("configuration.apply.") {
+            self.claim.progress(self.pool, message).await
+        } else {
+            self.claim.summary(message)
+        }
     }
 }
 
@@ -322,26 +374,15 @@ impl Run<'_> {
 pub(in crate::ops) async fn planned(
     pool: &PgPool,
     claim: &Claim,
-    connections: &[Target],
+    policy: &RestartPlans<'_>,
     host: &Target,
     unit: &str,
 ) -> Result<(), Error> {
-    let recipes = recipe::load(connections)?;
-    let same_host = |r: &Recipe| {
-        connections
-            .iter()
-            .any(|t| t.id == r.connection && t.same_endpoint(host))
-    };
-    let base = recipes
-        .iter()
-        .find(|r| {
-            r.kind == Kind::Service && r.service.as_deref() == Some(unit) && same_host(r)
-        })
+    let connections = policy.connections;
+    let (base, c) = policy
+        .service(host, unit)
+        .filter(|(r, _)| r.worker_independent)
         .ok_or_else(|| Error::missing("Maintenance target no longer exists."))?;
-    let c = connections
-        .iter()
-        .find(|c| c.id == base.connection)
-        .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
     // What the plan's own restart takes from a confirmation is read here, right before.
     let expected = observe(c, Some(unit), false, false, &host::call)
         .await
@@ -358,14 +399,6 @@ pub(in crate::ops) async fn planned(
         unit: None,
         required_only: false,
     };
-    let owner = recipes
-        .iter()
-        .find(|r| r.kind == Kind::Host && r.connection == base.connection)
-        .or_else(|| {
-            recipes
-                .iter()
-                .find(|r| r.kind == Kind::Host && same_host(r))
-        });
     Run {
         pool,
         claim,
@@ -373,7 +406,7 @@ pub(in crate::ops) async fn planned(
         target: base.clone(),
         connection: c,
         connections,
-        owner,
+        owner: policy.owner(c),
         request,
     }
     .execute(&host::call)
@@ -387,26 +420,15 @@ pub(in crate::ops) async fn planned(
 pub(in crate::ops) async fn controlled(
     pool: &PgPool,
     claim: &Claim,
-    connections: &[Target],
+    policy: &RestartPlans<'_>,
     host: &Target,
     unit: &str,
 ) -> Result<Option<&'static str>, Error> {
-    let recipes = recipe::load(connections)?;
-    let base = recipes
-        .iter()
-        .find(|r| {
-            r.kind == Kind::Service
-                && r.service.as_deref() == Some(unit)
-                && r.proxmox.is_some()
-                && connections
-                    .iter()
-                    .any(|t| t.id == r.connection && t.same_endpoint(host))
-        })
+    let connections = policy.connections;
+    let (base, c) = policy
+        .service(host, unit)
+        .filter(|(r, _)| r.proxmox.is_some())
         .ok_or_else(|| Error::missing("Maintenance target no longer exists."))?;
-    let c = connections
-        .iter()
-        .find(|c| c.id == base.connection)
-        .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
     // The instance Proxmox restarts is the one read here, right before.
     let Ok(state) = observe(c, Some(unit), false, false, &host::call).await else {
         return Ok(Some(UNCONFIRMED));
@@ -425,7 +447,7 @@ pub(in crate::ops) async fn controlled(
         false,
     )
     .await?;
-    let Some(entry) = plans::fleet(&mut tx, &recipes, connections)
+    let Some(entry) = plans::fleet(&mut tx, &policy.recipes, connections)
         .await?
         .into_iter()
         .find(|e| e.target.id == base.id && e.plan.allowed)
@@ -461,8 +483,9 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         };
     let request: Request = serde_json::from_value(claim.payload.clone())?;
     let connections = config::load()?.targets;
-    let recipes = recipe::load(&connections)?;
-    let base = recipes
+    let policy = RestartPlans::load(&connections)?;
+    let base = policy
+        .recipes
         .iter()
         .find(|r| r.id == id)
         .ok_or_else(|| Error::missing("Maintenance target no longer exists."))?;
@@ -470,17 +493,11 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         .iter()
         .find(|c| c.id == base.connection)
         .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
-    let same_host = |r: &Recipe| {
-        connections
-            .iter()
-            .any(|t| t.id == r.connection && t.same_endpoint(c))
-    };
     if reported != request.unit.is_some()
-        || request.unit.as_ref().is_some_and(|u| {
-            recipes
-                .iter()
-                .any(|r| r.service.as_ref() == Some(u) && same_host(r))
-        })
+        || request
+            .unit
+            .as_deref()
+            .is_some_and(|unit| policy.service(c, unit).is_some())
     {
         return refusal(
             pool,
@@ -496,14 +513,6 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
     } else {
         base.clone()
     };
-    let owner = recipes
-        .iter()
-        .find(|r| r.kind == Kind::Host && r.connection == base.connection)
-        .or_else(|| {
-            recipes
-                .iter()
-                .find(|r| r.kind == Kind::Host && same_host(r))
-        });
     Run {
         pool,
         claim,
@@ -511,7 +520,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         target,
         connection: c,
         connections: &connections,
-        owner,
+        owner: policy.owner(c),
         request,
     }
     .execute(&host::call)

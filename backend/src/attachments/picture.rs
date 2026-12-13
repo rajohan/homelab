@@ -39,9 +39,9 @@ pub(crate) fn helper(kind: &str) -> Result<(), Box<dyn Error>> {
         return Err("The file is larger than any stored file.".into());
     }
     let body = match kind {
-        "raster" => encode(&raster(&original, EDGE)?)?,
-        "svg" => encode(&drawing(&original)?)?,
-        "pdf" => encode(&page(&original)?)?,
+        "raster" => encode(raster(&original, EDGE)?)?,
+        "svg" => encode(drawing(&original)?)?,
+        "pdf" => encode(page(original)?)?,
         "still" => {
             let mut body = Vec::new();
             raster(&original, STILL_EDGE)?
@@ -162,8 +162,8 @@ fn embedded(data: Arc<Vec<u8>>) -> Option<usvg::ImageKind> {
 }
 
 /// Draw the first page of a PDF on white at `EDGE` pixels on its longer side.
-fn page(original: &[u8]) -> Result<DynamicImage, Box<dyn Error>> {
-    let document = hayro::hayro_syntax::Pdf::new(original.to_vec())
+fn page(original: Vec<u8>) -> Result<DynamicImage, Box<dyn Error>> {
+    let document = hayro::hayro_syntax::Pdf::new(original)
         .map_err(|_| "The document could not be read.")?;
     let page = document
         .pages()
@@ -193,12 +193,12 @@ fn page(original: &[u8]) -> Result<DynamicImage, Box<dyn Error>> {
     .ok_or("The page has no usable size.")?;
     // The white background leaves no transparent pixel.
     Ok(DynamicImage::ImageRgb8(
-        DynamicImage::ImageRgba8(picture).to_rgb8(),
+        DynamicImage::ImageRgba8(picture).into_rgb8(),
     ))
 }
 
 /// Encode a thumbnail: PNG when it has transparent pixels, otherwise JPEG.
-fn encode(picture: &DynamicImage) -> Result<Vec<u8>, image::ImageError> {
+fn encode(picture: DynamicImage) -> Result<Vec<u8>, image::ImageError> {
     let mut body = Vec::new();
     let transparent = picture.color().has_alpha()
         && picture.to_rgba8().pixels().any(|pixel| pixel[3] < u8::MAX);
@@ -207,7 +207,7 @@ fn encode(picture: &DynamicImage) -> Result<Vec<u8>, image::ImageError> {
     } else {
         // JPEG takes 8-bit RGB or grey only, so an opaque picture with an alpha channel
         // or 16-bit samples, such as a drawing that fills its canvas, is converted first.
-        DynamicImage::ImageRgb8(picture.to_rgb8()).write_with_encoder(
+        DynamicImage::ImageRgb8(picture.into_rgb8()).write_with_encoder(
             codecs::jpeg::JpegEncoder::new_with_quality(&mut body, JPEG_QUALITY),
         )?;
     }

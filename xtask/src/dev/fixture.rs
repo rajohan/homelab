@@ -144,6 +144,7 @@ impl Drop for TokenFile {
 
 pub(super) async fn dashboard(
     url: &str,
+    attachments: &Path,
     user: Uuid,
     token_file: Option<PathBuf>,
     computer: bool,
@@ -161,6 +162,121 @@ pub(super) async fn dashboard(
     {
         sqlx::query("INSERT INTO dashboard_notifications(id,source,source_key,title,message,severity,destination) VALUES($1,'preview',$2,$3,'This is a synthetic preview notification.',$4,'applications')").bind(Uuid::now_v7()).bind(index.to_string()).bind(title).bind(severity).execute(&mut *tx).await?;
     }
+    // A saved snapshot without a live metrics endpoint must stay visibly stale.
+    sqlx::query(
+        "INSERT INTO operation_snapshots(key,value,captured_at)
+         VALUES ('infrastructure.inventory',jsonb_build_object(
+            'capturedAt',now() - interval '1 hour',
+            'hosts',jsonb_build_array(jsonb_build_object(
+                'name','Preview host','id','preview','host','Preview host','kind','host','state','healthy',
+                'memorySource','unavailable','guestMetricsAvailable',false,'load',jsonb_build_array(null,null,null))),
+            'services',jsonb_build_array(jsonb_build_object(
+                'name','Preview probe','id','preview-probe','kind','probe','host','Preview host','state','healthy')),
+            'storage','[]'::jsonb,'networks','[]'::jsonb,'filesystems','[]'::jsonb,'applications','[]'::jsonb,
+            'diskHealth','[]'::jsonb,'disks','[]'::jsonb,'power','[]'::jsonb),now() - interval '1 hour')"
+    ).execute(&mut *tx).await?;
+    // Retain one day of host data without a live endpoint. The probe has no archive.
+    sqlx::query(
+        "INSERT INTO availability_days(kind, resource, day, first_minute, observed, healthy)
+         VALUES ('host','preview',floor(extract(epoch FROM now()) / 86400)::int - 1,0,
+                 repeat('1',1440)::bit(1440),set_bit(repeat('1',1440)::bit(1440),720,0))"
+    ).execute(&mut *tx).await?;
+    // Display-only software observations. No installation targets, hosts or credentials.
+    sqlx::query(
+        "INSERT INTO operation_snapshots(key, value, captured_at)
+         SELECT 'updates:'||source, jsonb_build_object(
+            'capturedAt',now(),'repositoryMetadataAt',now(),'complete',true,
+            'coveredKinds',jsonb_build_array('os'),'items',jsonb_build_array(jsonb_build_object(
+              'id','preview-package','name','Preview package','kind','os','installed','1.0',
+              'available',CASE WHEN status='available' THEN '1.1' END,
+              'security',security,'status',status,'held',false))),now()
+         FROM (VALUES ('preview-a','current',false),('preview-b','unknown',false),
+                      ('preview-c','available',false),('preview-d','available',true)) AS demo(source,status,security)"
+    ).execute(&mut *tx).await?;
+    // One finished conversation, with an actual downloadable file and a separate
+    // work file. No provider call, active turn, approval or follow-up is seeded.
+    let owner = user.to_string();
+    let chat = Uuid::now_v7();
+    let request = Uuid::now_v7();
+    let reply = Uuid::now_v7();
+    let run = Uuid::now_v7();
+    let shared = Uuid::now_v7();
+    sqlx::query("INSERT INTO mira_conversations(id,owner,title) VALUES ($1,$2,'Preview inventory')")
+        .bind(chat).bind(&owner).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state)
+        VALUES ($1,$3,'user','Summarize the preview inventory.','completed'),
+               ($2,$3,'assistant','The sample lists five hosts. One has no report. See the attached inventory.','completed')")
+        .bind(request).bind(reply).bind(chat).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO mira_runs(id,owner,request_key,request_hash,conversation_id,user_message_id,assistant_message_id,state,manual,priority,budget_seconds,started_at,finished_at)
+        VALUES ($1,$2,'preview-inventory','preview',$3,$4,$5,'completed',true,1,120,now(),now())")
+        .bind(run).bind(&owner).bind(chat).bind(request).bind(reply).execute(&mut *tx).await?;
+    for (id, name, mime, text) in [
+        (
+            shared,
+            "Inventory.md",
+            "text/markdown",
+            "# Preview inventory\n\nFour of five hosts reported. Preview E has no report.\n",
+        ),
+        (
+            Uuid::now_v7(),
+            "Observations.csv",
+            "text/csv",
+            "host,reported\nA,yes\nB,yes\nC,yes\nD,yes\nE,no\n",
+        ),
+    ] {
+        fs::write(attachments.join(id.to_string()), text)?;
+        sqlx::query("INSERT INTO mira_attachments(id,owner,name,media_type,bytes,sha256,ready_at,work_run_id)
+            VALUES ($1,$2,$3,$4,$5,$6,now(),$7)")
+            .bind(id).bind(&owner).bind(name).bind(mime).bind(i32::try_from(text.len())?)
+            .bind(hex::encode(Sha256::digest(text))).bind(run).execute(&mut *tx).await?;
+    }
+    sqlx::query(
+        "UPDATE mira_messages SET attachment_ids=jsonb_build_array($1::uuid) WHERE id=$2",
+    )
+    .bind(shared)
+    .bind(reply)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO mira_reports(id,owner,title,kind,markdown,run_id)
+        VALUES ($1,$2,'Preview inventory','summary','Four of five preview hosts reported. Check Preview E before drawing conclusions about coverage.',$3)")
+        .bind(Uuid::now_v7()).bind(&owner).bind(run).execute(&mut *tx).await?;
+    // A completed check can still need review. Keep this example detached
+    // from live jobs and credentials, as the inventory is synthetic.
+    sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,message,proposal,finished_at)
+        VALUES ($1,$2,'preview-inventory','ops_updates_check','preview','succeeded',
+        'The preview check finished. Preview E did not report. Verify coverage before proceeding.',
+        jsonb_build_object('jobStatus','review'),now())")
+        .bind(Uuid::now_v7()).bind(run).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO dashboard_notifications(id,source,source_key,title,message,severity,destination,recipient)
+        VALUES ($1,'mira',$2,'Review the preview inventory','One sample host did not report.','warning','mira',$3)")
+        .bind(Uuid::now_v7()).bind(run.to_string()).bind(format!("human:{owner}"))
+        .execute(&mut *tx).await?;
+    // Exercise task states in the disposable dashboard without scheduling agent work.
+    let finished = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO mira_tasks (id, owner, title, description, status, assignee, priority, completion_criteria)
+         VALUES ($1, $2, 'Review the backup inventory', 'Compare the preview hosts with the inventory.',
+                 'done', 'operator', 'normal', 'Record what was checked.'),
+                ($3, $2, 'Try the task board', 'Move this example to Done and optionally add a comment.',
+                 'todo', 'operator', 'normal', 'The comment appears in progress.'),
+                ($4, $2, 'Verify a sample restore', 'Choose a disposable recovery target before continuing.',
+                 'blocked', 'operator', 'high', 'Read the restored file and compare its checksum.')"
+    )
+    .bind(finished)
+    .bind(user.to_string())
+    .bind(Uuid::now_v7())
+    .bind(Uuid::now_v7())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO mira_progress (id,task_id,actor,content) VALUES ($1,$2,$3,$4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(finished)
+    .bind(format!("human:{user}"))
+    .bind("All preview hosts are listed. Recovery has not been tested.")
+    .execute(&mut *tx)
+    .await?;
     if computer {
         sqlx::query("INSERT INTO mira_switches(owner,key,enabled) VALUES($1,'computer:browser',true)").bind(user.to_string()).execute(&mut *tx).await?;
     }

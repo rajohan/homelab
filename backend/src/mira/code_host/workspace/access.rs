@@ -27,10 +27,9 @@ impl Key {
 #[derive(Clone, Eq, PartialEq)]
 pub(super) struct Grant {
     pub conversation: Uuid,
-    /// The operator's run this one's assignment came from, through any runs that passed
-    /// it on. Such a run works in the workspace that run has open, on that run's
-    /// conversation, and never opens, saves or closes one.
-    pub host: Option<Uuid>,
+    /// The root run and lease that opened the workspace. Delegated runs
+    /// can use it, but only that exact lease can open, snapshot or close it.
+    pub workspace: Key,
     pub preparation: Option<Preparation>,
     control: i32,
 }
@@ -47,29 +46,28 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
     // A delegated run works in the workspace of the operator's run its assignment came
     // from, through every run that passed it on. Each of those runs is still working, and
     // each assignment on the way went to an agent the operator lets edit code.
-    let (conversation, task, preparation, host) = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>, Option<Uuid>)>("WITH RECURSIVE chain AS (
-            SELECT r.id AS run,r.conversation_id,c.parent_run_id,0 AS level,
-                c.parent_run_id IS NULL OR EXISTS(SELECT FROM mira_agents g WHERE g.owner=c.owner AND g.id::text=c.settings->>'agent' AND g.may_edit_code) AS coding
+    // Check the whole chain at the same instant. A late answer can resume a
+    // conversation but can never acquire a workspace.
+    let (conversation, task, preparation, run, token) = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>, Uuid, Uuid)>("WITH RECURSIVE eligible AS NOT MATERIALIZED (
+            SELECT r.id AS run,r.conversation_id,c.parent_run_id,r.lease_token,t.id AS task,t.preparation_key
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
-            WHERE r.id=$1 AND r.owner=$3
+            LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
+            WHERE r.owner=$3 AND r.state='running' AND NOT r.cancel_requested
+            AND r.lease_token IS NOT NULL AND r.lease_expires_at>statement_timestamp()
+            AND r.manual AND r.automation_id IS NULL AND r.ceiling_conversation_id IS NULL
+            AND c.archived_at IS NULL AND c.deleted_at IS NULL
+            AND (c.parent_run_id IS NULL OR EXISTS(SELECT FROM mira_agents g WHERE g.owner=c.owner
+                AND g.id::text=c.settings->>'agent' AND g.may_edit_code))
+            AND NOT EXISTS(SELECT FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id)
+            AND (r.task_id IS NULL OR (t.id IS NOT NULL AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
+                AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
+                AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at)))))),
+        chain AS (
+            SELECT e.*,0 AS level FROM eligible e WHERE e.run=$1 AND e.lease_token=$2
             UNION ALL
-            SELECT p.id,p.conversation_id,pc.parent_run_id,chain.level+1,
-                pc.parent_run_id IS NULL OR EXISTS(SELECT FROM mira_agents g WHERE g.owner=pc.owner AND g.id::text=pc.settings->>'agent' AND g.may_edit_code)
-            FROM chain JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=$3 AND p.state='running' AND NOT p.cancel_requested
-            JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner AND pc.archived_at IS NULL AND pc.deleted_at IS NULL
-            WHERE chain.level<3)
-        SELECT root.conversation_id,t.id,t.preparation_key,CASE WHEN root.level>0 THEN root.run END FROM mira_runs r
-        JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
-        JOIN chain root ON root.parent_run_id IS NULL
-        LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
-        WHERE r.id=$1 AND r.lease_token=$2 AND r.owner=$3 AND r.lease_expires_at>clock_timestamp()
-        AND r.state='running' AND NOT r.cancel_requested AND r.manual AND r.automation_id IS NULL
-        AND c.archived_at IS NULL AND c.deleted_at IS NULL
-        AND NOT EXISTS(SELECT FROM chain WHERE NOT chain.coding)
-        AND NOT EXISTS(SELECT FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id)
-        AND (r.task_id IS NULL OR (t.id IS NOT NULL AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
-        AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
-        AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at)))))")
+            SELECT p.*,c.level+1 FROM chain c JOIN eligible p ON p.run=c.parent_run_id WHERE c.level<3)
+        SELECT root.conversation_id,root.task,root.preparation_key,root.run,root.lease_token
+        FROM chain root WHERE root.parent_run_id IS NULL")
         .bind(key.run).bind(key.token).bind(&ctx.target.owner).fetch_optional(&mut *connection).await.map_err(|_|UNAVAILABLE)?.ok_or(StatusCode::FORBIDDEN)?;
     let control = main_binding::permission(&mut connection, &ctx.target.owner, &ctx.hash)
         .await
@@ -77,12 +75,10 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
         .ok_or(StatusCode::FORBIDDEN)?;
     Ok(Grant {
         conversation,
-        host,
-        preparation: task.and_then(|task| {
-            let selection =
-                preparation.or_else(|| (task.get_version_num() == 8).then_some(task))?;
-            Some(Preparation { task, selection })
-        }),
+        workspace: Key { run, token },
+        preparation: task
+            .zip(preparation)
+            .map(|(task, selection)| Preparation { task, selection }),
         control,
     })
 }

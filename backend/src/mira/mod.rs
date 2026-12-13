@@ -1,3 +1,155 @@
+// Use the same names on the wire and in database filters.
+macro_rules! stored_enum {
+    ($name:ident { $($variant:ident => $value:literal),+ $(,)? }) => {
+        #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+        enum $name {
+            $(#[serde(rename = $value)] $variant),+
+        }
+        impl $name {
+            fn value(&self) -> &'static str {
+                match self { $(Self::$variant => $value),+ }
+            }
+        }
+    };
+}
+
+// The same database stamps and checks these times. A clock rollback must
+// not extend an approval or make a future heartbeat look current.
+macro_rules! recent_db_time {
+    ($column:literal, $age:literal) => {
+        concat!(
+            "((",
+            $column,
+            " > clock_timestamp() - interval '",
+            $age,
+            "' AND ",
+            $column,
+            " <= clock_timestamp()) IS TRUE)"
+        )
+    };
+}
+
+macro_rules! fresh_approval {
+    ($column:literal) => {
+        recent_db_time!($column, "15 minutes")
+    };
+}
+
+macro_rules! fresh_heartbeat {
+    ($column:literal) => {
+        recent_db_time!($column, "45 seconds")
+    };
+}
+
+// The action row is d. Direct approvals have no run. Delegated approvals
+// belong to one live conversation and must survive cancellation and revocation checks.
+macro_rules! approval_origin {
+    () => {
+        "(d.approval_run_id IS NULL OR EXISTS(
+            SELECT FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+            WHERE r.id=d.approval_run_id AND r.owner=d.owner AND r.conversation_id=d.conversation_id
+            AND r.manual AND r.automation_id IS NULL AND NOT r.cancel_requested
+            AND (r.approval_revoked_at IS NULL OR d.approved_at>r.approval_revoked_at)
+            AND (r.state='completed' OR (r.state='running' AND r.lease_expires_at>clock_timestamp()))
+            AND c.archived_at IS NULL AND c.deleted_at IS NULL
+            AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner
+                AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))))"
+    };
+}
+
+// Admission must consider the same models as the executor. The contract is
+// ordered by scope. A nonempty list replaces the next scope, even offline.
+macro_rules! fallback_models {
+    ($task:literal, $conversation:literal) => {
+        concat!(
+            "COALESCE(NULLIF(a.fallback_models,'[]'), NULLIF(",
+            $task,
+            ",'[]'),
+             NULLIF(",
+            $conversation,
+            ",'[]'), NULLIF(g.fallback_models,'[]'), s.fallback_models)"
+        )
+    };
+}
+
+// An executor heartbeat can be newer than an individual account check.
+// Apply the same bounds in the queue, fallback selection and dashboard.
+macro_rules! account_max_age {
+    () => {
+        90
+    };
+}
+macro_rules! account_clock_skew {
+    () => {
+        5
+    };
+}
+macro_rules! connected_account {
+    () => {
+        concat!(
+            "p->>'state'='connected' AND CASE
+             WHEN p->>'checkedAt' LIKE '____-__-__T__:__:__%'
+                 AND pg_input_is_valid(p->>'checkedAt','timestamptz') THEN
+                (p->>'checkedAt')::timestamptz > statement_timestamp() - interval '", account_max_age!(), " seconds'
+                AND (p->>'checkedAt')::timestamptz <= statement_timestamp() + interval '", account_clock_skew!(), " seconds'
+             ELSE false END"
+        )
+    };
+}
+
+macro_rules! connected_model {
+    ($primary:literal, $fallbacks:expr) => {
+        concat!(
+            "EXISTS(SELECT FROM jsonb_array_elements(s.models) m
+             JOIN jsonb_array_elements(s.providers) p ON p->>'provider'=m->>'provider' AND ", connected_account!(), "
+             WHERE m->>'model'=", $primary, " OR ", $fallbacks, " ? (m->>'model'))"
+        )
+    };
+}
+
+// The heartbeat and the claim must resolve overrides for the same run.
+// Requires the run r, its conversation c and the runtime s.
+macro_rules! run_model_sources {
+    () => {
+        concat!("
+      LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL AND a.kind=r.automation_kind
+      LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
+      LEFT JOIN mira_agents g ON g.owner=r.owner AND g.id::text=r.settings->>'agent'
+      CROSS JOIN LATERAL (SELECT ", fallback_models!("t.fallback_models", "c.settings->'fallbackModels'"), " AS fallbacks) f
+      ")
+    };
+}
+
+// The parent run is p. A task stop also ends subassignments without a task_id.
+// Its timestamp survives a rapid reopen, so only new work can delegate again.
+macro_rules! live_parent {
+    () => {
+        "(NOT p.cancel_requested AND p.approval_revoked_at IS NULL
+         AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=p.task_id AND task.owner=p.owner
+             AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=p.created_at)))"
+    };
+}
+
+// Both executor admission and tool access must reach a live root within three hops.
+macro_rules! delegation_chain {
+    () => {
+        concat!(
+            "WITH RECURSIVE chain AS (
+                SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level,true AS standing FROM mira_runs r
+                JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=$1
+                UNION ALL
+                SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1,",
+            live_parent!(),
+            " AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+                    AND (p.state='running' OR (pc.depth=0 AND p.state IN ('completed','failed','needs_attention')))
+                FROM chain
+                JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
+                JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+                WHERE chain.level<3) "
+        )
+    };
+}
+
 mod activity;
 mod agents;
 pub(crate) mod dashboard;
@@ -17,6 +169,7 @@ mod connection;
 mod conversations;
 pub(crate) mod executor;
 mod files;
+mod follow;
 mod git;
 mod github;
 mod health;
@@ -34,6 +187,7 @@ mod operations;
 pub(crate) mod output;
 pub(crate) mod product;
 mod proposals;
+pub(crate) use proposals::lock_owner as lock_proposals;
 mod questions;
 mod reactions;
 pub(crate) use questions::proposal_questions_transport;
@@ -42,7 +196,7 @@ mod reports;
 mod runs;
 mod runtime;
 mod settings;
-pub(crate) use settings::Fallbacks;
+pub(crate) use settings::{Fallbacks, Settings as WorkSettings};
 mod skill_source;
 pub(crate) mod skills;
 #[cfg(unix)]
@@ -55,6 +209,19 @@ pub(crate) use text_page::Page as TextPage;
 mod turns;
 mod voice;
 
+/// Serialize changes to one owner's controls, grants and active work.
+/// Call inside the transaction that reads or changes the protected rows.
+pub(crate) async fn lock_controls(
+    db: &mut sqlx::PgConnection,
+    owner: &str,
+) -> Result<(), Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))")
+        .bind(owner)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn resume_owner(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     owner: &str,
@@ -63,7 +230,7 @@ pub(crate) async fn resume_owner(
     automations::controls::resume_owner(tx, owner, now).await
 }
 
-use crate::Error;
+use crate::{Empty, Error};
 use rmcp::model::Tool;
 use schemars::{JsonSchema, schema_for};
 use serde::Deserialize;
@@ -84,6 +251,12 @@ fn active_run() -> Result<authority::RunPrincipal, Error> {
         .ok_or_else(|| Error::forbidden("An active Mira run is required."))
 }
 
+fn active_receipt() -> Result<Uuid, Error> {
+    RECEIPT
+        .try_with(|id| *id)
+        .map_err(|_| Error::forbidden("An executor tool receipt is required."))
+}
+
 struct Operation {
     name: &'static str,
     description: &'static str,
@@ -100,7 +273,7 @@ impl Operation {
             name,
             description,
             grant: Some(grant),
-            schema: || json!(schema_for!(T)),
+            schema: || schema_for!(T).to_value(),
         }
     }
     const fn operator<T: JsonSchema>(
@@ -111,7 +284,7 @@ impl Operation {
             name,
             description,
             grant: None,
-            schema: || json!(schema_for!(T)),
+            schema: || schema_for!(T).to_value(),
         }
     }
 }
@@ -165,10 +338,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
 pub fn catalog() -> Vec<Tool> {
     operations()
         .map(|op| {
-            let mut shape = (op.schema)()
-                .as_object()
-                .expect("tool input is an object")
-                .clone();
+            let mut shape = crate::mcp::parameters((op.schema)());
             shape.entry("type").or_insert(json!("object"));
             Tool::new(op.name, op.description, shape)
         })
@@ -201,6 +371,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_code_jobs_input"
             | "mira_code_jobs_read"
             | "mira_code_read"
+            | "mira_proposals_inbox"
             | "mira_proposals_list"
             | "mira_proposals_actions"
             | "mira_proposals_action"
@@ -295,16 +466,12 @@ pub async fn call(
     }
     if operations::handles(op) {
         let who = active_run()?;
-        let receipt = RECEIPT
-            .try_with(|id| *id)
-            .map_err(|_| Error::forbidden("An executor tool receipt is required."))?;
+        let receipt = active_receipt()?;
         return operations::call(pool, &who, receipt, op, input).await;
     }
     if crate::browser::model::handles(op) || crate::companion::model::handles(op) {
         let who = active_run()?;
-        let id = RECEIPT
-            .try_with(|id| *id)
-            .map_err(|_| Error::forbidden("An executor tool receipt is required."))?;
+        let id = active_receipt()?;
         if crate::companion::model::handles(op) {
             return crate::companion::model::call(pool, &who, id, op, input).await;
         }
@@ -313,14 +480,8 @@ pub async fn call(
     if op == "mira_request_user_input" {
         return questions::ask(pool, input).await;
     }
-    if op == "mira_agents_delegate" {
-        return agents::delegate(pool, &active_run()?, input).await;
-    }
     if op == "mira_wait" {
         return agents::wait(pool, &active_run()?, input).await;
-    }
-    if op == "mira_agents_pass" {
-        return agents::pass(pool, &active_run()?, input).await;
     }
     if op == reactions::TOOL {
         return reactions::react(pool, &active_run()?, input).await;
@@ -374,6 +535,7 @@ pub async fn call(
         "mira_mail_save" | "mira_mail_approve" => {
             integration_records::mail::call(pool, owner, op, input).await
         }
+        "mira_proposals_inbox" => questions::inbox(pool, owner, input).await,
         "mira_proposals_list" => questions::list(pool, owner, input).await,
         "mira_proposals_answer" => questions::answer(pool, owner, input).await,
         "mira_proposals_actions" | "mira_proposals_action" => {
@@ -447,7 +609,8 @@ pub async fn call(
 }
 
 pub(crate) fn run_only(operation: &str) -> bool {
-    if crate::browser::model::handles(operation)
+    if runtime::workspace::is_tool(operation)
+        || crate::browser::model::handles(operation)
         || operations::handles(operation)
         || crate::companion::model::handles(operation)
         || integration_records::mail::chat::handles(operation)
@@ -463,11 +626,6 @@ pub(crate) fn run_only(operation: &str) -> bool {
     matches!(
         operation,
         "mira_code_workspace_open"
-            | "mira_checkout_exec"
-            | "mira_checkout_read"
-            | "mira_checkout_write"
-            | "mira_checkout_edit"
-            | "mira_checkout_search"
             | "mira_workspace_show"
             | "mira_improvement_status"
             | "mira_improvement_submit"
@@ -510,11 +668,6 @@ fn bounded(value: &str, min: usize, max: usize) -> Result<&str, Error> {
         ));
     }
     Ok(value)
-}
-
-fn page(rows: Vec<Value>, size: usize) -> Value {
-    let cursor = (rows.len() == size).then(|| &rows[size - 1]["id"]);
-    json!({ "rows":rows, "nextCursor":cursor })
 }
 
 fn require_changed(count: u64) -> Result<(), Error> {

@@ -162,6 +162,9 @@ impl Lease {
     /// All operator and model commands use the same current process and account checks.
     pub async fn authority(&self, tx: &mut PgConnection) -> Result<PgRow, Error> {
         grants::lock(tx, &self.owner).await?;
+        self.authority_locked(tx).await
+    }
+    async fn authority_locked(&self, tx: &mut PgConnection) -> Result<PgRow, Error> {
         let row = grants::get(tx, &self.owner, self.access)
             .await?
             .ok_or_else(lost)?;
@@ -182,10 +185,7 @@ impl Lease {
     /// Mira's authority over the browser. One the operator opened goes back to them here,
     /// before that end takes this process's permit or a command of the run with it: the
     /// run itself is settled after it.
-    pub async fn release(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-    ) -> Result<bool, Error> {
+    async fn release(&self, tx: &mut Transaction<'_, Postgres>) -> Result<bool, Error> {
         grants::lock(tx, &self.owner).await?;
         let run:Option<Uuid>=sqlx::query_scalar("SELECT g.run_id FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
              WHERE g.owner=$1 AND g.id=$2 AND NOT g.retained AND g.policy ? 'operators' AND r.state='running'
@@ -198,10 +198,20 @@ impl Lease {
         grants::hand_back(tx, &self.owner, run).await?;
         Ok(true)
     }
+    /// A handover invalidates pending commands. Commit it before returning.
+    pub async fn command_authority(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<Option<PgRow>, Error> {
+        if self.release(tx).await? {
+            return Ok(None);
+        }
+        self.authority_locked(tx).await.map(Some)
+    }
     pub async fn renew(&self, pool: &PgPool) -> Result<Duration, Error> {
         let mut tx = pool.begin().await?;
         self.release(&mut tx).await?;
-        let row = self.authority(&mut tx).await?;
+        let row = self.authority_locked(&mut tx).await?;
         let remaining: Option<i64> = row.try_get("lease_millis")?;
         let n=sqlx::query("UPDATE mira_browser_processes SET lease_expires_at=clock_timestamp()+interval '15 seconds' WHERE id=$1 AND lease_token=$2 AND lease_expires_at>clock_timestamp()").bind(self.id).bind(self.token).execute(&mut *tx).await?;
         if n.rows_affected() != 1 {
@@ -252,7 +262,7 @@ impl Lease {
         grants::lock(&mut tx, &self.owner).await?;
         let row=sqlx::query("UPDATE mira_browser_processes SET state='cleanup',phase=CASE WHEN $4 AND phase='creating' THEN 'rejected' ELSE phase END,lease_expires_at=clock_timestamp()+interval '15 seconds' WHERE id=$1 AND host_id=$2 AND lease_token=$3 AND state<>'removed' RETURNING image_id,desktop_connection_id,phase,container_id")
             .bind(self.id).bind(self.host).bind(self.token).bind(rejected).fetch_optional(&mut *tx).await?.ok_or_else(lost)?;
-        stop(&mut tx, self.access).await?;
+        stop(&mut tx, &self.owner, self.access).await?;
         tx.commit().await?;
         Ok(Cleanup {
             id: self.id,
@@ -280,10 +290,11 @@ impl Lease {
 }
 pub(super) async fn stop(
     tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
     access: Uuid,
 ) -> Result<(), Error> {
-    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL WHERE access_id=$1").bind(access).execute(&mut **tx).await?;
-    sqlx::query("UPDATE mira_browser_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp() WHERE access_id=$1 AND state IN ('queued','claimed','completed')").bind(access).execute(&mut **tx).await?;
-    sqlx::query("UPDATE mira_browser_access SET state='stopping',policy=NULL WHERE id=$1 AND state='active'").bind(access).execute(&mut **tx).await?;
+    grants::scrub_commands(tx, owner, access).await?;
+    // Keep the sleep marker when the host retires an idle session.
+    sqlx::query("UPDATE mira_browser_access SET state='stopping',policy=NULL WHERE id=$1 AND owner=$2 AND state='active'").bind(access).bind(owner).execute(&mut **tx).await?;
     Ok(())
 }

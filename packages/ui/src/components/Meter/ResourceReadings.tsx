@@ -88,7 +88,11 @@ export function ResourceReadings({
                         <CapacityReading
                             label="Memory"
                             value={formatMetric(memory, "bytes")}
-                            capacity={`of ${formatMetric(capacity, "bytes")}`}
+                            capacity={
+                                capacity === null
+                                    ? undefined
+                                    : `of ${formatMetric(capacity, "bytes")}`
+                            }
                             percent={utilization(memory, capacity)}
                             tone="memory"
                         />
@@ -100,7 +104,11 @@ export function ResourceReadings({
                                         : "System disk"
                                 }
                                 value={formatMetric(disk.used, "bytes")}
-                                capacity={`of ${formatMetric(disk.size, "bytes")}`}
+                                capacity={
+                                    disk.size === null
+                                        ? undefined
+                                        : `of ${formatMetric(disk.size, "bytes")}`
+                                }
                                 percent={utilization(disk.used, disk.size)}
                                 tone="storage"
                             />

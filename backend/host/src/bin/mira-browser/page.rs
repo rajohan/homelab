@@ -33,20 +33,20 @@ impl Scene for Tabs {
         Scene::dialog(&mut self.browser, session)
     }
 }
+impl From<super::tabs::Tab> for Tab {
+    fn from(tab: super::tabs::Tab) -> Self {
+        Self {
+            id: tab.id,
+            session: tab.session,
+        }
+    }
+}
 impl Workspace for Tabs {
     fn tab_for(&mut self, operator: bool) -> io::Result<Tab> {
-        let tab = Tabs::tab_for(self, operator)?;
-        Ok(Tab {
-            id: tab.id,
-            session: tab.session,
-        })
+        Tabs::tab_for(self, operator).map(Into::into)
     }
     fn held(&mut self, operator: bool) -> io::Result<Tab> {
-        let tab = Tabs::held(self, operator)?;
-        Ok(Tab {
-            id: tab.id,
-            session: tab.session,
-        })
+        Tabs::held(self, operator).map(Into::into)
     }
     fn listing(&mut self, operator: bool) -> io::Result<Value> {
         Tabs::listing(self, operator)

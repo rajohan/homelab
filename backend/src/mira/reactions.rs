@@ -345,13 +345,13 @@ const TAG: u32 = 0xE0000;
 /// keycap, or emoji that stand on their own, joined into one. A skin tone, hair, a regional
 /// indicator or a joiner, selector or tag is none on its own.
 fn emoji(text: &str) -> Option<String> {
-    let chars: Vec<char> = text.trim().chars().collect();
+    let chars: Vec<char> = text.trim().chars().take(LENGTH + 1).collect();
     if chars.len() > LENGTH {
         return None;
     }
     let parts: Vec<&[char]> = chars.split(|&c| is_zwj(c)).collect();
     let one = match parts.as_slice() {
-        [single] => flag(single) || keycap(single) || element(single),
+        [single] => element(single) || keycap(single) || flag(single),
         [first, middle @ .., last] => {
             element(first)
                 && middle.iter().all(|part| element(part))
@@ -359,19 +359,26 @@ fn emoji(text: &str) -> Option<String> {
         }
         [] => false,
     };
-    one.then(|| {
-        parts
-            .iter()
-            .map(|part| match part {
-                [single] | [single, '\u{FE0F}'] if presented(*single) => {
-                    single.to_string()
+    if !one {
+        return None;
+    }
+    let mut normalized = String::new();
+    for part in parts {
+        if !normalized.is_empty() {
+            normalized.push('\u{200D}');
+        }
+        match part {
+            [single] | [single, '\u{FE0F}'] => {
+                normalized.push(*single);
+                if !presented(*single) {
+                    normalized.push('\u{FE0F}');
                 }
-                [single] | [single, '\u{FE0F}'] => format!("{single}\u{FE0F}"),
-                _ => part.iter().collect(),
-            })
-            .collect::<Vec<_>>()
-            .join("\u{200D}")
-    })
+            }
+            _ => normalized.extend(part),
+        }
+    }
+    // Presentation selectors can make a short input exceed the stored limit.
+    (normalized.chars().count() <= LENGTH).then_some(normalized)
 }
 
 /// Whether `part` is a flag Unicode recommends: a region's pair of regional indicators,
@@ -381,9 +388,10 @@ fn flag(part: &[char]) -> bool {
         ['\u{1F3F4}', tags @ .., '\u{E007F}'] => {
             SUBDIVISIONS.iter().any(|code| spells(tags, code, TAG))
         }
-        _ => REGIONS
+        [_, _] => REGIONS
             .split_whitespace()
             .any(|code| spells(part, code, INDICATOR)),
+        _ => false,
     }
 }
 

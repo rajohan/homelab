@@ -171,10 +171,7 @@ impl Reader<'_> {
     }
     async fn verify(&self) -> Result<(), Error> {
         let user: Value = self.get("/user", 32_768).await?;
-        if user["id"] != ACCOUNT_ID
-            || user["login"] != "mira-2026"
-            || user["type"] != "User"
-        {
+        if !homelab_versions::github::is_mira(&user) {
             return Err(invalid());
         }
         let repo: Value = self.get(REPO_PATH, 65_536).await?;

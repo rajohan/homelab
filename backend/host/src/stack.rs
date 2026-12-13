@@ -63,7 +63,7 @@ fn tool() -> String {
 
 /// The application whose Compose file root starts on this host.
 fn application(name: &str) -> Outcome<()> {
-    let host = crate::local::host().map_err(|_| "Unknown host".to_owned())?;
+    let host = crate::short_hostname().map_err(|_| "Unknown host".to_owned())?;
     if !crate::local::root()
         || !matches!(
             (name, host.as_str()),

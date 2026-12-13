@@ -1,7 +1,3 @@
-import type { ToolContracts } from "./generated/tools";
-
-export type SystemStatus = ToolContracts["system_status"]["output"];
-
 export {
     oidcScopeDescriptions,
     oidcConsentSchema,

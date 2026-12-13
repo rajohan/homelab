@@ -26,6 +26,8 @@ pub(super) struct File {
     pub path: String,
     pub sha256: String,
     pub bytes: usize,
+    #[serde(skip)]
+    pub index: crate::mira::text_page::Index,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
@@ -65,7 +67,7 @@ pub(super) struct Document<'a> {
     pub version: &'a str,
     pub package_hash: &'a str,
     pub path: &'a str,
-    pub sha256: String,
+    pub sha256: &'a str,
     pub content: &'a str,
     pub offset: usize,
     pub next_offset: Option<usize>,

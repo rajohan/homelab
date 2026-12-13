@@ -187,18 +187,11 @@ pub(super) async fn publish(r: &Release) -> Result<()> {
     let mut browser_images = vec![main_images[2].clone()];
     browser_images.extend(proxy_images);
     auth_images.extend(main_images[..2].iter().cloned());
-    // 1.0.1 requires the original asset, role and workflow evidence to deploy this release.
-    // Both documents describe the same verified digest from the single push above.
-    let mut legacy_check_images = check_images.clone();
-    for image in &mut legacy_check_images {
-        image["app"] = json!("daytona-check");
-    }
     let mut assets = Vec::new();
     for (file, evidence, images) in [
         ("container-images.json", "release", auth_images),
         ("browser-image.json", "browser", browser_images),
         ("code-check-image.json", "code-check", check_images),
-        ("daytona-image.json", "daytona", legacy_check_images),
     ] {
         let mut doc = json!({"version":r.version,"revision":r.revision,"platform":"linux/amd64","images":images});
         if evidence == "release" {

@@ -8,8 +8,8 @@ pub mod wire;
 
 use url::Url;
 
-/// Parse an address within the network or exact origin granted to this browser session.
-pub fn website(input: &str, scope: &str) -> Option<Url> {
+/// Check address syntax and reject embedded credentials before applying site policy.
+fn web_address(input: &str) -> Option<Url> {
     if input.len() > 2048
         || input
             .chars()
@@ -24,6 +24,12 @@ pub fn website(input: &str, scope: &str) -> Option<Url> {
     {
         return None;
     }
+    Some(url)
+}
+
+/// Parse an address within the network or exact origin granted to this browser session.
+pub fn website(input: &str, scope: &str) -> Option<Url> {
+    let url = web_address(input)?;
     let host = url.host_str()?.trim_end_matches('.');
     let broad = matches!(scope, "connected-web" | "internet-web");
     let suffixes = [

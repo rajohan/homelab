@@ -3,10 +3,9 @@ mod native;
 mod resources;
 
 use crate::Result;
-pub(crate) use native::monotonic;
+pub(crate) use native::{monotonic, nextcloud_web};
 use std::{
     fmt::{Display, Write as _},
-    fs,
     io::Write,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
@@ -39,6 +38,50 @@ impl Metrics {
             self.0.push('}');
         }
         writeln!(self.0, " {value}").expect("writing to a String");
+    }
+}
+
+#[derive(Default)]
+struct Service {
+    present: bool,
+    running: bool,
+    healthcheck: bool,
+    healthy: bool,
+    restarts: u64,
+    started: f64,
+}
+
+impl Service {
+    fn emit(
+        &self,
+        metrics: &mut Metrics,
+        project: &str,
+        service: &str,
+        namespace_ready: Option<bool>,
+    ) {
+        let labels = [("project", project), ("service", service)];
+        let mut emit =
+            |name, value| metrics.emit(name, format_args!("{value:.6}"), &labels);
+        let mut ready = self.running && (!self.healthcheck || self.healthy);
+        if let Some(attached) = namespace_ready {
+            emit("homelab_app_vpn_namespace_ready", f64::from(attached));
+            ready &= attached;
+        }
+        for (name, value) in [
+            ("homelab_app_expected", 1.0),
+            ("homelab_app_present", f64::from(self.present)),
+            ("homelab_app_running", f64::from(self.running)),
+            (
+                "homelab_app_healthcheck_present",
+                f64::from(self.healthcheck),
+            ),
+            ("homelab_app_healthy", f64::from(self.healthy)),
+            ("homelab_app_ready", f64::from(ready)),
+            ("homelab_app_restart_count", self.restarts as f64),
+            ("homelab_app_start_timestamp_seconds", self.started),
+        ] {
+            emit(name, value);
+        }
     }
 }
 
@@ -79,8 +122,8 @@ pub(super) async fn run(args: &[String]) -> Result<()> {
             _ => return Err("invalid_app_health_option".into()),
         }
     }
-    let hostname = fs::read_to_string("/proc/sys/kernel/hostname")?;
-    let host = hostname.trim().split('.').next().unwrap_or("");
+    let host = crate::short_hostname()?;
+    let host = host.as_str();
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
     let mut metrics = Metrics::default();
     let mut containers = Vec::new();
