@@ -8,7 +8,7 @@ use std::{
     collections::BTreeSet,
     fs::{self, File, OpenOptions},
     io::Write,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    net::{IpAddr, Ipv6Addr},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     time::Duration,
@@ -33,11 +33,7 @@ struct Config {
 fn networks<const N: usize>(values: [&str; N]) -> [(u128, u32); N] {
     values.map(|value| {
         let (address, prefix) = value.split_once('/').unwrap_or((value, "128"));
-        let bits = match address.parse() {
-            Ok(IpAddr::V4(ip)) => u128::from(u32::from(ip)) << 96,
-            Ok(IpAddr::V6(ip)) => u128::from(ip),
-            Err(_) => unreachable!("fixed network list"),
-        };
+        let bits = u128::from(address.parse::<Ipv6Addr>().expect("fixed IPv6 network"));
         (bits, prefix.parse().unwrap_or(128))
     })
 }
@@ -48,27 +44,6 @@ fn within(bits: u128, nets: &[(u128, u32)]) -> bool {
 }
 
 /// Globally reachable unicast, following the IANA special-purpose registries.
-fn global_v4(ip: Ipv4Addr) -> bool {
-    let bits = u128::from(u32::from(ip)) << 96;
-    let special = networks([
-        "0.0.0.0/8",
-        "10.0.0.0/8",
-        "100.64.0.0/10",
-        "127.0.0.0/8",
-        "169.254.0.0/16",
-        "172.16.0.0/12",
-        "192.0.0.0/24",
-        "192.0.2.0/24",
-        "192.168.0.0/16",
-        "198.18.0.0/15",
-        "198.51.100.0/24",
-        "203.0.113.0/24",
-        "240.0.0.0/4",
-    ]);
-    let exceptions = networks(["192.0.0.9/32", "192.0.0.10/32"]);
-    !within(bits, &special) || within(bits, &exceptions)
-}
-
 fn global_v6(ip: Ipv6Addr) -> bool {
     let bits = u128::from(ip);
     let special = networks([
@@ -98,7 +73,7 @@ fn global_v6(ip: Ipv6Addr) -> bool {
 fn public_ip(value: &str, version: u8) -> Checked<String> {
     const INVALID: &str = "public_address_required";
     match (value.parse().map_err(|_| INVALID)?, version) {
-        (IpAddr::V4(ip), 4) if global_v4(ip) && !ip.is_multicast() => Ok(ip.to_string()),
+        (IpAddr::V4(ip), 4) if crate::local::public_ipv4(ip) => Ok(ip.to_string()),
         (IpAddr::V6(ip), 6) if global_v6(ip) && !ip.is_multicast() => Ok(ip.to_string()),
         _ => Err(INVALID),
     }
@@ -179,7 +154,9 @@ fn local_ipv6(info: &[Value]) -> Checked<String> {
         let local = a.get("local").and_then(Value::as_str).ok_or(INVALID)?;
         match local.parse::<IpAddr>().map_err(|_| INVALID)? {
             IpAddr::V6(ip) if !global_v6(ip) => continue,
-            IpAddr::V4(ip) if !global_v4(ip) => continue,
+            IpAddr::V4(ip) if !ip.is_multicast() && !crate::local::public_ipv4(ip) => {
+                continue;
+            }
             _ => {}
         }
         values.insert(public_ip(local, 6)?);
@@ -230,43 +207,12 @@ fn read_config() -> Checked<Config> {
     })
 }
 
-/// Python's default JSON text: sorted keys, `, ` and `: ` separators.
-fn sorted_json(value: &Value, out: &mut String) {
-    match value {
-        Value::Array(values) => {
-            out.push('[');
-            for (index, value) in values.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                sorted_json(value, out);
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            let mut entries = map.iter().collect::<Vec<_>>();
-            entries.sort_by(|a, b| a.0.cmp(b.0));
-            out.push('{');
-            for (index, (key, value)) in entries.into_iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&Value::from(key.as_str()).to_string());
-                out.push_str(": ");
-                sorted_json(value, out);
-            }
-            out.push('}');
-        }
-        scalar => out.push_str(&scalar.to_string()),
-    }
-}
-
 fn save_state(state: &Value) -> Checked<()> {
     const FAILURE: &str = "state_write_failed";
     let path = Path::new(STATE);
     let parent = path.parent().ok_or(FAILURE)?;
     let mut body = String::new();
-    sorted_json(state, &mut body);
+    crate::python_json::sorted_json(state, &mut body);
     body.push('\n');
     // The temporary file is removed again if any step fails.
     let mut temp = tempfile::Builder::new()
@@ -322,7 +268,7 @@ fn check_record(
     if record.get("proxied") != Some(&Value::Bool(proxied)) {
         return Err("record_proxy_changed");
     }
-    if let Some(saved) = saved.filter(|saved| truthy(Some(saved)))
+    if let Some(saved) = saved
         && field("id")? != saved.get("id").ok_or("invalid_state")?
     {
         return Err("record_id_changed");
@@ -341,6 +287,13 @@ fn identifier(record: &Value) -> Checked<&str> {
                 && id.bytes().all(|b| b.is_ascii_alphanumeric())
         })
         .ok_or("invalid_record")
+}
+
+fn matches_address(record: &Value, expected: &str) -> bool {
+    let Some(address) = record.get("content").and_then(Value::as_str) else {
+        return false;
+    };
+    matches!((address.parse::<IpAddr>(), expected.parse::<IpAddr>()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn kind_of(record: &Value) -> Option<&str> {
@@ -508,7 +461,6 @@ async fn update(apply: bool) -> Checked<String> {
     };
     let base = format!("zones/{zone}/dns_records");
     let mut state = load_state(&conf.owner)?;
-    let saved = |state: &Value, key: &str| state["records"].get(key).cloned();
     let mut changes = Vec::new();
     for (name, proxied) in NAMES {
         let records = cloudflare
@@ -550,18 +502,15 @@ async fn update(apply: bool) -> Checked<String> {
                     (name, proxied),
                     kind,
                     &conf.owner,
-                    saved(&state, &key).as_ref(),
+                    state["records"].get(&key),
                 )?;
-                state["records"][&key] =
-                    json!({"id": current.get("id").ok_or("invalid_record")?});
+                state["records"][&key] = json!({"id": identifier(current)?});
             } else if state["records"].get(&key).is_some() {
                 // Do not silently recreate a record that was owned before.
                 return Err("owned_record_disappeared");
             }
             let content = address(kind).ok_or("ipv6_address_required")?;
-            if current
-                .is_none_or(|current| current.get("content") != Some(&json!(content)))
-            {
+            if current.is_none_or(|current| !matches_address(current, content)) {
                 changes.push(Change {
                     key,
                     current: current.map(identifier).transpose()?.map(str::to_owned),
@@ -614,13 +563,20 @@ async fn update(apply: bool) -> Checked<String> {
                 change.name,
                 change.kind,
                 &conf.owner,
-                saved(&state, &change.key).as_ref(),
+                state["records"].get(&change.key),
             )?;
-            state["records"][&change.key] =
-                json!({"id": value.get("id").ok_or("invalid_record")?});
+            if !matches_address(
+                &value,
+                address(change.kind).ok_or("ipv6_address_required")?,
+            ) {
+                return Err("record_address_mismatch");
+            }
+            state["records"][&change.key] = json!({"id": identifier(&value)?});
             save_state(&state)?;
         }
-        save_state(&state)?;
+        if changes.is_empty() {
+            save_state(&state)?;
+        }
     }
     let text = |value: &str| Value::from(value).to_string();
     let list =

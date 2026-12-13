@@ -1,6 +1,7 @@
 //! JSON that keeps the order of object keys, written the way Python's `json.dumps` writes
 //! it. Files and lines that other programs already read keep their bytes this way.
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde_json::Value;
 use std::fmt::{self, Write};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -169,4 +170,35 @@ fn write(node: &Node, depth: usize, out: &mut String) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// Append sorted JSON with the separators used in DDNS and Sentinel state files.
+pub(crate) fn sorted_json(value: &Value, out: &mut String) {
+    match value {
+        Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                sorted_json(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(fields) => {
+            let mut fields = fields.iter().collect::<Vec<_>>();
+            fields.sort_unstable_by_key(|field| field.0);
+            out.push('{');
+            for (index, (key, item)) in fields.into_iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&Value::from(key.as_str()).to_string());
+                out.push_str(": ");
+                sorted_json(item, out);
+            }
+            out.push('}');
+        }
+        other => out.push_str(&other.to_string()),
+    }
 }

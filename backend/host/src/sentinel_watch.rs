@@ -168,37 +168,6 @@ struct Config {
     repeat_reminders: bool,
 }
 
-/// JSON as the earlier collector wrote it: sorted keys, `, ` and `: ` as separators.
-fn spaced_json(value: &Value, out: &mut String) {
-    match value {
-        Value::Array(items) => {
-            out.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                spaced_json(item, out);
-            }
-            out.push(']');
-        }
-        Value::Object(fields) => {
-            let mut fields = fields.iter().collect::<Vec<_>>();
-            fields.sort_unstable_by_key(|field| field.0);
-            out.push('{');
-            for (index, (key, item)) in fields.into_iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&Value::from(key.as_str()).to_string());
-                out.push_str(": ");
-                spaced_json(item, out);
-            }
-            out.push('}');
-        }
-        other => out.push_str(&other.to_string()),
-    }
-}
-
 fn remaining(deadline: Instant) -> Watch<Duration> {
     deadline
         .checked_duration_since(Instant::now())
@@ -368,25 +337,13 @@ async fn check_batch() -> [Probe; 6] {
 fn public_ipv4(values: impl IntoIterator<Item = Ipv4Addr>) -> Vec<Ipv4Addr> {
     let mut result = Vec::new();
     for value in values {
-        let [a, b, c, d] = value.octets();
-        let special = a == 0
-            || a == 10
-            || a == 127
-            || a >= 224
-            || (a == 100 && (64..128).contains(&b))
-            || (a == 169 && b == 254)
-            || (a == 172 && (16..32).contains(&b))
-            || (a == 192 && b == 0 && c == 0 && !matches!(d, 9 | 10))
-            || (a == 192 && b == 0 && c == 2)
-            || (a == 192 && b == 168)
-            || (a == 198 && (18..20).contains(&b))
-            || (a == 198 && b == 51 && c == 100)
-            || (a == 203 && b == 0 && c == 113);
-        if !special && !result.contains(&value) {
+        if crate::local::public_ipv4(value) && !result.contains(&value) {
             result.push(value);
+            if result.len() == 2 {
+                break;
+            }
         }
     }
-    result.truncate(2);
     result
 }
 
@@ -828,7 +785,7 @@ fn metrics_text(state: &State) -> String {
 
 fn persist(state: &State) -> Watch<()> {
     let mut text = String::new();
-    spaced_json(
+    crate::python_json::sorted_json(
         &serde_json::to_value(state).map_err(|_| "invalid-state")?,
         &mut text,
     );
@@ -1025,7 +982,7 @@ pub(super) async fn run_verb(options: &[String]) -> crate::Result<()> {
                 })
                 .collect::<serde_json::Map<_, _>>();
             let mut text = String::new();
-            spaced_json(&Value::Object(batch), &mut text);
+            crate::python_json::sorted_json(&Value::Object(batch), &mut text);
             println!("{text}");
             Ok(())
         }
