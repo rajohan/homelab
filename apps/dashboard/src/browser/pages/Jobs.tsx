@@ -12,6 +12,7 @@ import { CodeJobs } from "../features/mira/CodeJobs";
 import { CodeLibrary } from "../features/mira/CodeLibrary";
 import { MiraRunDetails } from "../features/mira/MiraRunDetails";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
+import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /**
  * Compose operational views without coupling their state or implementation.
@@ -19,6 +20,7 @@ import { MiraRunHistory } from "../features/mira/MiraRunHistory";
  */
 export function Jobs() {
     const { run, agentRun, history } = v.parse(jobLocation, useSearch({ from: "/jobs" }));
+    useLinkedDialogFocus(run ?? agentRun);
     const navigate = useNavigate({ from: "/jobs" });
     function closeRun() {
         void navigate({

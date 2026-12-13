@@ -26,6 +26,7 @@ export function TaskCard({
     return (
         <button
             ref={ref}
+            id={`task-${task.number}`}
             type="button"
             aria-label={`Open task #${task.number}: ${task.title}`}
             title="Enter to open. Space and arrow keys to move."

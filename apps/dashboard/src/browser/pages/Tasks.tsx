@@ -20,6 +20,7 @@ import { taskByNumber, taskLocation } from "../features/mira/taskByNumber";
 import { TaskDetail } from "../features/mira/TaskDetail";
 import { TaskEditor } from "../features/mira/TaskEditor";
 import { useTaskColumn } from "../features/mira/useTaskColumn";
+import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /**
  * Restore Mira's task board with independent state columns and shared responsive controls.
@@ -35,6 +36,7 @@ export function Tasks() {
         done: useTaskColumn("done", search, assignee),
     };
     const { task: number } = v.parse(taskLocation, useSearch({ from: "/tasks" }));
+    useLinkedDialogFocus(number, "task");
     const navigate = useNavigate({ from: "/tasks" });
     const client = useQueryClient();
     const linked = useQuery({

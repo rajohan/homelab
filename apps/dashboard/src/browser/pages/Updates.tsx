@@ -10,6 +10,7 @@ import { restartLocation } from "../features/maintenance/restartLocation";
 import { BuildDependencies } from "../features/releases/BuildDependencies";
 import { ReleasesPanel } from "../features/releases/ReleasesPanel";
 import { UpdatesPanel } from "../features/updates/UpdatesPanel";
+import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /**
  * Present software updates, confirmed maintenance and independently observed releases.
@@ -17,6 +18,7 @@ import { UpdatesPanel } from "../features/updates/UpdatesPanel";
  */
 export function Updates() {
     const { restartBatch } = v.parse(restartLocation, useSearch({ from: "/updates" }));
+    useLinkedDialogFocus(restartBatch);
     const navigate = useNavigate({ from: "/updates" });
     return (
         <>

@@ -58,6 +58,7 @@ export function CalendarAgenda({
                         return (
                             <li key={event.id}>
                                 <button
+                                    id={`event-${event.id}`}
                                     className="flex w-full cursor-pointer items-start gap-3 rounded-lg px-2 py-3 text-left hover:bg-primary-800 focus-visible:outline-2 focus-visible:outline-accent-300"
                                     onClick={() => onSelect(event)}
                                 >
