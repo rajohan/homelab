@@ -1530,20 +1530,8 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/homelab-native-resources.json",
         mode: 0o644,
         group: "root",
-        hosts: &["pve", "sentinel"],
-        body: include_bytes!(
-            "../../files/pve+sentinel/etc/homelab-native-resources.json"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/homelab-native-resources.json",
-        mode: 0o644,
-        group: "root",
-        hosts: &["db", "nas", "nextcloud"],
-        body: include_bytes!(
-            "../../files/db+nas+nextcloud/etc/homelab-native-resources.json"
-        ),
+        hosts: &["db", "nas", "nextcloud", "pve", "sentinel"],
+        body: include_bytes!("../../files/all/etc/homelab-native-resources.json"),
         rollout: Rollout::Plain,
     },
     Entry {

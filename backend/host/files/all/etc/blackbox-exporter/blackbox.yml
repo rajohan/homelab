@@ -8,9 +8,9 @@ modules:
       transport_protocol: udp
       query_name: pve.home.rajohan.no
       query_type: A
-      valid_rcodes: &id001
+      valid_rcodes: &dns_ok
       - NOERROR
-      validate_answer_rrs: &id002
+      validate_answer_rrs: &pve_a
         fail_if_none_matches_regexp:
         - ^pve\.home\.rajohan\.no\.\s+[0-9]+\s+IN\s+A\s+10\.77\.10\.10$
   dns_internal_tcp4:
@@ -22,8 +22,8 @@ modules:
       transport_protocol: tcp
       query_name: pve.home.rajohan.no
       query_type: A
-      valid_rcodes: *id001
-      validate_answer_rrs: *id002
+      valid_rcodes: *dns_ok
+      validate_answer_rrs: *pve_a
   dns_internal_udp6:
     prober: dns
     timeout: 5s
@@ -33,8 +33,8 @@ modules:
       transport_protocol: udp
       query_name: pve.home.rajohan.no
       query_type: A
-      valid_rcodes: *id001
-      validate_answer_rrs: *id002
+      valid_rcodes: *dns_ok
+      validate_answer_rrs: *pve_a
   dns_internal_tcp6:
     prober: dns
     timeout: 5s
@@ -44,8 +44,8 @@ modules:
       transport_protocol: tcp
       query_name: pve.home.rajohan.no
       query_type: A
-      valid_rcodes: *id001
-      validate_answer_rrs: *id002
+      valid_rcodes: *dns_ok
+      validate_answer_rrs: *pve_a
   dns_public_a:
     prober: dns
     timeout: 5s
@@ -97,13 +97,13 @@ modules:
     timeout: 8s
     http:
       method: GET
-      valid_status_codes: &id003
+      valid_status_codes: &https_ok
       - 200
       preferred_ip_protocol: ip4
       ip_protocol_fallback: false
       fail_if_not_ssl: true
       follow_redirects: true
-      tls_config: &id004
+      tls_config: &https_tls
         insecure_skip_verify: false
         min_version: TLS12
   https_valid6:
@@ -111,31 +111,31 @@ modules:
     timeout: 8s
     http:
       method: GET
-      valid_status_codes: *id003
+      valid_status_codes: *https_ok
       preferred_ip_protocol: ip6
       ip_protocol_fallback: false
       fail_if_not_ssl: true
       follow_redirects: true
-      tls_config: *id004
+      tls_config: *https_tls
   doh_valid4:
     prober: http
     timeout: 5s
     http:
       method: GET
-      valid_status_codes: &id005
+      valid_status_codes: &doh_ok
       - 200
       preferred_ip_protocol: ip4
       ip_protocol_fallback: false
       fail_if_not_ssl: true
       follow_redirects: false
-      headers: &id006
+      headers: &doh_headers
         Host: dns.home.rajohan.no
         Accept: application/dns-message
-      fail_if_header_not_matches: &id007
+      fail_if_header_not_matches: &doh_response
       - header: Content-Type
         regexp: ^application/dns-message(;.*)?$
         allow_missing: false
-      tls_config: &id008
+      tls_config: &doh_tls
         server_name: dns.home.rajohan.no
         insecure_skip_verify: false
         min_version: TLS12
@@ -144,14 +144,14 @@ modules:
     timeout: 5s
     http:
       method: GET
-      valid_status_codes: *id005
+      valid_status_codes: *doh_ok
       preferred_ip_protocol: ip6
       ip_protocol_fallback: false
       fail_if_not_ssl: true
       follow_redirects: false
-      headers: *id006
-      fail_if_header_not_matches: *id007
-      tls_config: *id008
+      headers: *doh_headers
+      fail_if_header_not_matches: *doh_response
+      tls_config: *doh_tls
   homelab_auth_ready:
     prober: http
     timeout: 5s
