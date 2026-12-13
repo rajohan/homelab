@@ -108,17 +108,12 @@ pub(super) async fn reserve(
         Mode::View => "view",
         Mode::Control => "control",
     };
-    let computer=sqlx::query("SELECT connection_id,expires_at,companion_version FROM mira_computers WHERE id=$1 AND owner=$2 AND version=$3 AND state='paired'
+    let computer=sqlx::query("SELECT connection_id,expires_at,platform,companion_version FROM mira_computers WHERE id=$1 AND owner=$2 AND version=$3 AND state='paired'
       AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp() FOR UPDATE").bind(r.computer_id).bind(owner).bind(r.computer_version).fetch_optional(&mut **tx).await?
       .ok_or_else(|| Error::conflict("Computer changed or is offline. Refresh before allowing access."))?;
-    if (r.keep_open || scope != "window")
-        && computer
-            .try_get::<Option<String>, _>("companion_version")?
-            .as_deref()
-            != Some(env!("CARGO_PKG_VERSION"))
-    {
+    if !super::sharing_compatible(&computer)? {
         return Err(Error::precondition(
-            "Update the Windows app before sharing the desktop or keeping access open.",
+            "Sharing requires a Windows app matching the dashboard version.",
         ));
     }
     let open = sqlx::query(concat!(

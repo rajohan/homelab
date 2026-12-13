@@ -1,5 +1,5 @@
 use super::*;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 
 pub(crate) struct Sample {
@@ -38,11 +38,17 @@ pub(crate) async fn sample(
     db: &mut PgConnection,
     repo: &str,
 ) -> Result<Option<Sample>, Error> {
-    let row:Option<(DateTime<Utc>,String,Value,bool)>=sqlx::query_as("SELECT captured_at,captured_at::text,value,captured_at>now()-interval '20 minutes' AND captured_at<=now()+interval '1 minute' AND coalesce((SELECT state FROM job_runs WHERE action='homelab.release' AND state NOT IN('queued','running') ORDER BY id DESC LIMIT 1),'succeeded')='succeeded' FROM operation_snapshots WHERE key='homelab.release' AND value->>'repository'=$1")
+    let row: Option<(DateTime<Utc>,String,Value,bool)> = sqlx::query_as(
+        "SELECT expires, captured_at::text, value,
+                expires > now() AND captured_at <= now()+interval '1 minute'
+                AND coalesce((SELECT state FROM job_runs WHERE action='homelab.release'
+                    AND state NOT IN ('queued','running') ORDER BY id DESC LIMIT 1),'succeeded')='succeeded'
+         FROM (SELECT captured_at + interval '20 minutes' AS expires, captured_at, value
+               FROM operation_snapshots WHERE key='homelab.release' AND value->>'repository'=$1) sample")
         .bind(repo).fetch_optional(db).await?;
-    Ok(row.map(|(time, at, value, fresh)| Sample {
+    Ok(row.map(|(expires, at, value, fresh)| Sample {
         repository: repo.into(),
-        expires: time + Duration::minutes(20),
+        expires,
         at,
         value,
         fresh,
@@ -67,7 +73,7 @@ pub(in crate::ops) async fn overview(
         (
             sample(&mut db, repo)
                 .await?
-                .map(|s| json!({"value":s.value,"fresh":s.fresh,"capturedAt":s.at})),
+                .map(|s| json!({"value":s.value,"fresh":s.fresh,"capturedAt":s.at,"expiresAt":s.expires})),
             observations::auth(&mut db, repo, &cfg).await?,
         )
     } else {

@@ -6,7 +6,7 @@ SELECT g.id,g.owner,g.computer_id AS "computerId",g.run_id AS "runId",r.conversa
              AND (g.state<>'pending' OR (g.created_at>clock_timestamp()-interval '1 minute'
                  AND r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease
                  AND r.lease_expires_at>clock_timestamp() AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())))
-             AND c.state='paired' AND c.version=g.computer_version AND c.connection_id=g.connection_id
+             AND c.state='paired' AND c.platform='win32' AND c.version=g.computer_version AND c.connection_id=g.connection_id
              AND c.expires_at>clock_timestamp() AND c.connection_expires_at>clock_timestamp()
              AND ((g.keep_open AND r.manual AND r.automation_id IS NULL) OR
                 (NOT g.keep_open AND r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease

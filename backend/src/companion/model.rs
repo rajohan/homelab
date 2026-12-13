@@ -93,7 +93,7 @@ async fn access(db: &mut PgConnection, who: &RunPrincipal) -> Result<Access, Err
             return Ok(Access::Stopped);
         }
     }
-    let connected=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_computers WHERE owner=$1 AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp())")
+    let connected=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_computers WHERE owner=$1 AND platform='win32' AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp())")
         .bind(who.owner()).fetch_one(db).await?;
     Ok(if connected {
         Access::Waiting
@@ -122,11 +122,11 @@ async fn status(
                 "The latest message is still being delivered. Wait before requesting computer access.",
             ));
         }
-        let choices=sqlx::query("SELECT id,version,(platform='win32' AND companion_version=$3) IS TRUE AS compatible FROM mira_computers
+        let choices=sqlx::query("SELECT id,version,platform,companion_version FROM mira_computers
             WHERE owner=$1 AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp() AND ($2::text IS NULL OR id::text=$2)
-            ORDER BY id LIMIT 2 FOR UPDATE").bind(who.owner()).bind(origin).bind(env!("CARGO_PKG_VERSION")).fetch_all(&mut *tx).await?;
+            ORDER BY id LIMIT 2 FOR UPDATE").bind(who.owner()).bind(origin).fetch_all(&mut *tx).await?;
         if let [pc] = choices.as_slice()
-            && pc.get("compatible")
+            && super::sharing_compatible(pc)?
         {
             let request =
                 Request::displays(pc.get("id"), pc.get("version"), who.id(), mode);

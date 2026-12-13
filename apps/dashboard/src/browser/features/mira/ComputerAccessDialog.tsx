@@ -13,6 +13,7 @@ import {
     FormField,
     LoadingState,
     Modal,
+    Notice,
     RefreshButton,
     SectionHeader,
     Select,
@@ -30,6 +31,7 @@ import {
     computerScopeLabel,
     useComputerAccess,
 } from "./useComputerAccess";
+import { computerName, useComputers } from "./useComputers";
 
 /**
  * Let the operator choose a connected PC and scope for this exact live manual run.
@@ -54,12 +56,7 @@ export function ComputerAccessDialog({
         enabled: desktop,
         retry: false,
     });
-    const computers = useQuery({
-        queryKey: ["operations", "mira", "computers"],
-        queryFn: ({ signal }) => api.mira.computers.list.query(undefined, { signal }),
-        refetchInterval: 5000,
-        retry: false,
-    });
+    const { query: computers, fresh: currentList } = useComputers(5000);
     const { query: accessQuery, queryKey, access, fresh } = useComputerAccess(run);
     // Only the open PC picker needs a clock for the paired devices' expiry.
     const [now, setNow] = useState(Date.now);
@@ -77,29 +74,39 @@ export function ComputerAccessDialog({
     const current = access && ["pending", "active"].includes(access.state);
     const stoppable = access && !["stopped", "expired"].includes(access.state);
     const status = computerAccessLabel(access, run, fresh);
-    const pcName = computers.data?.find((pc) => pc.id === access?.computerId)?.label;
+    const inventory = computers.data ?? [];
+    const pc = inventory.find((item) => item.id === access?.computerId);
+    const pcName = pc && computerName(pc, inventory);
     const scopeLabel = computerScopeLabel(access?.scope);
-    const connected = (computers.data ?? []).filter(
+    const connected = inventory.filter(
         (pc) => pc.state === "paired" && pc.connected && Date.parse(pc.expiresAt) > now
     );
-    const onlyComputer = connected.length === 1 ? connected[0] : undefined;
+    const eligible = connected.filter((pc) => pc.sharingCompatible);
+    const onlyComputer = connected.length === 1 ? eligible[0] : undefined;
     const preferred = desktop
-        ? connected.find((pc) => pc.id === local.data?.computerId)
+        ? eligible.find((pc) => pc.id === local.data?.computerId)
         : onlyComputer;
     // Keep the displayed target fixed if another PC connects while the dialog is open.
-    if (choice === null && preferred) setChoice(`${preferred.id}:${preferred.version}`);
-    const selected = connected.find((pc) => `${pc.id}:${pc.version}` === choice);
+    if (currentList && choice === null && preferred)
+        setChoice(`${preferred.id}:${preferred.version}`);
+    const selected = eligible.find((pc) => `${pc.id}:${pc.version}` === choice);
     const ready =
         running &&
         !request.isPending &&
         supportsImages &&
         fresh &&
         !current &&
-        !computers.error &&
-        now - computers.dataUpdatedAt < 10_000 &&
+        currentList &&
         Boolean(selected);
-    function share(scope: "window" | "displays") {
-        if (!ready || !selected || !run) return;
+    function share(scope: "window" | "displays", clickedAt: number) {
+        if (
+            !ready ||
+            !selected ||
+            !run ||
+            clickedAt - computers.dataUpdatedAt >= 10_000 ||
+            Date.parse(selected.expiresAt) <= clickedAt
+        )
+            return;
         request.mutate(
             {
                 computerId: selected.id,
@@ -132,7 +139,7 @@ export function ComputerAccessDialog({
             <div className="space-y-4">
                 {access && !stoppable && (
                     <div className="flex flex-wrap items-center gap-2 text-sm text-primary-400">
-                        <span>
+                        <span className="min-w-0 wrap-anywhere">
                             Last session · {pcName ?? "Computer"} · {scopeLabel}
                         </span>
                         <Badge tone={accessStatusTone(status)}>{status}</Badge>
@@ -211,11 +218,21 @@ export function ComputerAccessDialog({
                         settings before starting a computer-assisted run.
                     </p>
                 )}
-                {running && !current && (
+                {running && !current && computers.isSuccess && !currentList && (
+                    <Notice tone="warning">Computer status is out of date.</Notice>
+                )}
+                {running && !current && currentList && eligible.length === 0 && (
+                    <Notice tone="neutral">
+                        {connected.some((item) => item.platform === "win32")
+                            ? "Use the Windows app matching the dashboard version to share this computer."
+                            : "No Windows PC connected. Pair a PC in Settings and start the Windows app."}
+                    </Notice>
+                )}
+                {running && !current && currentList && eligible.length > 0 && (
                     <fieldset className="min-w-0 space-y-4" disabled={request.isPending}>
                         {connected.length === 1 && selected ? (
                             <SectionHeader
-                                title={selected.label}
+                                title={computerName(selected, inventory)}
                                 icon={Monitor}
                                 description="Connected computer"
                             />
@@ -228,31 +245,19 @@ export function ComputerAccessDialog({
                                             ? `${selected.id}:${selected.version}`
                                             : ""
                                     }
-                                    disabled={
-                                        request.isPending ||
-                                        computers.isPending ||
-                                        Boolean(computers.error)
-                                    }
+                                    disabled={request.isPending}
                                     options={[
                                         {
                                             value: "",
                                             label: "Choose a connected computer",
                                         },
-                                        ...connected.map((pc) => ({
+                                        ...eligible.map((pc) => ({
                                             value: `${pc.id}:${pc.version}`,
-                                            label: pc.label,
+                                            label: computerName(pc, inventory),
                                         })),
                                     ]}
                                     onChange={setChoice}
                                 />
-                                {!computers.isPending &&
-                                    !computers.error &&
-                                    connected.length === 0 && (
-                                        <p className="text-sm text-primary-400">
-                                            No computers are connected. Pair your PC in
-                                            Settings → Computers and start its companion.
-                                        </p>
-                                    )}
                             </FormField>
                         )}
                         <div className="space-y-1.5">
@@ -287,7 +292,7 @@ export function ComputerAccessDialog({
                                     request.variables.scope === "window"
                                 }
                                 disabled={!ready}
-                                onClick={() => share("window")}
+                                onClick={() => share("window", Date.now())}
                             >
                                 <AppWindow size={16} aria-hidden="true" />
                                 Choose a window
@@ -298,7 +303,7 @@ export function ComputerAccessDialog({
                                     request.variables.scope === "displays"
                                 }
                                 disabled={!ready}
-                                onClick={() => share("displays")}
+                                onClick={() => share("displays", Date.now())}
                             >
                                 <Monitor size={16} aria-hidden="true" />
                                 Share all displays

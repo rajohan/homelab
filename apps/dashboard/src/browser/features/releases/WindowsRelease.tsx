@@ -1,31 +1,29 @@
-import { Badge, buttonStyles, SectionHeader } from "@homelab/ui";
-import { Download, Monitor } from "lucide-react";
+import { Badge, SectionHeader } from "@homelab/ui";
+import { Monitor } from "lucide-react";
 
 import type { api } from "../../api/client";
 import { olderComputerVersion } from "../mira/computerVersions";
+import { computerName } from "../mira/useComputers";
+import { WindowsDownload } from "./WindowsDownload";
 
 type Overview = Awaited<ReturnType<typeof api.releases.overview.query>>;
 
 /**
  * Show the operator's installed Windows companions beside verified release downloads.
- * @param props - Authorized release overview, observation time and passive refresh callback.
+ * @param props - Authorized release overview, current download deadline and passive refresh callback.
  * @returns Version and connection status without pairing or remote installation controls.
  */
 export function WindowsRelease({
     data,
-    checkedAt,
+    expiresAt,
     refresh,
 }: {
     readonly data: Overview;
-    readonly checkedAt: number;
+    readonly expiresAt: number | null;
     readonly refresh: () => void;
 }) {
     const release = data.release;
-    const expiresAt = release ? Date.parse(release.capturedAt) + 20 * 60_000 : 0;
-    const download =
-        release?.fresh && release.value.verified && expiresAt > checkedAt
-            ? release.value.computer
-            : null;
+    const download = expiresAt && release?.value.verified ? release.value.computer : null;
     const computers = data.computers.filter((computer) => computer.platform === "win32");
     return (
         <section className="space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm">
@@ -33,22 +31,13 @@ export function WindowsRelease({
                 title="Homelab for Windows"
                 icon={Monitor}
                 actions={
-                    download && (
-                        <a
-                            href={download.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={buttonStyles({ variant: "secondary", size: "sm" })}
-                            onClick={(event) => {
-                                if (expiresAt <= Date.now()) {
-                                    event.preventDefault();
-                                    refresh();
-                                }
-                            }}
-                        >
-                            <Download size={16} aria-hidden="true" />
-                            Download app
-                        </a>
+                    download &&
+                    expiresAt && (
+                        <WindowsDownload
+                            url={download.url}
+                            expiresAt={expiresAt}
+                            refresh={refresh}
+                        />
                     )
                 }
             />
@@ -66,7 +55,9 @@ export function WindowsRelease({
                             key={computer.id}
                             className="flex flex-wrap items-center justify-between gap-2 p-3"
                         >
-                            <dt className="min-w-0 wrap-anywhere">{computer.label}</dt>
+                            <dt className="min-w-0 wrap-anywhere">
+                                {computerName(computer, data.computers)}
+                            </dt>
                             <dd className="flex flex-wrap items-center gap-2">
                                 <span>
                                     {computer.companionVersion ?? "Unknown version"}
