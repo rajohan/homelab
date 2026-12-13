@@ -14,6 +14,14 @@ commands or provider responses. This is shared by maintenance, telemetry and app
 jobs; no Docker-specific progress protocol is required. Handlers remain responsible for
 describing their own work, so new job types must add their appropriate messages.
 
+During an update install or host configuration request, the worker tries to
+publish elapsed time every 30 seconds while the same request remains in flight.
+Elapsed time measures the wait for a reply. Only the reply and the subsequent
+checks establish the result. These optional updates share the job row with
+lease renewal. A two-second PostgreSQL statement timeout inside the update
+transaction bounds each write. A missed status update does not cause another
+host request or change the operation deadline.
+
 Progress updates are fenced by the current live, uncancelled claim. The latest message
 is stored on the run; consecutive duplicates are ignored and each run records up to
 1,000 progress messages in its event history. Existing history retention applies. Final status and notifications
