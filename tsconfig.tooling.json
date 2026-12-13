@@ -16,10 +16,6 @@
     "exclude": [
         "**/node_modules",
         "**/dist",
-        "**/*.test.tsx",
-        "tests/dom.ts",
-        "apps/dashboard/src/browser/main.tsx",
-        "apps/dashboard/src/browser/api/client.ts",
         "apps/dashboard/src/browser/**",
         "apps/auth/src/browser/**",
         "packages/ui/src/**"

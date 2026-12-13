@@ -42,7 +42,7 @@ config = "tailwind.config.ts"
 [lint]
 # Bun's compatibility mode keeps the existing rule semantics without an Oxc binary.
 flavor = "oxlint"
-# Resolve browser, server and test globals from their TypeScript environments.
+# Resolve browser and tooling globals from their TypeScript environments.
 inferGlobals = true
 typeAware = true
 typeCheck = true
@@ -459,8 +459,6 @@ globals = { Bun = "readonly" }
 
 [[lint.overrides]]
 files = [
-    "apps/dashboard/src/browser/main.tsx",
-    "apps/dashboard/src/browser/api/client.ts",
     "apps/dashboard/src/browser/**/*.{ts,tsx}",
     "apps/auth/src/browser/**/*.{ts,tsx}",
     "packages/ui/src/**/*.{ts,tsx}",
@@ -526,7 +524,6 @@ no-restricted-imports = [
             "drizzle-orm/*",
             "**/packages/lint/**",
             "**/server/**",
-            "!**/server/api/router",
             "**/http",
             "**/http.ts",
             "!@homelab/contracts/generated/http",
@@ -536,8 +533,7 @@ no-restricted-imports = [
         { group = [
             "**/api",
             "**/api.ts",
-            "**/server/api/router",
-        ], allowTypeImports = true, message = "Only erased tRPC router types may cross from server API to browser code." },
+        ], allowTypeImports = true, message = "Import API types only. Browser code must not load server modules." },
     ] },
 ]
 
@@ -689,13 +685,9 @@ no-restricted-imports = [
 [[lint.overrides]]
 files = ["apps/auth/src/**/*.{ts,tsx}", "apps/dashboard/src/**/*.{ts,tsx}"]
 excludeFiles = [
-    "apps/dashboard/src/browser/main.tsx",
-    "apps/dashboard/src/browser/api/client.ts",
     "apps/dashboard/src/browser/**/*.{ts,tsx}",
     "apps/auth/src/browser/**/*.{ts,tsx}",
-    "packages/ui/src/**/*.{ts,tsx}",
     "**/*.test.{ts,tsx}",
-    "tests/**/*.ts",
 ]
 
 [lint.overrides.rules]
@@ -723,19 +715,6 @@ no-restricted-imports = [
     ] },
 ]
 
-[[lint.overrides]]
-files = ["apps/auth/src/**/*.{ts,tsx}", "apps/dashboard/src/**/*.{ts,tsx}"]
-excludeFiles = [
-    "apps/dashboard/src/browser/main.tsx",
-    "apps/dashboard/src/browser/api/client.ts",
-    "apps/dashboard/src/browser/**/*.{ts,tsx}",
-    "apps/auth/src/browser/**/*.{ts,tsx}",
-    "packages/ui/src/**/*.{ts,tsx}",
-    "**/*.test.{ts,tsx}",
-    "tests/**/*.ts",
-]
-
-[lint.overrides.rules]
 no-restricted-properties = [
     "error",
     { object = "process", property = "env", message = "Read process environment through the application's typed environment module." },
