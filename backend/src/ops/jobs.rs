@@ -196,11 +196,18 @@ async fn detail(pool: &PgPool, req: Detail) -> Result<Value, Error> {
             "The stored job result is invalid.".into(),
         ));
     }
-    let mut events:Vec<Value>=sqlx::query_scalar(r#"SELECT to_jsonb(e) FROM (
-        SELECT id,actor,action,COALESCE(message,CASE WHEN $2 IN ('failed','timed_out','cancelled') AND id=(
-            SELECT id FROM operation_audit WHERE target=$1 AND action='jobs.' || $2 ORDER BY created_at DESC,id DESC LIMIT 1) THEN $3::text END) AS message,
-            created_at::text AS "createdAt" FROM operation_audit WHERE target=$1 AND ($4::uuid IS NULL OR id<$4) ORDER BY id DESC LIMIT $5
-        ) e ORDER BY e.id DESC"#).bind(req.id.to_string()).bind(run["state"].as_str()).bind(run["message"].as_str()).bind(req.before).bind(n + 1).fetch_all(pool).await?;
+    let mut events: Vec<Value> = sqlx::query_scalar(
+        r#"SELECT to_jsonb(e) FROM (
+            SELECT id,actor,action,message,created_at::text AS "createdAt"
+            FROM operation_audit WHERE target=$1 AND ($2::uuid IS NULL OR id<$2)
+            ORDER BY id DESC LIMIT $3
+        ) e ORDER BY e.id DESC"#,
+    )
+    .bind(req.id.to_string())
+    .bind(req.before)
+    .bind(n + 1)
+    .fetch_all(pool)
+    .await?;
     let more = events.len() > n as usize;
     events.truncate(n as usize);
     let next = events.last().filter(|_| more).map(|e| &e["id"]);
@@ -229,10 +236,26 @@ pub(super) async fn call(
             let Select { id } = serde_json::from_value(input)?;
             let mut tx = pool.begin().await?;
             lock_queue(&mut tx).await?;
-            let updated=sqlx::query("UPDATE job_runs SET cancel_requested=true,state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,finished_at=CASE WHEN state='queued' THEN now() ELSE finished_at END WHERE id=$1 AND state IN ('queued','running') AND NOT cancel_requested")
-                .bind(id).execute(&mut *tx).await?;
-            if updated.rows_affected() > 0 {
-                audit(&mut tx, actor, "jobs.cancel_requested", &id.to_string()).await?;
+            // A queued retry's message belongs to its previous attempt in the journal.
+            // A running job keeps its progress until the worker confirms the outcome.
+            let cancelled = sqlx::query_scalar::<_, bool>(
+                "UPDATE job_runs SET cancel_requested=true,
+                    state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,
+                    finished_at=CASE WHEN state='queued' THEN now() END,
+                    message=CASE WHEN state='running' THEN message END
+                 WHERE id=$1 AND state IN ('queued','running') AND NOT cancel_requested
+                 RETURNING state='cancelled'",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(cancelled) = cancelled {
+                let event = if cancelled {
+                    "jobs.cancelled"
+                } else {
+                    "jobs.cancel_requested"
+                };
+                audit(&mut tx, actor, event, &id.to_string()).await?;
                 super::runtime::claims::notify(&mut tx, id).await?;
             }
             tx.commit().await?;
