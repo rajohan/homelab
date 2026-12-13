@@ -105,14 +105,14 @@ macro_rules! columns {
 }
 // Never attribute a deleted specialist's work to the default assistant.
 macro_rules! agent_name {
-    () => { super::runs::agent_name!("'Mira'") };
+    () => { $crate::mira::run_agent_name!("'Mira'") };
     ($default:literal) => {concat!(r#"CASE WHEN c.id IS NULL OR r.id IS NULL THEN NULL
         WHEN r.settings->>'agent' IS NOT NULL THEN coalesce(
             (SELECT g.name FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=r.settings->>'agent'), 'Former specialist')
         WHEN c.parent_run_id IS NOT NULL THEN 'Helper'
         ELSE "#,$default," END AS agent ")};
 }
-pub(super) use agent_name;
+pub(crate) use agent_name;
 macro_rules! project {
     () => {
         concat!(

@@ -9450,9 +9450,14 @@ export interface Page20 {
      */
     rows: {
         actor: string;
+        /**
+         * The agent on the writing run, independent of later task reassignment.
+         */
+        agent: string | null;
         content: string;
         createdAt: string;
         id: string;
+        operatorAuthored: boolean;
     }[];
 }
 export interface Task {

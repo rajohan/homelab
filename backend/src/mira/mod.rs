@@ -194,6 +194,7 @@ pub(crate) use questions::proposal_questions_transport;
 pub(crate) mod reminders;
 mod reports;
 mod runs;
+pub(crate) use runs::agent_name as run_agent_name;
 mod runtime;
 mod settings;
 pub(crate) use settings::{Fallbacks, Settings as WorkSettings};

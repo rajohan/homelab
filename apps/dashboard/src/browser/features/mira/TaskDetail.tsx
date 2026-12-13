@@ -41,10 +41,11 @@ import { TaskExecution } from "./TaskExecution";
 import { taskOwner, taskPriorityTone, taskStates } from "./taskPresentation";
 import { TaskRunDialog } from "./TaskRunDialog";
 
-function progressAuthor(actor: string) {
+function progressSource(actor: string) {
     if (actor.startsWith("system:jobs:")) return "Homelab";
     if (actor.startsWith("automation:")) return "Automation";
-    return actor.startsWith("mira:") ? "Mira" : "You";
+    if (actor === "mira:scheduler") return "Scheduler";
+    return actor.startsWith("mira:") ? "Agent" : "Unknown";
 }
 
 /**
@@ -171,14 +172,21 @@ export function TaskDetail({
                         key={entry.id}
                         className="space-y-2 border-b border-primary-700 pb-3"
                     >
-                        <p className="text-xs text-primary-400">
-                            {progressAuthor(entry.actor)} ·{" "}
-                            {formatDateTime(entry.createdAt)}
+                        <p className="text-xs wrap-anywhere text-primary-400">
+                            {entry.agent && (
+                                <Bot
+                                    size={14}
+                                    className="mr-1 inline"
+                                    aria-label="Agent"
+                                />
+                            )}
+                            {entry.operatorAuthored
+                                ? "You"
+                                : (entry.agent ?? progressSource(entry.actor))}{" "}
+                            · {formatDateTime(entry.createdAt)}
                         </p>
                         <Markdown
-                            externalImages={
-                                progressAuthor(entry.actor) === "You" ? "show" : "ask"
-                            }
+                            externalImages={entry.operatorAuthored ? "show" : "ask"}
                         >
                             {entry.content}
                         </Markdown>
