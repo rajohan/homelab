@@ -233,12 +233,16 @@ async fn session(
     let result = async {
         let token = sessions::credential(&headers, &a.config)?;
         let mut db = a.db.acquire().await?;
-        let p=sessions::principal(&mut db, &token, &a.config, false).await?;
-        if matches!(token,sessions::Credential::Bearer(_)) && p.authenticated() && headers.get("x-homelab-session-activity").is_some_and(|v|v=="1"){
-            sqlx::query("UPDATE auth_sessions SET last_seen_at=now() WHERE id=$1 AND last_seen_at<=now()-interval '1 minute'")
-            .bind(p.session).execute(&mut *db).await?;
+        let p = sessions::principal(&mut db, &token, &a.config, false).await?;
+        if matches!(token, sessions::Credential::Bearer(_))
+            && p.authenticated()
+            && headers
+                .get("x-homelab-session-activity")
+                .is_some_and(|v| v == "1")
+        {
+            sessions::record_activity(&mut db, p.session).await?;
         }
-        Ok::<_,Failure>(p)
+        Ok::<_, Failure>(p)
     }
     .await;
     match result {
@@ -762,7 +766,7 @@ async fn mutation(
         contracts::PROOF_TOTP | contracts::PROOF_RECOVERY => {
             let c: Code = body(&raw)?;
             length(&c.code, 1, 64)?;
-            let recovery = op.ends_with("recovery");
+            let recovery = op == contracts::PROOF_RECOVERY;
             let proof =
                 factor::proof(&mut tx, &p, &a.config.encryption_key, &c.code, recovery);
             let outcome = proof.await;
@@ -844,25 +848,16 @@ async fn mutation(
         contracts::REVOKE_OTHERS | contracts::REVOKE_ALL => {
             let _: Empty = body(&raw)?;
             p.fresh(policy)?;
-            let others: Vec<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM auth_sessions WHERE user_id=$1 AND id<>$2",
-            )
-            .bind(p.user)
-            .bind(p.session)
-            .fetch_all(&mut *tx)
-            .await?;
-            sessions::revoke(&mut tx, &others).await?;
-            if op.ends_with("revoke-all") {
-                sessions::revoke(&mut tx, &[p.session]).await?;
+            if op == contracts::REVOKE_ALL {
+                sessions::revoke_for_user(&mut tx, p.user, None).await?;
                 sessions::audit(&mut tx, p.user, "all_sessions_revoked").await?;
                 ok()
             } else {
+                let revoked =
+                    sessions::revoke_for_user(&mut tx, p.user, Some(p.session)).await?;
                 touch = true;
                 sessions::audit(&mut tx, p.user, "other_sessions_revoked").await?;
-                Json(contracts::Revocations {
-                    revoked: others.len(),
-                })
-                .into_response()
+                Json(contracts::Revocations { revoked }).into_response()
             }
         }
         _ => (StatusCode::NOT_FOUND, Json(json!({"error":"Not found"}))).into_response(),
@@ -944,14 +939,7 @@ async fn password_change(
             .bind(p.user)
             .execute(&mut *tx)
             .await?;
-        let others: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM auth_sessions WHERE user_id=$1 AND id<>$2",
-        )
-        .bind(p.user)
-        .bind(p.session)
-        .fetch_all(&mut *tx)
-        .await?;
-        sessions::revoke(&mut tx, &others).await?;
+        sessions::revoke_for_user(&mut tx, p.user, Some(p.session)).await?;
     }
     sqlx::query(
         "UPDATE auth_sessions SET password_at=now(),last_seen_at=now() WHERE id=$1",

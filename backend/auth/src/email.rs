@@ -288,12 +288,7 @@ pub async fn reset(
         .bind(user)
         .execute(&mut *tx)
         .await?;
-    let active: Vec<Uuid> =
-        sqlx::query_scalar("SELECT id FROM auth_sessions WHERE user_id=$1")
-            .bind(user)
-            .fetch_all(&mut *tx)
-            .await?;
-    sessions::revoke(&mut tx, &active).await?;
+    sessions::revoke_for_user(&mut tx, user, None).await?;
     sqlx::query("DELETE FROM auth_challenges WHERE user_id=$1")
         .bind(user)
         .execute(&mut *tx)

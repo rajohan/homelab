@@ -218,14 +218,7 @@ pub async fn after_enroll(
 ) -> Result<Recovery, Failure> {
     sessions::complete_mfa(db, p).await?;
     let recovery = if p.methods.is_empty() {
-        let others: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM auth_sessions WHERE user_id=$1 AND id<>$2",
-        )
-        .bind(p.user)
-        .bind(p.session)
-        .fetch_all(&mut *db)
-        .await?;
-        sessions::revoke(db, &others).await?;
+        sessions::revoke_for_user(db, p.user, Some(p.session)).await?;
         // A requested new sign-in that changed to this account kept the session this
         // browser held before, in case the registration was abandoned. Replace it now.
         let replaced: Vec<Uuid> =
