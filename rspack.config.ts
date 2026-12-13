@@ -96,7 +96,7 @@ const compiler = rspack({
               minimizer: [
                   new rspack.SwcJsMinimizerRspackPlugin({
                       minimizerOptions: {
-                          mangle: false,
+                          mangle: { keep_fnames: true, keep_classnames: true },
                           compress: { keep_fnames: true, keep_classnames: true },
                       },
                   }),
