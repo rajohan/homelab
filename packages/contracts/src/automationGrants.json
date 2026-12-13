@@ -57,12 +57,12 @@
     "mira:conversations:read": {
         "group": "Mira",
         "label": "Read conversations",
-        "description": "Read your conversations and messages, your channels and folders, and the assignments delegated to agents in a conversation."
+        "description": "Read your conversations, messages, channels, unread counts and delegated assignments."
     },
     "mira:conversations:write": {
         "group": "Mira",
         "label": "Edit conversations",
-        "description": "Manage your conversations and messages."
+        "description": "Create, rename, archive, restore and delete conversations. Mark messages read or unread. Only an operator can move a conversation."
     },
     "mira:memory:read": {
         "group": "Mira",
@@ -111,8 +111,8 @@
     },
     "maintenance:restart": {
         "group": "Maintenance",
-        "label": "Restart approved services and hosts",
-        "description": "Recently verified human operators can confirm deployment-approved restarts; also requires Run jobs. Machine tokens cannot restart hosts or services."
+        "label": "Propose a service restart in chat",
+        "description": "Mira can request approval for one service with Read update inventory and Run jobs. A verified operator must confirm. Tokens cannot restart services or hosts."
     },
     "updates:apply": {
         "group": "Updates",
@@ -121,8 +121,8 @@
     },
     "updates:configure": {
         "group": "Updates",
-        "label": "Manage automatic updates",
-        "description": "Verified operators can enable patch/minor updates for configured targets. Major updates and host reboots remain manual."
+        "label": "Run automatic update jobs",
+        "description": "With Run jobs, trigger updates or deployments under existing policies. Only a verified operator can change those policies."
     },
     "updates:read": {
         "group": "Updates",
