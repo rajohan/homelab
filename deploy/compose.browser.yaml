@@ -20,71 +20,57 @@ x-browser-proxy: &browser-proxy
             max-size: 2m
             max-file: "2"
 
+x-proxy-client: &proxy-client
+    aliases: [mira-egress]
+    interface_name: browser
+
+x-proxy-outbound: &proxy-outbound
+    interface_name: external
+    gw_priority: 1
+
+x-isolated-network: &isolated-network
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+        com.docker.network.bridge.gateway_mode_ipv4: isolated
+
 services:
     mira-code-proxy:
         <<: *browser-proxy
         profiles: [local-code]
         networks:
-            mira-code:
-                aliases: [mira-egress]
-                interface_name: browser
-            mira-browser-outbound:
-                interface_name: external
-                gw_priority: 1
+            mira-code: *proxy-client
+            mira-browser-outbound: *proxy-outbound
     mira-browser-proxy-a:
         <<: *browser-proxy
         networks:
-            mira-browser-a:
-                aliases: [mira-egress]
-                interface_name: browser
-            mira-browser-outbound:
-                interface_name: external
-                gw_priority: 1
+            mira-browser-a: *proxy-client
+            mira-browser-outbound: *proxy-outbound
     mira-browser-proxy-b:
         <<: *browser-proxy
         networks:
-            mira-browser-b:
-                aliases: [mira-egress]
-                interface_name: browser
-            mira-browser-outbound:
-                interface_name: external
-                gw_priority: 1
+            mira-browser-b: *proxy-client
+            mira-browser-outbound: *proxy-outbound
     mira-browser-proxy-c:
         <<: *browser-proxy
         networks:
-            mira-browser-c:
-                aliases: [mira-egress]
-                interface_name: browser
-            mira-browser-outbound:
-                interface_name: external
-                gw_priority: 1
+            mira-browser-c: *proxy-client
+            mira-browser-outbound: *proxy-outbound
     mira-browser-proxy-d:
         <<: *browser-proxy
         networks:
-            mira-browser-d:
-                aliases: [mira-egress]
-                interface_name: browser
-            mira-browser-outbound:
-                interface_name: external
-                gw_priority: 1
+            mira-browser-d: *proxy-client
+            mira-browser-outbound: *proxy-outbound
     mira-browser-proxy-e:
         <<: *browser-proxy
         networks:
-            mira-browser-e:
-                aliases: [mira-egress]
-                interface_name: browser
-            mira-browser-outbound:
-                interface_name: external
-                gw_priority: 1
+            mira-browser-e: *proxy-client
+            mira-browser-outbound: *proxy-outbound
     mira-browser-proxy-f:
         <<: *browser-proxy
         networks:
-            mira-browser-f:
-                aliases: [mira-egress]
-                interface_name: browser
-            mira-browser-outbound:
-                interface_name: external
-                gw_priority: 1
+            mira-browser-f: *proxy-client
+            mira-browser-outbound: *proxy-outbound
     mira-browser-host:
         image: ${HOMELAB_MIRA_IMAGE:?Set the tested Mira digest from container-images.json}
         pull_policy: always
@@ -163,40 +149,12 @@ services:
                 max-file: "2"
 
 networks:
-    mira-code:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-a:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-b:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-c:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-d:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-e:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-f:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
+    mira-code: *isolated-network
+    mira-browser-a: *isolated-network
+    mira-browser-b: *isolated-network
+    mira-browser-c: *isolated-network
+    mira-browser-d: *isolated-network
+    mira-browser-e: *isolated-network
+    mira-browser-f: *isolated-network
     mira-browser-outbound:
         enable_ipv6: false

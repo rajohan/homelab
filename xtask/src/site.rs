@@ -189,22 +189,29 @@ pub(super) fn check() -> Result<()> {
             .replace("-proxy-", "-")
             .trim_end_matches("-proxy")
             .to_owned();
+        let attachments = |outbound: &str| {
+            json!({
+                (&network): {"aliases": ["mira-egress"], "interface_name": "browser"},
+                (outbound): {"interface_name": "external", "gw_priority": 1}
+            })
+        };
+        let outbound = if name.starts_with(PROXY) {
+            "mira-browser-connected-outbound"
+        } else {
+            "mira-browser-outbound"
+        };
         if service["image"] != "{{image:mira-browser-proxy}}"
             || base["networks"][&network] != site["networks"][&network]
             || site["networks"][&network]["internal"] != true
             || site["networks"][&network]["enable_ipv6"] != false
             || site["networks"][&network]["driver_opts"]["com.docker.network.bridge.gateway_mode_ipv4"]
                 != "isolated"
-            || service["networks"].as_object().is_none_or(|n| n.len() != 2)
-            || service["networks"][&network]["aliases"] != json!(["mira-egress"])
-            || service["networks"][&network]["interface_name"] != "browser"
+            || base["services"][name]["networks"] != attachments("mira-browser-outbound")
+            || service["networks"] != attachments(outbound)
         {
-            return Err(format!("Check isolated network for {name}.").into());
-        }
-        if name == "mira-code-proxy"
-            && service["networks"] != base["services"][name]["networks"]
-        {
-            return Err("Check code proxy network attachments.".into());
+            return Err(
+                format!("Check isolated and outbound network links for {name}.").into(),
+            );
         }
         if name.starts_with(PROXY) {
             let mode = service["command"][0]

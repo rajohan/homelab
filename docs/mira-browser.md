@@ -205,8 +205,9 @@ saved attachments keep the ordinary conversation-file lifecycle.
 
 When qualifying or reconnecting the pinned outbound bridge, preserve each proxy
 endpoint's fixed address, com.docker.network.endpoint.ifname=external and
-gw_priority=1. Confirm both proxy routes with real Chromium before declaring
-the network healthy; a healthy container alone does not verify external routing.
+gw_priority=1. The proxy checks that both `browser` and `external` links
+are up alongside its process checks. Confirm both routes with real Chromium
+before declaring the network healthy. Link state alone cannot verify routing.
 
 ### Browsing from chat
 
