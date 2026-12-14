@@ -290,7 +290,7 @@ pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/sbin/upssched", &["sentinel"]),
     ("/usr/sbin/qm", &["pve"]),
     ("/usr/bin/proxmox-backup-client", &["pve"]),
-    ("/usr/bin/docker", &["db", "edge", "main"]),
+    ("/usr/bin/docker", &["edge", "main"]),
     ("/usr/bin/psql", &["db"]),
     ("/usr/bin/pg_dump", &["db", "edge", "main", "nextcloud"]),
     ("/usr/bin/pg_dumpall", &["db"]),
