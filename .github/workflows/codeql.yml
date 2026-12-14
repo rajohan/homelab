@@ -73,6 +73,7 @@ jobs:
                       while IFS= read -r -d '' path; do
                           case "$path" in
                               README.md|CONTRIBUTING.md|SECURITY.md|CHANGELOG.md|docs/*.md|.github/dependabot.yml) ;;
+                              deploy/README.md|deploy/nut/README.md|backend/auth/README.md|apps/dashboard/config/README.md) ;;
                               apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css) ;;
                               apps/auth/src/*.ts|apps/auth/src/*.tsx|apps/auth/src/*.css|packages/contracts/src/*.ts) ;;
                               packages/contracts/src/generated/httpValidators.js) ;;
@@ -86,7 +87,13 @@ jobs:
                                   # A cfg that names Windows or negates a platform can hold code that only the Windows scan resolves.
                                   # Both revisions count: a change can remove the last such branch.
                                   if grep -qzE "$windows_cfg" -- "$path" 2>/dev/null || grep -qzE "$windows_cfg" <(git show "$BASE:$path" 2>/dev/null); then windows=true; fi ;;
-                              # Data embedded by Linux services, not by the Windows app or its build tools.
+                              # These deployment files are read by Linux services or by the runtime-only site check.
+                              deploy/sites/main/compose.yaml|deploy/compose.yaml|deploy/compose.auth-image.yaml|deploy/compose.dashboard-image.yaml) linux=true ;;
+                              deploy/compose.browser.yaml|deploy/compose.browser-network.yaml|deploy/compose.computer.yaml|deploy/compose.terminal.yaml) linux=true ;;
+                              deploy/compose.mira.yaml|deploy/compose.mira-operations.yaml|deploy/compose.worker.yaml|deploy/compose.local-code.yaml) linux=true ;;
+                              # Embedded in the Linux host agent, inventory or service configuration.
+                              deploy/home-assistant/alloy-app/config.yaml|deploy/home-assistant/alloy-app/config.alloy|deploy/home-assistant/alloy-app/run.sh) linux=true ;;
+                              deploy/monitoring/pve-exporter/requirements.txt|apps/dashboard/config/maintenance-targets.homelab.json) linux=true ;;
                               backend/sql/*.sql|backend/sql/baseline/signatures.json|backend/src/*.sql) linux=true ;;
                               apps/dashboard/config/host-inventory.json|apps/dashboard/config/update-targets.json|packages/contracts/src/miraActivityDisplay.json) linux=true ;;
                               backend/host/files/*.service|backend/host/files/*.timer|backend/host/files/*.socket|backend/host/files/*.mount) linux=true ;;

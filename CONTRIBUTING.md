@@ -48,8 +48,9 @@ JavaScript/TypeScript CodeQL.
 PRs run native CodeQL for the affected products. Documentation and frontend-only
 changes, including the generated JavaScript HTTP validators, can skip both
 native jobs. Server SQL, database baseline signatures and selected configuration
-files embedded only by Linux services select Linux. A Windows change in the
-same PR still selects Windows. Shared code, build inputs and unclassified
+files embedded only by Linux services select Linux. This also applies to the
+listed deployment Compose files, including Main's site file. A Windows change
+in the same PR still selects Windows. Shared code, build inputs and unclassified
 paths select both. Only the release app's verified version bump skips all scans and PR builds.
 Code changes merged to `main`, weekly scans and manual runs analyze all platforms.
 Editing PR metadata still validates the title. On an ordinary PR an edit
