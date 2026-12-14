@@ -191,6 +191,12 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
         {
             return Err("Unexpected database revision, schema or component.".into());
         }
+        if kind == "dashboard" {
+            // The public schema fingerprint cannot verify grants after a restore.
+            sqlx::query("SELECT '[1]'::vectors.halfvec OPERATOR(vectors.<=>) '[1]'::vectors.halfvec")
+                .execute(&mut *tx)
+                .await?;
+        }
         if revision == sig.revision {
             println!("{kind}: verified schema revision {}", sig.revision);
             return Ok(());

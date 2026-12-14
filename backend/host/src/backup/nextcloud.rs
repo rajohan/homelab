@@ -235,9 +235,8 @@ async fn quiesce(status: &Value, deadline: Instant) -> Step<()> {
         });
     }
     step(dump, 180, deadline).await?;
-    // This reads every data block and not only the table of contents, so a dump that
-    // is cut off or damaged fails here.
-    let restore = tool("/usr/bin/pg_restore", &["--file=/dev/null", PENDING]);
+    let mut restore = tool("/usr/bin/pg_restore", &super::ARCHIVE_READ_FLAGS);
+    restore.arg(PENDING);
     step(restore, 180, deadline).await?;
     fs::File::open(PENDING)?.sync_all()?;
     let checksum = sha256(Path::new(PENDING))?;
