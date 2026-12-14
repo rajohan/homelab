@@ -21,6 +21,7 @@ struct StateData {
     heartbeat: Option<Instant>,
     draining: bool,
     paused: bool,
+    recent_failure: bool,
     schedules: Vec<(String, bool, bool)>,
     active: usize,
     completed: [u64; 5],
@@ -94,11 +95,15 @@ impl Health {
         if self.server.is_none() {
             return Ok(());
         }
-        let rows=sqlx::query(r#"WITH control AS(SELECT EXISTS(SELECT 1 FROM worker_control WHERE id=1 AND paused) AS paused)
-            SELECT paused,s.action,s.enabled,s.enabled AND NOT paused AND s.next_run_at<now()-interval '60 seconds' AND NOT EXISTS(
+        let rows=sqlx::query(r#"WITH control AS (
+                SELECT EXISTS(SELECT 1 FROM worker_control WHERE id=1 AND paused) AS paused,
+                       EXISTS(SELECT 1 FROM job_runs WHERE state IN ('failed','timed_out')
+                              AND finished_at > now()-interval '15 minutes') AS recent_failure)
+            SELECT paused,recent_failure,s.action,s.enabled,s.enabled AND NOT paused AND s.next_run_at<now()-interval '60 seconds' AND NOT EXISTS(
                 SELECT 1 FROM job_runs j WHERE j.action=s.action AND j.state IN('queued','running')) AS overdue
             FROM control LEFT JOIN job_schedules s ON s.action=ANY($1) ORDER BY s.action"#).bind(keys).fetch_all(pool).await?;
         let paused = rows[0].try_get("paused")?;
+        let recent_failure = rows[0].try_get("recent_failure")?;
         let mut schedules = Vec::new();
         for row in rows {
             if let Some(action) = row.try_get::<Option<String>, _>("action")? {
@@ -111,6 +116,7 @@ impl Health {
         }
         let mut current = self.state.lock().unwrap();
         current.paused = paused;
+        current.recent_failure = recent_failure;
         current.schedules = schedules;
         current.heartbeat = Some(Instant::now());
         Ok(())
@@ -213,6 +219,17 @@ async fn handler(State(shared): State<Shared>, req: Request) -> Response {
         "Currently executing handlers in this process."
     );
     writeln!(body, "homelab_worker_active_jobs {}", state.active).unwrap();
+    metric!(
+        "homelab_worker_recent_job_failure",
+        "gauge",
+        "Whether a job ended as failed or timed out in the last 15 minutes, after retries."
+    );
+    writeln!(
+        body,
+        "homelab_worker_recent_job_failure {}",
+        u8::from(state.recent_failure)
+    )
+    .unwrap();
     metric!(
         "homelab_worker_jobs_total",
         "counter",
