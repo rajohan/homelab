@@ -1,17 +1,71 @@
 import type { MiraRun } from "@homelab/contracts/mira";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+    type InfiniteData,
+    useInfiniteQuery,
+    useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { ChatActivity } from "./ChatActivity";
 import type { ChatDisplaySettings } from "./chatDisplay";
 
-/** The newest activity, the conversation's latest run when it was read, and whether that
- * run was working. */
-type Latest = Awaited<ReturnType<typeof api.mira.activity.query>> & {
+type Page = Awaited<ReturnType<typeof api.mira.activity.query>>;
+type Row = Page["rows"][number];
+type ActivityPage = Page & {
     readonly run: string | undefined;
     readonly active: boolean;
 };
+
+function pending(row: Row) {
+    return (
+        row.kind === "tool" &&
+        (row.jobStatus === "waiting" ||
+            row.state === "running" ||
+            row.state === "awaiting_approval")
+    );
+}
+
+// Keep the boundary with manually loaded history fixed. Read through a burst of
+// new events until it overlaps the last view, without importing older rows.
+async function refreshLatest(previous: Page, read: (before?: string) => Promise<Page>) {
+    const current = await read();
+    if (previous.rows.length === 0 || current.total < previous.rows.length)
+        return current;
+    const known = new Set(previous.rows.map((row) => row.id));
+    const pages = [current];
+    let page = current;
+    while (page.nextCursor && !page.rows.some((row) => known.has(row.id))) {
+        page = await read(page.nextCursor);
+        pages.unshift(page);
+    }
+    const fresh = pages.flatMap((part) => part.rows);
+    const overlap = fresh.findIndex((row) => known.has(row.id));
+    if (overlap === -1) return { ...current, nextCursor: page.nextCursor, rows: fresh };
+    const first = fresh[overlap];
+    const start = previous.rows.findIndex((row) => row.id === first?.id);
+    const prefix = previous.rows.slice(0, start);
+
+    // A pending tool can be far behind the live edge. Jump to the event
+    // immediately after it instead of rereading every intervening page.
+    // Only notes split into subrows, so a tool's successor starts an event.
+    const updated = new Map<string, Row>();
+    for (let i = prefix.length - 1; i >= 0; i--) {
+        const row = prefix[i];
+        const next = previous.rows[i + 1];
+        if (!row || !next || !pending(row) || updated.has(row.id)) continue;
+        const older = await read(next.id);
+        for (const entry of older.rows) updated.set(entry.id, entry);
+    }
+    return {
+        ...current,
+        nextCursor: previous.nextCursor,
+        rows: [
+            ...prefix.map((row) => updated.get(row.id) ?? row),
+            ...fresh.slice(overlap),
+        ],
+    };
+}
 
 function useActivity(
     conversationId: string,
@@ -21,96 +75,53 @@ function useActivity(
 ) {
     const client = useQueryClient();
     const active = run?.state === "queued" || run?.state === "running";
-    // One cache for the whole conversation, so runs starting and ending keep what is shown.
     const queryKey = ["operations", "mira", "activity", conversationId];
-    const latest = useQuery({
+    const activity = useInfiniteQuery({
         queryKey,
         enabled,
-        queryFn: async ({ signal }): Promise<Latest> => {
-            const previous = client.getQueryData<Latest>(queryKey);
-            const current = await api.mira.activity.query({ conversationId }, { signal });
-            if (!previous?.rows.length) return { ...current, run: run?.id, active };
-            const known = new Set(previous.rows.map((row) => row.id));
-            // A worker can finish after its submitting turn and after newer
-            // events moved the receipt off the first page.
-            const waiting = previous.rows.find((row) => row.jobStatus === "waiting");
-            const pages = [current];
-            let page = current;
-            while (
-                page.nextCursor &&
-                page.nextCursor !== previous.nextCursor &&
-                (waiting
-                    ? !page.rows.some((row) => row.id === waiting.id)
-                    : !page.rows.some((row) => known.has(row.id)))
-            ) {
-                page = await api.mira.activity.query(
-                    { conversationId, before: page.nextCursor },
-                    { signal }
-                );
-                pages.unshift(page);
-            }
-            const refreshed = pages.flatMap((entry) => entry.rows);
-            const freshIds = new Set(refreshed.map((row) => row.id));
-            const rows = new Map(
-                previous.rows
-                    .filter((row) => row.jobStatus !== "waiting" || freshIds.has(row.id))
-                    .map((row) => [row.id, row])
-            );
-            // Replace an existing receipt in place, even when it changed status.
-            for (const row of refreshed) rows.set(row.id, row);
-            return {
-                ...current,
-                run: run?.id,
-                active,
-                nextCursor: previous.nextCursor,
-                rows: [...rows.values()],
-            };
+        initialPageParam: null as string | null,
+        queryFn: async ({ pageParam, signal }): Promise<ActivityPage> => {
+            const data = client.getQueryData<InfiniteData<ActivityPage>>(queryKey);
+            const previous = data?.pages[data.pageParams.indexOf(pageParam)];
+            const read = (before?: string) =>
+                api.mira.activity.query({ conversationId, before }, { signal });
+            if (pageParam && previous && !previous.rows.some(pending)) return previous;
+            const page =
+                pageParam === null && previous
+                    ? await refreshLatest(previous, read)
+                    : await read(pageParam ?? undefined);
+            return { ...page, run: run?.id, active };
         },
-        // Poll while a run works, then read once more for what it recorded after the last
-        // read. A run can also start and end between two reads: one that ended since the
-        // last successful read also reads once more.
+        getNextPageParam: (page) => page.nextCursor,
+        // Read once more when the latest run ends or a whole run elapsed between reads.
         refetchInterval: (query) => {
-            const data = query.state.data;
-            if (active || data?.active) return 1000;
-            if (run && data && data.run !== run.id && query.state.status === "success")
+            const pages = query.state.data?.pages;
+            const latest = pages?.[0];
+            if (active || latest?.active) return 1000;
+            if (
+                run &&
+                latest &&
+                latest.run !== run.id &&
+                query.state.status === "success"
+            )
                 return 1000;
-            if (data?.rows.some((row) => row.jobStatus === "waiting")) return 5000;
+            if (pages?.some((page) => page.rows.some(pending))) return 5000;
             return open ? 10_000 : false;
         },
     });
-    const history = useInfiniteQuery({
-        queryKey: ["operations", "mira", "activity-history", conversationId],
-        initialPageParam: undefined as string | undefined,
-        enabled: false,
-        queryFn: ({ pageParam, signal }) =>
-            api.mira.activity.query(
-                {
-                    conversationId,
-                    before: pageParam ?? latest.data?.nextCursor ?? undefined,
-                },
-                { signal }
-            ),
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
-    });
-    const rows = [
-        ...new Map(
-            [
-                ...(history.data?.pages.toReversed().flatMap((page) => page.rows) ?? []),
-                ...(latest.data?.rows ?? []),
-            ].map((row) => [row.id, row])
-        ).values(),
-    ];
+    const rows = activity.data?.pages.toReversed().flatMap((page) => page.rows) ?? [];
     return {
         rows,
-        total: latest.data?.total ?? rows.length,
+        total: activity.data?.pages[0]?.total ?? rows.length,
         continuation: {
-            hasMore: history.data ? history.hasNextPage : !!latest.data?.nextCursor,
-            loading: history.isFetching,
-            error: history.error ?? latest.error ?? undefined,
+            hasMore: activity.hasNextPage,
+            loading: activity.isFetchingNextPage,
+            refreshing: activity.isRefetching,
+            error: activity.error ?? undefined,
             onLoadMore: () => {
-                if (latest.isError) void latest.refetch();
-                else if (history.isError) void history.refetch();
-                else void history.fetchNextPage();
+                if (activity.isRefetchError || activity.isLoadingError)
+                    void activity.refetch();
+                else void activity.fetchNextPage();
             },
         },
     };
