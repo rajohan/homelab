@@ -36,19 +36,12 @@ struct Package {
     version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<String>,
-    #[serde(default = "entrypoint")]
     entrypoint: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     integration: Option<String>,
     repository_context: bool,
     sources: Vec<String>,
-    tools: Vec<String>,
-    controls: Vec<String>,
     files: BTreeMap<String, String>,
-}
-
-fn entrypoint() -> String {
-    "SKILL.md".into()
 }
 
 #[derive(Deserialize)]
@@ -101,22 +94,6 @@ fn validate(packages: &[Package]) -> Result<()> {
                 !text(s, 500)
                     || !s.starts_with("https://")
                     || reqwest::Url::parse(s).is_err()
-            })
-            || p.tools.len() > 30
-            || p.tools.iter().any(|s| {
-                !text(s, 100)
-                    || !s.strip_prefix("mira_").is_some_and(|v| {
-                        !v.is_empty()
-                            && v.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-                    })
-            })
-            || p.controls.len() > 8
-            || p.controls.iter().any(|s| {
-                !text(s, 100)
-                    || !s.strip_prefix("integration:").is_some_and(|v| {
-                        !v.is_empty()
-                            && v.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
-                    })
             })
             || !(1..=256).contains(&p.files.len())
             || bytes > MAX_BYTES

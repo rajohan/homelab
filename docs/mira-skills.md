@@ -105,8 +105,15 @@ new package controls start paused.
 
 `apps/mira/src/server/skills/packages.json` is compiled into the application.
 Each entry records its original entrypoint, complete text sources, version and
-revision, separate integration note, required native tools, integration controls
-and repository-context eligibility.
+revision when pinned, separate integration note and repository-context eligibility.
+Historical source links identify where the guidance came from. The installed
+entrypoint contains the instructions for this release.
+
+The operator catalog no longer carries static lists of tool names or integration
+switches. The active run's tool catalog reflects current grants and capabilities.
+A coding specialist can edit the requesting run's checkout when authorized.
+Capturing the combined changes, submitting checks and requesting publication
+stay with the requesting run. The service checks its authority again on each call.
 
 The root `package.json` under `config.skills` owns upstream version, exact
 commit, official update feed, complete directory/file selection and source-content
@@ -120,7 +127,10 @@ are unsupported. Keys are bounded relative paths with no traversal segments.
 The API describes complete file sizes and SHA-256 digests and fingerprints the
 original sources together with the separate integration metadata.
 
-`mira_skills_list` returns entrypoints, file keys and current controls.
+For the operator, `mira_skills_list` returns entrypoints, file keys and the
+current pause control. A run or external MCP client receives only permitted
+package IDs, descriptions, entrypoints and hashes. Paused packages disappear
+from both external discovery paths, including their pause reasons.
 `mira_skills_read` defaults to the original entrypoint and returns at most
 24,000 UTF-16 characters. Follow `nextOffset` until null before treating a
 document as fully read; the returned hash always describes the entire file.

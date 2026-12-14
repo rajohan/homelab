@@ -821,7 +821,6 @@ export type ArrayOf_OperatorSkill = {
         until: string | null;
         version: number;
     };
-    controls: string[];
     description: string;
     entrypoint: string;
     files: {
@@ -844,7 +843,6 @@ export type ArrayOf_OperatorSkill = {
     revision?: string;
     sources: string[];
     title: string;
-    tools: string[];
     version: string;
 }[];
 export type ArrayOf_RunSkill = {
