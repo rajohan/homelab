@@ -96,7 +96,22 @@ WHERE e.actor='mira:executor' AND ((e.action='run.check_pending' AND r.state='co
         AND NOT (n.state IN ('completed','failed','needs_attention') AND n.user_message_id=r.user_message_id
             AND (EXISTS (SELECT FROM mira_addressees q WHERE q.owner=r.owner AND q.run_id=n.id AND q.message_id=r.user_message_id)
                 OR EXISTS (SELECT FROM mira_audit a WHERE a.id=n.id AND a.owner=n.owner
-                    AND a.actor='mira:scheduler' AND a.action='run.recovery_queued' AND a.target=n.id::text))))
+                    AND a.actor='mira:scheduler' AND a.action='run.recovery_queued' AND a.target=n.id::text)))
+        -- A late assignment answer gets its own message. It cannot replace
+        -- the original task's pending check or authorize a different turn.
+        AND NOT EXISTS (
+            SELECT FROM mira_chat_inputs i
+            JOIN mira_conversations child ON child.id=i.ceiling_conversation_id AND child.owner=i.owner
+            JOIN mira_runs answer ON answer.conversation_id=child.id AND answer.owner=child.owner
+            WHERE e.action='run.check_pending' AND n.state='completed' AND n.task_id=r.task_id
+              AND n.conversation_id=c.id AND NOT n.cancel_requested AND n.approval_revoked_at IS NULL
+              AND i.id=n.user_message_id AND i.owner=n.owner AND i.conversation_id=c.id
+              AND i.run_id=n.id AND i.handoff AND i.state='continued'
+              AND child.id=n.ceiling_conversation_id AND child.parent_run_id=r.id AND child.reported_at IS NOT NULL
+              AND child.archived_at IS NULL AND child.deleted_at IS NULL
+              AND NOT answer.cancel_requested AND answer.approval_revoked_at IS NULL
+              AND NOT EXISTS (SELECT FROM mira_chat_inputs g WHERE g.owner=n.owner AND g.conversation_id=c.id
+                              AND g.run_id=n.id AND g.id<>i.id)))
     AND NOT EXISTS (SELECT FROM mira_addressees q WHERE q.owner=r.owner AND q.conversation_id=c.id AND q.state='pending')
     AND NOT EXISTS (SELECT FROM mira_chat_inputs i WHERE i.owner=r.owner AND i.conversation_id=c.id
         AND (i.state IN ('pending','sending') OR (i.run_id=r.id AND i.state='stopped')))
