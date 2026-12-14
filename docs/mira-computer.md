@@ -38,10 +38,11 @@ normal user-facing download UI. Certificate validation is never bypassed.
 The Windows build downloads the official WebView2 SDK pinned by version and SHA-256 in
 `package.json` → `config.windows.webview2`, verifies Microsoft's signature on the x64
 loader and packages that DLL with its license. The native hosts load it from the installed
-package directory. The package also retains the signed Core and WinForms SDK assemblies
-that the 1.0.1 updater checks before it reopens the new application. Update the SDK pin and hash together in reviewed
-repository changes. The separate Evergreen runtime is maintained by Microsoft;
-reopening Homelab adopts its updates. If it is missing, the app links to Microsoft's
+package directory. Update the SDK pin and hash together in reviewed repository
+changes. For a PC still on 1.0.1, install 2.0 manually. The old updater
+requires two .NET assemblies that the Rust application no longer ships.
+Microsoft maintains the separate Evergreen runtime.
+Reopening Homelab applies its updates. If it is missing, the app links to Microsoft's
 installer instead of silently installing software. The repository release/update
 pipeline ships the Windows shell and verified SDK files together.
 
@@ -407,16 +408,16 @@ provides local recovery controls. A renderer failure during active sharing ends 
 
 ## Qualified Windows release archive
 
-Stable Homelab releases attach `mira-computer-<version>-windows-x64.zip` and the
-matching `.json` manifest. The release workflow builds the Windows package after
-formatting, lint, type and migration checks on the release commit. Publication
+Stable Homelab releases attach three Windows files with the base name
+`mira-computer-<version>-windows-x64`. They are the archive (`.zip`),
+installer (`-setup.exe`) and manifest (`.json`). The release workflow builds the Windows package after
+formatting, lint, type and database baseline checks on the release commit. Publication
 also verifies source version and ancestry. PRs have no release-write permission. Retries accept
-identical existing assets and refuse to replace different bytes. A failed partial
-upload is not a complete distribution: both assets and the exact archive hash
-must match before use.
+identical existing assets and refuse to replace different bytes. Verify both the
+archive and installer against the manifest before use.
 
 The bounded manifest records the source revision, Homelab version, frontend build Bun version and native driver version,
-platform, archive digest and complete file inventory. It rejects Windows path
+platform, archive and installer digests and complete file inventory. It rejects Windows path
 aliases, traversal, reserved names, duplicate/conflicting paths, missing entrypoints
 and oversized packages. The file inventory is integrity evidence, not a digital
 signature or publisher authentication. Obtain artifacts only from the verified

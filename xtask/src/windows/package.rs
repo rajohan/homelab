@@ -1,6 +1,8 @@
 //! Inventory, archive and qualify the exact payload consumed by the per-user installer.
 use super::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+#[path = "../../../backend/windows/src/package_files.rs"]
+mod package_files;
 use std::{
     collections::BTreeSet,
     fs::{File, OpenOptions},
@@ -8,47 +10,35 @@ use std::{
 };
 
 const MIB: u64 = 1024 * 1024;
-const REQUIRED: [&str; 9] = [
-    "mira-computer-desktop.exe",
-    "mira-device-work.exe",
-    "mira-computer.exe",
-    "mira-computer-consent.exe",
-    "mira-computer-worker-host.exe",
-    "mira-computer-worker.exe",
-    "mira-window-capture.exe",
-    "mira-browser.exe",
+const REQUIRED: &[&str] = &[
+    "WebView2-LICENSE.txt",
+    "node-runtime-NOTICE.md",
     "browser-runtime/msedgewebview2.exe",
 ];
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, PartialEq, Serialize)]
 struct Entry {
     path: String,
     size: u64,
     sha256: String,
 }
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 struct Asset {
     name: String,
     size: u64,
     sha256: String,
 }
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Release {
     schema_version: u8,
     platform: String,
     version: String,
     revision: String,
     driver: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    node: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bun: Option<String>,
+    bun: String,
     archive: Asset,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    installer: Option<Asset>,
+    installer: Asset,
     files: Vec<Entry>,
 }
 
@@ -162,62 +152,60 @@ fn hex(s: &str, n: usize) -> bool {
 impl Release {
     fn validate(&self) -> Result {
         let stem = format!("mira-computer-{}-windows-x64", self.version);
-        let runtime = match (&self.node, &self.bun) {
-            (Some(v), None) | (None, Some(v)) => v,
-            _ => return Err("Invalid runtime identity.".into()),
-        };
         if self.schema_version != 1
             || self.platform != "windows-x64"
-            || ![&self.version, &self.driver, runtime]
+            || ![&self.version, &self.driver, &self.bun]
                 .iter()
                 .all(|v| numeric_version(v, 3))
             || !hex(&self.revision, 40)
             || self.archive.name != format!("{stem}.zip")
             || !self.archive.valid(1024 * MIB)
-            || self.installer.as_ref().is_some_and(|a| {
-                a.name != format!("{stem}-setup.exe") || !a.valid(512 * MIB)
-            })
-            || !(5..=2048).contains(&self.files.len())
+            || self.installer.name != format!("{stem}-setup.exe")
+            || !self.installer.valid(512 * MIB)
         {
             return Err("Invalid Windows release identity.".into());
         }
-        let mut names = BTreeSet::new();
-        let mut total = 0;
-        for file in &self.files {
-            filename(&file.path)?;
-            if !names.insert(file.path.to_ascii_lowercase())
-                || file.size > 512 * MIB
-                || !hex(&file.sha256, 64)
-            {
-                return Err("Invalid or duplicate package member.".into());
-            }
-            total += file.size;
-        }
-        if total > 2048 * MIB
-            || REQUIRED
-                .iter()
-                .any(|name| !self.files.iter().any(|f| f.path == *name && f.size > 0))
+        Ok(())
+    }
+}
+fn validate_files(files: &[Entry]) -> Result {
+    if files.len() > 2048 {
+        return Err("Too many Windows package members.".into());
+    }
+    let mut names = BTreeSet::new();
+    let mut total = 0;
+    for file in files {
+        filename(&file.path)?;
+        if !names.insert(file.path.to_ascii_lowercase())
+            || file.size > 512 * MIB
+            || !hex(&file.sha256, 64)
         {
-            return Err("Incomplete or oversized Windows package.".into());
+            return Err("Invalid or duplicate package member.".into());
         }
-        for name in &names {
-            for (i, _) in name.match_indices('/') {
-                if names.contains(&name[..i]) {
-                    return Err("Conflicting Windows package paths.".into());
-                }
+        total += file.size;
+    }
+    if total > 2048 * MIB
+        || package_files::BINARIES
+            .iter()
+            .chain(REQUIRED)
+            .any(|name| !files.iter().any(|f| f.path == *name && f.size > 0))
+    {
+        return Err("Incomplete or oversized Windows package.".into());
+    }
+    for name in &names {
+        for (i, _) in name.match_indices('/') {
+            if names.contains(&name[..i]) {
+                return Err("Conflicting Windows package paths.".into());
             }
         }
-        Ok(())
     }
-    fn verify(&self, dir: &Path) -> Result {
-        let actual = inventory(dir)?;
-        let mut expected: Vec<_> = self.files.iter().collect();
-        expected.sort_by(|a, b| a.path.cmp(&b.path));
-        if !actual.iter().eq(expected) {
-            return Err("Windows package differs from its manifest.".into());
-        }
-        Ok(())
+    Ok(())
+}
+fn verify(dir: &Path, files: &[Entry]) -> Result {
+    if inventory(dir)? != files {
+        return Err("Windows package differs from its manifest.".into());
     }
+    Ok(())
 }
 impl Asset {
     fn read(path: &Path, max: u64) -> Result<Self> {
@@ -265,9 +253,9 @@ fn installer(
     dir: &Path,
     out: &Path,
     iscc: &Path,
-    release: &Release,
+    members: &[Entry],
 ) -> Result<PathBuf> {
-    release.verify(dir)?;
+    verify(dir, members)?;
     if output(Command::new(iscc).arg("--version"))?
         != b.metadata["config"]["windows"]["inno"]["version"]
     {
@@ -281,18 +269,18 @@ fn installer(
     writeln!(
         hashes,
         "SetArrayLength(ExpectedPaths, {});\nSetArrayLength(ExpectedHashes, {});",
-        release.files.len(),
-        release.files.len()
+        members.len(),
+        members.len()
     )?;
     let engine = string(&b.metadata["config"]["windows"]["browserRuntime"]["version"])?;
-    for (i, f) in release.files.iter().enumerate() {
+    for (i, f) in members.iter().enumerate() {
         let relative = f.path.replace('/', "\\");
         let (base, member) =
             if let Some(path) = relative.strip_prefix("browser-runtime\\") {
                 (format!("{{app}}\\browser-engines\\{engine}"), path)
             } else {
                 (
-                    format!("{{app}}\\versions\\{}", release.version),
+                    format!("{{app}}\\versions\\{}", b.version),
                     relative.as_str(),
                 )
             };
@@ -315,7 +303,7 @@ fn installer(
     drop(hashes);
     let mut script = fs::read_to_string(b.root.join("deploy/computer/installer.iss"))?;
     for (key, val) in [
-        ("VERSION", release.version.clone()),
+        ("VERSION", b.version.clone()),
         ("ENGINE", engine.to_owned()),
         ("ICON", b.icon().display().to_string()),
         ("OUTPUT", out.display().to_string()),
@@ -331,7 +319,7 @@ fn installer(
             .args(["--no-ide-signtools", "/Q"])
             .arg(iss),
     )?;
-    release.verify(dir)?;
+    verify(dir, members)?;
     Ok(out.join(format!("mira-computer-{}-windows-x64-setup.exe", b.version)))
 }
 fn write_manifest(path: &Path, r: &Release) -> Result {
@@ -500,6 +488,7 @@ pub(super) fn release(b: &Build, root: &Path, iscc: &Path) -> Result {
     let build = root.join("build");
     let dir = payload(b, &build.join("payload"))?;
     let files = inventory(&dir)?;
+    validate_files(&files)?;
     let output_dir = build.join("release");
     fresh(&output_dir)?;
     let stem = format!("mira-computer-{}-windows-x64", b.version);
@@ -507,23 +496,9 @@ pub(super) fn release(b: &Build, root: &Path, iscc: &Path) -> Result {
     let extracted = build.join("extracted");
     archive(&dir, &files, &zip, &extracted)?;
     let driver = string(&b.metadata["dependencies"]["@trycua/cua-driver"])?;
-    let mut release = Release {
-        schema_version: 1,
-        platform: "windows-x64".into(),
-        version: b.version.clone(),
-        revision,
-        node: None,
-        bun: Some(b.frontend_version()?),
-        driver: driver.into(),
-        archive: Asset::read(&zip, 1024 * MIB)?,
-        files,
-        installer: None,
-    };
-    release.validate()?;
-    release.verify(&dir)?;
-    release.verify(&extracted)?;
-    let manifest = format!("{stem}.json");
-    write_manifest(&output_dir.join(&manifest), &release)?;
+    let archive = Asset::read(&zip, 1024 * MIB)?;
+    verify(&dir, &files)?;
+    verify(&extracted, &files)?;
     let smoke = output(
         Command::new(extracted.join("mira-computer-worker.exe"))
             .arg("--check-runtime")
@@ -541,7 +516,7 @@ pub(super) fn release(b: &Build, root: &Path, iscc: &Path) -> Result {
     )?;
     #[cfg(windows)]
     check_installed_layout(b, &extracted)?;
-    let exe = installer(b, &extracted, &root.join("installer"), iscc, &release)?;
+    let exe = installer(b, &extracted, &root.join("installer"), iscc, &files)?;
     #[cfg(windows)]
     {
         for name in [
@@ -551,7 +526,7 @@ pub(super) fn release(b: &Build, root: &Path, iscc: &Path) -> Result {
         ] {
             verify_web_assets(&extracted.join(name))?;
         }
-        for f in release.files.iter().filter(|f| {
+        for f in files.iter().filter(|f| {
             f.path.starts_with("mira-")
                 && !f.path.contains('/')
                 && f.path.ends_with(".exe")
@@ -561,11 +536,21 @@ pub(super) fn release(b: &Build, root: &Path, iscc: &Path) -> Result {
         }
         verify_pe_version(&exe, &b.version)?;
     }
-    release.installer = Some(Asset::read(&exe, 512 * MIB)?);
+    let release = Release {
+        schema_version: 1,
+        platform: "windows-x64".into(),
+        version: b.version.clone(),
+        revision,
+        bun: b.frontend_version()?,
+        driver: driver.into(),
+        archive,
+        installer: Asset::read(&exe, 512 * MIB)?,
+        files,
+    };
     let target = root.join("release");
     fresh(&target)?;
     for p in [&exe, &zip] {
         copy_new(p, &target.join(file_name(p)?))?
     }
-    write_manifest(&target.join(manifest), &release)
+    write_manifest(&target.join(format!("{stem}.json")), &release)
 }

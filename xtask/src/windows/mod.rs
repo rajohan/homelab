@@ -244,7 +244,8 @@ fn payload(b: &Build, base: &Path) -> Result<PathBuf> {
             sdk::webview(b, &dir)?;
             sdk::runtime(b, &dir)
         });
-        let built = compiler::compile(b, &dir, compiler::SHELL, compiler::ALL);
+        let aliases = [compiler::COMPANION, compiler::WORKER].concat();
+        let built = compiler::compile(b, &dir, compiler::SHELL, &aliases);
         sdk.join().map_err(|_| "Windows SDK unpacking panicked")??;
         built
     })?;
