@@ -26,23 +26,23 @@ export function useComputerAttention(
     waiting: boolean,
     onManage: () => void
 ): AttentionItem[] {
-    const query = useComputerAccess(run);
-    const access = query.data?.[0];
+    const { access, fresh } = useComputerAccess(run);
     const stop = useOperation((id: string, signal) =>
         api.mira.computers.access.stop.mutate({ id }, { signal })
     );
     const stoppable = access && !["stopped", "expired"].includes(access.state);
     if (!waiting && !stoppable) return [];
-    const fresh = query.fresh;
     const label = computerAccessLabel(access, run, fresh);
-    let description = "Shared with Mira.";
-    if (access?.state === "pending" && fresh)
+    const shared = label === "View only" || label === "Control";
+    let description = "Computer access could not be verified.";
+    if (!stoppable && waiting) description = "Mira is waiting for you to share your PC.";
+    else if (label === "Awaiting local approval")
         description = "Approve the request on your PC.";
-    else if (access?.state === "active" && fresh && access.keepOpen)
-        description = "Shared between replies in this chat.";
-    else if (waiting && !stoppable)
-        description = "Mira is waiting for you to share your PC.";
-    const shared = access?.state === "active" && fresh;
+    else if (shared)
+        description = access?.keepOpen
+            ? "Shared between replies in this chat."
+            : "Shared with Mira.";
+    else if (label === "Unavailable") description = "Computer access is unavailable.";
     const actions: AttentionItem["actions"][number][] = [];
     if (stoppable)
         actions.push({

@@ -234,7 +234,7 @@ export function ChatPanel({
     });
     const workspaceRequest = latest?.run?.workspaceRequest;
     const loaded = Boolean(latest);
-    const canPresent = visible && !archived && !dialog;
+    const canPresent = visible && !archived && !query.isError;
     useEffect(() => {
         if (!loaded) return;
         const last = lastPresentation.current;
@@ -242,10 +242,25 @@ export function ChatPanel({
             lastPresentation.current = workspaceRequest?.id ?? null;
             return;
         }
-        // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler -- A server request can arrive while a dialog or hidden tab defers presentation.
         if (last === workspaceRequest.id || !canPresent) return;
-        present(workspaceRequest);
-        lastPresentation.current = workspaceRequest.id;
+        // On small screens the workspace replaces the chat. Wait for any modal
+        // (including portals owned by the history, file and approval controls).
+        function show(request: MiraWorkspaceRequest) {
+            present(request);
+            lastPresentation.current = request.id;
+        }
+        const blocked = () => document.querySelector('[aria-modal="true"]');
+        if (!blocked()) {
+            show(workspaceRequest);
+            return;
+        }
+        const observer = new MutationObserver(() => {
+            if (blocked()) return;
+            observer.disconnect();
+            show(workspaceRequest);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        return () => observer.disconnect();
     }, [loaded, workspaceRequest, canPresent]);
     function hideTabs() {
         setPresented(false);
@@ -370,6 +385,23 @@ export function ChatPanel({
                     icon: RotateCcw,
                     disabled: !sendable,
                     onClick: () => send.mutate(undefined),
+                },
+            ],
+        });
+    if (latest && query.error)
+        failures.push({
+            id: "failed:refresh",
+            priority: ATTENTION_PRIORITY.failed,
+            title: "Chat may be out of date",
+            line: "Could not refresh this chat. Retrying automatically.",
+            picture: <AttentionIcon icon={AlertCircle} tone="warning" />,
+            body: <ErrorNotice error={query.error} />,
+            actions: [
+                {
+                    label: "Try again",
+                    icon: RotateCcw,
+                    busy: query.isFetching,
+                    onClick: () => void query.refetch(),
                 },
             ],
         });

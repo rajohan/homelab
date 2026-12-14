@@ -4,7 +4,6 @@ import type {
     MiraComputerScope,
 } from "@homelab/contracts/miraComputers";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 
@@ -26,17 +25,14 @@ export function computerScopeLabel(scope?: MiraComputerScope) {
 export function useComputerAccess(run: MiraRun | null) {
     const runId = run?.id;
     const running = run?.state === "running" && !run.cancelRequested;
-    const [now, setNow] = useState(Date.now);
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 1000);
-        return () => clearInterval(timer);
-    }, []);
     const queryKey = ["operations", "mira", "computer-access", runId] as const;
     const query = useQuery({
         queryKey,
         queryFn: async ({ signal }) =>
             runId ? api.mira.computers.access.list.query({ runId }, { signal }) : [],
         ...(runId ? {} : { enabled: false }),
+        staleTime: running ? 5000 : 10_000,
+        refetchOnMount: "always",
         refetchInterval: (current) => {
             if (running) return 1000;
             const latest = current.state.data?.[0];
@@ -47,13 +43,10 @@ export function useComputerAccess(run: MiraRun | null) {
         retry: false,
     });
     return {
-        ...query,
+        query,
         queryKey,
-        now,
-        fresh:
-            !query.error &&
-            !query.isPending &&
-            now - query.dataUpdatedAt < (running ? 5000 : 10_000),
+        access: query.data?.[0],
+        fresh: query.isSuccess && !query.isStale,
     };
 }
 

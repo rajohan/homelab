@@ -122,7 +122,7 @@ export function Mira() {
     else
         chat = (
             <ChatWelcome
-                key={channel ?? agent ?? "mira"}
+                key={channel ?? "direct"}
                 channel={channel}
                 agent={agent}
                 renderHistoryControl={renderHistoryControl}
