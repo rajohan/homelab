@@ -302,17 +302,13 @@ fn installer(
     drop(entries);
     drop(hashes);
     let mut script = fs::read_to_string(b.root.join("deploy/computer/installer.iss"))?;
+    let mark = out.join("wizard.png");
+    icon::generate(&b.root.join("packages/ui/src/assets/rajohan.svg"), &mark)?;
     for (key, val) in [
         ("VERSION", b.version.clone()),
         ("ENGINE", engine.to_owned()),
         ("ICON", b.icon().display().to_string()),
-        (
-            "MARK",
-            b.root
-                .join("packages/ui/src/assets/rajohan-180.png")
-                .display()
-                .to_string(),
-        ),
+        ("MARK", mark.display().to_string()),
         ("OUTPUT", out.display().to_string()),
         ("FILES", files.display().to_string()),
         ("INVENTORY", inventory.display().to_string()),

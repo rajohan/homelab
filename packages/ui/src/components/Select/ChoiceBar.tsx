@@ -33,7 +33,7 @@ export function ChoiceBar<T extends string>({
         <fieldset
             aria-label={label}
             className={cn(
-                "max-w-full min-w-0 items-center gap-0.5 rounded-lg border border-primary-700 bg-primary-950 p-0.5",
+                "max-w-full min-w-0 items-center gap-0.5 rounded-lg border border-primary-700 bg-surface-panel p-0.5",
                 size === "field" && "min-h-form-control items-stretch",
                 fullWidth
                     ? "grid w-full auto-cols-fr grid-flow-col"
@@ -56,7 +56,7 @@ export function ChoiceBar<T extends string>({
                             "flex-wrap content-center gap-y-0 self-stretch",
                         item.value === value
                             ? "bg-accent-900 text-accent-100 ring-1 ring-accent-400/40 ring-inset"
-                            : "text-primary-400 hover:bg-primary-800 hover:text-primary-50"
+                            : "text-primary-400 hover:bg-primary-700 hover:text-primary-50"
                     )}
                 >
                     {item.icon && <item.icon size={16} aria-hidden="true" />}

@@ -14,7 +14,12 @@ fn numbers(value: &str) -> Result<Vec<f64>> {
         })
         .collect()
 }
-fn render(box_: [f64; 4], polygons: &[Vec<Point>], size: u16) -> Result<Vec<u8>> {
+fn render(
+    box_: [f64; 4],
+    polygons: &[Vec<Point>],
+    size: u16,
+    transparent: bool,
+) -> Result<Vec<u8>> {
     // Compute uniform subpixel coverage using horizontal intersections (SVG even-odd fill).
     let side = usize::from(size);
     let samples = 8;
@@ -58,8 +63,12 @@ fn render(box_: [f64; 4], polygons: &[Vec<Point>], size: u16) -> Result<Vec<u8>>
     let pixels: Vec<_> = coverage
         .into_iter()
         .flat_map(|c| {
-            let g = ((u16::from(c) * 255 + 32) / 64) as u8;
-            [g, g, g, 255]
+            let alpha = ((u16::from(c) * 255 + 32) / 64) as u8;
+            if transparent {
+                [255, 255, 255, alpha]
+            } else {
+                [alpha, alpha, alpha, 255]
+            }
         })
         .collect();
     writer.write_image_data(&pixels)?;
@@ -107,12 +116,18 @@ pub(super) fn generate(input: &Path, out: &Path) -> Result {
     if polygons.len() != 3 || !black {
         return Err("Expected the shared monochrome artwork".into());
     }
+    // Setup draws the white mark on its own panel. Preserve the SVG's
+    // padding and subpixel coverage without the launcher icon's black tile.
+    if out.extension() == Some(OsStr::new("png")) {
+        fs::write(out, render(bounds, &polygons, 360, true)?)?;
+        return Ok(());
+    }
     let sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
     let mut images = Vec::new();
     for size in sizes {
-        images.push(render(bounds, &polygons, size)?);
+        images.push(render(bounds, &polygons, size, false)?);
     }
-    let apple = render(bounds, &polygons, 180)?;
+    let apple = render(bounds, &polygons, 180, false)?;
     let mut ico = vec![0, 0, 1, 0, sizes.len() as u8, 0];
     let mut offset = 6 + 16 * sizes.len();
     for (size, png) in sizes.into_iter().zip(&images) {

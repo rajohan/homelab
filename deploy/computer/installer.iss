@@ -17,12 +17,12 @@ SetupArchitecture=x64
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0
-WizardStyle=modern dark includetitlebar hidebevels
-WizardBackColor=#000000
+WizardStyle=modern dark hidebevels
+WizardBackColor=#141414
 WizardImageFile=@MARK@
 WizardSmallImageFile=@MARK@
-WizardImageBackColor=#000000
-WizardSmallImageBackColor=#000000
+WizardImageBackColor=#141414
+WizardSmallImageBackColor=#141414
 SetupIconFile=@ICON@
 UninstallDisplayIcon={#Desktop}
 UninstallDisplayName=Homelab
@@ -81,6 +81,32 @@ var
   RollbackVersion: String;
   ExpectedPaths, ExpectedHashes: TArrayOfString;
 
+{ Use the native caption so Windows can apply the same black frame to
+  Setup and Uninstall. Older systems keep their own caption colors. }
+function DwmSetWindowAttribute(Window: HWND; Attribute: Cardinal;
+  var Value: Cardinal; Size: Cardinal): Integer;
+  external 'DwmSetWindowAttribute@dwmapi.dll stdcall delayload';
+
+procedure StyleCaption(Window: HWND);
+var Ink: Cardinal;
+begin
+  if HighContrastActive or not IsDarkInstallMode then Exit;
+  try
+    Ink := $00F5F5F5;
+    if DwmSetWindowAttribute(Window, 36, Ink, SizeOf(Ink)) <> 0 then Exit;
+    Ink := 0;
+    DwmSetWindowAttribute(Window, 35, Ink, SizeOf(Ink));
+    DwmSetWindowAttribute(Window, 34, Ink, SizeOf(Ink));
+  except
+    Log('Using system caption colors.');
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  StyleCaption(WizardForm.Handle);
+end;
+
 { Share one logo column and one content column across all standard pages.
   Derive dimensions from the scaled notebook, never the previously resized image. }
 procedure PlaceMark(Page: TNewNotebookPage; Image: TBitmapImage);
@@ -130,6 +156,7 @@ end;
 
 procedure InitializeUninstallProgressForm;
 begin
+  StyleCaption(UninstallProgressForm.Handle);
   with UninstallProgressForm do
     CenterPage(InnerPage, WizardSmallBitmapImage, MainPanel, PageNameLabel,
       PageDescriptionLabel, InnerNotebook, ProgressBar.Top + ProgressBar.Height);

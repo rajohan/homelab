@@ -23,7 +23,7 @@ export function FileLibraryViewSwitch({
     return (
         <fieldset
             aria-label="Layout"
-            className="inline-flex items-center gap-0.5 rounded-lg border border-primary-700 bg-primary-950 p-0.5"
+            className="inline-flex items-center gap-0.5 rounded-lg border border-primary-700 bg-surface-panel p-0.5"
         >
             {views.map(({ value: view, label, icon: Icon }) => (
                 <button
@@ -33,7 +33,7 @@ export function FileLibraryViewSwitch({
                     aria-label={label}
                     title={label}
                     onClick={() => onChange(view)}
-                    className={`grid size-11 cursor-pointer place-items-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent-300 motion-reduce:transition-none pointer-fine:size-8 ${view === value ? "bg-accent-900 text-accent-100 ring-1 ring-accent-400/40 ring-inset" : "text-primary-400 hover:bg-primary-800 hover:text-primary-50"}`}
+                    className={`grid size-11 cursor-pointer place-items-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent-300 motion-reduce:transition-none pointer-fine:size-8 ${view === value ? "bg-accent-900 text-accent-100 ring-1 ring-accent-400/40 ring-inset" : "text-primary-400 hover:bg-primary-700 hover:text-primary-50"}`}
                 >
                     <Icon size={16} aria-hidden="true" />
                 </button>

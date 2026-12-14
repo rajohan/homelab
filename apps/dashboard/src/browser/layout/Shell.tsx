@@ -70,7 +70,7 @@ export function Shell() {
             >
                 <SkipToContent />
                 <aside
-                    className={`fixed inset-y-0 left-0 hidden flex-col border-r border-primary-700 bg-primary-900 lg:flex ${compactNavigation ? "w-18" : "w-52"}`}
+                    className={`fixed inset-y-0 left-0 hidden flex-col border-r border-primary-700 bg-primary-950 lg:flex ${compactNavigation ? "w-18" : "w-52"}`}
                 >
                     <Sidebar compact={compactNavigation} />
                 </aside>

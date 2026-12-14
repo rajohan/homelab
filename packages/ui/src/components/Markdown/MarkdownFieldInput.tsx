@@ -254,7 +254,7 @@ export function MarkdownFieldInput({
             className={cn(
                 "markdown-editor min-w-0 scroll-mt-(--field-scroll-margin)",
                 !chat &&
-                    "rounded-lg border border-primary-700 bg-primary-950 focus-within:border-accent-400"
+                    "rounded-lg border border-primary-700 bg-primary-800 focus-within:border-accent-400"
             )}
         >
             <MarkdownToolbar label={label} disabled={disabled} chat={chat} />

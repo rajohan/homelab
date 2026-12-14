@@ -50,7 +50,7 @@ export function InlineName({
                 }
             }}
             onBlur={() => finish(true, false)}
-            className="min-h-9 w-full min-w-0 rounded-lg border border-accent-400 bg-primary-950 px-2.5 py-1 text-sm text-primary-50 outline-none focus:ring-2 focus:ring-accent-400"
+            className="min-h-9 w-full min-w-0 rounded-lg border border-accent-400 bg-primary-800 px-2.5 py-1 text-sm text-primary-50 outline-none focus:ring-2 focus:ring-accent-400"
         />
     );
 }
