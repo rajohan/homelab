@@ -56,7 +56,7 @@ pub(super) fn native_program<T: DeserializeOwned>(name: &str) -> Result<T> {
         .iter()
         .find(|t| match &t.driver {
             Driver::Native {
-                recipe: Some(Recipe::Component { component, .. }),
+                recipe: Recipe::Component { component, .. },
                 ..
             } => component == name,
             Driver::Native { release, .. } => release == name,

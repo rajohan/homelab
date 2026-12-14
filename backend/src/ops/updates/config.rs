@@ -225,8 +225,6 @@ fn valid(t: &Target) -> bool {
             Driver::Native {
                 item,
                 release: provider,
-                inspect,
-                install,
                 recipe,
                 health,
             } => {
@@ -237,15 +235,7 @@ fn valid(t: &Target) -> bool {
                         == (item == "application:nextcloud-app:*")
                     && (provider == "nextcloud-app" || !item.contains('*'))
                     && command(health)
-                    && match (recipe, inspect, install) {
-                        (Some(r), None, None) => matches(r, provider),
-                        (None, Some(i), Some(a)) => {
-                            command(i)
-                                && command(a)
-                                && a.iter().any(|s| s.contains("{version}"))
-                        }
-                        _ => false,
-                    }
+                    && matches(recipe, provider)
             }
         }
 }

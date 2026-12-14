@@ -156,10 +156,7 @@ async fn name(occ: &[String], app: &str) -> Result<String> {
 /// server's account.
 pub(crate) async fn check() -> Result<()> {
     let driver: Driver = software::native_program("nextcloud-app")?;
-    let occ = console(
-        driver.recipe.as_ref().ok_or("invalid_installer_recipe")?,
-        None,
-    )?;
+    let occ = console(&driver.recipe, None)?;
     let offered = offered(&occ, None).await?;
     let mut apps = Vec::new();
     for (app, installed) in enabled(&occ).await? {

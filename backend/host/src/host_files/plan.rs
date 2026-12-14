@@ -49,11 +49,7 @@ pub(super) fn programs(host: &str, registry: &[Target]) -> Vec<String> {
         .iter()
         .filter(|t| software::belongs_to(host, t, registry))
     {
-        let Driver::Native {
-            recipe: Some(recipe),
-            ..
-        } = &target.driver
-        else {
+        let Driver::Native { recipe, .. } = &target.driver else {
             continue;
         };
         match recipe {

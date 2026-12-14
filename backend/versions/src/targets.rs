@@ -56,19 +56,18 @@ fn sha256(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(Sha256::digest(bytes))
 }
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+/// A fully resolved registry entry. Its serialized form determines the approved revision.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Target {
     pub id: String,
     pub label: String,
     pub source: String,
     pub host: String,
     pub user: String,
-    #[serde(default = "port")]
     pub port: u16,
     pub identity_file: String,
     pub known_hosts_file: String,
-    #[serde(default)]
     pub sudo: bool,
     pub driver: Driver,
 }
@@ -98,7 +97,11 @@ pub enum Driver {
         name: String,
         project: String,
         service: String,
+        // The registry resolves these fields from the connection's Compose project.
+        // Keep them in the serialized recipe so the host and approvals cover them.
+        #[serde(skip_deserializing)]
         directory: String,
+        #[serde(skip_deserializing)]
         file: String,
         image_file: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,18 +110,13 @@ pub enum Driver {
         namespace_dependents: Option<Vec<String>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         health_checks: Option<Vec<Vec<String>>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
         environment: Option<Environment>,
     },
     Native {
         item: String,
         release: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        inspect: Option<Vec<String>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        install: Option<Vec<String>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        recipe: Option<Recipe>,
+        recipe: Recipe,
         health: Vec<String>,
     },
 }

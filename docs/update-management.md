@@ -276,9 +276,16 @@ remain off unless separately enabled by the operator.
 For 2.0, convert external files and inline JSON from a flat array to the object
 below. Move identical SSH fields to a single entry in `connections`, assign a
 unique ID and reference it from each matching target using `connection`. Preserve
-the source and driver. Port defaults to 22 and sudo defaults to false. Every
+the source and effective driver. Port defaults to 22 and sudo defaults to false. Every
 connection must be referenced. Changing a shared endpoint affects the revisions
 of all its targets. The worker and host resolve profiles before hashing.
+
+For Docker, move `directory`, `file` and the optional `environment` from each
+driver into one entry per Compose project under its connection's `projects`.
+The driver's `project` must name that entry on that connection. Keep `imageFile`,
+service identity, tracking tag, dependents and checks on the driver. Stop and
+review any disagreement between services before sharing a loader. Unused,
+duplicate and unknown projects and per-service overrides are rejected.
 
 In this example the paths refer to separately provisioned, read-only
 worker mounts. Do not put private key contents in this JSON or repository.
@@ -293,7 +300,14 @@ worker mounts. Do not put private key contents in this JSON or repository.
             "port": 22,
             "identityFile": "/run/secrets/update-identity",
             "knownHostsFile": "/run/secrets/update-known-hosts",
-            "sudo": false
+            "sudo": false,
+            "projects": [
+                {
+                    "name": "example",
+                    "directory": "/srv/example",
+                    "file": "/srv/example/compose.yml"
+                }
+            ]
         }
     ],
     "targets": [
@@ -307,8 +321,6 @@ worker mounts. Do not put private key contents in this JSON or repository.
                 "name": "example-web-1",
                 "project": "example",
                 "service": "web",
-                "directory": "/srv/example",
-                "file": "/srv/example/compose.yml",
                 "imageFile": "/srv/example/web/compose.yml"
             }
         }
@@ -317,12 +329,11 @@ worker mounts. Do not put private key contents in this JSON or repository.
 ```
 
 An APT target uses `"driver": {"kind":"apt"}` and owns the source's APT packages.
-A native target uses `kind: "native"`, an exact inventory `item`, a required registered
-`release` (for example `adguard-home`), and fixed `inspect`,
-`install`, `health` argument arrays. Executables must be absolute. The install argv
-must contain `{version}`, replaced by the exact approved stable version. No shell,
-browser-supplied command or remote script URL is accepted. Recipes must be reviewed
-for the actual installation method; a version collector is not an installer recipe.
+For native software, register the exact inventory item or the Nextcloud app
+group, a matching release provider, a built-in [recipe](#native-software)
+and a fixed health check. Version 2.0 rejects legacy `inspect` and `install`
+commands. A custom installer needs a reviewed host implementation before it
+can be enabled.
 
 An update replaces a program that is already installed. A host that does not have one
 of its registered programs yet gets it with `sudo /usr/local/libexec/homelab-host
@@ -402,13 +413,14 @@ not report success, and remaining items on that host are not started. There is n
 automatic rollback of application data or promise that partial failure leaves all
 services running; the run records the stage requiring inspection.
 
-The new pin is persisted in the configured Compose file. It is **not** committed or
-pushed to Git automatically. A configuration-management deployment must consume that
-updated source, not overwrite it with an old pin. Installation failures are not blindly
-rolled back: an application may already have migrated its persistent data. Inspect the
-failed run and service before deciding recovery; PBS remains the backup system.
+The installer persists the pin in the configured Compose file. For the two
+managed projects on Main, the [publication queue](stack-publication.md)
+publishes verified pins separately. For other projects, carry the updated
+pin into configuration management before the next deployment.
+Inspect a failed run before deciding on recovery. The application may have
+migrated persistent data. PBS remains the backup system.
 
-Projects with runtime secret delivery may configure the Docker driver's optional
+Projects with runtime secret delivery may configure the Compose project's optional
 `environment` with a deployment-owned `command` argument array and an explicit
 `variables` name allowlist. The absolute command runs once on the target, under
 the target's execution identity, and must return a JSON object. It may call the
@@ -549,17 +561,11 @@ file name they were first installed under (`alloy-1.19.2`, `loki-3.7.7`,
 `traefik-3.7.12`, `smartctl_exporter-0.14.0`) until the next update of the program,
 so that name does not say which version the file holds.
 
-Fixed inspect/install/health commands must verify the exact version before and after
-the update. No generic tarball extraction or arbitrary installation-script execution
-is inferred from discovery. Qualify separate recipes for different installers, service
-owners and health checks. Appliance firmware, HAOS and application extensions require
-their own supported adapter; they must not be presented as managed merely because a
-version is visible.
-
-Built-in recipes are also available. Replace the command recipe's `inspect`
-and `install` fields with `recipe`; keep `kind: "native"`, the exact inventory `item`,
-matching `release` and a deployment-owned `health` command. These use the same manual,
-bulk and opt-in automatic queues, permissions, version fences and receipts.
+A native driver supplies `kind: "native"`, `item`, `release`, `recipe` and an
+absolute `health` command. The host tool verifies the version before and
+after installation. Qualify each installer, service owner and health check
+before enabling manual, bulk or opt-in automatic work. Use a supported
+adapter for appliance firmware, HAOS and application extensions.
 
 ```json
 {
@@ -832,10 +838,11 @@ then the host shows a failed check.
 
 ## Acceptance before activation
 
-Use the disposable preview for UI acceptance first. It has isolated Docker, OS and
-native examples, ordinary job progress, a successful installer and a deliberate health
-failure. Its executor neither opens SSH nor invokes a package manager. Preview settings
-affect only synthetic data. Stopping the preview removes its temporary database.
+Use `bun run dev` to review five synthetic sources. A is current, B is unknown,
+C offers a normal update, D offers a security update and E has no report.
+The preview supplies observations only. It has no configured installation
+targets. Qualify installation and failure recovery separately on a
+disposable host.
 
 Production qualification is separate: inventory every enabled source, verify retained
 Loki aliases, review each update recipe, check strict SSH trust and actual Compose
@@ -843,7 +850,7 @@ layout, test an explicitly approved low-risk target and verify its health/receip
 automatic policies off until that succeeds and the operator opts in per target. This
 branch does not provision keys, activate production update policies or update hosts.
 
-Preparation waits for the worker's terminal job status rather than applying a separate browser timeout; closing the dialog cancels that wait. A failed APT observation invalidates only that host's resolved report, records an error notification without private SSH output, and leaves healthy hosts eligible. Cancellation still stops the entire check. The disposable preview uses the same preparation/admission flow with synthetic observations, including automatic policies and source-scoped refresh.
+Preparation waits for the worker's terminal job status rather than applying a separate browser timeout; closing the dialog cancels that wait. A failed APT observation invalidates only that host's resolved report, records an error notification without private SSH output, and leaves healthy hosts eligible. Cancellation still stops the entire check.
 
 For large inventories, public release lookups finish before live APT observations begin. Up to eight read-only host observations run concurrently, keeping the maximum 100 configured APT targets within the five-minute admission freshness window. The worker deadline includes the source lookup and bounded host-observation budgets.
 
@@ -865,8 +872,7 @@ code uses it only for the official GitHub API and refuses authenticated redirect
 Large binary archives and selected executables are streamed through private staging
 files on the installation filesystem, including atomic replacement. Archive, digest,
 size, ELF, version, ownership and concurrent-change checks remain mandatory. All
-staging files are removed on ordinary success or failure. The regression fixture
-extracts and replaces a 526 MiB executable under a 256 MiB address-space limit.
+staging files are removed on ordinary success or failure.
 
 Deployment image references should retain both version and immutable digest, for
 example `ghcr.io/example/app:1.2.3@sha256:...`. A digest-only reference without an
