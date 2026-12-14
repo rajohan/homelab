@@ -30,8 +30,8 @@ impl Viewport {
             }
         )
     }
-    pub fn value(self) -> Value {
-        json!(self.0)
+    pub fn value(self) -> Size {
+        self.0
     }
     fn effective(self, native: bool) -> Self {
         if native && self.follows() {

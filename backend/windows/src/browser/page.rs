@@ -417,9 +417,6 @@ impl Page {
         Ok((w / f64::from(frame.0), h / f64::from(frame.1)))
     }
     pub fn go_to(&self, url: &url::Url) -> ComResult<()> {
-        self.navigate(url)
-    }
-    fn navigate(&self, url: &url::Url) -> ComResult<()> {
         self.document.set(Uuid::new_v4());
         let was_loaded = self.loaded.replace(false);
         let started = unsafe { self.view.core.Navigate(&wide(url.as_str())) };
@@ -432,43 +429,34 @@ impl Page {
         string(|p| unsafe { self.view.core.Source(p) })
     }
 }
-/// The same call for a frame of another site that this page attached to.
-pub fn devtools_in(
-    core: &ICoreWebView2,
-    session: &str,
-    method: &str,
-    args: serde_json::Value,
-) -> Result<serde_json::Value> {
-    let (tx, rx) = mpsc::channel();
-    let c: ICoreWebView2_11 = core.cast()?;
-    let s = wide(session);
-    let m = wide(method);
-    let arg = wide(&args.to_string());
-    CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
-        Box::new(move |h| unsafe {
-            c.CallDevToolsProtocolMethodForSession(&s, &m, &arg, &h)
-                .map_err(webview2_com::Error::WindowsError)
-        }),
-        Box::new(move |status, data| {
-            let _ = tx.send(status.map(|()| data));
-            Ok(())
-        }),
-    )?;
-    Ok(serde_json::from_str(&rx.recv()??)?)
-}
 pub fn devtools(
     core: &ICoreWebView2,
     method: &str,
     args: serde_json::Value,
 ) -> Result<serde_json::Value> {
+    devtools_in(core, None, method, args)
+}
+/// A frame of another site has its own attached session on this page.
+pub fn devtools_in(
+    core: &ICoreWebView2,
+    session: Option<&str>,
+    method: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value> {
     let (tx, rx) = mpsc::channel();
     let c = core.clone();
+    let frame = session.map(wide);
     let m = wide(method);
     let arg = wide(&args.to_string());
     CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
         Box::new(move |h| unsafe {
-            c.CallDevToolsProtocolMethod(&m, &arg, &h)
-                .map_err(webview2_com::Error::WindowsError)
+            match frame {
+                Some(id) => c.cast::<ICoreWebView2_11>().and_then(|view| {
+                    view.CallDevToolsProtocolMethodForSession(&id, &m, &arg, &h)
+                }),
+                None => c.CallDevToolsProtocolMethod(&m, &arg, &h),
+            }
+            .map_err(webview2_com::Error::WindowsError)
         }),
         Box::new(move |status, data| {
             let _ = tx.send(status.map(|()| data));

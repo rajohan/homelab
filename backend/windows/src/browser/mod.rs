@@ -26,7 +26,7 @@ pub use desktop::{DesktopSession, ready_desktop};
 use page::Result;
 use serde_json::{Value, json};
 use std::{
-    io::{self, BufRead, IsTerminal},
+    io::{self, BufRead, IsTerminal, Read},
     sync::mpsc,
     thread,
 };
@@ -36,29 +36,21 @@ use windows::Win32::{
 };
 fn line(input: &mut impl BufRead, max: usize) -> io::Result<Option<Vec<u8>>> {
     let mut line = Vec::new();
-    loop {
-        let chunk = input.fill_buf()?;
-        if chunk.is_empty() {
-            return if line.is_empty() {
-                Ok(None)
-            } else {
-                Err(io::ErrorKind::UnexpectedEof.into())
-            };
-        }
-        let delimiter = chunk.iter().position(|b| *b == b'\n');
-        let count = delimiter.unwrap_or(chunk.len());
-        if count > max - line.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Browser request too large",
-            ));
-        }
-        line.extend_from_slice(&chunk[..count]);
-        input.consume(count + usize::from(delimiter.is_some()));
-        if delimiter.is_some() {
-            return Ok(Some(line));
-        }
+    // Allow one extra byte for the delimiter, even at the exact payload limit.
+    let read = input.take(max as u64 + 1).read_until(b'\n', &mut line)?;
+    if read == 0 {
+        return Ok(None);
     }
+    if line.pop() == Some(b'\n') {
+        return Ok(Some(line));
+    }
+    if read > max {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Browser request too large",
+        ));
+    }
+    Err(io::ErrorKind::UnexpectedEof.into())
 }
 fn pump() -> bool {
     let mut msg = MSG::default();

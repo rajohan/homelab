@@ -1,115 +1,24 @@
 //! Input for a visible, human-controlled website tab. Commands are confined to this renderer.
 use super::page::{Page, Result, devtools};
+use homelab_browser::{
+    page::{mouse_button, virtual_key},
+    wire::viewer::{Button, Coord, Input, Key, Modifier},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 
-#[derive(Clone, Copy, Deserialize, Default, PartialEq)]
-#[serde(rename_all = "lowercase")]
-enum Button {
-    #[default]
-    Left,
-    Middle,
-    Right,
-}
-impl Button {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Left => "left",
-            Self::Middle => "middle",
-            Self::Right => "right",
-        }
-    }
-    fn mask(self) -> u8 {
-        match self {
-            Self::Left => 1,
-            Self::Right => 2,
-            Self::Middle => 4,
-        }
-    }
-}
-fn one() -> u8 {
-    1
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Modifier {
-    Alt,
-    Ctrl,
-    Super,
-    Shift,
-}
-fn modifiers(flags: &[Modifier]) -> Result<u8> {
-    if flags.len() > 4 {
-        return Err("Invalid modifiers".into());
-    }
-    Ok(flags.iter().fold(0, |mask, f| {
+fn modifiers(flags: &Option<Vec<Modifier>>) -> u8 {
+    flags.iter().flatten().fold(0, |mask, f| {
         mask | match f {
             Modifier::Alt => 1,
             Modifier::Ctrl => 2,
             Modifier::Super => 4,
             Modifier::Shift => 8,
         }
-    }))
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Pointer {
-    gesture_id: Uuid,
-    x: u32,
-    y: u32,
-    #[serde(default)]
-    modifiers: Vec<Modifier>,
-    #[serde(default)]
-    button: Button,
-    #[serde(default = "one")]
-    click_count: u8,
-}
-#[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-enum Event {
-    Move {
-        x: u32,
-        y: u32,
-    },
-    Scroll {
-        x: u32,
-        y: u32,
-        #[serde(rename = "deltaX")]
-        delta_x: i32,
-        #[serde(rename = "deltaY")]
-        delta_y: i32,
-    },
-    ClickAt {
-        x: u32,
-        y: u32,
-        #[serde(default)]
-        button: Button,
-        #[serde(default = "one")]
-        count: u8,
-    },
-    Drag {
-        x: u32,
-        y: u32,
-        #[serde(rename = "toX")]
-        to_x: u32,
-        #[serde(rename = "toY")]
-        to_y: u32,
-    },
-    TypeText {
-        text: String,
-    },
-    Key {
-        key: String,
-        #[serde(default)]
-        modifiers: Vec<Modifier>,
-    },
-    PointerDown(Pointer),
-    PointerMove(Pointer),
-    PointerUp(Pointer),
-    PointerCancel(Pointer),
+    })
 }
 #[derive(Clone, Copy)]
 struct Geometry {
@@ -132,13 +41,14 @@ impl Geometry {
             mobile,
         })
     }
-    fn css_point(self, x: u32, y: u32) -> Result<(f64, f64)> {
+    fn css_point(self, x: Coord, y: Coord) -> Result<(f64, f64)> {
+        let (x, y) = (x.0 as u32, y.0 as u32);
         if x >= self.width || y >= self.height {
             return Err("Point outside current frame".into());
         }
         Ok((f64::from(x) * self.x_ratio, f64::from(y) * self.y_ratio))
     }
-    fn point(self, x: u32, y: u32) -> Result<(f64, f64)> {
+    fn point(self, x: Coord, y: Coord) -> Result<(f64, f64)> {
         Ok(self.input_point(self.css_point(x, y)?))
     }
     fn input_point(self, (x, y): (f64, f64)) -> (f64, f64) {
@@ -174,10 +84,11 @@ fn mouse(
             json!({"type":phase,"touchPoints":points,"modifiers":flags}),
         )?;
     } else if !mobile || button.is_some() {
+        let (name, mask) = button.map_or(("none", 0), mouse_button);
         devtools(
             core,
             "Input.dispatchMouseEvent",
-            json!({"type":kind,"x":x,"y":y,"button":button.map_or("none",Button::name),"buttons":if down{button.map_or(0,Button::mask)}else{0},"clickCount":count,"modifiers":flags}),
+            json!({"type":kind,"x":x,"y":y,"button":name,"buttons":if down{mask}else{0},"clickCount":count,"modifiers":flags}),
         )?;
     }
     Ok(())
@@ -228,7 +139,10 @@ impl Operator {
         epoch: Uuid,
         current: impl Fn() -> bool,
     ) -> Result<Value> {
-        let input: Event = serde_json::from_value(data.clone())?;
+        let input = Input::deserialize(data)?;
+        if !input.valid() {
+            return Err("Invalid modifiers".into());
+        }
         let doc = page.document.get();
         let core = &page.view.core;
         self.revalidate(Some((page.id, doc, epoch)))?;
@@ -242,42 +156,44 @@ impl Operator {
         valid()?;
         let receipt = json!({"effect":"unverified"});
         match input {
-            Event::TypeText { text } => {
-                if text.is_empty()
-                    || text.contains('\0')
-                    || text.encode_utf16().count() > 4000
-                {
-                    return Err("Invalid typed text".into());
-                }
+            Input::TypeText { text } => {
                 devtools(core, "Input.insertText", json!({"text":text}))?;
             }
-            Event::Key {
+            Input::Key {
                 key,
                 modifiers: flags,
-            } => key_event(core, &key, modifiers(&flags)?)?,
-            Event::PointerCancel(ref p) => {
+            } => key_event(core, &key, modifiers(&flags))?,
+            Input::PointerCancel(ref p) => {
                 if self.press.as_ref().is_some_and(|v| v.id == p.gesture_id) {
                     self.cancel()?;
                 }
             }
-            Event::PointerMove(ref p) | Event::PointerUp(ref p) => {
-                let up = matches!(input, Event::PointerUp(_));
+            Input::PointerMove(ref p) | Input::PointerUp { point: ref p, .. } => {
                 if let Some(press) = self.press.as_mut().filter(|v| v.id == p.gesture_id)
                 {
                     let pixel = press.geometry.point(p.x, p.y)?;
-                    if up
-                        && (p.button != press.button || !(1..=3).contains(&p.click_count))
-                    {
-                        return Err("Pointer gesture changed".into());
-                    }
+                    let count = match input {
+                        Input::PointerUp {
+                            button,
+                            click_count,
+                            ..
+                        } => {
+                            if button != press.button {
+                                return Err("Pointer gesture changed".into());
+                            }
+                            click_count.0 as u8
+                        }
+                        _ => 0,
+                    };
+                    let up = count != 0;
                     press.deadline = Instant::now() + Duration::from_secs(120);
                     mouse(
                         core,
                         if up { "mouseReleased" } else { "mouseMoved" },
                         pixel,
                         Some(press.button),
-                        if up { p.click_count } else { 0 },
-                        modifiers(&p.modifiers)?,
+                        count,
+                        modifiers(&p.modifiers),
                         press.geometry.mobile,
                     )?;
                     if up {
@@ -285,14 +201,14 @@ impl Operator {
                     }
                 }
             }
-            Event::Move { .. } if self.press.is_some() || display.1 => {
+            Input::Move { .. } if self.press.is_some() || display.1 => {
                 return Ok(json!({"effect":"unverified","cursor":"default"}));
             }
             action => {
                 let g = Geometry::new(page, frame, display.0, display.1)?;
                 valid()?;
                 match action {
-                    Event::Move { x, y } => {
+                    Input::Move { x, y } => {
                         let css = g.css_point(x, y)?;
                         mouse(
                             core,
@@ -308,15 +224,16 @@ impl Operator {
                         valid()?;
                         return Ok(json!({"effect":"unverified","cursor":cursor}));
                     }
-                    Event::PointerDown(p) => {
+                    Input::PointerDown {
+                        point: p,
+                        button,
+                        click_count,
+                    } => {
                         if self.press.as_ref().is_some_and(|v| v.id == p.gesture_id) {
                             return Ok(receipt);
                         }
-                        if !(1..=3).contains(&p.click_count) {
-                            return Err("Invalid click count".into());
-                        }
                         let point = g.point(p.x, p.y)?;
-                        let flags = modifiers(&p.modifiers)?;
+                        let flags = modifiers(&p.modifiers);
                         self.cancel()?;
                         valid()?;
                         self.press = Some(Press {
@@ -325,7 +242,7 @@ impl Operator {
                             doc,
                             epoch,
                             id: p.gesture_id,
-                            button: p.button,
+                            button,
                             geometry: g,
                             deadline: Instant::now() + Duration::from_secs(120),
                         });
@@ -333,23 +250,18 @@ impl Operator {
                             core,
                             "mousePressed",
                             point,
-                            Some(p.button),
-                            p.click_count,
+                            Some(button),
+                            click_count.0 as u8,
                             flags,
                             g.mobile,
                         )?;
                     }
-                    Event::Scroll {
+                    Input::Scroll {
                         x,
                         y,
                         delta_x,
                         delta_y,
                     } => {
-                        if !(-2400..=2400).contains(&delta_x)
-                            || !(-2400..=2400).contains(&delta_y)
-                        {
-                            return Err("Invalid scroll distance".into());
-                        }
                         let (x, y) = g.point(x, y)?;
                         devtools(
                             core,
@@ -357,15 +269,14 @@ impl Operator {
                             json!({"type":"mouseWheel","x":x,"y":y,"deltaX":delta_x,"deltaY":delta_y}),
                         )?;
                     }
-                    Event::ClickAt {
+                    Input::ClickAt {
                         x,
                         y,
                         button,
                         count,
                     } => {
-                        if !(1..=2).contains(&count) {
-                            return Err("Invalid click count".into());
-                        }
+                        let count = count.map_or(1, |n| n.0 as u8);
+                        let button = button.unwrap_or(Button::Left);
                         let point = g.point(x, y)?;
                         self.cancel()?;
                         valid()?;
@@ -400,7 +311,7 @@ impl Operator {
                             g.mobile,
                         )?;
                     }
-                    Event::Drag { x, y, to_x, to_y } => {
+                    Input::Drag { x, y, to_x, to_y } => {
                         let from = g.point(x, y)?;
                         let to = g.point(to_x, to_y)?;
                         let left = Some(Button::Left);
@@ -430,45 +341,15 @@ impl Operator {
         Ok(receipt)
     }
 }
-fn key_event(core: &ICoreWebView2, key: &str, flags: u8) -> Result<()> {
-    let (code, name) = match key {
-        "BackSpace" => (8, "Backspace"),
-        "Tab" => (9, "Tab"),
-        "Return" => (13, "Enter"),
-        "Escape" => (27, "Escape"),
-        "space" => (32, " "),
-        "Page_Up" => (33, "PageUp"),
-        "Page_Down" => (34, "PageDown"),
-        "End" => (35, "End"),
-        "Home" => (36, "Home"),
-        "Left" => (37, "ArrowLeft"),
-        "Up" => (38, "ArrowUp"),
-        "Right" => (39, "ArrowRight"),
-        "Down" => (40, "ArrowDown"),
-        "Delete" => (46, "Delete"),
-        s if s.len() == 1 && s.as_bytes()[0].is_ascii_lowercase()
-            || s.len() == 1 && s.as_bytes()[0].is_ascii_digit() =>
-        {
-            (i32::from(s.as_bytes()[0].to_ascii_uppercase()), s)
-        }
-        s => {
-            let num = s
-                .strip_prefix('F')
-                .and_then(|s| s.parse::<u8>().ok())
-                .filter(|n| (1..=12).contains(n))
-                .ok_or("Invalid key")?;
-            if s != format!("F{num}") {
-                return Err("Invalid key".into());
-            }
-            (111 + i32::from(num), s)
-        }
-    };
+fn key_event(core: &ICoreWebView2, key: &Key, flags: u8) -> Result<()> {
+    let (name, code) = virtual_key(key)?;
+    let key = name.as_str();
     if flags & 6 != 0 && matches!(key, "c" | "v" | "x") {
         return Err("Use browser clipboard controls".into());
     }
     let text = match (key, flags) {
-        ("Return", 0) => "\r",
-        ("space", 0) => " ",
+        ("Enter", 0) => "\r",
+        (" ", 0) => " ",
         _ => "",
     };
     devtools(
