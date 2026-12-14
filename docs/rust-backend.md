@@ -82,9 +82,26 @@ The small helpers that units and keepalived call are verbs of the same binary, s
 The database host uses these verbs, all as root:
 
 - `homelab-host database-backup --run` writes one verified set of logical dumps of the databases selected in `/etc/homelab-database/backup.json` to `/var/lib/homelab-pg-dumps` and prunes older owned sets. `homelab-database-backup.timer` runs it daily. Without `--run` it does nothing. The output of a failed PostgreSQL tool goes to the root-only `last-error.txt` in that directory, never to the journal.
+- Keep the rotation directory private (root, 0700) and its files and configuration root-owned (0600). Rotation and monitoring validate the same set names, dates, owner, database selection, sizes and SHA-256 format. Publication performs the archive read and rehash. The minute check only reads metadata. Restore historical dumps outside this directory, especially those containing retired databases. Any unexpected file inside a set stops pruning.
 - `homelab-host database-backup-health` publishes the state of those sets and of the backup units to `host-health.prom` in the node exporter's textfile directory. `--stdout` prints the metrics and writes nothing.
-- `homelab-host database-provision --apply --secrets-file FILE [--activate]` creates the application roles and databases of `/etc/homelab-database/plan.json` on a fresh PostgreSQL host, from a root-only JSON file that maps each role to its password. `homelab-host database-activate --apply` starts the staged PgBouncer service after checking its certificate. Both do nothing without `--apply` and report a failure by its kind only.
-- `homelab-host database-render KIND` prints what the plan defines for `postgres-config`, `postgres-hba`, `postgres-hba-provisioned`, `pgbouncer-hba`, `pgbouncer-config` or `service-unit`. It changes nothing.
+- The same timer samples `homelab_database_size_bytes{database}` for known applications with a read-only catalog query. Compare the same time of day over at least one full retention window. Check table ages and delete counts before concluding that a growing data file means cleanup failed.
+- Compare `homelab_database_backup_bytes{item}` with `homelab_database_backup_limit_bytes{item}` for each file and the full set. The `DatabaseBackupNearLimit` alert fires at 80% for 15 minutes. One file over its cap prevents publication of that entire new set. Previously successful sets remain. The job reads the limits in MiB from `backup.json` on each run. Review per-file and set limits together with the free space needed for a staged set alongside all retained sets.
+- `homelab-host database-provision --apply --secrets-file FILE [--activate]` creates the application roles and databases of `/etc/homelab-database/plan.json` on a fresh PostgreSQL host, from a root-owned regular JSON file (0400 or 0600, at most 32 KiB). Supply each planned application role exactly once with a distinct password. `homelab-host database-activate --apply` starts the staged PgBouncer service after checking its certificate. Both do nothing without `--apply` and report a failure by its kind only.
+- `homelab-host database-render KIND` prints what the plan defines for `postgres-config`, `postgres-hba`, `postgres-hba-provisioned`, `pgbouncer-hba`, `pgbouncer-config` or `service-unit`. The unit comes from the [shipped service](../backend/host/files/all/etc/systemd/system/homelab-pgbouncer.service). Rendering changes nothing.
+
+Prefer restoring an existing cluster with its matching PgBouncer user list, roles,
+extensions and owned data. Do not apply fresh provisioning to a restored cluster.
+For a new cluster, stage PostgreSQL 19, the service account, plan, TLS pair and
+PgBouncer configuration first. Verify the fresh bootstrap marker and compare
+the rendered access rules and pool settings with the guarded release files.
+Provisioning claims the attempt before creating the first role. After a
+failure inspect the phase markers, role and database inventory before recovery.
+The completion marker records application provisioning and the PostgreSQL
+reload request. Activation waits for the expected trusted certificate at each
+configured PgBouncer address over PostgreSQL TLS. Test application credentials,
+rejected access and a real query from the intended client separately. Maintenance access in the
+plan configures routes and limits only. Recover the maintenance role, grants
+and matching verifier separately before checking pgAdmin.
 
 `homelab-host secrets prepare` is what `homelab-secrets.service` runs. It reads `/etc/homelab-secrets/manifest.json` and the host's Doppler token, asks Doppler for exactly the keys the manifest names (with Doppler's encrypted cache under `/var/lib/homelab-secrets` as fallback), writes the files the manifest describes to `/run/homelab-secrets` and removes the ones it no longer describes. It refuses a manifest for another host or configuration, a manifest, token or cache that someone other than root could have written, and an answer from another Doppler project. `homelab-host secrets offline-check` compares the files in `/run/homelab-secrets` with the offline cache without a network request and changes nothing. `homelab-host secrets values KEY...` prints the named manifest keys as one JSON object for a root caller that keeps them in memory. `homelab-host secrets pgadmin` is what `homelab-pgadmin.service` on db runs as root before pgAdmin starts: it writes the two pgAdmin database passwords to `/run/homelab-pgadmin/pgpass` as a libpq password file owned by the `pgadmin` account. A failure is one line, `Secret preparation failed:` and a fixed reason. No value, token or Doppler output is logged.
 

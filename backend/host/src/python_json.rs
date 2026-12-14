@@ -34,12 +34,6 @@ impl Node {
             _ => None,
         }
     }
-    pub(crate) fn integer(&self) -> Option<i64> {
-        match self {
-            Node::Number(value) => value.as_i64(),
-            _ => None,
-        }
-    }
 }
 
 impl<'de> serde::Deserialize<'de> for Node {

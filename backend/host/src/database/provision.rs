@@ -4,12 +4,14 @@ use super::{
     Checked, Stop,
     plan::{self, Plan, ROOT, SERVICE_USER},
 };
-use crate::command;
-use serde_json::Value;
+use crate::{
+    certificate_receive::{self, Endpoint},
+    command, local,
+};
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::Path,
     process::Stdio,
     time::Duration,
@@ -83,10 +85,10 @@ fn read_plan() -> Checked<Plan> {
     plan::validate(&serde_json::from_str(&text)?)
 }
 async fn check_host(p: &Plan) -> Checked<()> {
-    if !super::root() {
+    if !local::root() {
         return Err(Stop::runtime("Apply requires Linux root"));
     }
-    if super::hostname()? != p.expected_hostname {
+    if crate::short_hostname()? != p.expected_hostname {
         return Err(Stop::runtime("Unexpected hostname"));
     }
     let release = fs::read_to_string("/etc/os-release")?;
@@ -149,100 +151,95 @@ async fn check_tls(p: &Plan) -> Checked<()> {
     )
     .await?;
     let key = fs::metadata(&p.tls_key_file)?;
-    if key.uid() != 0 || key.mode() & 0o027 != 0 {
+    if key.uid() != 0 || key.mode() & 0o7137 != 0 {
         return Err(Stop::runtime(
             "TLS private key must be root-owned and at most 0640",
         ));
     }
-    // A valid public/privately trusted chain still needs client-side verification after
-    // activation.
     Ok(())
 }
-async fn activate_service() -> Checked<()> {
+async fn activate_service(p: &Plan) -> Checked<()> {
+    let leaf = local::leaf_der(&fs::read(&p.tls_cert_file)?)
+        .ok_or_else(|| Stop::new("SSLError", ""))?;
+    let endpoints: Vec<_> = p
+        .listen_addresses
+        .iter()
+        .map(|address| Endpoint {
+            address: address.clone(),
+            name: p.tls_dns_name.clone(),
+            port: 6432,
+            postgres: true,
+        })
+        .collect();
     run(SYSTEMCTL, &["enable", "--now", SERVICE]).await?;
+    // Type=simple goes active before PgBouncer has read its TLS and access files.
+    certificate_receive::wait_verified(&endpoints, &leaf)
+        .await
+        .map_err(|fault| Stop::new(fault.0, ""))?;
     run(SYSTEMCTL, &["is-active", SERVICE]).await
 }
 
-fn write_owned(
-    path: &Path,
-    content: &str,
-    mode: u32,
-    group: Option<&str>,
-) -> Checked<()> {
-    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(Stop::runtime("Refusing symlink"));
-    }
-    let group = match group {
-        None => 0,
-        Some(name) => {
-            let name = std::ffi::CString::new(name)
-                .map_err(|_| Stop::value("Invalid group name"))?;
-            // The entry is read before anything else can replace the static buffer.
-            let entry = unsafe { libc::getgrnam(name.as_ptr()) };
-            if entry.is_null() {
-                return Err(Stop::new("KeyError", "group"));
-            }
-            unsafe { (*entry).gr_gid }
+fn write_owned(path: &Path, content: &str, group: &str) -> Checked<()> {
+    match fs::symlink_metadata(path) {
+        Ok(info) if !info.is_file() => {
+            return Err(Stop::runtime("Refusing non-file target"));
         }
-    };
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(mode)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)?;
-    file.set_permissions(fs::Permissions::from_mode(mode))?;
-    std::os::unix::fs::fchown(&file, Some(0), Some(group))?;
-    file.write_all(content.as_bytes())?;
-    file.sync_all()?;
-    Ok(())
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    let gid = local::gid(group).ok_or_else(|| Stop::new("KeyError", "group"))?;
+    local::write(path, ".provision-", content.as_bytes(), 0o640, Some(gid))
+        .map_err(|fault| Stop::new(fault.0, ""))?;
+    super::sync_directory(path.parent().ok_or_else(|| Stop::value("Missing parent"))?)
 }
 
-/// The members of a JSON object in the order the file gives them. A repeated name keeps
-/// its first position and its last value.
-struct Ordered(Vec<(String, Value)>);
-impl<'de> serde::Deserialize<'de> for Ordered {
+/// Reject repeated role names before a map decoder can discard an entry.
+struct Passwords(Vec<(String, String)>);
+impl<'de> serde::Deserialize<'de> for Passwords {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
         struct Members;
         impl<'de> serde::de::Visitor<'de> for Members {
-            type Value = Ordered;
+            type Value = Passwords;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
                 f.write_str("an object")
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Ordered, A::Error> {
-                let mut members: Vec<(String, Value)> = Vec::new();
-                while let Some((name, value)) = map.next_entry::<String, Value>()? {
-                    match members.iter_mut().find(|(known, _)| *known == name) {
-                        Some(member) => member.1 = value,
-                        None => members.push((name, value)),
+            ) -> Result<Passwords, A::Error> {
+                let mut members: Vec<(String, String)> = Vec::new();
+                while let Some((name, value)) = map.next_entry::<String, String>()? {
+                    if members.iter().any(|(known, _)| *known == name) {
+                        return Err(serde::de::Error::custom("Duplicate database role"));
                     }
+                    members.push((name, value));
                 }
-                Ok(Ordered(members))
+                Ok(Passwords(members))
             }
         }
         deserializer.deserialize_map(Members)
     }
 }
-fn read_private_json(path: &str) -> Checked<Vec<(String, Value)>> {
+fn read_private_json(path: &str) -> Checked<Vec<(String, String)>> {
     let mut file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)?;
     let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.uid() != 0 || metadata.mode() & 0o077 != 0 {
+    if !metadata.is_file()
+        || metadata.uid() != 0
+        || !matches!(metadata.mode() & 0o7777, 0o600 | 0o400)
+        || metadata.len() > 32_768
+    {
         return Err(Stop::runtime(
             "Secret input must be a regular root-owned 0600/0400 file",
         ));
     }
     let mut text = String::new();
     file.read_to_string(&mut text)?;
-    Ok(serde_json::from_str::<Ordered>(&text)?.0)
+    Ok(serde_json::from_str::<Passwords>(&text)?.0)
 }
 
 async fn phase2(secrets: Option<&str>, activate: bool) -> Checked<()> {
@@ -254,13 +251,20 @@ async fn phase2(secrets: Option<&str>, activate: bool) -> Checked<()> {
     if fs::read_to_string(root.join("phase1-complete"))? != "fresh-bootstrap-v1\n" {
         return Err(Stop::runtime("Fresh phase 1 marker missing"));
     }
-    if root.join("phase2-started").exists() || root.join("phase2-complete").exists() {
+    if root.join("phase2-started").try_exists()?
+        || root.join("phase2-complete").try_exists()?
+    {
         return Err(Stop::runtime(
             "Prior phase 2 attempt exists: inspect; no automatic retry/rotation",
         ));
     }
     // All validation occurs before creating any application role/database.
     let private = read_private_json(secrets)?;
+    if fs::canonicalize(HBA)? != Path::new(HBA)
+        || sql("SHOW hba_file;", "postgres").await? != HBA
+    {
+        return Err(Stop::runtime("Unexpected PostgreSQL access file"));
+    }
     let named = |role: &str| private.iter().any(|(name, _)| name == role);
     if private.len() != p.databases.len() || !p.databases.iter().all(|d| named(&d.role)) {
         return Err(Stop::value(
@@ -279,27 +283,38 @@ async fn phase2(secrets: Option<&str>, activate: bool) -> Checked<()> {
         getrandom::fill(&mut salt).map_err(|_| Stop::new("OSError", ""))?;
         verifiers.push((role, plan::scram_verifier(&password, &salt)?));
     }
-    for d in &p.databases {
-        // Names were strict allow-listed, so neither identifier nor literal can inject SQL.
-        let found = sql(
-            &format!(
-                "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='{}') \
-                 OR EXISTS (SELECT 1 FROM pg_database WHERE datname='{}');",
-                d.role, d.name
-            ),
-            "postgres",
-        )
-        .await?;
-        if found != "f" {
-            return Err(Stop::runtime(
-                "Pre-existing role/database; no adoption or overwrite",
-            ));
-        }
+    // The plan restricts both identifiers to the application's fixed allowlist.
+    let roles = p
+        .databases
+        .iter()
+        .map(|d| format!("'{}'", d.role))
+        .collect::<Vec<_>>()
+        .join(",");
+    let names = p
+        .databases
+        .iter()
+        .map(|d| format!("'{}'", d.name))
+        .collect::<Vec<_>>()
+        .join(",");
+    let found = sql(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ({roles})) \
+             OR EXISTS (SELECT 1 FROM pg_database WHERE datname IN ({names}));"
+        ),
+        "postgres",
+    )
+    .await?;
+    if found != "f" {
+        return Err(Stop::runtime(
+            "Pre-existing role/database; no adoption or overwrite",
+        ));
     }
     if activate {
         check_tls(&p).await?;
     }
-    write_owned(&root.join("phase2-started"), PROVISIONED, 0o600, None)?;
+    // Claim the attempt once, even if two operators finished validation together.
+    super::write_new(&root.join("phase2-started"), PROVISIONED.as_bytes())?;
+    super::sync_directory(root)?;
     for d in &p.databases {
         let (role, name) = (&d.role, &d.name);
         let verifier = verifiers
@@ -310,21 +325,11 @@ async fn phase2(secrets: Option<&str>, activate: bool) -> Checked<()> {
         sql(
             &format!(
                 "CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION \
-                 NOBYPASSRLS CONNECTION LIMIT {} PASSWORD '{verifier}';\n",
+                 NOBYPASSRLS CONNECTION LIMIT {} PASSWORD '{verifier}';\n\
+                 CREATE DATABASE {name} OWNER {role} TEMPLATE template0 ENCODING 'UTF8';\n\
+                 REVOKE ALL ON DATABASE {name} FROM PUBLIC;\n",
                 d.pool_size + 2
             ),
-            "postgres",
-        )
-        .await?;
-        sql(
-            &format!(
-                "CREATE DATABASE {name} OWNER {role} TEMPLATE template0 ENCODING 'UTF8';\n"
-            ),
-            "postgres",
-        )
-        .await?;
-        sql(
-            &format!("REVOKE ALL ON DATABASE {name} FROM PUBLIC;\n"),
             "postgres",
         )
         .await?;
@@ -336,19 +341,9 @@ async fn phase2(secrets: Option<&str>, activate: bool) -> Checked<()> {
         .iter()
         .map(|(role, verifier)| format!("\"{role}\" \"{verifier}\"\n"))
         .collect();
-    write_owned(
-        &root.join("userlist.txt"),
-        &users,
-        0o640,
-        Some(SERVICE_USER),
-    )?;
+    write_owned(&root.join("userlist.txt"), &users, SERVICE_USER)?;
     drop((verifiers, users));
-    write_owned(
-        Path::new(HBA),
-        &plan::postgres_hba(&p, true),
-        0o640,
-        Some("postgres"),
-    )?;
+    write_owned(Path::new(HBA), &plan::postgres_hba(&p, true), "postgres")?;
     let errors = sql(
         "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL;",
         "postgres",
@@ -357,10 +352,13 @@ async fn phase2(secrets: Option<&str>, activate: bool) -> Checked<()> {
     if errors != "0" {
         return Err(Stop::runtime("Generated PostgreSQL HBA has errors"));
     }
-    sql("SELECT pg_reload_conf();", "postgres").await?;
-    write_owned(&root.join("phase2-complete"), PROVISIONED, 0o600, None)?;
+    if sql("SELECT pg_reload_conf();", "postgres").await? != "t" {
+        return Err(Stop::runtime("PostgreSQL rejected the reload request"));
+    }
+    super::write_new(&root.join("phase2-complete"), PROVISIONED.as_bytes())?;
+    super::sync_directory(root)?;
     if activate {
-        activate_service().await?;
+        activate_service(&p).await?;
     }
     println!(
         "App databases/roles provisioned. Input file retained privately; no secret values printed."
@@ -425,7 +423,7 @@ pub(crate) async fn activate(args: &[String]) -> crate::Result<()> {
             return Err(Stop::runtime("Completed phase 2 required"));
         }
         check_tls(&p).await?;
-        activate_service().await
+        activate_service(&p).await
     };
     staged.await.map_err(|stop| {
         eprintln!(
@@ -485,7 +483,7 @@ pub(crate) async fn extensions() -> crate::Result<()> {
 /// `database-render KIND` prints one configuration file as the plan defines it.
 pub(crate) fn render(kind: &str) -> crate::Result<()> {
     let rendered = match kind {
-        "service-unit" => Ok(plan::service_unit()),
+        "service-unit" => Ok(plan::SERVICE_UNIT.to_owned()),
         "postgres-config" => read_plan().map(|p| plan::postgres_config(&p)),
         "postgres-hba" => read_plan().map(|p| plan::postgres_hba(&p, false)),
         "postgres-hba-provisioned" => read_plan().map(|p| plan::postgres_hba(&p, true)),

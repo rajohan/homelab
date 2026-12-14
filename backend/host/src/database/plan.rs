@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
 
-const APPS: [&str; 10] = [
+pub(crate) const APPS: [&str; 10] = [
     "nextcloud",
     "shlink",
     "aiometadata",
@@ -37,7 +37,7 @@ pub(super) struct Plan {
     limit: Option<i64>,
     clients: Vec<String>,
     pub(super) expected_hostname: String,
-    listen_addresses: Vec<String>,
+    pub(super) listen_addresses: Vec<String>,
     pub(super) tls_dns_name: String,
     pub(super) tls_cert_file: String,
     pub(super) tls_key_file: String,
@@ -48,7 +48,7 @@ pub(super) struct Plan {
 pub(super) fn full(pattern: &str, text: &str) -> bool {
     regex::Regex::new(&format!(r"\A(?:{pattern})\z")).is_ok_and(|r| r.is_match(text))
 }
-fn field<'a>(value: &'a Value, key: &str) -> Checked<&'a Value> {
+pub(super) fn field<'a>(value: &'a Value, key: &str) -> Checked<&'a Value> {
     value
         .as_object()
         .ok_or_else(|| Stop::new("TypeError", ""))?
@@ -60,14 +60,6 @@ fn text(value: &Value) -> Checked<&str> {
 }
 fn list(value: &Value) -> Checked<&Vec<Value>> {
     value.as_array().ok_or_else(|| Stop::new("TypeError", ""))
-}
-/// A JSON integer. Booleans and numbers with a fraction or an exponent are not integers.
-pub(super) fn integer(value: &Value) -> Option<i64> {
-    let number = value.as_number()?;
-    if number.is_u64() && !number.is_i64() {
-        return Some(i64::MAX);
-    }
-    number.as_i64()
 }
 fn flag(plan: &Value, key: &str, detail: &str) -> Checked<bool> {
     match plan.get(key) {
@@ -116,16 +108,16 @@ pub(super) fn validate(p: &Value) -> Checked<Plan> {
     )?;
     let limit = p.get("pgadmin_maintenance_connection_limit");
     if let Some(value) = limit
-        && (!maintenance || !matches!(integer(value), Some(12 | 32)))
+        && (!maintenance || !matches!(value.as_i64(), Some(12 | 32)))
     {
         return Err(Stop::value(
             "Only the explicitly reviewed interactive maintenance limits 12 or 32 are allowed",
         ));
     }
-    let limit = limit.and_then(integer);
+    let limit = limit.and_then(Value::as_i64);
     let reserved = p.get("pgadmin_maintenance_reserved_connections");
     if limit == Some(32) {
-        if reserved.and_then(integer) != Some(18) {
+        if reserved.and_then(Value::as_i64) != Some(18) {
             return Err(Stop::value(
                 "The reviewed 32-session maintenance budget requires 18 reserved connections",
             ));
@@ -135,7 +127,7 @@ pub(super) fn validate(p: &Value) -> Checked<Plan> {
             "Reserved maintenance headroom is only configured with the reviewed 32-session budget",
         ));
     }
-    let reserved = reserved.and_then(integer);
+    let reserved = reserved.and_then(Value::as_i64);
     let postgres_access = flag(
         p,
         "pgadmin_postgres_access",
@@ -229,7 +221,8 @@ pub(super) fn validate(p: &Value) -> Checked<Plan> {
         if !matches!(pool_mode, "session" | "transaction") {
             return Err(Stop::value("Unsupported pool mode"));
         }
-        let pool_size = integer(field(entry, "pool_size")?)
+        let pool_size = field(entry, "pool_size")?
+            .as_i64()
             .filter(|size| (1..=48).contains(size))
             .ok_or_else(|| Stop::value("pool_size out of range"))?;
         let mut allowed_clients = Vec::new();
@@ -278,7 +271,8 @@ pub(super) fn validate(p: &Value) -> Checked<Plan> {
         ("maintenance_work_mem_mb", 64, 1024),
         ("max_connections", 30, 200),
     ]) {
-        *slot = integer(field(budget, name)?)
+        *slot = field(budget, name)?
+            .as_i64()
             .filter(|value| (low..=high).contains(value))
             .ok_or_else(|| Stop::value("Invalid resource budget"))?;
     }
@@ -501,40 +495,8 @@ pub(super) fn pgbouncer_config(p: &Plan) -> String {
     lines.join("\n") + "\n"
 }
 
-pub(super) fn service_unit() -> String {
-    format!(
-        "[Unit]
-Description=Homelab application PostgreSQL connection pool
-After=network-online.target postgresql@19-main.service
-Wants=network-online.target
-Requires=postgresql@19-main.service
-
-[Service]
-Type=simple
-User={SERVICE_USER}
-Group={SERVICE_USER}
-ExecStart=/usr/sbin/pgbouncer {ROOT}/pgbouncer.ini
-ExecReload=/bin/kill -HUP $MAINPID
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
-CapabilityBoundingSet=
-AmbientCapabilities=
-UMask=0077
-LimitNOFILE=4096
-
-[Install]
-WantedBy=multi-user.target
-"
-    )
-}
+pub(super) const SERVICE_UNIT: &str =
+    include_str!("../../files/all/etc/systemd/system/homelab-pgbouncer.service");
 
 fn hmac(key: &[u8], message: &[u8]) -> Checked<[u8; 32]> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key)
@@ -544,15 +506,14 @@ fn hmac(key: &[u8], message: &[u8]) -> Checked<[u8; 32]> {
 }
 
 /// The verifier PostgreSQL stores for a SCRAM-SHA-256 password (RFC 5803 layout).
-pub(super) fn scram_verifier(password: &Value, salt: &[u8]) -> Checked<String> {
-    let password = password
-        .as_str()
-        .filter(|p| {
-            (24..=256).contains(&p.len()) && p.bytes().all(|b| (33..=126).contains(&b))
-        })
-        .ok_or_else(|| {
-            Stop::value("Use 24-256 printable non-space ASCII password characters")
-        })?;
+pub(super) fn scram_verifier(password: &str, salt: &[u8]) -> Checked<String> {
+    if !(24..=256).contains(&password.len())
+        || !password.bytes().all(|b| (33..=126).contains(&b))
+    {
+        return Err(Stop::value(
+            "Use 24-256 printable non-space ASCII password characters",
+        ));
+    }
     let salted: [u8; 32] =
         pbkdf2::pbkdf2_hmac_array::<Sha256, 32>(password.as_bytes(), salt, 4096);
     let client = hmac(&salted, b"Client Key")?;

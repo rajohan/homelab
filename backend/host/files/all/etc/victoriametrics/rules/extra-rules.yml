@@ -24,6 +24,19 @@ groups:
     annotations:
       summary: 'Native health read failed on {{ $labels.host }}: {{ $labels.collector }}'
       description: Inspect the read-only command or state-file permissions/schema; do not reset history to hide the error.
+  - alert: DatabaseBackupNearLimit
+    expr: |
+      homelab_database_backup_bytes{job="node",host="db"}
+        / homelab_database_backup_limit_bytes{job="node",host="db"} >= 0.8
+    for: 15m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: backup
+    annotations:
+      summary: 'Database backup approaching size limit on {{ $labels.host }} ({{ $labels.item }})'
+      description: Check the last successful dump and set sizes against the backup policy, available space and recent growth. Verify retention before changing limits.
   - alert: BackupLatestAttemptFailed
     expr: (homelab_backup_last_completed_success{job="node"} == 0 and on(instance,task) homelab_backup_history_known == 1)
       or homelab_backup_current_failed{job="node"} == 1

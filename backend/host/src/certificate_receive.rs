@@ -5,13 +5,10 @@
 //! Neither the material nor a command's output reaches a log: a failure is a [`Fault`].
 //!
 //! This file is also the whole of `homelab-certificate-receive`, the static program for a
-//! recipient that cannot run the host tool, so it uses nothing else of the host tool but
-//! `local` and `python_json`.
-use crate::{
-    local::{self, Fault},
-    python_json::quoted,
-};
-use serde::Deserialize;
+//! recipient that cannot run the host tool. Only the local helpers are shared.
+use crate::local::{self, Fault};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::{
     collections::BTreeSet,
     fs,
@@ -46,19 +43,19 @@ struct Config {
 }
 
 #[derive(Deserialize)]
-struct Endpoint {
-    address: String,
-    port: u16,
-    name: String,
+pub(crate) struct Endpoint {
+    pub(crate) address: String,
+    pub(crate) port: u16,
+    pub(crate) name: String,
     #[serde(default)]
-    postgres: bool,
+    pub(crate) postgres: bool,
 }
 
 /// What a target held before it was replaced: content, mode, group and, for a symbolic
 /// link, where it pointed.
 type Saved = (String, u32, u32, Option<String>);
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Journal {
     old: Vec<Saved>,
 }
@@ -69,9 +66,11 @@ pub(crate) async fn run() {
         Ok(line) => println!("{line}"),
         Err(fault) => {
             println!(
-                "{{\"ok\": false, \"error\": {}, \"message\": \"TLS deployment rejected or \
-                 rolled back; inspect local service status.\"}}",
-                quoted(fault.0)
+                "{}",
+                json!({
+                    "ok":false, "error":fault.0,
+                    "message":"TLS deployment rejected or rolled back. Inspect local service status."
+                })
             );
             std::process::exit(1);
         }
@@ -266,8 +265,8 @@ async fn material(payload: &[u8], directory: &Path) -> Outcome<(Vec<u8>, i64)> {
 
 /// Every endpoint must present exactly the expected leaf, on a connection that the
 /// system trust store and the endpoint's name accept.
-async fn verify(config: &Config, expected: &[u8]) -> Outcome<()> {
-    for endpoint in &config.endpoints {
+async fn verify(endpoints: &[Endpoint], expected: &[u8]) -> Outcome<()> {
+    for endpoint in endpoints {
         let connect = if endpoint.address.contains(':') {
             format!("[{}]:{}", endpoint.address, endpoint.port)
         } else {
@@ -324,9 +323,16 @@ async fn reload_service(config: &Config) -> Outcome<()> {
     Ok(())
 }
 
-async fn wait_verified(config: &Config, expected: &[u8]) -> Outcome<()> {
+/// Wait for each listener to serve the trusted leaf after startup or reload.
+pub(crate) async fn wait_verified(
+    endpoints: &[Endpoint],
+    expected: &[u8],
+) -> Outcome<()> {
+    if endpoints.is_empty() {
+        return Err(REFUSED);
+    }
     for attempt in 0..15 {
-        match verify(config, expected).await {
+        match verify(endpoints, expected).await {
             Ok(()) => return Ok(()),
             Err(fault) if attempt == 14 => return Err(fault),
             Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
@@ -378,7 +384,7 @@ async fn restore(config: &Config, targets: &[PathBuf; 2], old: &[Saved]) -> Outc
     }
     reload_service(config).await?;
     let leaf = local::leaf_der(first.0.as_bytes()).ok_or(REFUSED)?;
-    wait_verified(config, &leaf).await
+    wait_verified(&config.endpoints, &leaf).await
 }
 
 async fn receive() -> Outcome<String> {
@@ -399,6 +405,15 @@ async fn receive() -> Outcome<String> {
         return Err(REFUSED);
     }
     let config: Config = serde_json::from_slice(&fs::read(&config_path)?)?;
+    if config.certificate == config.private_key
+        || config.endpoints.is_empty()
+        || config
+            .endpoints
+            .iter()
+            .any(|e| e.address.is_empty() || e.name.is_empty() || e.port == 0)
+    {
+        return Err(REFUSED);
+    }
     let lock = fs::OpenOptions::new()
         .append(true)
         .create(true)
@@ -449,9 +464,9 @@ async fn receive() -> Outcome<String> {
         changed |= saved.0 != fs::read(staged)?;
     }
     if !changed {
-        if verify(&config, &expected).await.is_err() {
+        if verify(&config.endpoints, &expected).await.is_err() {
             reload_service(&config).await?;
-            wait_verified(&config, &expected).await?;
+            wait_verified(&config.endpoints, &expected).await?;
         }
     } else {
         // Persist recovery material before replacing the two service files.
@@ -463,16 +478,14 @@ async fn receive() -> Outcome<String> {
             }
             saved.push((String::from_utf8(data)?, mode, gid, link));
         }
-        // Written the way the Python receiver wrote it, so either can recover the other's.
-        let rows = saved
-            .iter()
-            .map(|(data, mode, gid, link)| {
-                let link = link.as_deref().map_or("null".to_owned(), quoted);
-                format!("[{}, {mode}, {gid}, {link}]", quoted(data))
-            })
-            .collect::<Vec<_>>();
-        let record = format!("{{\"old\": [{}]}}", rows.join(", "));
-        local::write(&journal, ".tls-", record.as_bytes(), 0o600, Some(0))?;
+        let pending = Journal { old: saved };
+        local::write(
+            &journal,
+            ".tls-",
+            &serde_json::to_vec(&pending)?,
+            0o600,
+            Some(0),
+        )?;
         let installed = async {
             if config.role == "pve" {
                 install_pve(&pair[0], &pair[1]).await?;
@@ -486,35 +499,30 @@ async fn receive() -> Outcome<String> {
                 }
             }
             reload_service(&config).await?;
-            wait_verified(&config, &expected).await
+            wait_verified(&config.endpoints, &expected).await
         }
         .await;
         if let Err(fault) = installed {
-            restore(&config, &targets, &saved).await?;
+            restore(&config, &targets, &pending.old).await?;
             fs::remove_file(&journal)?;
             return Err(fault);
         }
         fs::remove_file(&journal)?;
     }
-    let status = format!(
-        "{{\"fingerprint\": {}, \"expires\": {expires}, \"last_verified\": {}, \
-         \"changed\": {changed}}}",
-        quoted(&fingerprint),
-        now()
-    );
+    let status = json!({
+        "fingerprint":fingerprint, "expires":expires, "last_verified":now(), "changed":changed
+    });
     local::write(
         &root.join("status.json"),
         ".tls-",
-        status.as_bytes(),
+        &serde_json::to_vec(&status)?,
         0o600,
         Some(0),
     )?;
-    // The distributor compares the release with its own, so a receiver that is installed
-    // by hand is not forgotten.
-    Ok(format!(
-        "{{\"ok\": true, \"changed\": {changed}, \"fingerprint\": {}, \"expires\": {expires}, \
-         \"version\": {}}}",
-        quoted(&fingerprint),
-        quoted(env!("CARGO_PKG_VERSION"))
-    ))
+    // Edge monitors the deployed version independently of the update inventory.
+    Ok(json!({
+        "ok":true, "changed":changed, "fingerprint":fingerprint,
+        "expires":expires, "version":env!("CARGO_PKG_VERSION")
+    })
+    .to_string())
 }

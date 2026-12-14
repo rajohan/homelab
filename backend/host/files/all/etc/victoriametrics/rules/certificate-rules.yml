@@ -11,7 +11,7 @@ groups:
           component: certificates
         annotations:
           summary: "Wildcard certificate deployment failed on {{ $labels.target }}"
-          description: "Edge could not verify the current wildcard on this recipient. The previous valid certificate remains in service. Inspect homelab-certificates.service on Edge and the recipient's service status."
+          description: "Edge could not verify the current wildcard on this recipient. Check which certificate the service presents after rollback. Inspect homelab-certificates.service on Edge and the recipient's service status."
       - alert: CertificateDistributorStale
         expr: (time() - homelab_certificate_distributor_last_run_seconds{host="edge"} > 9000) or absent(homelab_certificate_distributor_last_run_seconds{host="edge"})
         for: 15m
@@ -35,7 +35,13 @@ groups:
           summary: "Edge cannot read the expected internal wildcard certificate"
           description: "Inspect Traefik ACME state without printing private keys. Do not issue replacement certificates on individual hosts."
       - alert: CertificateRecipientMissing
-        expr: count(homelab_certificate_distribution_ok{host="edge"}) != 8
+        expr: |
+          count(homelab_certificate_distribution_ok{host="edge"}) != 8
+          or (count(count by (target) (
+            homelab_certificate_distribution_ok{
+              host="edge", target=~"adguard|db|homeassistant|main|monitor|pbs|pve|sentinel"
+            }
+          )) or vector(0)) != 8
         for: 15m
         labels:
           site: home
@@ -55,4 +61,4 @@ groups:
           component: certificates
         annotations:
           summary: "The certificate receiver on {{ $labels.target }} is not the release Edge runs"
-          description: "Update the host tool on this recipient from the Updates page. Home Assistant's receiver is installed by hand: replace /share/homelab-certificates/homelab-certificate-receive with the one from the release archive."
+          description: "Compare releases on Edge and the recipient in Updates. For Home Assistant, check its hypervisor and the Certificate receiver entry. Install manually if the file is missing or its build is unknown."

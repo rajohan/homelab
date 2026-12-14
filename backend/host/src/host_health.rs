@@ -1,4 +1,4 @@
-//! Read-only backup, ZFS, UPS and Proxmox sign-in checks on PVE, PBS and Sentinel.
+//! Read-only backup, ZFS, UPS and Proxmox sign-in checks on PVE, PBS, DB and Sentinel.
 //!
 //! The numeric state file and the text file for the Node Exporter are the only writes.
 //! No task is started, nothing is repaired or restarted, and no UPS command is sent.
@@ -42,7 +42,8 @@ const TEXTFILE: &str = "/var/lib/node_exporter/textfile_collector/host-health.pr
 const AUTH: &str = "https://auth.rajohan.no";
 
 /// Newest success and failure per task, in Unix seconds. Zero means never seen.
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Record {
     success: f64,
     failure: f64,
@@ -71,15 +72,8 @@ fn number(value: &Value) -> Result<f64> {
     .ok_or_else(|| "invalid_numeric_result".into())
 }
 
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(flag)) => *flag,
-        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
-        Some(Value::String(text)) => !text.is_empty(),
-        Some(Value::Array(items)) => !items.is_empty(),
-        Some(Value::Object(fields)) => !fields.is_empty(),
-    }
+fn completed(end: Option<&Value>) -> bool {
+    !matches!(end, None | Some(Value::Null))
 }
 
 async fn run(args: &[&str], deadline: Instant, seconds: u64) -> Result<String> {
@@ -183,7 +177,8 @@ fn pbs_events(text: &str, state: &mut State, now: f64) -> Result<()> {
     for row in rows(text)? {
         let field = |key: &str| row.get(key).and_then(Value::as_str);
         // A running task is neither a success nor a failure.
-        let (Some(status), true) = (field("status"), truthy(row.get("endtime"))) else {
+        let (Some(status), true) = (field("status"), completed(row.get("endtime")))
+        else {
             continue;
         };
         let task = match (field("worker_type"), field("worker_id")) {
@@ -213,7 +208,7 @@ fn pve_events(text: &str, state: &mut State, now: f64) -> Result<()> {
             field("id"),
             field("node"),
             field("status"),
-            truthy(row.get("endtime")),
+            completed(row.get("endtime")),
         ) {
             let ended = number(&row["endtime"])?;
             update_event(state, "pve-guest-job", ended, status == "OK", now)?;
@@ -260,22 +255,23 @@ fn task_metrics(state: &State, expected: &[&str]) -> Vec<String> {
     lines
 }
 
-fn ups_metrics(text: &str) -> Result<Vec<String>> {
+fn ups_metrics(text: &str, lines: &mut Vec<String>) -> Result<()> {
     let values = key_values(text, ':');
     let tokens = values
         .get("ups.status")
         .map(|status| status.split_whitespace().collect::<Vec<_>>())
         .unwrap_or_default();
     let has = |token: &str| tokens.contains(&token);
-    if !has("OL") && !has("OB") {
-        return Err("ups_line_state_absent".into());
+    // Critical flags still reach the alert rules when the line state or a sensor is bad.
+    if !tokens.is_empty() {
+        lines.push(sample("homelab_ups_low_battery", flag(has("LB")), &[]));
+        lines.push(sample("homelab_ups_forced_shutdown", flag(has("FSD")), &[]));
     }
-    let mut lines = vec![
-        sample("homelab_ups_online", flag(has("OL")), &[]),
-        sample("homelab_ups_on_battery", flag(has("OB")), &[]),
-        sample("homelab_ups_low_battery", flag(has("LB")), &[]),
-        sample("homelab_ups_forced_shutdown", flag(has("FSD")), &[]),
-    ];
+    if has("OL") == has("OB") {
+        return Err("ups_line_state_unclear".into());
+    }
+    lines.push(sample("homelab_ups_online", flag(has("OL")), &[]));
+    lines.push(sample("homelab_ups_on_battery", flag(has("OB")), &[]));
     let reading = |field: &str, maximum: f64| {
         values.get(field).map(|text| {
             checked(
@@ -341,7 +337,7 @@ fn ups_metrics(text: &str) -> Result<Vec<String>> {
             lines.push(sample(metric, value, &[]));
         }
     }
-    Ok(lines)
+    Ok(())
 }
 
 fn zfs_metrics(text: &str) -> Result<Vec<String>> {
@@ -389,47 +385,24 @@ fn load_state(now: f64) -> Result<State> {
         return Err("invalid_state_file".into());
     }
     let text = std::fs::read_to_string(path)?;
-    let data: Value = serde_json::from_str(&text)?;
-    let tasks = data.get("tasks").and_then(Value::as_object);
-    let (true, Some(1.0), Some(tasks)) = (
-        text.is_ascii(),
-        data.get("version").and_then(Value::as_f64),
-        tasks,
-    ) else {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Cache {
+        version: u8,
+        tasks: State,
+    }
+    let cache: Cache = serde_json::from_str(&text)?;
+    if !text.is_ascii() || cache.version != 1 {
         return Err("unexpected_state_schema".into());
-    };
-    let mut state = State::new();
-    for (task, record) in tasks {
-        let field = |key: &str| {
-            let value = record.get(key).and_then(Value::as_f64);
-            checked(value.ok_or("unexpected_state_fields")?, now + 300.0)
-        };
-        if !allowed(task) || record.as_object().is_none_or(|fields| fields.len() != 2) {
+    }
+    for (task, record) in &cache.tasks {
+        if !allowed(task) {
             return Err("unexpected_state_fields".into());
         }
-        let record = Record {
-            success: field("success")?,
-            failure: field("failure")?,
-        };
-        state.insert(task.clone(), record);
+        checked(record.success, now + 300.0)?;
+        checked(record.failure, now + 300.0)?;
     }
-    Ok(state)
-}
-
-fn state_text(state: &State) -> String {
-    let tasks = state
-        .iter()
-        .map(|(task, record)| {
-            format!(
-                "{}: {{\"failure\": {:?}, \"success\": {:?}}}",
-                Value::from(task.as_str()),
-                record.failure,
-                record.success
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!("{{\"tasks\": {{{tasks}}}, \"version\": 1}}\n")
+    Ok(cache.tasks)
 }
 
 /// Read the OIDC discovery document from this host over one IP family. No credentials,
@@ -497,7 +470,6 @@ async fn unit_checks(
     deadline: Instant,
 ) -> Result<Vec<String>> {
     let unit = format!("{name}.service");
-    let timer = format!("{name}.timer");
     let journal = run(
         &[
             "journalctl",
@@ -517,6 +489,16 @@ async fn unit_checks(
     )
     .await?;
     journal_events(&journal, &unit, state, task, now)?;
+    Ok(unit_status(name, task, deadline).await?.0)
+}
+
+async fn unit_status(
+    name: &str,
+    task: &str,
+    deadline: Instant,
+) -> Result<(Vec<String>, bool)> {
+    let unit = format!("{name}.service");
+    let timer = format!("{name}.timer");
     let result = run(
         &[
             "systemctl",
@@ -533,6 +515,9 @@ async fn unit_checks(
         5,
     )
     .await?;
+    if result.len() > 65536 {
+        return Err("unit_output_too_large".into());
+    }
     let result = key_values(&result, '=');
     let timer = run(
         &[
@@ -550,6 +535,9 @@ async fn unit_checks(
         5,
     )
     .await?;
+    if timer.len() > 65536 {
+        return Err("unit_output_too_large".into());
+    }
     let timer = key_values(&timer, '=');
     if result.get("LoadState") != Some(&"loaded")
         || timer.get("LoadState") != Some(&"loaded")
@@ -558,33 +546,36 @@ async fn unit_checks(
     }
     let labels = [("task", task)];
     let active = result.get("ActiveState").copied();
-    Ok(vec![
-        sample(
-            "homelab_backup_current_failed",
-            flag(result.get("Result") != Some(&"success")),
-            &labels,
-        ),
-        sample(
-            "homelab_backup_current_running",
-            flag(matches!(active, Some("active" | "activating"))),
-            &labels,
-        ),
-        sample(
-            "homelab_backup_timer_enabled",
-            flag(timer.get("UnitFileState") == Some(&"enabled")),
-            &labels,
-        ),
-        sample(
-            "homelab_backup_timer_active",
-            flag(timer.get("ActiveState") == Some(&"active")),
-            &labels,
-        ),
-    ])
+    let failed = result.get("Result") != Some(&"success");
+    Ok((
+        vec![
+            sample("homelab_backup_current_failed", flag(failed), &labels),
+            sample(
+                "homelab_backup_current_running",
+                flag(matches!(active, Some("active" | "activating"))),
+                &labels,
+            ),
+            sample(
+                "homelab_backup_timer_enabled",
+                flag(timer.get("UnitFileState") == Some(&"enabled")),
+                &labels,
+            ),
+            sample(
+                "homelab_backup_timer_active",
+                flag(timer.get("ActiveState") == Some(&"active")),
+                &labels,
+            ),
+        ],
+        failed,
+    ))
 }
 
 fn section(lines: &mut Vec<String>, name: &str, result: Result<Vec<String>>) {
     let success = result.is_ok();
     lines.extend(result.unwrap_or_default());
+    collector_status(lines, name, success);
+}
+fn collector_status(lines: &mut Vec<String>, name: &str, success: bool) {
     lines.push(sample(
         "homelab_host_health_collector_success",
         flag(success),
@@ -661,8 +652,8 @@ async fn collect(host: &str, state: &mut State, now: f64) -> Result<String> {
         _ => {
             let ups = run(&["upsc", "apc@127.0.0.1"], deadline, 5)
                 .await
-                .and_then(|text| ups_metrics(&text));
-            section(&mut lines, "ups", ups);
+                .and_then(|text| ups_metrics(&text, &mut lines));
+            collector_status(&mut lines, "ups", ups.is_ok());
         }
     }
     if host != "sentinel" {
@@ -685,13 +676,9 @@ async fn collect(host: &str, state: &mut State, now: f64) -> Result<String> {
 }
 
 pub(super) async fn run_verb(options: &[String]) -> Result<()> {
-    let stdout = match options {
-        [] => false,
-        [option] if option == "--stdout" => true,
-        _ => return Err("invalid_host_health_option".into()),
-    };
-    let host = monitoring::short_hostname()?;
-    if !HOST_UNITS.iter().any(|unit| unit.0 == host) || unsafe { libc::geteuid() } != 0 {
+    let stdout = stdout_only(options)?;
+    let host = crate::short_hostname()?;
+    if !HOST_UNITS.iter().any(|unit| unit.0 == host) || !crate::local::root() {
         return Err("host_health_requires_root_on_pve_pbs_or_sentinel".into());
     }
     let now = monitoring::unix_time()?;
@@ -706,29 +693,140 @@ pub(super) async fn run_verb(options: &[String]) -> Result<()> {
         &[("collector", "state-cache")],
     ));
     output.push('\n');
-    if stdout {
-        print!("{output}");
-        return Ok(());
-    }
-    let directory = |prefix, mode| Output {
-        prefix,
-        mode,
-        root_directory: true,
-        forbidden: 0o022,
-    };
     // The state is not rewritten every minute when no task completed, which spares the
     // SD card on Sentinel. A corrupt or untrusted state file is never overwritten: its
     // failure is published while the checks of this run stay available.
-    if cache_valid && (!Path::new(STATE).exists() || state != previous) {
+    if !stdout && cache_valid && (!Path::new(STATE).exists() || state != previous) {
         monitoring::publish(
             Path::new(STATE),
-            state_text(&state).as_bytes(),
-            &directory(".host-health.", 0o600),
+            &serde_json::to_vec(&serde_json::json!({"tasks":state,"version":1}))?,
+            &output_policy(0o600),
         )?;
     }
-    monitoring::publish(
-        Path::new(TEXTFILE),
-        output.as_bytes(),
-        &directory(".host-health.", 0o644),
+    emit(&output, stdout)
+}
+
+/// One bounded, read-only catalog query. Only known application names become labels.
+async fn database_sizes(deadline: Instant) -> Result<Vec<String>> {
+    let data = run(
+        &[
+            "runuser",
+            "-u",
+            "postgres",
+            "--",
+            "/usr/bin/psql",
+            "-XqAtw",
+            "-h",
+            "/var/run/postgresql",
+            "-p",
+            "5432",
+            "-d",
+            "postgres",
+            "-c",
+            "BEGIN READ ONLY; SET LOCAL statement_timeout='2s'; \
+         SELECT json_object_agg(datname, pg_database_size(oid)) \
+         FROM pg_database WHERE NOT datistemplate; COMMIT;",
+        ],
+        deadline,
+        4,
     )
+    .await?;
+    let sizes: BTreeMap<String, u64> = serde_json::from_str(&data)?;
+    let mut lines = Vec::new();
+    for (name, bytes) in sizes {
+        if crate::database::APPS.contains(&name.as_str()) {
+            lines.push(sample(
+                "homelab_database_size_bytes",
+                bytes as f64,
+                &[("database", &name)],
+            ));
+        }
+    }
+    if lines.is_empty() {
+        return Err("no_application_databases".into());
+    }
+    Ok(lines)
+}
+
+/// DB has no journal cache. Its latest successful run is established by the
+/// newest complete set covering the configured databases.
+pub(super) async fn run_database(options: &[String]) -> Result<()> {
+    let stdout = stdout_only(options)?;
+    if crate::short_hostname()? != "db" || !crate::local::root() {
+        return Err("database_health_refused".into());
+    }
+    const TASK: &str = "db-selected-logical";
+    let now = monitoring::unix_time()?;
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let latest = crate::database::backup::latest(now);
+    let mut lines = Vec::new();
+    collector_status(&mut lines, "backup-manifest", latest.is_ok());
+    let latest = latest.ok().flatten();
+    let success = latest.as_ref().map_or(0.0, |set| set.created);
+    if let Some(set) = latest {
+        for (item, (bytes, limit)) in set.sizes {
+            let labels = [("item", item.as_str())];
+            lines.push(sample(
+                "homelab_database_backup_bytes",
+                bytes as f64,
+                &labels,
+            ));
+            lines.push(sample(
+                "homelab_database_backup_limit_bytes",
+                limit as f64,
+                &labels,
+            ));
+        }
+    }
+    let (unit, sizes) = tokio::join!(
+        unit_status("homelab-database-backup", TASK, deadline),
+        database_sizes(deadline)
+    );
+    section(&mut lines, "database-sizes", sizes);
+    collector_status(&mut lines, "backup-unit", unit.is_ok());
+    if let Ok((checks, failed)) = unit {
+        lines.extend(checks);
+        let labels = [("task", TASK)];
+        for (metric, value) in [
+            ("last_success_timestamp_seconds", success),
+            ("history_known", flag(success > 0.0 || failed)),
+            ("last_completed_success", flag(success > 0.0 && !failed)),
+            ("max_age_seconds", 32.0 * 3600.0),
+        ] {
+            lines.push(sample(&format!("homelab_backup_{metric}"), value, &labels));
+        }
+    }
+    lines.push(sample(
+        "homelab_host_health_last_run_timestamp_seconds",
+        now,
+        &[],
+    ));
+    emit(&(lines.join("\n") + "\n"), stdout)
+}
+
+fn stdout_only(options: &[String]) -> Result<bool> {
+    match options {
+        [] => Ok(false),
+        [flag] if flag == "--stdout" => Ok(true),
+        _ => Err("invalid_host_health_option".into()),
+    }
+}
+
+fn output_policy(mode: u32) -> Output<'static> {
+    Output {
+        prefix: ".host-health.",
+        mode,
+        root_directory: true,
+        forbidden: 0o022,
+    }
+}
+
+fn emit(text: &str, stdout: bool) -> Result<()> {
+    if stdout {
+        use std::io::Write;
+        std::io::stdout().lock().write_all(text.as_bytes())?;
+        Ok(())
+    } else {
+        monitoring::publish(Path::new(TEXTFILE), text.as_bytes(), &output_policy(0o644))
+    }
 }
