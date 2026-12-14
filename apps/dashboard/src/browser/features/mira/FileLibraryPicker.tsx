@@ -8,7 +8,7 @@ import { messageFileLimit } from "./uploadChatAttachment";
 
 /**
  * Choose stored files for the message being written from the full library.
- * @returns A full-screen dialog that hands the chosen files back and closes.
+ * @returns A wide library dialog that hands the chosen files back and closes.
  */
 export function FileLibraryPicker({
     attached,
@@ -21,7 +21,7 @@ export function FileLibraryPicker({
     readonly onClose: () => void;
 }) {
     return (
-        <Modal title="Attach from library" icon={Files} size="screen" onClose={onClose}>
+        <Modal title="Attach from library" icon={Files} size="xl" onClose={onClose}>
             <FileLibrary
                 onNavigate={onClose}
                 picker={{

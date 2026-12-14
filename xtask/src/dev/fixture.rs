@@ -193,8 +193,8 @@ pub(super) async fn dashboard(
          FROM (VALUES ('preview-a','current',false),('preview-b','unknown',false),
                       ('preview-c','available',false),('preview-d','available',true)) AS demo(source,status,security)"
     ).execute(&mut *tx).await?;
-    // One finished conversation, with an actual downloadable file and a separate
-    // work file. No provider call, active turn, approval or follow-up is seeded.
+    // One finished conversation, with an actual downloadable file and separate
+    // work files. No provider call, active turn, approval or follow-up is seeded.
     let owner = user.to_string();
     let chat = Uuid::now_v7();
     let request = Uuid::now_v7();
@@ -210,7 +210,21 @@ pub(super) async fn dashboard(
     sqlx::query("INSERT INTO mira_runs(id,owner,request_key,request_hash,conversation_id,user_message_id,assistant_message_id,state,manual,priority,budget_seconds,started_at,finished_at)
         VALUES ($1,$2,'preview-inventory','preview',$3,$4,$5,'completed',true,1,120,now(),now())")
         .bind(run).bind(&owner).bind(chat).bind(request).bind(reply).execute(&mut *tx).await?;
+    // A wide row and enough files and lines for both levels of the patch viewer.
+    let mut patch = String::from(
+        "diff --git a/inventory.csv b/inventory.csv\n--- a/inventory.csv\n+++ b/inventory.csv\n@@ -1 +1,201 @@\n host,reported,description\n",
+    );
+    for n in 1..=200 {
+        patch.push_str(&format!(
+            "+preview-{n},yes,Disposable inventory for the file preview\n"
+        ));
+    }
+    for n in 1..=32 {
+        let path = format!("regions/preview-{n}.txt");
+        patch.push_str(&format!("diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n+Preview region {n}\n"));
+    }
     for (id, name, mime, text) in [
+        (Uuid::now_v7(), "changes.txt", "text/plain", patch.as_str()),
         (
             shared,
             "Inventory.md",
