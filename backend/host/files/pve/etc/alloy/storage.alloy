@@ -8,7 +8,7 @@ loki.source.journal "storage_kernel" {
 }
 loki.process "storage_kernel" {
   stage.match {
-    selector = "{service=\"storage-kernel\"} !~ \"(?i)(I/O error|Buffer I/O|blk_update_request.*error|critical medium error|EXT4-fs (error|warning)|XFS.*(corruption|metadata I/O error)|mmc[0-9].*(timeout|timed out|error)|nvme.*(I/O.*timeout|reset controller|Device not ready))\""
+    selector = "{service=\"storage-kernel\"} !~ \"(?i)(I/O error|Buffer I/O|blk_update_request.*error|critical medium error|EXT4-fs (error|warning)|XFS.*(corruption|metadata I/O error)|mmc[0-9].*(timeout|timed out|error)|^ata[0-9]+([.][0-9]+)?: (failed command: (READ|WRITE|FLUSH)|hard resetting link)|nvme.*(I/O.*timeout|reset controller|Device not ready))\""
     action = "drop"
   }
   forward_to = [loki.process.sanitized.receiver]
