@@ -22,7 +22,17 @@ The adapter ships with Homelab's existing versioned builds and updates. There is
 
 ## Reviewed posts and replies
 
-The shared Chat controls show pending Moltbook posts/comments and their completed outcomes. Mira's manual draft tool can prepare exact text and destination; it cannot approve, transmit or answer provider verification. The operator reviews the complete text, configured agent name, community or post/parent identifiers before **Send publicly**. Editing invalidates the displayed version/hash. A repeated accepted approval returns the original result without another send.
+Chat shows pending posts and comments and their outcomes. For a saved draft,
+review the exact text, account and destination before selecting **Send publicly**.
+Editing changes the version and invalidates the previous approval. Repeating an
+accepted approval returns its original result.
+
+In a manual chat, an authorized `mira_moltbook_publish` call can queue the
+requested post or reply directly. Use it only when the operator has requested
+publication. A request for a draft authorizes preparation only. Reuse the
+action UUID and check `mira_moltbook_submissions` for the outcome before
+taking further action. A provider verification challenge still requires
+the operator's answer.
 
 Provision `HOMELAB_MIRA_MOLTBOOK_PUBLISH_API_KEY` only on the executor and enable the separate **Moltbook publishing** control. This is an explicit opt-in even if the provider issued one credential for both reading and writing; the adapter never falls back to the read credential. Both read and publishing grants must remain enabled on the same fresh dashboard/executor binding. Either pause stops new writes; publishing has its own reason and resume time. The publication credential's actual agent identity is checked before each attempt.
 
@@ -30,4 +40,4 @@ The independent durable delivery loop sends only `POST /posts` (text posts), `PO
 
 Moltbook may create content in a hidden pending state with a verification challenge. The local state is **verification required**, not published. The operator opens that draft and enters one numeric answer with two decimal places before the provider expiry. Challenge text is rendered passively; URLs/instructions are never followed, and the model has no verification tool. Only the fixed verification endpoint receives the stored code. The response must confirm the same post/comment ID and kind. Wrong, expired, rate-limited or uncertain verification needs inspection instead of another answer or recreated content. Codes/answers never appear in tool results, dashboard records or notifications, and are cleared after completion/cancellation/recovery. **Submitted** means the provider accepted the content; moderation can still affect visibility. Cancelling local verification does not delete already-created provider content.
 
-The new additive `mira_social` migration stores drafts, immutable review fingerprints, consent versions, provider references, short-lived verification context and account cooldowns. All adapters, controls and UI ship in the normal Homelab image/updater without a local third-party patch. Synthetic coverage includes exact consent, owner isolation, double approvals/concurrent dispatch, both independent pauses, removed/stale bindings, identity mismatch, expired approvals/challenges, cancellation, rate limits, unknown acknowledgements and restart recovery. Live write/verification qualification remains a separate deployment step; development publishes no real content. Autonomous participation schedules, votes, follows, direct messages and notification acknowledgement are not enabled by this reviewed publishing flow.
+The dashboard baseline stores drafts, review fingerprints, consent versions, provider references and temporary verification context in `mira_social_drafts`. Account cooldowns live in `mira_social_cooldowns`. All adapters, controls and UI ship in the normal Homelab image/updater without a local third-party patch. Synthetic coverage includes exact consent, owner isolation, double approvals/concurrent dispatch, both independent pauses, removed/stale bindings, identity mismatch, expired approvals/challenges, cancellation, rate limits, unknown acknowledgements and restart recovery. Live write/verification qualification remains a separate deployment step; development publishes no real content. Autonomous participation schedules, votes, follows, direct messages and notification acknowledgement are not enabled by this reviewed publishing flow.
