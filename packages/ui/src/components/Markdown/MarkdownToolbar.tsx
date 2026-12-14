@@ -207,7 +207,7 @@ export function MarkdownToolbar({
         [editor]
     );
     function apply(action: (s: RangeSelection) => void) {
-        if (disabled) return;
+        if (disabled || !editor.isEditable()) return;
         editor.update(
             () => {
                 let s = $getSelection();
@@ -530,14 +530,15 @@ export function MarkdownToolbar({
                     ))}
                     <Popover
                         label="Insert link"
+                        focus
                         trigger={<LinkIcon size={16} />}
                         triggerClassName="markdown-format-control"
                         disabled={disabled}
                         anchor="bottom start"
-                        panelClassName="w-[min(19rem,calc(100vw-2rem))]"
+                        panelClassName="w-[min(19rem,calc(100vw-1rem))] overflow-y-auto! overscroll-contain p-3 sm:p-3"
                     >
                         {({ close }) => (
-                            <div className="grid gap-2">
+                            <div className="grid grid-cols-1 gap-2">
                                 <label
                                     htmlFor={linkId}
                                     className="grid gap-1 text-sm text-primary-200"
@@ -557,9 +558,10 @@ export function MarkdownToolbar({
                                         }}
                                     />
                                 </label>
-                                <div className="flex justify-end gap-2">
+                                <div className="flex flex-wrap justify-end gap-2">
                                     <Button
                                         icon={Unlink}
+                                        aria-label="Remove link"
                                         variant="secondary"
                                         size="sm"
                                         onClick={() => {
@@ -573,15 +575,16 @@ export function MarkdownToolbar({
                                             setUrl("");
                                         }}
                                     >
-                                        Remove link
+                                        Remove
                                     </Button>
                                     <Button
                                         icon={Link2}
+                                        aria-label="Apply link"
                                         size="sm"
                                         disabled={!validUrl}
                                         onClick={() => insertLink(close)}
                                     >
-                                        Apply link
+                                        Apply
                                     </Button>
                                 </div>
                             </div>

@@ -100,6 +100,9 @@ export function MarkdownFieldInput({
     );
     const offered = suggestion && !value ? suggestion : undefined;
     const hint = useId();
+    const suggestionId = offered ? hint : undefined;
+    const error = useId();
+    const excess = value.length - maxLength;
     // A suggestion that ends its own sentence gets no second full stop.
     const description =
         offered &&
@@ -262,9 +265,9 @@ export function MarkdownFieldInput({
                     aria-label={label}
                     aria-multiline="true"
                     aria-required={required}
-                    aria-invalid={value.length > maxLength}
+                    aria-invalid={excess > 0}
                     aria-placeholder={offered ?? placeholder ?? label}
-                    aria-describedby={offered ? hint : undefined}
+                    aria-describedby={excess > 0 ? error : suggestionId}
                     placeholder={
                         <span
                             ref={offered ? pressThrough : undefined}
@@ -305,9 +308,9 @@ export function MarkdownFieldInput({
             </p>
             <MarkdownCodeLanguage />
             {!disabled && editorPlugin}
-            {value.length > maxLength && (
-                <p role="alert" className="px-2 text-sm text-red-300">
-                    Shorten by {value.length - maxLength} characters.
+            {excess > 0 && (
+                <p id={error} role="alert" className="px-3 py-2 text-sm text-red-300">
+                    Shorten by {excess} {excess === 1 ? "character" : "characters"}.
                 </p>
             )}
         </div>

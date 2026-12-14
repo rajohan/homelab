@@ -43,24 +43,25 @@ export function Toast({
     readonly onDismiss: () => void;
     readonly className?: string;
 }) {
-    const [held, setHeld] = useState(false);
+    const [hovered, setHovered] = useState(false);
+    const [focused, setFocused] = useState(false);
     const dismiss = useEffectEvent(onDismiss);
     useEffect(() => {
-        if (!toast || held) return;
+        if (!toast || hovered || focused) return;
         const timer = setTimeout(() => dismiss(), SHOWN_MS);
         return () => clearTimeout(timer);
-    }, [toast, held]);
+    }, [toast, hovered, focused]);
     const [Icon, tone] = toastStyles[toast?.tone ?? "neutral"];
     return (
         <div
             aria-live="polite"
             aria-atomic="true"
             className={className}
-            onPointerEnter={() => setHeld(true)}
-            onPointerLeave={() => setHeld(false)}
-            onFocus={() => setHeld(true)}
+            onPointerEnter={() => setHovered(true)}
+            onPointerLeave={() => setHovered(false)}
+            onFocus={() => setFocused(true)}
             onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget)) setHeld(false);
+                if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
             }}
         >
             {toast && (
@@ -80,7 +81,10 @@ export function Toast({
                             size="sm"
                             icon={toast.action.icon}
                             className="ms-auto text-accent-300"
-                            onClick={toast.action.onSelect}
+                            onClick={() => {
+                                setFocused(false);
+                                toast.action?.onSelect();
+                            }}
                         >
                             {toast.action.label}
                         </Button>
@@ -90,7 +94,7 @@ export function Toast({
                         aria-label="Dismiss"
                         title="Dismiss"
                         onClick={() => {
-                            setHeld(false);
+                            setFocused(false);
                             onDismiss();
                         }}
                         // The dot is small; its pointer target reaches past it, further on

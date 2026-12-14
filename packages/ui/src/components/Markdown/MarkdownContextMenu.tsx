@@ -1,27 +1,23 @@
-import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import type { LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
-type Command = {
-    id: string;
-    label: string;
-    icon: LucideIcon;
-    disabled?: boolean;
-    onSelect: () => void;
-};
+import { DropdownMenu, type DropdownMenuAction } from "../DropdownMenu/DropdownMenu";
 
 /** Open editor actions at the mouse or keyboard caret without replacing native touch selection.
  * @returns A focus-managed menu scoped to the active editor.
  */
-export function MarkdownContextMenu({ actions }: { actions: Command[] }) {
+export function MarkdownContextMenu({
+    actions,
+}: {
+    actions: readonly DropdownMenuAction[];
+}) {
     const [editor] = useLexicalComposerContext();
-    const button = useRef<HTMLButtonElement>(null);
     const [anchor, setAnchor] = useState<{
         x: number;
         y: number;
         host: HTMLElement;
+        restoreFocus: () => void;
     } | null>(null);
     useEffect(() => {
         function open(event: MouseEvent) {
@@ -46,17 +42,14 @@ export function MarkdownContextMenu({ actions }: { actions: Command[] }) {
                 : root.getBoundingClientRect();
             const keyboard = event.clientX === 0 && event.clientY === 0;
             event.preventDefault();
-            flushSync(() =>
-                setAnchor({
-                    x: keyboard ? rect.left : event.clientX,
-                    y: keyboard ? rect.bottom : event.clientY,
-                    host:
-                        root.closest<HTMLElement>('[data-ui="dialog-panel"]') ??
-                        root.ownerDocument.body,
-                })
-            );
-            if (button.current?.getAttribute("aria-expanded") !== "true")
-                button.current?.click();
+            setAnchor({
+                restoreFocus: () => editor.focus(),
+                x: keyboard ? rect.left : event.clientX,
+                y: keyboard ? rect.bottom : event.clientY,
+                host:
+                    root.closest<HTMLElement>('[data-ui="dialog-panel"]') ??
+                    root.ownerDocument.body,
+            });
         }
         return editor.registerRootListener((root, prev) => {
             prev?.removeEventListener("contextmenu", open);
@@ -65,43 +58,7 @@ export function MarkdownContextMenu({ actions }: { actions: Command[] }) {
     }, [editor]);
     if (!anchor) return null;
     return createPortal(
-        <Menu>
-            <MenuButton
-                type="button"
-                aria-label="Editor actions"
-                tabIndex={-1}
-                ref={button}
-                className="pointer-events-none fixed size-px opacity-0"
-                style={{ left: anchor.x, top: anchor.y }}
-                onFocus={() => {
-                    if (button.current?.getAttribute("aria-expanded") === "false")
-                        editor.focus();
-                }}
-            />
-            <MenuItems
-                modal={false}
-                anchor={{ to: "bottom start", gap: 2, padding: 8 }}
-                aria-label="Editor actions"
-                className="z-85 max-h-[min(25rem,70dvh)] w-48 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-card p-1 text-sm text-primary-100 shadow-xl outline-none"
-                onKeyDown={(e) => {
-                    if (e.key === "Escape") requestAnimationFrame(() => editor.focus());
-                }}
-            >
-                {actions.map(({ id, label, icon: Icon, disabled, onSelect }) => (
-                    <MenuItem
-                        key={id}
-                        as="button"
-                        type="button"
-                        disabled={disabled ?? false}
-                        onClick={onSelect}
-                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left data-disabled:opacity-45 data-focus:bg-primary-700"
-                    >
-                        <Icon size={15} aria-hidden />
-                        {label}
-                    </MenuItem>
-                ))}
-            </MenuItems>
-        </Menu>,
+        <DropdownMenu label="Editor actions" point={anchor} actions={actions} />,
         anchor.host
     );
 }
