@@ -15,6 +15,29 @@ export interface VirtualWindow extends VirtualSnapshot {
     readonly measureElement: (element: Element | null) => void;
 }
 
+// Native animated jumps can stop partway when newly measured rows move the
+// scroll position after a resize. Only handle the focused viewport itself.
+function jumpToEdge(event: KeyboardEvent) {
+    const viewport = event.currentTarget;
+    if (
+        event.defaultPrevented ||
+        event.target !== viewport ||
+        !(viewport instanceof HTMLElement) ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        (event.key !== "Home" && event.key !== "End") ||
+        viewport.scrollHeight <= viewport.clientHeight
+    )
+        return;
+    event.preventDefault();
+    viewport.scrollTo({
+        top: event.key === "Home" ? 0 : viewport.scrollHeight,
+        behavior: "instant",
+    });
+}
+
 /**
  * Window rows using immutable layout snapshots compatible with automatic memoization.
  * @returns The caller's rendering of visible rows, overscan and measured spacer sizes.
@@ -37,11 +60,15 @@ export function Virtualizer({
         const cleanup = store.mount();
         attach();
         const observer = new ResizeObserver(attach);
-        for (let node = listRef.current; node; node = node.parentElement) {
+        let node = listRef.current;
+        while (node) {
             observer.observe(node);
             if (node.matches(scrollViewport)) break;
+            node = node.parentElement;
         }
+        node?.addEventListener("keydown", jumpToEdge);
         return () => {
+            node?.removeEventListener("keydown", jumpToEdge);
             observer.disconnect();
             cleanup();
         };
