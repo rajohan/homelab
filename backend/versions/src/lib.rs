@@ -308,6 +308,15 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("native-install", "release_client_unavailable") => {
             "The host could not initialize secure downloads. Check the system CA certificates and retry."
         }
+        ("native-install", "native_install_changed") => {
+            "The program version or service state changed during preparation. Refresh the software report before retrying."
+        }
+        ("native-install", "dns_policy_unavailable") => {
+            "The host needs one valid AdGuard restart policy with both DNS checks. Check the host configuration before retrying."
+        }
+        ("native-install", "dns_activation_changed") => {
+            "The host could not confirm the same local AdGuard instance and DNS checks. The update stopped before replacement. Check for a restart or a policy change."
+        }
         ("native-install", "dns_peer_unavailable") => {
             "Cannot verify the other DNS server. Check the local AdGuard restart policy and the peer before retrying."
         }
