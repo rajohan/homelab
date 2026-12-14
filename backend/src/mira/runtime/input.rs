@@ -655,7 +655,7 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
         };
         format!(
             "{work}\n{agents} You can react to the operator's or another agent's message with one emoji with mira_message_react, as in a chat app; the operator reacts too, and a reaction never asks for a reply. When an emoji says all you would, such as an acknowledgement or agreement with an answer already given, react and end your turn without a reply. Otherwise reply, and leave out reactions that add nothing.{channel}\n{}",
-            super::reply::request()
+            super::reply::request(claim.needs_title())
         )
     } else {
         work

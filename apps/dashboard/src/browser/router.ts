@@ -78,7 +78,7 @@ export function createDashboardRouter() {
             createRoute({
                 getParentRoute: () => root,
                 path: "/mira",
-                // The page opens the latest chat unless a new one is asked for, which can
+                // The page resumes the last viewed chat unless a new one is asked for, which can
                 // start in a channel or with an agent.
                 validateSearch: (
                     raw

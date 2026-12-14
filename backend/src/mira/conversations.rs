@@ -16,6 +16,10 @@ pub(super) const OPS: &[Operation] = &[
         "Search conversations and page through active or archived chats, all or those with unread messages, each with its unread count.",
         READ,
     ),
+    Operation::operator::<Resume>(
+        "mira_conversations_resume",
+        "Open the last viewed active chat if available, otherwise the newest listed chat.",
+    ),
     Operation::new::<Count>(
         "mira_conversations_count",
         "Count the active or archived conversations the list shows for a search, all or those with unread messages.",
@@ -133,6 +137,11 @@ struct List {
     #[serde(default)]
     unread: bool,
 }
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Resume {
+    id: Option<Uuid>,
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Count {
@@ -146,17 +155,22 @@ struct Count {
     unread: bool,
 }
 
-/// The conversations the list shows: the owner's own, active or archived as `$2` asks,
-/// that match the search `$3` by title or message. Conversations Mira opened for a
-/// delegated assignment, and automation conversations no one wrote in, are left out.
+/// Exclude delegated assignments and unattended automation chats from history.
+macro_rules! visible_in_history {
+    () => {
+        "c.parent_run_id IS NULL
+            AND (NOT EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND NOT r.manual)
+                OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.manual))"
+    };
+}
 macro_rules! listed {
     () => {
-        "c.owner=$1 AND c.deleted_at IS NULL AND (c.archived_at IS NOT NULL)=$2
-            AND c.parent_run_id IS NULL
-            AND (NOT EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND NOT r.manual)
-                OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.manual))
-            AND (strpos(lower(c.title),lower($3))>0 OR EXISTS(SELECT 1 FROM mira_messages m
+        concat!(
+            "c.owner=$1 AND c.deleted_at IS NULL AND (c.archived_at IS NOT NULL)=$2 AND ",
+            visible_in_history!(),
+            " AND (strpos(lower(c.title),lower($3))>0 OR EXISTS(SELECT 1 FROM mira_messages m
                 WHERE m.conversation_id=c.id AND strpos(lower(m.content),lower($3))>0))"
+        )
     };
 }
 
@@ -461,6 +475,25 @@ pub(super) async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     match op {
+        "mira_conversations_resume" => {
+            let q: Resume = serde_json::from_value(input)?;
+            // A deliberate visit may be outside the first page or via a direct link.
+            // Only the fallback uses the history filters and activity ordering.
+            let id = sqlx::query_scalar::<_, Option<Uuid>>(concat!(
+                "SELECT COALESCE(
+                    (SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2
+                       AND archived_at IS NULL AND deleted_at IS NULL),
+                    (SELECT c.id FROM mira_conversations c WHERE c.owner=$1
+                       AND c.archived_at IS NULL AND c.deleted_at IS NULL AND ",
+                visible_in_history!(),
+                " ORDER BY c.updated_at DESC,c.id DESC LIMIT 1))"
+            ))
+            .bind(owner)
+            .bind(q.id)
+            .fetch_one(pool)
+            .await?;
+            Ok(json!(Resume { id }))
+        }
         "mira_conversations_list" => {
             let q: List = serde_json::from_value(input)?;
             let rows=sqlx::query_scalar::<_,Json<output::Summary>>(concat!(r#"SELECT to_jsonb(s) FROM (

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
+import { rememberChat } from "./lastChat";
 import { countsAsUnread } from "./unreadCount";
 import { useWindowAttention } from "./useWindowAttention";
 
@@ -69,6 +70,7 @@ interface Reading {
  * @param options - The conversation as the panel has it.
  * @param options.id - The conversation.
  * @param options.ready - Whether it has been read from the server since the panel opened.
+ * @param options.archived - Archived chats do not replace the last active selection.
  * @param options.readThrough - The server's read marker.
  * @param options.messages - Its newest messages, oldest first.
  * @returns Where the New divider goes; `onEndInView`, for the transcript to tell when its
@@ -79,16 +81,20 @@ interface Reading {
 export function useConversationRead({
     id,
     ready,
+    archived,
     readThrough,
     messages,
 }: {
     readonly id: string;
     readonly ready: boolean;
+    readonly archived: boolean;
     readonly readThrough: string | null | undefined;
     readonly messages: readonly MiraMessage[] | undefined;
 }) {
     const client = useQueryClient();
     const attentive = useWindowAttention();
+    const viewed = ready && attentive && !archived ? id : null;
+    useEffect(() => rememberChat(client, viewed), [client, viewed]);
     const [endInView, setEndInView] = useState(false);
     const [reading, setReading] = useState<Reading | null>(null);
     const server = readThrough ?? null;

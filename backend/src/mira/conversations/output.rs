@@ -308,6 +308,7 @@ pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
         "mira_workspace_show" => serialized_schema::<Shown>(),
         "mira_conversations_read" => serialized_schema::<Transcript>(),
+        "mira_conversations_resume" => serialized_schema::<super::Resume>(),
         "mira_conversations_list" => serialized_schema::<Page<Summary, Next>>(),
         "mira_conversations_count" => serialized_schema::<Counted>(),
         "mira_conversations_unread" => serialized_schema::<Unread>(),
