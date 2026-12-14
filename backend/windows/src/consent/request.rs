@@ -6,13 +6,11 @@ use crate::{
         protocol::Result,
     },
 };
-use chrono::{NaiveDateTime, Utc};
+#[path = "deadlines.rs"]
+mod deadlines;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    time::{Duration, Instant},
-};
+use std::{collections::HashSet, time::Instant};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Incoming {
@@ -22,13 +20,8 @@ struct Incoming {
     mode: String,
     consent_expires_at: String,
     expires_at: String,
-    #[serde(default)]
     keep_open: bool,
-    #[serde(default = "window")]
     scope: String,
-}
-fn window() -> String {
-    "window".to_owned()
 }
 pub(super) struct State {
     pub origin: String,
@@ -78,24 +71,11 @@ impl State {
         {
             return Err("Invalid consent scope".into());
         }
-        let utc = chrono::DateTime::<Utc>::from(std::time::SystemTime::now());
-        let clock = Instant::now();
-        let time = |s: &str| -> Result<Duration> {
-            if s.len() != 24 || !s.as_bytes()[20..23].iter().all(u8::is_ascii_digit) {
-                return Err("Invalid consent time".into());
-            }
-            let t = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.3fZ")?.and_utc();
-            Ok(t.signed_duration_since(utc).to_std()?)
-        };
-        let consent = time(&input.consent_expires_at)?;
-        let session = time(&input.expires_at)?;
-        if consent.is_zero()
-            || consent > Duration::from_secs(60)
-            || consent > session
-            || (!input.keep_open && session > Duration::from_secs(300))
-        {
-            return Err("Invalid consent lifetime".into());
-        }
+        let deadlines = deadlines::verify(
+            &input.consent_expires_at,
+            &input.expires_at,
+            input.keep_open,
+        )?;
         let desktop = ready_desktop()?;
         let layout = Layout::current()?;
         Ok(Self {
@@ -104,8 +84,8 @@ impl State {
             whole: input.scope != "window",
             displays: input.scope == "displays",
             keep_open: input.keep_open,
-            consent_deadline: clock.checked_add(consent).ok_or("Invalid deadline")?,
-            session_deadline: clock.checked_add(session).ok_or("Invalid deadline")?,
+            consent_deadline: deadlines.selection,
+            session_deadline: deadlines.session,
             windows: vec![],
             destroyed: HashSet::new(),
             selected: None,

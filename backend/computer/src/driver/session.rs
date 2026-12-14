@@ -92,7 +92,7 @@ impl Session {
         let (state_tool, resource, target) = match &grant {
             Grant::Window(w)
                 if w.scope.as_deref().unwrap_or("window") == "window"
-                    && matches!(w.delivery.as_str(), "foreground" | "background")
+                    && w.delivery == "foreground"
                     && (1..=i32::MAX as u32).contains(&w.pid)
                     && w.executable.is_absolute()
                     && canonical(&w.executable)
@@ -195,7 +195,7 @@ impl Session {
             _ => return Ok(json!({"effect":"refused"})),
         };
         args["target"] = self.target.clone();
-        args["delivery_mode"] = json!(self.grant.delivery());
+        args["delivery_mode"] = json!("foreground");
         let v = self.driver.native.invoke(name, &args, stop)?;
         let action = &v["structuredContent"];
         let effect = if v["isError"] == true {
@@ -350,11 +350,5 @@ impl Grant {
             },
             Mode::Control
         )
-    }
-    fn delivery(&self) -> &str {
-        match self {
-            Self::Window(w) => &w.delivery,
-            Self::Desktop(d) => &d.delivery,
-        }
     }
 }

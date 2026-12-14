@@ -34,7 +34,7 @@ pub(super) async fn select(
     object.remove("computerId");
     object.remove("state");
     object.insert("origin".into(), json!(origin.trim_end_matches('/')));
-    let scope = request["scope"].as_str().unwrap_or("window");
+    let scope = request["scope"].as_str().ok_or(Failure::InvalidReceipt)?;
     if surface.request("initialize", &request).await? != json!({"protocol":1}) {
         return Err(Failure::InvalidReceipt);
     }
@@ -79,7 +79,7 @@ pub(super) async fn select(
                     .as_str()
                     .and_then(|s| s.parse::<u64>().ok())
                     .is_none_or(|v| v > 9_007_199_254_740_991)
-                || t.get("startedAt").is_some() && !numeric("startedAt")
+                || !numeric("startedAt")
             {
                 return Err(Failure::Rejected);
             }
@@ -198,14 +198,7 @@ impl Driver {
             cmd.arg("--displays");
             "windows-displays-v1".to_owned()
         } else {
-            serde_json::from_str::<Value>(include_str!("../../../../package.json"))
-                .ok()
-                .and_then(|v| {
-                    v["dependencies"]["@trycua/cua-driver"]
-                        .as_str()
-                        .map(str::to_owned)
-                })
-                .ok_or(Failure::InvalidReceipt)?
+            crate::driver::version().map_err(|_| Failure::InvalidReceipt)?
         };
         let temp = tempfile::tempdir().map_err(|_| Failure::InvalidReceipt)?;
         for key in ["TEMP", "TMP", "TMPDIR"] {

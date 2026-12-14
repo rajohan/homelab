@@ -1,6 +1,6 @@
 use super::{device, operator::Mode};
 use crate::Error;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
@@ -48,6 +48,14 @@ pub(super) async fn read(
             .await?,
     )
 }
+// The Windows consent window reads UTC milliseconds. Truncate sub-millisecond
+// precision so a displayed deadline never extends the database grant.
+fn deadline(row: &PgRow, field: &str) -> Result<String, Error> {
+    Ok(row
+        .try_get::<DateTime<Utc>, _>(field)?
+        .to_rfc3339_opts(SecondsFormat::Millis, true))
+}
+
 pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
     let effective = match row.try_get::<&str, _>("state")? {
         "stopped" => "stopped",
@@ -61,7 +69,7 @@ pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
         run_id: row.try_get("runId")?,
         state: serde_json::from_value(json!(effective))?,
         mode: serde_json::from_value(json!(row.try_get::<&str, _>("mode")?))?,
-        expires_at: row.try_get("expiresAt")?,
+        expires_at: deadline(row, "expiresAt")?,
         keep_open: row.try_get("keepOpen")?,
         scope: super::output::SharedScope::from_row(row.try_get("scope")?)?,
     }))
@@ -104,8 +112,7 @@ pub(super) async fn call(
                 && row.try_get::<bool, _>("available")?
             {
                 request = summary(&row)?;
-                request["consentExpiresAt"] =
-                    json!(row.try_get::<DateTime<Utc>, _>("consentExpiresAt")?);
+                request["consentExpiresAt"] = json!(deadline(&row, "consentExpiresAt")?);
             }
             json!({"request":request})
         }
