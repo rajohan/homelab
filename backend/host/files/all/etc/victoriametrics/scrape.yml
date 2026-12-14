@@ -50,7 +50,7 @@ scrape_configs:
     labels:
       host: monitor
 - job_name: node
-  static_configs:
+  static_configs: &node_targets
   - targets:
     - 10.77.10.10:9100
     labels:
@@ -607,62 +607,7 @@ scrape_configs:
       host: main
       component: dashboard-worker
 - job_name: node-resources
-  static_configs:
-  - targets:
-    - 10.77.10.10:9100
-    labels:
-      host: pve
-      kind: physical
-  - targets:
-    - 10.77.10.12:9100
-    labels:
-      host: sentinel
-      kind: physical
-  - targets:
-    - 10.77.20.2:9100
-    labels:
-      host: main
-      kind: vm
-  - targets:
-    - 10.77.10.13:9100
-    labels:
-      host: adguard
-      kind: container
-  - targets:
-    - 10.77.10.11:9100
-    labels:
-      host: pbs
-      kind: vm
-  - targets:
-    - 10.77.50.3:9100
-    labels:
-      host: mesh
-      kind: vm
-  - targets:
-    - 127.0.0.1:9100
-    labels:
-      host: monitor
-      kind: vm
-  - targets:
-    - 10.77.60.2:9100
-    labels:
-      host: db
-      kind: vm
-  - targets:
-    - 10.77.50.2:9100
-    labels:
-      host: edge
-      kind: vm
-  - targets:
-    - 10.77.60.3:9100
-    labels:
-      host: nas
-      kind: vm
-  - targets:
-    - 10.77.20.4:9100
-    labels:
-      host: nextcloud
-      kind: vm
+  static_configs: *node_targets
   scrape_interval: 5s
   scrape_timeout: 4s
   params:
@@ -681,62 +626,7 @@ scrape_configs:
   - target_label: job
     replacement: node
 - job_name: node-filesystems
-  static_configs:
-  - targets:
-    - 10.77.10.10:9100
-    labels:
-      host: pve
-      kind: physical
-  - targets:
-    - 10.77.10.12:9100
-    labels:
-      host: sentinel
-      kind: physical
-  - targets:
-    - 10.77.20.2:9100
-    labels:
-      host: main
-      kind: vm
-  - targets:
-    - 10.77.10.13:9100
-    labels:
-      host: adguard
-      kind: container
-  - targets:
-    - 10.77.10.11:9100
-    labels:
-      host: pbs
-      kind: vm
-  - targets:
-    - 10.77.50.3:9100
-    labels:
-      host: mesh
-      kind: vm
-  - targets:
-    - 127.0.0.1:9100
-    labels:
-      host: monitor
-      kind: vm
-  - targets:
-    - 10.77.60.2:9100
-    labels:
-      host: db
-      kind: vm
-  - targets:
-    - 10.77.50.2:9100
-    labels:
-      host: edge
-      kind: vm
-  - targets:
-    - 10.77.60.3:9100
-    labels:
-      host: nas
-      kind: vm
-  - targets:
-    - 10.77.20.4:9100
-    labels:
-      host: nextcloud
-      kind: vm
+  static_configs: *node_targets
   scrape_interval: 60s
   scrape_timeout: 10s
   params:
