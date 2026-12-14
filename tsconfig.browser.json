@@ -7,8 +7,6 @@
         "jsx": "react-jsx"
     },
     "include": [
-        "apps/dashboard/src/browser/main.tsx",
-        "apps/dashboard/src/browser/api/client.ts",
         "packages/ui/assets.d.ts",
         "apps/dashboard/src/browser/**/*.ts",
         "apps/dashboard/src/browser/**/*.tsx",
@@ -16,7 +14,8 @@
         "apps/auth/src/browser/**/*.tsx",
         "packages/ui/src/**/*.ts",
         "packages/ui/src/**/*.tsx",
-        "packages/contracts/src/**/*.ts"
+        "packages/contracts/src/**/*.ts",
+        "packages/markdown/src/**/*.ts"
     ],
-    "exclude": ["**/node_modules", "**/dist", "**/*.test.ts", "**/*.test.tsx"]
+    "exclude": ["**/node_modules", "**/dist"]
 }

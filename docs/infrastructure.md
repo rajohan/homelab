@@ -1,7 +1,8 @@
 # Infrastructure visibility
 
-The dashboard reads monitoring data. It cannot start, stop, resize or reconfigure
-hosts or applications. There is no Proxmox administrator credential in the web app.
+Infrastructure reads monitoring data without a Proxmox administrator credential.
+The monitoring integration is read-only. [Application controls](applications.md)
+and [host maintenance](maintenance.md) use separate permissions and worker jobs.
 
 ## Collection and history
 
@@ -145,14 +146,14 @@ across the Proxmox inventory. Duplicate names do not silently merge two machines
 Additional node-exporter hosts remain visible outside the Proxmox guest list.
 Templates are excluded; stopped guests remain listed.
 
-The PVE metric contract is checked against
-[prometheus-pve-exporter v3.10.0](https://github.com/prometheus-pve/prometheus-pve-exporter/blob/316e9d912f2ea023bfb2866f9ea107537b91e528/src/pve_exporter/collector/cluster.py):
-`pve_node_info` identifies nodes with `name` (not `node`), and
-`pve_storage_info` describes backends with `plugintype` (not `type`).
-Agentless guest history uses the current counters `pve_network_receive_bytes_total`,
-`pve_network_transmit_bytes_total`, `pve_disk_read_bytes_total`, and
-`pve_disk_written_bytes_total`. That exporter also exposes deprecated gauge aliases;
-the integration deliberately uses the counter replacements.
+The [exporter lockfile](../deploy/monitoring/pve-exporter/requirements.txt)
+pins the collector. Checked against `pve_exporter/collector/cluster.py` in
+[prometheus-pve-exporter 3.12.0](https://pypi.org/project/prometheus-pve-exporter/3.12.0/),
+`pve_node_info` identifies nodes with `name`, and
+`pve_storage_info` describes backends with `plugintype`.
+Agentless guest history uses the counters `pve_network_receive_bytes_total`,
+`pve_network_transmit_bytes_total`, `pve_disk_read_bytes_total` and
+`pve_disk_written_bytes_total`. The older gauge aliases are deprecated.
 
 ## Interpretation
 
@@ -219,8 +220,10 @@ the integration deliberately uses the counter replacements.
 ## Automatic refresh
 
 `queryRefresh` in shared UI defines polling, focus and reconnect behavior.
-Job queues, workers, schedules, run details and infrastructure refresh every
-5 seconds. Session identity refreshes every 15 seconds. Account settings,
+Job history, workers, schedules and infrastructure refresh every five seconds.
+Worker Activity polls every second while it has unfinished work and every five
+seconds otherwise. Job details poll every second until the run finishes.
+Session identity refreshes every 15 seconds. Account settings,
 automation access and activity refresh every 30 seconds. Chart history
 refreshes every 60 seconds. Overview reads each source independently.
 The dashboard version returned by `system_status` does not measure health.
@@ -244,25 +247,13 @@ DB, NAS and Nextcloud. Main and Edge also run `app-health --resources-only` ever
 five seconds with `homelab-container-resources.timer`. The two jobs atomically replace
 separate node_exporter textfiles. The worker's minute snapshots feed background summaries.
 
-For Main, Edge and DB, install the host's application inventory as
-`/etc/homelab/app-health.json`, owned by root. Keep the existing Compose project
-order, expected services, namespace dependencies and pgAdmin probe address. For example:
-
-```json
-{
-    "host": "main",
-    "projects": [
-        {
-            "project": "example",
-            "services": ["gateway", "worker"],
-            "namespace": { "provider": "gateway", "dependents": ["worker"] }
-        }
-    ]
-}
-```
-
-Omit `namespace` for independent services. DB's native project uses a `pgadmin`
-object with the configured `address` (IP and port). NAS and Nextcloud use their native
+The [host files](rust-backend.md#host-files) supply root-owned
+`/etc/homelab/app-health.json` for
+[Main](../backend/host/files/main/etc/homelab/app-health.json),
+[Edge](../backend/host/files/edge/etc/homelab/app-health.json) and
+[DB](../backend/host/files/db/etc/homelab/app-health.json).
+Keep the Compose project order, services, namespace dependencies and pgAdmin
+probe address in those inventories. NAS and Nextcloud use their native
 service profiles directly. Before switching, run the new executable as the service user
 with `app-health --stdout` and compare the metric names, labels and health values with
 the installed collector. Repeat with `--resources-only --stdout` on Main and Edge.
