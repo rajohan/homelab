@@ -871,7 +871,9 @@ stopped run or archived chat can make tracking unavailable. The original
 decision remains the same on a retry, including after verification.
 After 24 hours pending work requires review. The existing task scheduler can
 resume eligible work with the original request, agent settings and permission
-limits. It leaves closed, stopped, archived and reassigned tasks alone. A
+limits. A declined or expired service restart request adds a progress note
+to the linked task without queuing a restart or triggering a new turn.
+Closed, manually stopped, archived and reassigned work is left alone. A
 recovery turn cannot trigger another automatic turn merely by checking a job.
 Operators can still close work completed elsewhere.
 

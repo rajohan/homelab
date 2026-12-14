@@ -140,7 +140,6 @@ pub(super) async fn settle(pool: &PgPool) -> Result<(), Error> {
     for row in ready {
         let id: Uuid = row.try_get("id")?;
         let owner: String = row.try_get("owner")?;
-        let chat: Uuid = row.try_get("conversation_id")?;
         let task: Option<Uuid> = row.try_get("task_id")?;
         let follow: Value = row.try_get("follow")?;
         let account: Option<Uuid> = serde_json::from_value(follow["account"].clone())?;
@@ -185,27 +184,60 @@ pub(super) async fn settle(pool: &PgPool) -> Result<(), Error> {
         .bind(json!(status))
         .execute(&mut *tx)
         .await?;
-        if let Some(task) = task {
-            let progress = Uuid::now_v7();
+        if task.is_some() {
             let run: Uuid = row.try_get("run_id")?;
-            let actor = format!("system:jobs:{run}");
-            let saved=sqlx::query("INSERT INTO mira_progress(id,task_id,actor,content)
-                SELECT $1,id,$6,$2 FROM mira_tasks
-                WHERE id=$3 AND owner=$4 AND conversation_id=$5 AND deleted_at IS NULL AND status<>'done' FOR SHARE")
-                .bind(progress).bind(&message).bind(task).bind(&owner).bind(chat).bind(&actor).execute(&mut *tx).await?;
-            if saved.rows_affected() == 1 {
-                crate::event_with_id(
-                    &mut tx,
-                    &owner,
-                    &actor,
-                    "task.progress_added",
-                    &task.to_string(),
-                    progress,
-                )
-                .await?;
-            }
+            task_progress(
+                &mut tx,
+                &owner,
+                run,
+                &format!("system:jobs:{run}"),
+                &message,
+            )
+            .await?;
         }
     }
     tx.commit().await?;
+    Ok(())
+}
+
+/// Append an outcome only while the same task is still linked to this run.
+/// The scheduler follows job results, never a declined or expired proposal.
+pub(super) async fn task_progress(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    owner: &str,
+    run: Uuid,
+    actor: &str,
+    message: &str,
+) -> Result<(), Error> {
+    let progress = Uuid::now_v7();
+    let task = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO mira_progress(id,task_id,actor,content)
+         SELECT $1,t.id,$2,$3 FROM mira_runs r
+         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+         JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner AND t.conversation_id=c.id
+         WHERE r.id=$4 AND r.owner=$5 AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
+           AND c.deleted_at IS NULL AND c.archived_at IS NULL
+           AND t.deleted_at IS NULL AND t.status<>'done' AND t.assignee='mira'
+           AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
+         FOR SHARE OF t RETURNING task_id",
+    )
+    .bind(progress)
+    .bind(actor)
+    .bind(message)
+    .bind(run)
+    .bind(owner)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(task) = task {
+        crate::event_with_id(
+            tx,
+            owner,
+            actor,
+            "task.progress_added",
+            &task.to_string(),
+            progress,
+        )
+        .await?;
+    }
     Ok(())
 }

@@ -105,6 +105,31 @@ pub(super) async fn lock_request(
     lock_owner(tx, owner).await
 }
 
+pub(super) async fn expire(pool: &PgPool) -> Result<(), Error> {
+    let mut tx = pool.begin().await?;
+    let expired = sqlx::query_as::<_, (String, Uuid)>(
+        "WITH expired AS (
+            UPDATE mira_tool_receipts SET proposal=NULL,state='expired',
+                message='The proposed change expired without approval.',finished_at=now()
+            WHERE state='awaiting_approval' AND created_at<=now()-interval '24 hours'
+            RETURNING tool,run_id
+         )
+         SELECT r.owner,r.id FROM expired e JOIN mira_runs r ON r.id=e.run_id
+         WHERE e.tool=$1 AND r.task_id IS NOT NULL",
+    )
+    .bind(operations::PROPOSE)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (owner, run) in expired {
+        follow::task_progress(
+            &mut tx, &owner, run, "system:review",
+            "The service restart request expired without approval. No restart was queued.",
+        ).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) async fn decide(
     pool: &PgPool,
     owner: &str,
@@ -136,7 +161,7 @@ pub(super) async fn decide(
     if hash != decision.input_hash {
         return Err(changed());
     }
-    let receipt = sqlx::query("SELECT t.tool,t.proposal,t.state,t.created_at>clock_timestamp()-interval '24 hours' AS fresh,
+    let receipt = sqlx::query("SELECT t.run_id,t.tool,t.proposal,t.state,t.created_at>clock_timestamp()-interval '24 hours' AS fresh,
         (r.manual AND r.automation_id IS NULL AND r.state IN ('running','completed') AND NOT r.cancel_requested AND
         r.approval_revoked_at::text IS NOT DISTINCT FROM t.proposal->>'permissionEpoch' AND NOT EXISTS(SELECT FROM mira_tasks task
         WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))) AS allowed
@@ -229,6 +254,16 @@ pub(super) async fn decide(
         .bind(message)
         .execute(&mut *tx)
         .await?;
+    if !decision.approve && tool == operations::PROPOSE {
+        follow::task_progress(
+            &mut tx,
+            owner,
+            receipt.try_get("run_id")?,
+            "system:review",
+            "The operator declined the service restart. No restart was queued.",
+        )
+        .await?;
+    }
     crate::event(
         &mut tx,
         owner,
