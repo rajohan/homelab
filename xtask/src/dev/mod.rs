@@ -174,7 +174,7 @@ async fn preview(opts: Options) -> Result<()> {
         ),
         ("HOMELAB_AUTH_PORT".into(), auth_port.to_string()),
         (
-            "HOMELAB_AUTH_UI_DIR".into(),
+            "HOMELAB_SIGNIN_WEB_DIST".into(),
             auth_ui.to_string_lossy().into_owned(),
         ),
         ("HOMELAB_AUTH_DEVELOPMENT_MAIL_ORIGIN".into(), mail),
@@ -327,7 +327,7 @@ pub fn services(args: &[String]) -> Result<()> {
                 app => app,
             });
             if auth {
-                command.env("HOMELAB_AUTH_UI_DIR", &ui);
+                command.env("HOMELAB_SIGNIN_WEB_DIST", &ui);
             }
             children.start(app, command)?;
         }
