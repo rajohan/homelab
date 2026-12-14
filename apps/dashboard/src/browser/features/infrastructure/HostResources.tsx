@@ -43,10 +43,11 @@ export function HostResources({
                 inventory={inventory}
                 anchor={sections.history.value}
             />
-            {!host.guestMetricsAvailable && (
+            {!stale && !host.guestMetricsAvailable && host.state !== "stopped" && (
                 <p className="text-sm leading-relaxed text-primary-400">
-                    Guest measurements are unavailable. Check the guest exporter for
-                    current filesystem, network and disk readings.
+                    {host.guestMetricsConfigured
+                        ? "Node exporter is unavailable. See Service checks for its status."
+                        : "No node exporter reported for this system. Filesystem, network and disk readings may be unavailable."}
                 </p>
             )}
             {sections.mounts.visible && (
@@ -78,7 +79,7 @@ export function HostResources({
                 />
             )}
             {sections.pools.visible && (
-                <StoragePools pools={pools} anchor={sections.pools.value} />
+                <StoragePools pools={pools} stale={stale} anchor={sections.pools.value} />
             )}
             <HostApplications
                 onSelect={onSelectApplication}

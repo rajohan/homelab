@@ -112,13 +112,14 @@ export function HostHistory({
                 </fieldset>
             }
         >
-            {!(host.guestMetricsConfigured ?? host.guestMetricsAvailable) &&
+            {(host.kind === "vm" || host.kind === "container") &&
+                !(host.guestMetricsConfigured ?? host.guestMetricsAvailable) &&
                 networks.length === 0 &&
                 disks.length === 0 && (
                     <p className="text-sm text-primary-400">
                         Hypervisor measurements. Memory includes guest caches and is not
                         the available-memory estimate inside the guest. Network and disk
-                        I/O cover the virtual machine, not individual devices.
+                        I/O cover the whole guest.
                     </p>
                 )}
             {query.isPending && <LoadingState label="Loading resource history…" />}

@@ -13,15 +13,17 @@ import { StoragePools } from "./StoragePools";
  * @returns PVE storage and SMART health as responsive resource lists.
  */
 export function StorageInventory({
+    stale,
     pools,
     disks,
 }: {
+    readonly stale: boolean;
     readonly pools: readonly StoragePoolMetric[];
     readonly disks: readonly DiskHealthMetric[];
 }) {
     return (
         <>
-            <StoragePools pools={pools} />
+            <StoragePools pools={pools} stale={stale} />
             <DetailList
                 panel
                 icon={HeartPulse}
@@ -35,18 +37,26 @@ export function StorageInventory({
                     <DetailEntry
                         name={row.device}
                         description={row.host}
-                        accessory={<ResourceStatus state={row.state} />}
+                        accessory={
+                            <ResourceStatus state={stale ? "unknown" : row.state} />
+                        }
                     >
                         <DetailFacts
                             inline
                             items={[
                                 {
                                     label: "Temperature",
-                                    value: formatMetric(row.temperature, "celsius"),
+                                    value: formatMetric(
+                                        stale ? null : row.temperature,
+                                        "celsius"
+                                    ),
                                 },
                                 {
                                     label: "Endurance used",
-                                    value: formatMetric(row.wearPercent, "percent"),
+                                    value: formatMetric(
+                                        stale ? null : row.wearPercent,
+                                        "percent"
+                                    ),
                                 },
                             ]}
                         />

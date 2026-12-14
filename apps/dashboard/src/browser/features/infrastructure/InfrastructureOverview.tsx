@@ -52,6 +52,7 @@ export function InfrastructureOverview({
                                   label: "Storage",
                                   content: (
                                       <StorageInventory
+                                          stale={stale}
                                           pools={inventory.storage}
                                           disks={inventory.diskHealth}
                                       />
