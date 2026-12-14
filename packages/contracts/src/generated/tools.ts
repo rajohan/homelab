@@ -927,204 +927,6 @@ export type Nullable_Incident = {
     state: "active" | "resolved" | "suppressed";
     [k: string]: unknown;
 } | null;
-export type Projected1 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected2 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected3 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected4 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected5 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected6 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected7 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected8 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected9 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected10 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected11 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type Nullable_InfrastructureSummary = {
     capturedAt: string;
     firingAlerts: number | null;
@@ -1132,114 +934,6 @@ export type Nullable_InfrastructureSummary = {
     totalTargets: number;
     [k: string]: unknown;
 } | null;
-export type Projected12 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected13 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected14 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected15 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected16 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected17 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type Nullable_RestartBatch = {
     active: string | null;
     activeSteps: {
@@ -1270,48 +964,12 @@ export type Nullable_RestartBatch = {
     total: number;
     [k: string]: unknown;
 } | null;
-export type Projected18 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type Nullable_ControllerStatus = {
     label: string;
     phase: "refused" | "submitted" | "unverified" | "verified" | "waiting";
     started: string;
     [k: string]: unknown;
 } | null;
-export type Projected19 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type ArrayOf_Plan = {
     active: "active" | "inactive" | null;
     allowed: boolean;
@@ -1341,96 +999,6 @@ export type ArrayOf_Plan = {
     unit: string | null;
     [k: string]: unknown;
 }[];
-export type Projected20 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected21 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected22 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected23 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected24 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type ArrayOf_JobSchedule = {
     action: string;
     activeRun: {
@@ -1465,24 +1033,6 @@ export type ArrayOf_JobSchedule = {
     version: number;
     [k: string]: unknown;
 }[];
-export type Projected25 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type OpsSchedulesPreviewInput = {
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
@@ -1509,42 +1059,6 @@ export type OpsSchedulesPreviewInput = {
           kind: "cron";
       }
 );
-export type Projected26 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected27 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type ArrayOf_HostConfiguration = {
     /**
      * Unknown when the host is absent from this release or no digest was reported.
@@ -1626,24 +1140,6 @@ export type ArrayOf_HostConfiguration = {
     source: string;
     [k: string]: unknown;
 }[];
-export type Projected28 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type ArrayOf_UpdateSource = {
     id: string;
     label: string;
@@ -1670,60 +1166,6 @@ export type ArrayOf_UpdateSource = {
     stale: boolean;
     [k: string]: unknown;
 }[];
-export type Projected29 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected30 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected31 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type ArrayOf_Policy = {
     allowDigest?: boolean;
     category: "software" | "toolchains";
@@ -1737,60 +1179,6 @@ export type ArrayOf_Policy = {
     version: number;
     [k: string]: unknown;
 }[];
-export type Projected32 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected33 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
-export type Projected34 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type Lookup =
     | {
           id: string;
@@ -2609,22 +1997,22 @@ export interface ToolContracts {
     };
     ops_alerts_occurrence: {
         input: OpsAlertsOccurrenceInput;
-        output: Nullable_Incident | Projected1;
+        output: Nullable_Incident | Projected;
         unpagedOutput: Nullable_Incident;
     };
     ops_alerts_rules: {
         input: OpsReleasesOverviewInput;
-        output: Snapshot1 | Projected2;
+        output: Snapshot1 | Projected;
         unpagedOutput: Snapshot1;
     };
     ops_applications_inventory: {
         input: OpsReleasesOverviewInput;
-        output: Applications | Projected3;
+        output: Applications | Projected;
         unpagedOutput: Applications;
     };
     ops_applications_logs: {
         input: Input5;
-        output: LogPage | Projected4;
+        output: LogPage | Projected;
         unpagedOutput: LogPage;
     };
     ops_applications_request: {
@@ -2633,52 +2021,52 @@ export interface ToolContracts {
     };
     ops_backups_catalog: {
         input: OpsReleasesOverviewInput;
-        output: Snapshot2 | Projected5;
+        output: Snapshot2 | Projected;
         unpagedOutput: Snapshot2;
     };
     ops_backups_inventory: {
         input: OpsReleasesOverviewInput;
-        output: Snapshot3 | Projected6;
+        output: Snapshot3 | Projected;
         unpagedOutput: Snapshot3;
     };
     ops_backups_snapshots: {
         input: OpsBackupsSnapshotsInput;
-        output: SnapshotPage | Projected7;
+        output: SnapshotPage | Projected;
         unpagedOutput: SnapshotPage;
     };
     ops_infrastructure_applicationHistory: {
         input: OpsInfrastructureApplicationHistoryInput;
-        output: ResourceHistory | Projected8;
+        output: ResourceHistory | Projected;
         unpagedOutput: ResourceHistory;
     };
     ops_infrastructure_availability: {
         input: OpsInfrastructureAvailabilityInput;
-        output: Output1 | Projected9;
+        output: Output1 | Projected;
         unpagedOutput: Output1;
     };
     ops_infrastructure_history: {
         input: OpsInfrastructureHistoryInput;
-        output: ResourceHistory | Projected8;
+        output: ResourceHistory | Projected;
         unpagedOutput: ResourceHistory;
     };
     ops_infrastructure_inventory: {
         input: OpsReleasesOverviewInput;
-        output: Infrastructure | Projected10;
+        output: Infrastructure | Projected;
         unpagedOutput: Infrastructure;
     };
     ops_infrastructure_powerHistory: {
         input: OpsInfrastructureApplicationHistoryInput;
-        output: PowerHistory | Projected11;
+        output: PowerHistory | Projected;
         unpagedOutput: PowerHistory;
     };
     ops_infrastructure_summary: {
         input: OpsReleasesOverviewInput;
-        output: Nullable_InfrastructureSummary | Projected12;
+        output: Nullable_InfrastructureSummary | Projected;
         unpagedOutput: Nullable_InfrastructureSummary;
     };
     ops_jobs_activity: {
         input: OpsReleasesOverviewInput;
-        output: Activity | Projected13;
+        output: Activity | Projected;
         unpagedOutput: Activity;
     };
     ops_jobs_cancel: {
@@ -2687,12 +2075,12 @@ export interface ToolContracts {
     };
     ops_jobs_detail: {
         input: OpsJobsDetailInput;
-        output: JobDetail | Projected14;
+        output: JobDetail | Projected;
         unpagedOutput: JobDetail;
     };
     ops_jobs_list: {
         input: OpsJobsListInput;
-        output: JobHistory | Projected15;
+        output: JobHistory | Projected;
         unpagedOutput: JobHistory;
     };
     ops_jobs_run: {
@@ -2701,27 +2089,27 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page18 | Projected16;
+        output: Page18 | Projected;
         unpagedOutput: Page18;
     };
     ops_logs_sources: {
         input: OpsReleasesOverviewInput;
-        output: Sources | Projected17;
+        output: Sources | Projected;
         unpagedOutput: Sources;
     };
     ops_maintenance_batchStatus: {
         input: OpsMaintenanceControllerStatusInput;
-        output: Nullable_RestartBatch | Projected18;
+        output: Nullable_RestartBatch | Projected;
         unpagedOutput: Nullable_RestartBatch;
     };
     ops_maintenance_controllerStatus: {
         input: OpsMaintenanceControllerStatusInput;
-        output: Nullable_ControllerStatus | Projected19;
+        output: Nullable_ControllerStatus | Projected;
         unpagedOutput: Nullable_ControllerStatus;
     };
     ops_maintenance_plans: {
         input: OpsReleasesOverviewInput;
-        output: ArrayOf_Plan | Projected20;
+        output: ArrayOf_Plan | Projected;
         unpagedOutput: ArrayOf_Plan;
     };
     ops_maintenance_request: {
@@ -2742,7 +2130,7 @@ export interface ToolContracts {
     };
     ops_notifications_list: {
         input: OpsNotificationsListInput;
-        output: Inbox1 | Projected21;
+        output: Inbox1 | Projected;
         unpagedOutput: Inbox1;
     };
     ops_notifications_publish: {
@@ -2751,12 +2139,12 @@ export interface ToolContracts {
     };
     ops_notifications_restartBatch: {
         input: OpsNotificationsRestartBatchInput;
-        output: Nullable_RestartBatch | Projected18;
+        output: Nullable_RestartBatch | Projected;
         unpagedOutput: Nullable_RestartBatch;
     };
     ops_releases_dependencies: {
         input: OpsReleasesOverviewInput;
-        output: Dependencies | Projected22;
+        output: Dependencies | Projected;
         unpagedOutput: Dependencies;
     };
     ops_releases_deployment_cancel: {
@@ -2765,7 +2153,7 @@ export interface ToolContracts {
     };
     ops_releases_deployment_overview: {
         input: OpsReleasesOverviewInput;
-        output: Deployments | Projected23;
+        output: Deployments | Projected;
         unpagedOutput: Deployments;
     };
     ops_releases_deployment_pause: {
@@ -2786,17 +2174,17 @@ export interface ToolContracts {
     };
     ops_releases_overview: {
         input: OpsReleasesOverviewInput;
-        output: Releases | Projected24;
+        output: Releases | Projected;
         unpagedOutput: Releases;
     };
     ops_schedules_list: {
         input: OpsReleasesOverviewInput;
-        output: ArrayOf_JobSchedule | Projected25;
+        output: ArrayOf_JobSchedule | Projected;
         unpagedOutput: ArrayOf_JobSchedule;
     };
     ops_schedules_preview: {
         input: OpsSchedulesPreviewInput;
-        output: SchedulePreview | Projected26;
+        output: SchedulePreview | Projected;
         unpagedOutput: SchedulePreview;
     };
     ops_schedules_setEnabled: {
@@ -2809,7 +2197,7 @@ export interface ToolContracts {
     };
     ops_updates_batchPlan: {
         input: OpsUpdatesBatchPlanInput;
-        output: Plan | Projected27;
+        output: Plan | Projected;
         unpagedOutput: Plan;
     };
     ops_updates_batchRequest: {
@@ -2822,7 +2210,7 @@ export interface ToolContracts {
     };
     ops_updates_configuration: {
         input: OpsReleasesOverviewInput;
-        output: ArrayOf_HostConfiguration | Projected28;
+        output: ArrayOf_HostConfiguration | Projected;
         unpagedOutput: ArrayOf_HostConfiguration;
     };
     ops_updates_configurationRequest: {
@@ -2831,22 +2219,22 @@ export interface ToolContracts {
     };
     ops_updates_inventory: {
         input: OpsReleasesOverviewInput;
-        output: ArrayOf_UpdateSource | Projected29;
+        output: ArrayOf_UpdateSource | Projected;
         unpagedOutput: ArrayOf_UpdateSource;
     };
     ops_updates_list: {
         input: OpsUpdatesListInput;
-        output: Updates | Projected30;
+        output: Updates | Projected;
         unpagedOutput: Updates;
     };
     ops_updates_plan: {
         input: OpsUpdatesPlanInput;
-        output: UpdatePlan | Projected31;
+        output: UpdatePlan | Projected;
         unpagedOutput: UpdatePlan;
     };
     ops_updates_policies: {
         input: OpsReleasesOverviewInput;
-        output: ArrayOf_Policy | Projected32;
+        output: ArrayOf_Policy | Projected;
         unpagedOutput: ArrayOf_Policy;
     };
     ops_updates_policy: {
@@ -2871,12 +2259,12 @@ export interface ToolContracts {
     };
     ops_updates_sourceCapture: {
         input: OpsUpdatesSourceCaptureInput;
-        output: SourceCapture | Projected33;
+        output: SourceCapture | Projected;
         unpagedOutput: SourceCapture;
     };
     ops_worker_overview: {
         input: OpsReleasesOverviewInput;
-        output: Workers | Projected34;
+        output: Workers | Projected;
         unpagedOutput: Workers;
     };
     ops_worker_setPaused: {

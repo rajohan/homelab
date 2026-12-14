@@ -187,6 +187,17 @@ fn generate_tools(dir: &Path) -> Result {
                 .output_schema
                 .ok_or_else(|| format!("Missing MCP output schema for {name}"))?;
             strict_empty_objects(&mut output);
+            // Each paged operation owns its full result but shares the same
+            // self-contained projection. Give the compiler one document for it.
+            if let Some(page) = output.pointer_mut("/$defs/Projected") {
+                let file = schema_document(
+                    dir,
+                    &mut documents,
+                    format!("{name}.projected.json"),
+                    page,
+                )?;
+                *page = json!({"$ref": file});
+            }
             let file = schema_document(
                 dir,
                 &mut documents,
