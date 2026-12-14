@@ -31,7 +31,7 @@ mod outputs;
 const TOOLS: &[(&str, &str)] = &[
     (
         "tasks.list",
-        "Find tasks by title, #number or board column.",
+        "Find tasks by title, #number or board column. For the next page, pass nextCursor unchanged as before and keep the same filters.",
     ),
     ("tasks.read", "Read one task by ID or number."),
     (

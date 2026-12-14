@@ -12,12 +12,14 @@ import { MiraRunTable } from "./MiraRunTable";
  */
 export function TaskExecution({
     id,
+    version,
     canStart,
     onStart,
 }: {
     readonly id: string;
+    readonly version: number | undefined;
     readonly canStart: boolean;
-    readonly onStart: (version: number) => void;
+    readonly onStart: () => void;
 }) {
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "task", id, "execution"],
@@ -34,7 +36,8 @@ export function TaskExecution({
         api.mira.runs.cancel.mutate({ id: runId })
     );
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
-    const first = query.data?.pages[0];
+    // The task and its run history can refresh in either order.
+    const current = version !== undefined && query.data?.pages[0]?.version === version;
     const startLabel = rows.length > 0 ? "Continue work" : "Start work";
     const active = rows.some((run) => ["queued", "running"].includes(run.state));
     return (
@@ -42,8 +45,8 @@ export function TaskExecution({
             icon={Workflow}
             title="Work"
             actions={
-                first && !query.isError && canStart && !active ? (
-                    <Button icon={Play} onClick={() => onStart(first.version)}>
+                query.isSuccess && canStart && !active ? (
+                    <Button icon={Play} disabled={!current} onClick={onStart}>
                         {startLabel}
                     </Button>
                 ) : undefined
@@ -73,9 +76,7 @@ export function TaskExecution({
             )}
             {!query.isPending && !query.isError && rows.length === 0 && (
                 <p className="text-sm text-primary-400">
-                    {canStart
-                        ? "No work has been started for this task."
-                        : "Assign an unfinished task to an agent to start work."}
+                    No work has been started for this task.
                 </p>
             )}
         </DetailSection>
