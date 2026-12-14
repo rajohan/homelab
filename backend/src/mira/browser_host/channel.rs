@@ -1,11 +1,11 @@
 //! Single-flight guest JSONL over Docker's multiplexed stdout. Dropping a pending call retires its channel.
 use crate::Error;
-use homelab_workspace::engine::Duplex;
+use homelab_workspace::engine::{Duplex, stdout};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{io, process::Stdio, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::Command,
     time::timeout,
 };
@@ -55,15 +55,10 @@ impl ServerChannel {
         let mut line = Vec::new();
         loop {
             if self.remaining == 0 {
-                let mut header = [0; 8];
-                self.io.read_exact(&mut header).await?;
-                let length =
-                    u32::from_be_bytes(header[4..].try_into().expect("Docker length"))
-                        as usize;
-                if header[..4] != [1, 0, 0, 0] || !(1..=FRAME).contains(&length) {
-                    return Err(invalid());
-                }
-                self.remaining = length;
+                self.remaining = stdout::frame_len(&mut self.io)
+                    .await?
+                    .filter(|n| (1..=FRAME).contains(n))
+                    .ok_or_else(invalid)?;
             }
             let bytes = self.io.fill_buf().await?;
             if bytes.is_empty() {

@@ -4,6 +4,7 @@ pub mod display;
 pub mod guest;
 mod host;
 mod slot;
+pub mod stdout;
 use crate::check::{
     ARTIFACT_BYTES, CHECK_MEMORY_GIB, CHECK_TMP_GIB, Egress, Input, Outcome, SANDBOX_CPUS,
 };
@@ -179,6 +180,47 @@ impl Engine {
             image,
         }
     }
+    /// Check the same immutable ID and its owner before removal and until it disappears.
+    async fn remove_owned<F: Future<Output = io::Result<bool>>>(
+        &self,
+        id: &str,
+        present: impl Fn() -> F,
+    ) -> io::Result<()> {
+        if !crate::valid_hash(id) {
+            return Err(invalid());
+        }
+        if !present().await? {
+            return Ok(());
+        }
+        let (status, body) = self
+            .json(
+                Method::DELETE,
+                &format!("/containers/{id}?force=1&v=1"),
+                None,
+            )
+            .await?;
+        if status == StatusCode::CONFLICT
+            && body["message"]
+                == format!("removal of container {id} is already in progress")
+        {
+            // An AutoRemove guest can exit while the host is closing its channel.
+            // Confirm removal of this exact container without issuing another DELETE.
+            return timeout(Duration::from_secs(2), async {
+                while present().await? {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|_| io::ErrorKind::TimedOut)?;
+        }
+        if !matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_FOUND)
+            || present().await?
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
     async fn attached(&self, route: &str, body: Option<Value>) -> io::Result<Duplex> {
         timeout(Duration::from_secs(10), async {
             let (response, _driver) =
@@ -259,38 +301,9 @@ impl OwnedContainer<'_> {
         Ok(Some(actual.to_owned()))
     }
     pub async fn remove(&self, id: &str) -> io::Result<()> {
-        if self.inspect(Some(id)).await?.is_none() {
-            return Ok(());
-        }
-        let (status, body) = self
-            .engine
-            .json(
-                Method::DELETE,
-                &format!("/containers/{id}?force=1&v=1"),
-                None,
-            )
-            .await?;
-        if status == StatusCode::CONFLICT
-            && body["message"]
-                == format!("removal of container {id} is already in progress")
-        {
-            // An AutoRemove guest can exit while the host is closing its channel.
-            // Confirm removal of this exact container without issuing another DELETE.
-            return timeout(Duration::from_secs(2), async {
-                while self.inspect(Some(id)).await?.is_some() {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-                Ok(())
-            })
+        self.engine
+            .remove_owned(id, || async { Ok(self.inspect(Some(id)).await?.is_some()) })
             .await
-            .map_err(|_| io::ErrorKind::TimedOut)?;
-        }
-        if !matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_FOUND)
-            || self.inspect(Some(id)).await?.is_some()
-        {
-            return Err(invalid());
-        }
-        Ok(())
     }
     pub async fn start(&self, id: &str) -> io::Result<()> {
         if self.inspect(Some(id)).await?.is_none() {
@@ -332,15 +345,11 @@ impl CheckStream {
         self.0.write_all(&line).await?;
         self.0.flush().await?;
         let mut data = Vec::new();
-        let mut header = [0; 8];
         let limit = 24 * ARTIFACT_BYTES + 16384;
         loop {
-            self.0.read_exact(&mut header).await?;
-            if header[..4] != [1, 0, 0, 0] {
-                return Err(invalid());
-            }
-            let bytes =
-                u32::from_be_bytes(header[4..8].try_into().expect("4 bytes")) as usize;
+            let bytes = stdout::frame_len(&mut self.0)
+                .await?
+                .ok_or(io::ErrorKind::UnexpectedEof)?;
             let end = data
                 .len()
                 .checked_add(bytes)

@@ -17,8 +17,6 @@ fn name(host: Uuid, run: Uuid) -> String {
     format!("mira-workspace-{host}-{run}")
 }
 /// The container's ID, if it is a workspace of `host`, and of `run` when one is given.
-/// Without a run, a container named for the host alone, from when a host kept one
-/// workspace, counts too.
 fn ownership(row: &Value, host: Uuid, run: Option<Uuid>) -> io::Result<&str> {
     let labels = &row["Config"]["Labels"];
     let id = labels["io.homelab.mira.workspace-run"]
@@ -26,9 +24,9 @@ fn ownership(row: &Value, host: Uuid, run: Option<Uuid>) -> io::Result<&str> {
         .and_then(|s| Uuid::parse_str(s).ok())
         .filter(|id| run.is_none_or(|r| r == *id))
         .ok_or_else(invalid)?;
-    let named = row["Name"] == format!("/{}", name(host, id))
-        || (run.is_none() && row["Name"] == format!("/mira-workspace-{host}"));
-    if !named || labels["io.homelab.mira.workspace-host"] != host.to_string() {
+    if row["Name"] != format!("/{}", name(host, id))
+        || labels["io.homelab.mira.workspace-host"] != host.to_string()
+    {
         return Err(invalid());
     }
     row["Id"]
@@ -53,7 +51,7 @@ impl Engine {
         if status != StatusCode::OK {
             return Err(invalid());
         }
-        self.remove_workspace(ownership(&row, host, Some(run))?)
+        self.remove_workspace(ownership(&row, host, Some(run))?, host, Some(run), None)
             .await
     }
     /// Remove every workspace container of `host`. Call only before the broker serves any.
@@ -70,35 +68,33 @@ impl Engine {
                 .as_str()
                 .filter(|s| valid_hash(s))
                 .ok_or_else(invalid)?;
-            let (status, row) = self
-                .json(Method::GET, &format!("/containers/{id}/json"), None)
-                .await?;
-            // A workspace that exited removes itself.
-            if status == StatusCode::NOT_FOUND {
-                continue;
-            }
-            if status != StatusCode::OK || ownership(&row, host, None)? != id {
-                return Err(invalid());
-            }
-            self.remove_workspace(id).await?;
+            self.remove_workspace(id, host, None, None).await?;
         }
         Ok(())
     }
-    async fn remove_workspace(&self, id: &str) -> io::Result<()> {
-        if !valid_hash(id) {
-            return Err(invalid());
-        }
-        let (status, _) = self
-            .json(
-                Method::DELETE,
-                &format!("/containers/{id}?force=1&v=1"),
-                None,
-            )
-            .await?;
-        if !matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_FOUND) {
-            return Err(invalid());
-        }
-        Ok(())
+    async fn remove_workspace(
+        &self,
+        id: &str,
+        host: Uuid,
+        run: Option<Uuid>,
+        image: Option<&str>,
+    ) -> io::Result<()> {
+        self.remove_owned(id, || async {
+            let (status, row) = self
+                .json(Method::GET, &format!("/containers/{id}/json"), None)
+                .await?;
+            if status == StatusCode::NOT_FOUND {
+                return Ok(false);
+            }
+            if status != StatusCode::OK
+                || ownership(&row, host, run)? != id
+                || image.is_some_and(|expected| row["Image"] != expected)
+            {
+                return Err(invalid());
+            }
+            Ok(true)
+        })
+        .await
     }
     pub async fn open_workspace(
         &self,
@@ -196,18 +192,8 @@ impl Engine {
         }
         .await;
         if start.is_err() {
-            let (status, row) = self
-                .json(Method::GET, &format!("/containers/{id}/json"), None)
+            self.remove_workspace(id, host, Some(run), Some(image))
                 .await?;
-            if status != StatusCode::NOT_FOUND {
-                if status != StatusCode::OK
-                    || ownership(&row, host, Some(run))? != id
-                    || row["Image"] != image
-                {
-                    return Err(invalid());
-                }
-                self.remove_workspace(id).await?;
-            }
         }
         start
     }
@@ -279,7 +265,7 @@ impl Guest {
         bootstrap: bool,
         input: Option<&mut (dyn AsyncRead + Unpin + Send)>,
         out: &mut W,
-        max: u64,
+        max: usize,
     ) -> io::Result<()> {
         let (id, stream) = self.start_exec(cmd, bootstrap, input.is_some()).await?;
         let (mut src, mut dst) = tokio::io::split(stream);
@@ -293,7 +279,10 @@ impl Guest {
             }
             Ok(())
         };
-        tokio::try_join!(write, stdout_to(&mut src, out, max))?;
+        tokio::try_join!(
+            write,
+            stdout::copy(&mut src, out, stdout::Limit::Total(max))
+        )?;
         let status = self.engine.get(&format!("/exec/{id}/json")).await?;
         if status["Running"] != false
             || status["ExitCode"] != 0
@@ -378,46 +367,8 @@ impl Guest {
         .map_err(|_| invalid())?
     }
     pub async fn close(self) -> io::Result<()> {
-        let (status, row) = self
-            .engine
-            .json(Method::GET, &format!("/containers/{}/json", self.id), None)
-            .await?;
-        if status == StatusCode::NOT_FOUND {
-            return Ok(());
-        }
-        if status != StatusCode::OK
-            || ownership(&row, self.host, Some(self.run))? != self.id
-            || row["Image"] != self.image
-        {
-            return Err(invalid());
-        }
-        self.engine.remove_workspace(&self.id).await
+        self.engine
+            .remove_workspace(&self.id, self.host, Some(self.run), Some(&self.image))
+            .await
     }
-}
-/// Docker multiplexes stdout as framed bytes. Preserve backpressure without buffering an archive.
-pub async fn stdout_to<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
-    reader: &mut R,
-    out: &mut W,
-    max: u64,
-) -> io::Result<()> {
-    let mut total = 0u64;
-    loop {
-        let mut header = [0; 8];
-        if reader.read(&mut header[..1]).await? == 0 {
-            break;
-        }
-        reader.read_exact(&mut header[1..]).await?;
-        let length =
-            u32::from_be_bytes(header[4..8].try_into().expect("four-byte length")) as u64;
-        total = total
-            .checked_add(length)
-            .filter(|n| *n <= max)
-            .ok_or_else(invalid)?;
-        if header[..4] != [1, 0, 0, 0]
-            || tokio::io::copy(&mut (&mut *reader).take(length), out).await? != length
-        {
-            return Err(invalid());
-        }
-    }
-    out.flush().await
 }
