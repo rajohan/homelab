@@ -10,6 +10,7 @@ import { Globe, Monitor, MousePointer2, PanelRightClose, Server } from "lucide-r
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { api, dashboardErrorStatus } from "../../api/client";
+import { BrowserNavigation } from "../../browserControls/BrowserNavigation";
 import { useOperation } from "../operations/useOperation";
 import { BrowserAnnotator } from "./BrowserAnnotator";
 import { useBrowserConsole } from "./browserConsole";
@@ -20,7 +21,6 @@ import { browserDownloadRecipient } from "./browserDownloadRecipient";
 import { BrowserFileDialog } from "./BrowserFileDialog";
 import { BrowserLiveView } from "./BrowserLiveView";
 import { BrowserMenu } from "./BrowserMenu";
-import { BrowserNavigation } from "./BrowserNavigation";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import {
     BrowserViewportControls,
