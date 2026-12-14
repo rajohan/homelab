@@ -2,8 +2,12 @@ groups:
 - name: homelab-compose-applications
   rules:
   - alert: ApplicationHealthCollectorMissing
-    expr: (up{job="node",host=~"main|edge|db|nas|nextcloud"} == 1) unless on(host) (time() - homelab_app_last_run_timestamp_seconds{job="node"}
-      < 180)
+    expr: |
+      (up{job="node",host=~"main|edge|db|nas|nextcloud|pve|sentinel"} == 1)
+      unless on(host) (
+        (time() - homelab_app_last_run_timestamp_seconds{job="node"} < 180)
+        and on(host) homelab_app_collector_success{job="node"}
+      )
     for: 3m
     labels:
       site: home
@@ -12,8 +16,7 @@ groups:
       component: monitoring
     annotations:
       summary: Application health collector missing on {{ $labels.host }}
-      description: Check homelab-app-health.timer and the bounded application-state collector. Stale samples are not current
-        health.
+      description: Check homelab-native-resources.timer on PVE and Sentinel or homelab-app-health.timer on other hosts. Verify the timestamp and collector result.
   - alert: ApplicationHealthReadFailed
     expr: homelab_app_collector_success{job="node"} == 0
     for: 3m
