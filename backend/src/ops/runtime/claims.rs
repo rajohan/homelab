@@ -310,18 +310,17 @@ impl Claim {
         Ok(())
     }
     /// Record the outcome of a job this worker still owns.
-    /// Returns whether it did: a claim lost to recovery is settled by that recovery instead.
+    /// Return the committed queue state, or None if recovery owns the outcome.
     pub async fn settle(
         &self,
         pool: &PgPool,
         outcome: Completion,
-    ) -> Result<bool, Error> {
+    ) -> Result<Option<&'static str>, Error> {
         let mut tx = pool.begin().await?;
         lock_queue(&mut tx).await?;
         let run=sqlx::query("SELECT cancel_requested,attempt,retry_safe AND attempt<attempt_limit AND NOT(action='updates.releases' AND EXISTS(SELECT 1 FROM job_runs q WHERE q.action='updates.releases' AND q.state='queued' AND NOT q.cancel_requested AND q.id!=r.id AND(q.payload->>'source' IS NULL OR q.payload->>'source'=r.payload->>'source'))) AS retry FROM job_runs r WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() FOR UPDATE")
             .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
-        let owned = run.is_some();
-        if let Some(r) = run {
+        let state = if let Some(r) = run {
             let cancelled = r.try_get::<bool, _>("cancel_requested")?;
             // Work that finished before a cancellation was noticed did happen, so it is not
             // reported as cancelled.
@@ -367,8 +366,11 @@ impl Claim {
             )
             .await?;
             notify(&mut tx, self.id).await?;
-        }
+            Some(state)
+        } else {
+            None
+        };
         tx.commit().await?;
-        Ok(owned)
+        Ok(state)
     }
 }

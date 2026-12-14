@@ -103,17 +103,6 @@ loki.process "compose_apps" {
       values = {request_id = "", job_id = "", run_id = "", action = "", outcome = "", operation = "", sqlstate = "", method = "", status = ""}
     }
   }
-  // Worker emits only registered actions and classified outcomes, never job payloads.
-  stage.match {
-    selector = "{service=\"app-worker\"} |~ \"^[[:space:]]*[{]\""
-    stage.json {
-      expressions = {worker_event = "event", worker_outcome = "outcome"}
-    }
-    stage.template {
-      source = "app_level"
-      template = "{{ if eq .worker_event \"job_finished\" }}{{ if eq .worker_outcome \"failed\" \"timed_out\" }}error{{ else if eq .worker_outcome \"succeeded\" \"cancelled\" \"interrupted\" }}info{{ else }}unknown{{ end }}{{ else }}{{ .Value }}{{ end }}"
-    }
-  }
   stage.labels {
     values = {level = "app_level"}
   }
@@ -204,10 +193,15 @@ loki.process "compose_apps" {
   }
 }
 
+// A rebuilt Main has its own systemd journal directory.
+local.file "machine_id" {
+  filename = "/etc/machine-id"
+}
+
 // Keep Jackett's verbose payloads out of the shared system journal.
 // Only the same fixed, sanitized app summaries leave this host.
 loki.source.journal "jackett_canonical" {
-  path = "/var/log/journal/70c422aca46a4b0d8dd5efd783138ec6.jackett"
+  path = "/var/log/journal/" + string.trim_space(local.file.machine_id.content) + ".jackett"
   matches = "SYSLOG_IDENTIFIER=homelab:homelab-services:jackett _TRANSPORT=syslog"
   max_age = "1h"
   format_as_json = false

@@ -1,4 +1,5 @@
-CASE WHEN job_runs.state='queued' AND job_runs.message IS NULL THEN
+CASE WHEN job_runs.state='queued' THEN
+    concat_ws(' ',
         CASE
             WHEN EXISTS (SELECT 1 FROM worker_control WHERE id=1 AND paused)
                 THEN 'The worker queue is paused.'
@@ -31,4 +32,7 @@ CASE WHEN job_runs.state='queued' AND job_runs.message IS NULL THEN
                 ) THEN CASE WHEN (resource_class IN ('light','network') AND timeout_ms <= 60000) THEN 'All worker slots are busy.' ELSE 'Waiting for a general worker slot.' END
                 ELSE 'Queued for execution.'
             END)
-        END ELSE job_runs.message END
+        END,
+        CASE WHEN job_runs.message IS NOT NULL THEN 'Previous attempt: ' || job_runs.message END
+    )
+ELSE job_runs.message END
