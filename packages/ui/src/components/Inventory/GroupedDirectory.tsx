@@ -196,7 +196,8 @@ export function GroupedDirectory<T>({
                                         )}
                                         {readings && actions ? (
                                             <>
-                                                <div className="col-start-2 row-start-1 justify-self-end @min-[42rem]/directory:col-start-3">
+                                                {/* Keep the menu column aligned even for read-only rows. */}
+                                                <div className="col-start-2 row-start-1 min-w-11 justify-self-end @min-[42rem]/directory:col-start-3">
                                                     {actions(item)}
                                                 </div>
                                                 <div className="col-span-2 min-w-0 @min-[42rem]/directory:col-span-1 @min-[42rem]/directory:col-start-2 @min-[42rem]/directory:row-start-1">
