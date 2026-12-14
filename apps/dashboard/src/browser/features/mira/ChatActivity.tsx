@@ -1,15 +1,18 @@
 import type { MiraRun } from "@homelab/contracts/mira";
 import { toolLabel } from "@homelab/contracts/miraChatCommand";
 import { type InfiniteScrollContinuation, MarkdownText } from "@homelab/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Activity, Brain, LoaderCircle } from "lucide-react";
 
 import type { api } from "../../api/client";
+import { jobActivityQuery } from "../jobs/jobActivityQuery";
 import { ActivityFeed } from "./ActivityFeed";
 import { MIRA } from "./agentAppearance";
 import { ChatActivityDisclosure } from "./ChatActivityDisclosure";
 import { ChatActivityRow } from "./ChatActivityRow";
 import { chatActivityRowHover } from "./chatActivityStyles";
 import type { ChatDisplaySettings } from "./chatDisplay";
+import { jobStatusLabels } from "./statusTone";
 
 const phases = {
     thinking: "Thinking…",
@@ -39,6 +42,22 @@ export function ChatActivity({
     readonly total: number;
     readonly continuation: InfiniteScrollContinuation;
 }) {
+    const activity = useQuery({ ...jobActivityQuery, enabled: false });
+    const workers = new Map<string, string>();
+    if (activity.isSuccess) {
+        const { runs, restarts } = activity.data;
+        for (const job of [...runs, ...restarts]) {
+            if (job.finishedAt) continue;
+            const key = job.receiptId ?? job.id;
+            if (!workers.has(key) || job.state === "running")
+                workers.set(key, job.message || job.label);
+        }
+    }
+    function progress(row: (typeof rows)[number]) {
+        return row.jobStatus === "waiting"
+            ? workers.get(row.maintenanceReceipt?.jobId ?? row.id)
+            : undefined;
+    }
     const active = run?.state === "queued" || run?.state === "running";
     const phase = run?.activity?.phase ?? "working";
     let status = phases[phase];
@@ -50,13 +69,18 @@ export function ChatActivity({
             ? run.activity?.thinking
             : undefined;
     const last = rows.at(-1);
-    const lastEvent =
-        last?.command?.text ??
-        (last?.kind === "tool" ? (last.filePath ?? toolLabel(last.tool)) : last?.message);
-    const summary = liveNote || lastEvent || "";
+    const lastEvent = last?.jobStatus
+        ? `${jobStatusLabels[last.jobStatus]} · ${toolLabel(last.tool)}`
+        : (last?.command?.text ??
+          (last?.kind === "tool"
+              ? (last.filePath ?? toolLabel(last.tool))
+              : last?.message));
+    const worker = rows.map((row) => progress(row)).findLast(Boolean);
+    const summary = worker || liveNote || lastEvent || "";
     let summaryFormat: "text" | "code" | "path" = "text";
-    if (!liveNote && last?.command) summaryFormat = "code";
-    else if (!liveNote && last?.filePath) summaryFormat = "path";
+    if (!worker && !liveNote && !last?.jobStatus && last?.command) summaryFormat = "code";
+    else if (!worker && !liveNote && !last?.jobStatus && last?.filePath)
+        summaryFormat = "path";
     const show =
         display.showActivity &&
         (rows.length > 0 || Boolean(liveNote) || Boolean(continuation.error));
@@ -89,7 +113,11 @@ export function ChatActivity({
                         <ActivityFeed count={rows.length} continuation={continuation}>
                             <ol>
                                 {rows.map((row) => (
-                                    <ChatActivityRow key={row.kind + row.id} row={row} />
+                                    <ChatActivityRow
+                                        key={row.kind + row.id}
+                                        row={row}
+                                        progress={progress(row)}
+                                    />
                                 ))}
                                 {liveNote &&
                                     !rows.some(

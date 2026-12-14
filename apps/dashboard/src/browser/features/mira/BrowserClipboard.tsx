@@ -4,9 +4,15 @@ import {
     browserClipboard,
     browserViewerClipboard,
 } from "@homelab/contracts/generated/httpValidators";
-import { ActionGroup, Button, FormField, Textarea } from "@homelab/ui";
+import { ActionGroup, Button, FormField, Notice, Textarea } from "@homelab/ui";
 import { ClipboardPaste, X } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+    type KeyboardEvent as ReactKeyboardEvent,
+    type RefObject,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { pagePictureAsPng } from "./browserPicture";
@@ -44,11 +50,13 @@ export function BrowserClipboard({
     const identity = useIdentityClient();
     const sendText = useRef<((text: string) => void) | null>(null);
     const field = useRef<HTMLTextAreaElement>(null);
+    const closeButton = useRef<HTMLButtonElement>(null);
+    const [sending, setSending] = useState(false);
     const [message, setMessage] = useState("");
     const [fallback, setFallback] = useState<"copy" | "paste" | "error" | null>(null);
     const [text, setText] = useState("");
     useEffect(() => {
-        field.current?.focus({ preventScroll: true });
+        (field.current ?? closeButton.current)?.focus({ preventScroll: true });
         if (field.current?.readOnly) field.current.select();
     }, [fallback]);
     useEffect(() => {
@@ -263,7 +271,15 @@ export function BrowserClipboard({
             source.addEventListener("keydown", key, true);
             source.addEventListener("paste", pasted, true);
         }
-        sendText.current = (value) => void perform(() => send(value));
+        sendText.current = (value) =>
+            void perform(async () => {
+                setSending(true);
+                try {
+                    await send(value);
+                } finally {
+                    setSending(false);
+                }
+            });
         onControlsChange({
             copySelection: () => void perform(copy),
             copyLink: (link) => void perform(() => write(Promise.resolve(link))),
@@ -289,38 +305,52 @@ export function BrowserClipboard({
         setMessage("");
         target.current?.focus({ preventScroll: true });
     };
+    const dismiss = (event: ReactKeyboardEvent) => {
+        if (event.key === "Escape") {
+            event.stopPropagation();
+            close();
+        }
+    };
     return (
         <section
             data-browser-overlay=""
             aria-label="Browser clipboard"
-            className="pointer-events-auto absolute inset-x-2 bottom-2 mx-auto max-h-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-primary-700 bg-surface-panel p-3 shadow-xl shadow-black/40"
+            className="pointer-events-auto absolute inset-x-2 bottom-2 mx-auto max-h-[calc(100%-1rem)] max-w-sm space-y-3 overflow-y-auto rounded-lg border border-primary-700 bg-surface-panel p-3 shadow-xl shadow-black/40"
         >
-            <output className="block text-sm text-primary-200">{message}</output>
+            {fallback === "error" ? (
+                <Notice tone="danger">{message}</Notice>
+            ) : (
+                <output className="block text-sm text-primary-200">{message}</output>
+            )}
             {fallback !== "error" && (
                 <FormField label="Clipboard text">
                     <Textarea
                         ref={field}
+                        onKeyDown={dismiss}
                         maxLength={8192}
                         value={text}
-                        readOnly={fallback === "copy"}
+                        readOnly={fallback === "copy" || sending}
                         onChange={(event) => setText(event.target.value)}
-                        onKeyDown={(event) => {
-                            if (event.key === "Escape") {
-                                event.stopPropagation();
-                                close();
-                            }
-                        }}
                     />
                 </FormField>
             )}
             <ActionGroup>
-                <Button icon={X} size="sm" variant="secondary" onClick={close}>
+                <Button
+                    ref={closeButton}
+                    onKeyDown={dismiss}
+                    icon={X}
+                    size="sm"
+                    variant="secondary"
+                    onClick={close}
+                >
                     Close
                 </Button>
                 {fallback === "paste" && (
                     <Button
                         icon={ClipboardPaste}
                         size="sm"
+                        busy={sending}
+                        onKeyDown={dismiss}
                         disabled={!text}
                         onClick={() => sendText.current?.(text)}
                     >

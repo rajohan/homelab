@@ -1,4 +1,11 @@
-import { Badge, Button, CatalogRow, formatDateTime, RefreshButton } from "@homelab/ui";
+import {
+    Badge,
+    Button,
+    CatalogRow,
+    formatDateTime,
+    Notice,
+    RefreshButton,
+} from "@homelab/ui";
 import { Cog, RotateCw, Server } from "lucide-react";
 
 import {
@@ -126,12 +133,12 @@ export function RestartTargetCard({
             }
         >
             {hint && (
-                <p className="text-amber-300">
+                <Notice tone="warning">
                     {hint}
                     {previous &&
                         plan.lastReportedAt &&
                         ` Last measured ${formatDateTime(plan.lastReportedAt)}.`}
-                </p>
+                </Notice>
             )}
             {reason && reason !== plan.impact && (
                 <p className="text-primary-400">{reason}</p>

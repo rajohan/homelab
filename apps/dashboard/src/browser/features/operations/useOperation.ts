@@ -1,4 +1,6 @@
+import { isCancellation } from "@homelab/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLayoutEffect, useRef } from "react";
 
 import { requiresStepUp } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
@@ -17,7 +19,14 @@ export function useOperation<T, R>(
 ) {
     const identity = useIdentityClient();
     const queries = useQueryClient();
-    return useMutation({
+    const trigger = useRef<HTMLButtonElement | null>(null);
+    const mutation = useMutation({
+        onMutate: () => {
+            trigger.current =
+                document.activeElement instanceof HTMLButtonElement
+                    ? document.activeElement
+                    : null;
+        },
         mutationFn: (input: T) =>
             identity.verifiedOperation(
                 (signal) => operation(input, signal),
@@ -31,4 +40,26 @@ export function useOperation<T, R>(
         },
         retry: false,
     });
+    const { error, isPending } = mutation;
+    useLayoutEffect(() => {
+        if (isPending) return;
+        // The dialog cannot restore focus while its trigger is disabled by the pending operation.
+        const button = trigger.current;
+        trigger.current = null;
+        if (!isCancellation(error) || !button) return;
+        // A nested verification dialog may first return focus to its parent dialog.
+        // Let it finish closing without taking focus from any newly chosen control.
+        const frame = requestAnimationFrame(() => {
+            const active = document.activeElement;
+            if (
+                button.isConnected &&
+                (active === document.body || active === button.closest('[role="dialog"]'))
+            ) {
+                button.focus({ preventScroll: true });
+                button.scrollIntoView({ block: "nearest" });
+            }
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [error, isPending]);
+    return mutation;
 }

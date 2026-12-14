@@ -1,6 +1,7 @@
 import { authLogout } from "@homelab/contracts/generated/httpValidators";
 import { Button, ErrorNotice } from "@homelab/ui";
 import type { IdentityClient } from "@homelab/ui/identity/client";
+import { UserRound } from "lucide-react";
 import { useState } from "react";
 
 /**
@@ -20,6 +21,7 @@ export function AccountActions({
         <div className="space-y-4">
             {failure !== undefined && <ErrorNotice error={failure} />}
             <Button
+                icon={UserRound}
                 busy={busy}
                 variant="secondary"
                 fullWidth

@@ -44,12 +44,14 @@ export function UpdateDialog({
 }) {
     const [requestId] = useState(() => crypto.randomUUID());
     const query = useQuery({
-        queryKey: ["operations", "updates", "single", target, item.id],
+        queryKey: ["operations", "updates", "single", target, item.id, requestId],
         queryFn: async ({ signal }) => {
             await prepareUpdate({ target, requestId }, signal);
             return api.updates.plan.query({ target, item: item.id }, { signal });
         },
-        refetchOnWindowFocus: false,
+        // Each dialog reviews one snapshot. Submission checks its revision again.
+        staleTime: "static",
+        gcTime: 0,
         retry: false,
     });
     const operation = useJobOperation(
@@ -57,7 +59,7 @@ export function UpdateDialog({
             api.updates.request.mutate(input, { signal })
     );
     const plan = query.data;
-    let description = "Reading current versions before preparing the update.";
+    let description = "";
     let confirmLabel = item.id === "ha:os" ? "Update and restart VM" : "Update";
     if (plan?.control.latestOnly) {
         description = `The latest release is currently ${updateVersion(plan.item, "available")}. If a newer release is available when installation starts, Home Assistant can install it, including a major upgrade.`;

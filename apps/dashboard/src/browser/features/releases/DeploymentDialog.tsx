@@ -1,6 +1,7 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import { buttonStyles, ConfirmDialog, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -160,6 +161,7 @@ export function DeploymentDialog({
                     target="_blank"
                     rel="noreferrer"
                 >
+                    <ExternalLink size={16} aria-hidden="true" className="shrink-0" />
                     View release build
                 </a>
             )}

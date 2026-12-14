@@ -1,7 +1,6 @@
 import type { MiraAgentProfile } from "@homelab/contracts/mira";
 import {
-    ActionGroup,
-    Button,
+    Badge,
     ErrorNotice,
     FormField,
     Input,
@@ -10,14 +9,14 @@ import {
     Switch,
     Textarea,
 } from "@homelab/ui";
-import { CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
+import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
-import { keptChoice, ownThinking, thinkingName } from "./modelChoices";
+import { keptChoice, ownThinking, thinkingOptions } from "./modelChoices";
 import { useChatModels } from "./useChatModels";
 
 /**
@@ -70,7 +69,7 @@ export function AgentForm({
         })
     );
     const modelOptions = [
-        { value: "", label: "The conversation's model" },
+        { value: "", label: "Inherit model" },
         ...models.map((entry) => ({
             value: entry.model,
             label: entry.displayName || entry.model,
@@ -134,13 +133,18 @@ export function AgentForm({
                         maxLength={8000}
                     />
                 </FormField>
-                {!fresh && (
-                    <p className="text-sm text-primary-300">
-                        Reconnect Mira to change the model of an agent.
-                    </p>
-                )}
+                {catalog.error && <ErrorNotice error={catalog.error} />}
                 <div className="grid gap-4 sm:grid-cols-2">
-                    <FormField label="Model">
+                    <FormField
+                        label={
+                            <span className="inline-flex flex-wrap items-center gap-2">
+                                Model{" "}
+                                {catalog.isSuccess && !fresh && (
+                                    <Badge tone="warning">Mira offline</Badge>
+                                )}
+                            </span>
+                        }
+                    >
                         <Select
                             label="Agent model"
                             value={model ?? ""}
@@ -169,12 +173,7 @@ export function AgentForm({
                                     selected.defaultReasoningEffort
                                         ? keptChoice(ownThinking(selected), "model's own")
                                         : { value: "", label: ownThinking(selected) },
-                                    ...selected.supportedReasoningEfforts.map(
-                                        (entry) => ({
-                                            value: entry.reasoningEffort,
-                                            label: thinkingName(entry.reasoningEffort),
-                                        })
-                                    ),
+                                    ...thinkingOptions(selected),
                                 ]}
                                 onChange={(next) => setEffort(next || null)}
                             />
@@ -191,7 +190,7 @@ export function AgentForm({
                 />
                 <div className="space-y-3">
                     <Switch
-                        label="Let delegated work change things"
+                        label="Let delegated work edit tasks, calendars and reports"
                         checked={changes}
                         disabled={save.isPending}
                         onChange={setChanges}
@@ -203,30 +202,18 @@ export function AgentForm({
                         onChange={setCode}
                     />
                 </div>
-                {save.error && <ErrorNotice error={save.error} />}
-                <ActionGroup>
-                    <Button
-                        icon={CircleX}
-                        variant="secondary"
-                        disabled={save.isPending}
-                        onClick={onClose}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        icon={Save}
-                        type="submit"
-                        busy={save.isPending}
-                        disabled={
-                            !name.trim() ||
-                            !role.trim() ||
-                            !instructions.trim() ||
-                            (modelChanged && !!model && !fresh)
-                        }
-                    >
-                        Save agent
-                    </Button>
-                </ActionGroup>
+                <EditorActions
+                    label="Save agent"
+                    onClose={onClose}
+                    pending={save.isPending}
+                    disabled={
+                        !name.trim() ||
+                        !role.trim() ||
+                        !instructions.trim() ||
+                        (modelChanged && !!model && !fresh)
+                    }
+                    error={save.error}
+                />
             </form>
         </Modal>
     );

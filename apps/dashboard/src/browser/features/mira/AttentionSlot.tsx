@@ -16,6 +16,7 @@ const PICTURES = 5;
 export function AttentionSlot({ items }: { readonly items: readonly AttentionItem[] }) {
     const [selected, setSelected] = useState<string>();
     const [minimized, setMinimized] = useState(false);
+    const expandButton = useRef<HTMLButtonElement>(null);
     const card = useRef<HTMLElement>(null);
     const queue = items.toSorted((a, b) => a.priority - b.priority);
     // An item that asks to come forward, such as a sign-in just started, opens the card
@@ -44,6 +45,7 @@ export function AttentionSlot({ items }: { readonly items: readonly AttentionIte
         <div className="@container/attention">
             {minimized && (
                 <AttentionStrip
+                    openRef={expandButton}
                     item={item}
                     more={queue.length - 1}
                     onExpand={(focus) => {
@@ -60,7 +62,7 @@ export function AttentionSlot({ items }: { readonly items: readonly AttentionIte
                 tabIndex={-1}
                 hidden={minimized}
                 aria-label={item.title}
-                className="border-b border-primary-700 bg-primary-800/40 outline-none"
+                className="border-b border-primary-700 bg-primary-800/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
             >
                 <header className="flex min-h-11 items-center gap-2 ps-3 pe-1.5 pt-1.5">
                     {item.picture}
@@ -76,7 +78,7 @@ export function AttentionSlot({ items }: { readonly items: readonly AttentionIte
                                 <IconButton
                                     icon={ChevronLeft}
                                     label="Previous"
-                                    className="size-7 min-h-0 sm:min-h-0"
+                                    className="size-8 min-h-0 sm:min-h-0 pointer-coarse:size-11"
                                     onClick={() => step(-1)}
                                 />
                                 <span
@@ -88,7 +90,7 @@ export function AttentionSlot({ items }: { readonly items: readonly AttentionIte
                                 <IconButton
                                     icon={ChevronRight}
                                     label="Next"
-                                    className="size-7 min-h-0 sm:min-h-0"
+                                    className="size-8 min-h-0 sm:min-h-0 pointer-coarse:size-11"
                                     onClick={() => step(1)}
                                 />
                             </div>
@@ -106,7 +108,7 @@ export function AttentionSlot({ items }: { readonly items: readonly AttentionIte
                                         aria-label={entry.title}
                                         title={entry.title}
                                         onClick={() => setSelected(entry.id)}
-                                        className={`relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-md transition-colors after:absolute after:-inset-1 pointer-coarse:after:-inset-2 ${entry.id === item.id ? "bg-primary-600 ring-1 ring-accent-400/70" : "opacity-70 hover:bg-primary-700 hover:opacity-100"}`}
+                                        className={`grid size-8 shrink-0 cursor-pointer place-items-center rounded-md transition-colors pointer-coarse:size-11 ${entry.id === item.id ? "bg-primary-600 ring-1 ring-accent-400/70" : "opacity-70 hover:bg-primary-700 hover:opacity-100"}`}
                                     >
                                         {entry.picture}
                                     </button>
@@ -117,8 +119,12 @@ export function AttentionSlot({ items }: { readonly items: readonly AttentionIte
                             icon={ChevronDown}
                             label="Minimize"
                             aria-expanded={true}
-                            className="size-9 shrink-0"
-                            onClick={() => setMinimized(true)}
+                            onClick={() => {
+                                setMinimized(true);
+                                requestAnimationFrame(() =>
+                                    expandButton.current?.focus({ preventScroll: true })
+                                );
+                            }}
                         />
                     </div>
                 </header>

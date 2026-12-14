@@ -31,27 +31,39 @@ function useActivity(
             const current = await api.mira.activity.query({ conversationId }, { signal });
             if (!previous?.rows.length) return { ...current, run: run?.id, active };
             const known = new Set(previous.rows.map((row) => row.id));
+            // A worker can finish after its submitting turn and after newer
+            // events moved the receipt off the first page.
+            const waiting = previous.rows.find((row) => row.jobStatus === "waiting");
             const pages = [current];
             let page = current;
-            while (page.nextCursor && !page.rows.some((row) => known.has(row.id))) {
+            while (
+                page.nextCursor &&
+                page.nextCursor !== previous.nextCursor &&
+                (waiting
+                    ? !page.rows.some((row) => row.id === waiting.id)
+                    : !page.rows.some((row) => known.has(row.id)))
+            ) {
                 page = await api.mira.activity.query(
                     { conversationId, before: page.nextCursor },
                     { signal }
                 );
                 pages.unshift(page);
             }
+            const refreshed = pages.flatMap((entry) => entry.rows);
+            const freshIds = new Set(refreshed.map((row) => row.id));
+            const rows = new Map(
+                previous.rows
+                    .filter((row) => row.jobStatus !== "waiting" || freshIds.has(row.id))
+                    .map((row) => [row.id, row])
+            );
+            // Replace an existing receipt in place, even when it changed status.
+            for (const row of refreshed) rows.set(row.id, row);
             return {
                 ...current,
                 run: run?.id,
                 active,
                 nextCursor: previous.nextCursor,
-                rows: [
-                    ...new Map(
-                        [...previous.rows, ...pages.flatMap((entry) => entry.rows)].map(
-                            (row) => [row.id, row]
-                        )
-                    ).values(),
-                ],
+                rows: [...rows.values()],
             };
         },
         // Poll while a run works, then read once more for what it recorded after the last
@@ -62,6 +74,7 @@ function useActivity(
             if (active || data?.active) return 1000;
             if (run && data && data.run !== run.id && query.state.status === "success")
                 return 1000;
+            if (data?.rows.some((row) => row.jobStatus === "waiting")) return 5000;
             return open ? 10_000 : false;
         },
     });

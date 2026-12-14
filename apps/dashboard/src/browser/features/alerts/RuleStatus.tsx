@@ -12,9 +12,10 @@ export function RuleStatus({
     readonly rule: MonitoringRule;
     readonly stale: boolean;
 }) {
-    if (stale || rule.health === "unknown" || rule.state === "unknown")
-        return <Badge tone="warning">Unknown</Badge>;
+    if (stale) return <Badge tone="warning">Unknown</Badge>;
     if (rule.health === "error") return <Badge tone="danger">Evaluation failed</Badge>;
+    if (rule.health === "unknown" || rule.state === "unknown")
+        return <Badge tone="warning">Unknown</Badge>;
     if (rule.state === "firing") return <Badge tone="danger">Firing</Badge>;
     if (rule.state === "pending") return <Badge tone="warning">Pending</Badge>;
     return <Badge tone="positive">Normal</Badge>;

@@ -15,14 +15,22 @@ import type { ActivityRow } from "./ChatActivityRow";
 export function ChatCommandOutput({
     row,
     stateLabel,
+    progress,
     onClose,
 }: {
     readonly row: ActivityRow;
     readonly stateLabel: string;
+    readonly progress: string | undefined;
     readonly onClose: () => void;
 }) {
+    const message =
+        row.jobStatus === "unavailable"
+            ? "Job tracking is unavailable. Check the original job before retrying."
+            : (progress ?? (row.state === "running" ? null : row.message));
     const command = row.command;
     const receipt = row.maintenanceReceipt;
+    const status =
+        row.jobStatus || row.state !== "succeeded" || !command ? stateLabel : undefined;
     const [showRestart, setShowRestart] = useState(false);
     const output = useQuery({
         queryKey: [
@@ -82,7 +90,7 @@ export function ChatCommandOutput({
             size="wide"
             description={[
                 command?.target || undefined,
-                row.state !== "succeeded" || !command ? stateLabel : undefined,
+                progress ? "Worker active" : status,
                 typeof command?.exitCode === "number"
                     ? `Exit ${command.exitCode}`
                     : undefined,
@@ -106,9 +114,9 @@ export function ChatCommandOutput({
                 {!command && row.filePath && (
                     <p className="font-mono wrap-anywhere">{row.filePath}</p>
                 )}
-                {row.state !== "succeeded" && row.state !== "running" && row.message && (
+                {message && (
                     <p className="wrap-anywhere whitespace-pre-wrap text-primary-300">
-                        {row.message}
+                        {message}
                     </p>
                 )}
                 {receipt && (
@@ -150,6 +158,7 @@ export function ChatCommandOutput({
                 {!command?.hasOutput &&
                     !command?.withheld &&
                     !row.filePath &&
+                    !message &&
                     !receipt && (
                         <p className="text-sm text-primary-300">
                             {row.state === "running"

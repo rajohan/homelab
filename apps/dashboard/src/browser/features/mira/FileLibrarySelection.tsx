@@ -4,8 +4,7 @@ import { Download, Paperclip, Trash2, X } from "lucide-react";
 
 /**
  * Act on the files chosen in selection mode: download, delete or, in the composer's
- * picker, attach them. The toolbar keeps one line: in a narrow library Download and
- * Delete show their icons alone, and the count wraps before the actions do.
+ * picker, attach them. Keep actions together below the count on narrow screens.
  * @returns A toolbar with the selection's size and its bulk actions.
  */
 export function FileLibrarySelection({
@@ -31,14 +30,17 @@ export function FileLibrarySelection({
         <div
             role="toolbar"
             aria-label="Selected files"
-            className="flex items-center gap-2 rounded-lg border border-accent-400/40 bg-accent-900/30 px-3 py-2"
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-accent-400/40 bg-accent-900/30 p-2 sm:px-3"
         >
-            <p className="min-w-0 flex-1 text-sm text-primary-100" aria-live="polite">
+            <p
+                className="min-w-0 flex-[1_1_7rem] text-sm text-primary-100"
+                aria-live="polite"
+            >
                 {count === 1 ? "1 file selected" : `${count} files selected`}
                 {tooMany && (
                     <span className="block text-xs text-primary-400">
                         {room === 0
-                            ? "The message already carries 8 files."
+                            ? "The message has no room for more files."
                             : `The message can carry ${room} more.`}
                     </span>
                 )}
@@ -48,63 +50,66 @@ export function FileLibrarySelection({
                     </span>
                 )}
             </p>
-            {onAttach && (
-                <Button
-                    icon={Paperclip}
+            <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
+                {onAttach && (
+                    <Button
+                        icon={Paperclip}
+                        size="sm"
+                        className="px-2"
+                        disabled={count === 0 || tooMany}
+                        onClick={onAttach}
+                    >
+                        Attach
+                    </Button>
+                )}
+                {/* A narrow library shows the shared icon buttons, a wider one names them. */}
+                <IconButton
+                    icon={Download}
+                    label="Download"
                     size="sm"
-                    disabled={count === 0 || tooMany}
-                    onClick={onAttach}
+                    variant="secondary"
+                    className="sm:size-9 @lg/library:hidden"
+                    disabled={count === 0}
+                    onClick={onDownload}
+                />
+                <Button
+                    icon={Download}
+                    size="sm"
+                    variant="secondary"
+                    className="hidden @lg/library:inline-flex"
+                    disabled={count === 0}
+                    onClick={onDownload}
                 >
-                    Attach
+                    Download
                 </Button>
-            )}
-            {/* A narrow library shows the shared icon buttons, a wider one names them. */}
-            <IconButton
-                icon={Download}
-                label="Download"
-                size="sm"
-                variant="secondary"
-                className="sm:size-9 @lg/library:hidden"
-                disabled={count === 0}
-                onClick={onDownload}
-            />
-            <Button
-                icon={Download}
-                size="sm"
-                variant="secondary"
-                className="hidden @lg/library:inline-flex"
-                disabled={count === 0}
-                onClick={onDownload}
-            >
-                Download
-            </Button>
-            <IconButton
-                icon={Trash2}
-                label="Delete"
-                size="sm"
-                variant="danger"
-                className="sm:size-9 @lg/library:hidden"
-                disabled={count === 0 || count > maxItems}
-                onClick={onDelete}
-            />
-            <Button
-                icon={Trash2}
-                size="sm"
-                variant="danger"
-                className="hidden @lg/library:inline-flex"
-                disabled={count === 0 || count > maxItems}
-                onClick={onDelete}
-            >
-                Delete
-            </Button>
-            <IconButton
-                icon={X}
-                label="Stop selecting"
-                size="sm"
-                variant="ghost"
-                className="sm:size-9"
-                onClick={onCancel}
-            />
+                <IconButton
+                    icon={Trash2}
+                    label="Delete"
+                    size="sm"
+                    variant="danger"
+                    className="sm:size-9 @lg/library:hidden"
+                    disabled={count === 0 || count > maxItems}
+                    onClick={onDelete}
+                />
+                <Button
+                    icon={Trash2}
+                    size="sm"
+                    variant="danger"
+                    className="hidden @lg/library:inline-flex"
+                    disabled={count === 0 || count > maxItems}
+                    onClick={onDelete}
+                >
+                    Delete
+                </Button>
+                <IconButton
+                    icon={X}
+                    label="Stop selecting"
+                    size="sm"
+                    variant="ghost"
+                    className="sm:size-9"
+                    onClick={onCancel}
+                />
+            </div>
         </div>
     );
 }

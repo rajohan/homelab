@@ -55,7 +55,7 @@ export function BrowserProfileControls() {
                     </div>
                     <Button
                         icon={Trash2}
-                        variant="secondary"
+                        variant="danger"
                         size="sm"
                         disabled={
                             profile.busy ||

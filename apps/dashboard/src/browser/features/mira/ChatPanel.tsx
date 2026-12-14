@@ -589,6 +589,7 @@ export function ChatPanel({
                 )}
                 <div className="flex min-h-0 flex-1 flex-col overflow-clip">
                     <ChatTranscript
+                        agents={agents.data}
                         key={`transcript:${id}`}
                         to={agent?.name ?? MIRA.name}
                         channel={channel?.name}

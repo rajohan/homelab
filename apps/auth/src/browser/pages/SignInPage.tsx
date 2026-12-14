@@ -1,6 +1,7 @@
 import { Button, ErrorNotice, LoadingState, SuccessNotice } from "@homelab/ui";
 import { useIdentitySession, VerificationMethods } from "@homelab/ui/identity";
 import { useQueryClient } from "@tanstack/react-query";
+import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { AccountActions } from "../components/AccountActions";
@@ -152,7 +153,7 @@ export function SignInPage({ client, address }: AuthPageProps) {
             {session.isError && (
                 <div className="space-y-3">
                     <ErrorNotice error={session.error} />
-                    <Button fullWidth onClick={() => void refresh()}>
+                    <Button icon={RotateCcw} fullWidth onClick={() => void refresh()}>
                         Try again
                     </Button>
                 </div>

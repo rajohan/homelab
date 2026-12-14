@@ -15,11 +15,7 @@ export function Logs() {
     const navigate = useNavigate({ from: "/logs" });
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-4">
-            <PageHeader
-                icon={ScrollText}
-                title="Logs"
-                description="Search the collected, redacted logs of every host and service."
-            />
+            <PageHeader icon={ScrollText} title="Logs" />
             <LogBrowser
                 location={location}
                 onChange={(change) =>

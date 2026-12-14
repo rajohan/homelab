@@ -4,21 +4,17 @@ import {
     ActivityPanel,
     Button,
     ErrorNotice,
-    FormField,
     Modal,
-    Select,
     Switch,
 } from "@homelab/ui";
 import { CircleX, Cpu, Save } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { MIRA } from "./agentAppearance";
-import { AgentLabel } from "./AgentLabel";
+import { AgentField } from "./AgentField";
 import type { ChatDisplaySettings } from "./chatDisplay";
 import { FallbackModel } from "./FallbackModel";
-import { type MiraDefaultChoice, MiraDefaults } from "./MiraDefaults";
 import { inheritedModel } from "./modelChoices";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
@@ -30,7 +26,7 @@ import { VoiceSettings } from "./VoiceSettings";
 /**
  * Edit conversation preferences using the runtime's advertised model capabilities. The
  * header's popover holds the conversation's model choices; the complete dialog its agent,
- * voice, context and display, and Mira's defaults, which work uses when it chooses none.
+ * voice, context and display. Shared defaults live in Settings.
  * @returns The model form for the header popover or the complete chat settings dialog.
  */
 export function ChatSettings({
@@ -61,40 +57,6 @@ export function ChatSettings({
     const [draft, setDraft] = useState(settings);
     const agents = useAgents();
     const catalog = useChatModels().data;
-    // Mira's defaults, once changed in the complete dialog.
-    const [defaultsDraft, setDefaultsDraft] = useState<MiraDefaultChoice>();
-    const chosen: MiraDefaultChoice = defaultsDraft ?? {
-        model: catalog?.chosenModel ?? null,
-        effort: catalog?.chosenEffort ?? null,
-        fallbackModels: catalog?.fallbackModels ?? [],
-    };
-    // The runtime resolves the default model, a model pinned in the deployment winning
-    // over Mira's choice, so only a pending change to her choice is worked out here.
-    const providerDefault = models.find((model) => model.isDefault)?.model ?? null;
-    const defaults = {
-        models,
-        defaultModel: defaultsDraft
-            ? (defaultsDraft.model ?? providerDefault)
-            : (catalog?.defaultModel ?? providerDefault),
-        chosenModel: chosen.model,
-        chosenEffort: chosen.effort,
-    };
-    const agentOptions: { value: string; label: ReactNode }[] = [
-        {
-            value: "",
-            label: <AgentLabel agent="mira">{MIRA.name}</AgentLabel>,
-        },
-        ...(agents.data ?? []).map((agent) => ({
-            value: agent.id,
-            label: (
-                <AgentLabel agent={agent}>
-                    {agent.name} · {agent.role}
-                </AgentLabel>
-            ),
-        })),
-    ];
-    if (draft.agent && agents.data && !agents.data.some((a) => a.id === draft.agent))
-        agentOptions.push({ value: draft.agent, label: "Deleted agent" });
     const modelChanged =
         draft.model !== original.settings.model ||
         draft.effort !== original.settings.effort ||
@@ -102,7 +64,7 @@ export function ChatSettings({
     const selectedId = inheritedModel(
         draft,
         agents.data?.find((agent) => agent.id === draft.agent),
-        defaults
+        catalog
     ).model;
     const selected = models.find((model) => model.model === selectedId);
     const supported =
@@ -122,25 +84,9 @@ export function ChatSettings({
     const canSave =
         (!options.modelOnly || modelChanged || limitChanged || fallbacksChanged) &&
         (!modelChanged || (fresh && supported)) &&
-        (!fallbacksChanged || fresh) &&
-        (!defaultsDraft || fresh);
-    // Mira's defaults are saved first, so the conversation is saved against them.
-    const save = useOperation(
-        async (target: { id: string; version: number } | undefined, signal) => {
-            if (defaultsDraft)
-                await api.mira.defaultModel.mutate(
-                    {
-                        ...defaultsDraft,
-                        fallbackModels: [...defaultsDraft.fallbackModels],
-                    },
-                    { signal }
-                );
-            if (target)
-                await api.mira.conversations.settings.mutate(
-                    { ...target, settings: draft },
-                    { signal }
-                );
-        }
+        (!fallbacksChanged || fresh);
+    const save = useOperation((target: { id: string; version: number }, signal) =>
+        api.mira.conversations.settings.mutate({ ...target, settings: draft }, { signal })
     );
     const form = (
         <form
@@ -149,27 +95,17 @@ export function ChatSettings({
                 event.preventDefault();
                 if (!canSave || save.isPending) return;
                 const { destination: target } = original;
-                if ("saveDraft" in target && !defaultsDraft) {
+                if ("saveDraft" in target) {
                     target.saveDraft(draft);
                     onClose();
                     return;
                 }
                 void save
-                    .mutateAsync("saveDraft" in target ? undefined : target)
-                    .then(() => {
-                        if ("saveDraft" in target) target.saveDraft(draft);
-                        return onClose();
-                    })
+                    .mutateAsync(target)
+                    .then(onClose)
                     .catch(() => {});
             }}
         >
-            {!fresh && (
-                <p className="text-sm text-primary-300">
-                    {options.modelOnly
-                        ? "Reconnect Mira to change model choices."
-                        : "Reconnect Mira to change the default models. Other settings remain available."}
-                </p>
-            )}
             {options.modelOnly ? (
                 <>
                     <ModelSettings
@@ -178,7 +114,6 @@ export function ChatSettings({
                         models={models}
                         fresh={fresh}
                         disabled={save.isPending}
-                        defaults={defaults}
                     />
                     <FallbackModel
                         agent={draft.agent}
@@ -196,33 +131,13 @@ export function ChatSettings({
                 </>
             ) : (
                 <>
-                    {/* Who answers and how it sounds come first. Dividers set apart Mira's
-                        defaults for all work, and the switches for what the chat
-                        remembers and shows. */}
-                    {agentOptions.length > 1 && (
-                        <FormField label="Agent">
-                            <Select
-                                label="Conversation agent"
-                                value={draft.agent ?? ""}
-                                disabled={save.isPending}
-                                options={agentOptions}
-                                onChange={(agent) => {
-                                    const { agent: _, ...rest } = draft;
-                                    setDraft(agent ? { ...rest, agent } : rest);
-                                }}
-                            />
-                        </FormField>
-                    )}
+                    <AgentField
+                        scope="Conversation"
+                        settings={draft}
+                        onChange={setDraft}
+                        disabled={save.isPending}
+                    />
                     <VoiceSettings voice={options.voice} />
-                    <div className="border-t border-primary-700 pt-4">
-                        <MiraDefaults
-                            value={chosen}
-                            onChange={setDefaultsDraft}
-                            models={models}
-                            fresh={fresh}
-                            disabled={save.isPending}
-                        />
-                    </div>
                     <div className="space-y-3 border-t border-primary-700 pt-4">
                         <RecallSettings
                             hideLegend
@@ -273,7 +188,7 @@ export function ChatSettings({
     );
     if (options.modelOnly)
         return (
-            <ActivityPanel title="Model settings" icon={Cpu} onClose={onClose}>
+            <ActivityPanel title="Model for this chat" icon={Cpu} onClose={onClose}>
                 {form}
             </ActivityPanel>
         );

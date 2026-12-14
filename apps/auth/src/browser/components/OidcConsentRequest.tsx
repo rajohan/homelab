@@ -4,6 +4,7 @@ import {
     oidcScopeDescriptions,
 } from "@homelab/contracts";
 import { ActionGroup, Button, ErrorNotice } from "@homelab/ui";
+import { Check, CircleX } from "lucide-react";
 import { useState } from "react";
 
 /**
@@ -53,6 +54,7 @@ export function OidcConsentRequest({
             {error !== undefined && <ErrorNotice error={error} />}
             <ActionGroup>
                 <Button
+                    icon={CircleX}
                     variant="secondary"
                     disabled={pending !== undefined}
                     busy={pending === "deny"}
@@ -61,6 +63,7 @@ export function OidcConsentRequest({
                     Deny
                 </Button>
                 <Button
+                    icon={Check}
                     disabled={pending !== undefined}
                     busy={pending === "approve"}
                     onClick={() => void decide("approve")}

@@ -6,27 +6,23 @@ import {
     LoadingState,
     SectionPanel,
 } from "@homelab/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Activity } from "lucide-react";
 
-import { describeNotification } from "../notifications/describeNotification";
+import {
+    describeNotification,
+    notificationTones,
+} from "../notifications/describeNotification";
 import { notificationTarget } from "../notifications/notificationTarget";
-import { notificationHistoryOptions } from "../notifications/queries";
-
-const tones = {
-    success: "positive",
-    error: "danger",
-    warning: "warning",
-    info: "neutral",
-} as const;
+import { recentNotifications } from "../notifications/queries";
 
 /** Display recent activity from the signed-in operator's notification inbox, without acknowledging entries.
  * @returns A time-ordered list with links to the reported destinations.
  */
 export function RecentActivity() {
-    const query = useInfiniteQuery(notificationHistoryOptions({ state: "all" }));
-    const rows = query.data?.pages[0]?.notifications.slice(0, 5) ?? [];
+    const query = useQuery(recentNotifications);
+    const rows = query.data?.notifications ?? [];
     return (
         <SectionPanel icon={Activity} title="Recent activity">
             {query.isPending && <LoadingState label="Loading recent activity…" />}
@@ -42,8 +38,10 @@ export function RecentActivity() {
                     return {
                         id: n.id,
                         time: n.createdAt,
-                        tone: tones[n.severity],
-                        badge: label && <Badge tone={tones[n.severity]}>{label}</Badge>,
+                        tone: notificationTones[n.severity],
+                        badge: label && (
+                            <Badge tone={notificationTones[n.severity]}>{label}</Badge>
+                        ),
                         detail,
                         title: target ? (
                             <Link

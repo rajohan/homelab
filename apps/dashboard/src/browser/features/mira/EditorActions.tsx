@@ -1,0 +1,60 @@
+import { ActionGroup, Button, ErrorNotice } from "@homelab/ui";
+import { CircleX, Save } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+
+/** Keep the result of a failed save and the retry controls in view together.
+ * @returns Submission and cancellation controls at the end of an editor form.
+ */
+export function EditorActions({
+    label,
+    onClose,
+    pending,
+    disabled,
+    error,
+}: {
+    readonly label: string;
+    readonly onClose: () => void;
+    readonly pending: boolean;
+    readonly disabled: boolean;
+    readonly error: Error | null;
+}) {
+    const area = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const node = area.current;
+        if (!node || !error) return;
+        // Disabling the submit button can leave keyboard focus on the document.
+        const focus = node.ownerDocument.activeElement;
+        if (
+            focus === node.ownerDocument.body ||
+            focus === node.closest('[role="dialog"]') ||
+            node.contains(focus)
+        ) {
+            node.focus({ preventScroll: true });
+        } else if (focus?.closest("form") === node.closest("form")) {
+            return;
+        }
+        node.scrollIntoView({ block: "nearest" });
+    }, [error]);
+    return (
+        <div
+            ref={area}
+            tabIndex={-1}
+            className="min-w-0 scroll-my-3 space-y-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300"
+        >
+            {error && <ErrorNotice error={error} />}
+            <ActionGroup>
+                <Button
+                    icon={CircleX}
+                    variant="secondary"
+                    disabled={pending}
+                    onClick={onClose}
+                >
+                    Cancel
+                </Button>
+                <Button icon={Save} type="submit" busy={pending} disabled={disabled}>
+                    {label}
+                </Button>
+            </ActionGroup>
+        </div>
+    );
+}

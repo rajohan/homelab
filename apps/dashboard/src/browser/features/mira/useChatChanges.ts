@@ -1,6 +1,6 @@
 import { httpOperations } from "@homelab/contracts/generated/http";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 const retries = [1000, 2000, 5000, 15_000];
 
@@ -51,24 +51,31 @@ function watchChat(client: QueryClient, id: string) {
                 );
                 socket = current;
                 current.addEventListener("open", () => {
+                    if (stopped) return;
                     attempt = 0;
                     open = true;
                     listener();
                     // Anything that changed while no connection was open is read now.
                     void read();
                 });
-                current.addEventListener("message", () => void read());
+                current.addEventListener("message", () => {
+                    if (!stopped) void read();
+                });
                 current.addEventListener("close", () => {
-                    open = false;
                     if (stopped) return;
+                    open = false;
                     listener();
-                    timer = setTimeout(connect, retries[Math.min(attempt, 3)]);
+                    timer = setTimeout(
+                        connect,
+                        retries[Math.min(attempt, retries.length - 1)]
+                    );
                     attempt += 1;
                 });
             }
             connect();
             return () => {
                 stopped = true;
+                open = false;
                 clearTimeout(timer);
                 socket?.close();
             };
@@ -76,24 +83,13 @@ function watchChat(client: QueryClient, id: string) {
     };
 }
 
-/** One store per conversation, so a render never opens a second connection. */
-const watches = new WeakMap<QueryClient, Map<string, ReturnType<typeof watchChat>>>();
-
 /** Read a conversation as soon as the server reports that it changed.
  * @param id - The conversation to follow.
  * @returns Whether the connection is open, so the caller can slow its own timer.
  */
 export function useChatChanges(id: string): boolean {
     const client = useQueryClient();
-    let known = watches.get(client);
-    if (!known) {
-        known = new Map();
-        watches.set(client, known);
-    }
-    let watch = known.get(id);
-    if (!watch) {
-        watch = watchChat(client, id);
-        known.set(id, watch);
-    }
+    // ChatPanel is keyed by conversation. Release its watcher with the panel.
+    const [watch] = useState(() => watchChat(client, id));
     return useSyncExternalStore(watch.subscribe, watch.snapshot);
 }

@@ -695,9 +695,6 @@ export function BrowserWorkspace({
                 <BrowserVerificationDialog
                     key={state.verification}
                     id={state.verification}
-                    {...(viewControls?.allowForeground && {
-                        allowForeground: viewControls.allowForeground,
-                    })}
                 />
             )}
             {state && downloadAccess?.epoch === state.epoch && (

@@ -1,11 +1,13 @@
-import type { MiraFileCounts } from "@homelab/contracts/mira";
+import type { MiraAgent, MiraFileCounts } from "@homelab/contracts/mira";
 import { SearchInput, Select } from "@homelab/ui";
 import {
+    FileCode,
     Files,
     History,
     ListTodo,
     type LucideIcon,
     MessageSquareOff,
+    Paperclip,
     Timer,
     Upload,
 } from "lucide-react";
@@ -14,7 +16,6 @@ import type { ReactNode } from "react";
 import type { PicturedAgent } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { type FileScope, fileSources, scopeCount, scopeTitle } from "./libraryFile";
-import { useAgents } from "./useAgents";
 
 interface Entry {
     readonly scope: FileScope;
@@ -37,6 +38,7 @@ export function FileLibraryRail({
     search,
     onSearch,
     counts,
+    profiles,
     children,
 }: {
     readonly scope: FileScope;
@@ -45,10 +47,10 @@ export function FileLibraryRail({
     readonly onSearch: (search: string) => void;
     /** The first page's counts; the entries show no count before they load. */
     readonly counts: MiraFileCounts | undefined;
+    readonly profiles: readonly MiraAgent[] | undefined;
     /** The type select, shown beside the source select where the type bar has no room. */
     readonly children: ReactNode;
 }) {
-    const profiles = useAgents().data;
     const listed = counts?.sources.agents ?? [];
     // Keep the chosen agent listed when a search leaves it no files.
     const chosen =
@@ -69,6 +71,8 @@ export function FileLibraryRail({
             entries: [
                 { scope: "all", label: fileSources.all, icon: Files },
                 { scope: "recent", label: fileSources.recent, icon: History },
+                { scope: "shared", label: fileSources.shared, icon: Paperclip },
+                { scope: "work", label: fileSources.work, icon: FileCode },
             ],
         },
         {
@@ -97,9 +101,10 @@ export function FileLibraryRail({
                 onChange={onSearch}
                 maxLength={160}
             />
-            <div className="grid grid-cols-2 gap-2 @4xl/library:hidden">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.75rem),1fr))] gap-2 @4xl/library:hidden">
                 <Select
                     label="Show files from"
+                    className="h-auto [&>span]:wrap-anywhere [&>span]:whitespace-normal"
                     value={scope}
                     onChange={onScope}
                     options={entries.map((entry) => {

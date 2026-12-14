@@ -2,7 +2,6 @@ import {
     createRootRoute,
     createRoute,
     createRouter,
-    redirect,
     type RouterHistory,
 } from "@tanstack/react-router";
 import * as v from "valibot";
@@ -145,17 +144,6 @@ export function createDashboardRouter(history?: RouterHistory) {
             overview,
             identity,
             infrastructure,
-            createRoute({
-                getParentRoute: () => root,
-                path: "/applications",
-                beforeLoad: () =>
-                    redirect({
-                        to: "/infrastructure",
-                        hash: "applications",
-                        replace: true,
-                        throw: true,
-                    }),
-            }),
             createRoute({
                 getParentRoute: () => root,
                 path: "/jobs",

@@ -6,12 +6,12 @@ const presentation = {
     running: { label: "Running", tone: "info" },
     failed: { label: "Failed", tone: "danger" },
     overdue: { label: "Overdue", tone: "warning" },
-    disabled: { label: "Disabled", tone: "neutral" },
+    disabled: { label: "Disabled", tone: "warning" },
     unknown: { label: "Unknown", tone: "warning" },
 } as const;
 
 /**
- * Share backup state colors across the overview and detailed inventory.
+ * Show a task's current state independently of its last successful backup.
  * @returns A compact badge with missing health never colored green.
  */
 export function BackupStatus({ state }: { readonly state: BackupState }) {

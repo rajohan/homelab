@@ -6,6 +6,12 @@ const date = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "long",
 });
+const shortDate = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Oslo",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+});
 const time = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Oslo",
     hour: "2-digit",
@@ -33,7 +39,12 @@ export function OverviewClock() {
             dateTime={now.toISOString()}
             className="flex flex-wrap items-baseline gap-x-2 text-sm text-primary-400"
         >
-            <span>{date.format(now)}</span>
+            <span className="hidden @min-[25rem]/page-header:inline">
+                {date.format(now)}
+            </span>
+            <span className="@min-[25rem]/page-header:hidden" title={date.format(now)}>
+                {shortDate.format(now)}
+            </span>
             <span className="font-medium text-primary-100 tabular-nums">
                 {time.format(now)}
             </span>

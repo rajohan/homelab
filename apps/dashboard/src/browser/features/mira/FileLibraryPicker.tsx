@@ -1,10 +1,10 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
 import { Modal } from "@homelab/ui";
 import { Files } from "lucide-react";
-import { useRef } from "react";
 
 import { FileLibrary } from "./FileLibrary";
 import { libraryAttachment } from "./libraryFile";
+import { messageFileLimit } from "./uploadChatAttachment";
 
 /**
  * Choose stored files for the message being written from the full library.
@@ -15,25 +15,17 @@ export function FileLibraryPicker({
     onAttach,
     onClose,
 }: {
-    /** How many files the message already carries, of the 8 it can. */
+    /** How many files are already attached to the message. */
     readonly attached: number;
     readonly onAttach: (file: MiraAttachment) => void;
     readonly onClose: () => void;
 }) {
-    const body = useRef<HTMLElement>(null);
     return (
-        <Modal
-            title="Attach from library"
-            icon={Files}
-            size="screen"
-            contentRef={body}
-            onClose={onClose}
-        >
+        <Modal title="Attach from library" icon={Files} size="screen" onClose={onClose}>
             <FileLibrary
-                scrollRef={body}
                 onNavigate={onClose}
                 picker={{
-                    room: Math.max(0, 8 - attached),
+                    room: Math.max(0, messageFileLimit - attached),
                     onAttach: (files) => {
                         for (const file of files) onAttach(libraryAttachment(file));
                         onClose();

@@ -3,6 +3,7 @@ import {
     Badge,
     Button,
     CatalogRow,
+    EmptyState,
     ErrorNotice,
     formatDateTime,
     LoadingState,
@@ -61,38 +62,33 @@ export function MiraIntegrations() {
             until: null,
         })
     );
-    const error = status.error ?? controls.error ?? enable.error;
+    const error = status.error ?? controls.error;
     return (
-        <SectionPanel title="Integrations" icon={Plug}>
+        <SectionPanel icon={Plug} title="Integrations">
             {error && <ErrorNotice error={error} />}
             {status.isPending && <LoadingState label="Loading integrations…" />}
-            <ul className="divide-y divide-primary-700/70">
+            {status.isSuccess && status.data.length === 0 && (
+                <EmptyState message="No integrations available." />
+            )}
+            <ul className="divide-y divide-primary-700/70 empty:hidden">
                 {status.data?.map((integration) => {
                     const control = controls.data?.find(
                         (entry) => entry.key === integration.key
                     );
-                    let label = "Not configured";
-                    if (integration.configured) {
-                        label = "Status unavailable";
-                        if (control) label = control.enabled ? "Ready" : "Paused";
-                    }
-                    if (integration.configured && control?.enabled && !integration.ready)
-                        label = "Offline";
-                    if (
-                        integration.ready &&
-                        control?.enabled &&
-                        integration.lastSuccessAt
-                    )
-                        label = "Connected";
-                    if (
-                        integration.configured &&
-                        control?.enabled &&
-                        integration.ready &&
-                        integration.message
-                    )
-                        label = "Needs attention";
+                    let label: string;
+                    if (!integration.configured) label = "Not configured";
+                    else if (!control) label = "Status unavailable";
+                    else if (!control.enabled) label = "Paused";
+                    else if (!integration.ready) label = "Offline";
+                    else if (integration.message) label = "Needs attention";
+                    else if (integration.lastSuccessAt) label = "Connected";
+                    else label = "Ready";
                     return (
                         <CatalogRow
+                            feedback={
+                                enable.variables?.key === integration.key &&
+                                enable.error && <ErrorNotice error={enable.error} />
+                            }
                             key={integration.key}
                             title={integration.title}
                             icon={integrationIcons[integration.key] ?? Plug}
@@ -138,7 +134,7 @@ export function MiraIntegrations() {
                                     </p>
                                 )}
                             {integration.message && (
-                                <p className="text-sm text-primary-300">
+                                <p className="text-sm wrap-anywhere text-primary-300">
                                     {integration.message}
                                 </p>
                             )}
@@ -155,5 +151,7 @@ export function MiraIntegrations() {
 
 function integrationTone(label: string) {
     if (label === "Ready" || label === "Connected") return "positive";
-    return ["Offline", "Needs attention"].includes(label) ? "warning" : "neutral";
+    return ["Offline", "Needs attention", "Status unavailable"].includes(label)
+        ? "warning"
+        : "neutral";
 }

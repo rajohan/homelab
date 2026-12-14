@@ -3,7 +3,7 @@ import type {
     InfrastructureHost,
 } from "@homelab/contracts/infrastructure";
 import { compareTableValues } from "@homelab/contracts/tableSort";
-import { GroupedDirectory, SectionPanel, SummaryStrip } from "@homelab/ui";
+import { EmptyState, GroupedDirectory, SectionPanel, SummaryStrip } from "@homelab/ui";
 import { Server } from "lucide-react";
 
 import { HostReadings } from "./HostReadings";
@@ -37,11 +37,7 @@ export function HostInventory({
     const vms = hosts.filter((host) => host.kind === "vm").length;
     const containers = hosts.filter((host) => host.kind === "container").length;
     return (
-        <SectionPanel
-            title="Hosts and guests"
-            description="Select a host for resource history, interfaces, disks and filesystems."
-            icon={Server}
-        >
+        <SectionPanel icon={Server} title="Hosts and guests">
             <SummaryStrip
                 label="Host and guest counts"
                 items={[
@@ -93,7 +89,7 @@ export function HostInventory({
                     />
                 </div>
             ) : (
-                <p className="text-sm text-primary-400">No hosts or guests reported.</p>
+                <EmptyState message="No hosts or guests reported." />
             )}
         </SectionPanel>
     );

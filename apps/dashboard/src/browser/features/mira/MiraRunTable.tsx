@@ -1,7 +1,6 @@
 import type { MiraRunSummary } from "@homelab/contracts/mira";
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
-    Badge,
     DataTable,
     DropdownMenu,
     type DropdownMenuAction,
@@ -12,9 +11,9 @@ import { Link } from "@tanstack/react-router";
 import { ListChecks, MessageSquare, Square } from "lucide-react";
 import { useState } from "react";
 
+import { AgentRunStatus } from "./AgentRunStatus";
 import { MiraRunContext } from "./MiraRunContext";
 import { MiraRunDetails } from "./MiraRunDetails";
-import { miraStatusTone } from "./statusTone";
 
 /**
  * Present agent runs with the same responsive table and scroll behavior as infrastructure jobs.
@@ -39,7 +38,7 @@ export function MiraRunTable({
     return (
         <>
             <DataTable
-                label="Mira runs"
+                label="Agent runs"
                 compact
                 rows={rows}
                 getKey={(run) => run.id}
@@ -66,18 +65,7 @@ export function MiraRunTable({
                         label: "Status",
                         mobile: "status",
                         width: "w-36",
-                        render: (run) => (
-                            <div className="flex flex-wrap gap-1.5">
-                                <Badge tone={miraStatusTone(run.state)}>
-                                    <span className="capitalize">
-                                        {run.cancelRequested &&
-                                        ["queued", "running"].includes(run.state)
-                                            ? "Stopping"
-                                            : run.state.replaceAll("_", " ")}
-                                    </span>
-                                </Badge>
-                            </div>
-                        ),
+                        render: (run) => <AgentRunStatus run={run} />,
                     },
                     {
                         id: "time",

@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { FileThumbnail } from "./FileThumbnail";
-import { fileCategories, fileOrigin } from "./libraryFile";
+import { fileCategories, fileFacts, fileOrigin } from "./libraryFile";
 
 /**
  * Show one library file as a compact row with its type, size and date.
@@ -27,7 +27,7 @@ export function FileLibraryRow({
     const type = fileCategories.find((category) => category.value === file.category);
     return (
         <li
-            className={`group flex min-w-0 items-center gap-1 pr-1 transition-colors hover:bg-primary-800/60 motion-reduce:transition-none ${selected ? "bg-accent-900/30" : ""}`}
+            className={`group @container/file-row flex min-w-0 items-center gap-1 pr-1 transition-colors hover:bg-primary-800/60 motion-reduce:transition-none ${selected ? "bg-accent-900/30" : ""}`}
         >
             <button
                 type="button"
@@ -35,7 +35,7 @@ export function FileLibraryRow({
                 aria-label={`${selecting ? "Select" : "Open"} ${file.name}`}
                 title={file.name}
                 onClick={onActivate}
-                className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-inset @2xl/library:grid-cols-[auto_minmax(0,1fr)_7rem_5.5rem_11rem]"
+                className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-inset @min-[44rem]/file-row:grid-cols-[auto_minmax(0,1fr)_7rem_5.5rem_11rem]"
             >
                 {/* In selection mode the box stands before the icon, which it leaves whole. */}
                 <span className="flex items-center gap-2.5">
@@ -55,18 +55,21 @@ export function FileLibraryRow({
                     </span>
                     <span className="block truncate text-xs text-primary-400">
                         {fileOrigin(file)}
-                        <span className="@2xl/library:hidden">
-                            {` · ${formatMetric(file.bytes, "bytes")} · ${formatDateTime(file.createdAt)}`}
-                        </span>
+                    </span>
+                    <span
+                        title={formatDateTime(file.createdAt)}
+                        className="block text-xs text-primary-400 tabular-nums @min-[44rem]/file-row:hidden"
+                    >
+                        {fileFacts(file)}
                     </span>
                 </span>
-                <span className="hidden truncate text-sm text-primary-300 @2xl/library:block">
+                <span className="hidden truncate text-sm text-primary-300 @min-[44rem]/file-row:block">
                     {type?.kind}
                 </span>
-                <span className="hidden text-sm text-primary-300 tabular-nums @2xl/library:block">
+                <span className="hidden text-sm text-primary-300 tabular-nums @min-[44rem]/file-row:block">
                     {formatMetric(file.bytes, "bytes")}
                 </span>
-                <span className="hidden text-sm text-primary-400 tabular-nums @2xl/library:block">
+                <span className="hidden text-sm text-primary-400 tabular-nums @min-[44rem]/file-row:block">
                     {formatDateTime(file.createdAt)}
                 </span>
             </button>

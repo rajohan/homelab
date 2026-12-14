@@ -20,9 +20,10 @@ export function StorageInventory({
     readonly disks: readonly DiskHealthMetric[];
 }) {
     return (
-        <div className="space-y-4">
+        <>
             <StoragePools pools={pools} />
             <DetailList
+                panel
                 icon={HeartPulse}
                 title="Physical disk health"
                 rows={disks}
@@ -52,6 +53,6 @@ export function StorageInventory({
                     </DetailEntry>
                 )}
             />
-        </div>
+        </>
     );
 }

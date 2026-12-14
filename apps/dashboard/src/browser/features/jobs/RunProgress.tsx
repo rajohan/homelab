@@ -1,4 +1,5 @@
-import { formatDateTime } from "@homelab/ui";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
+import { formatDateTime, Notice } from "@homelab/ui";
 import { useEffect, useState } from "react";
 
 /**
@@ -9,14 +10,7 @@ import { useEffect, useState } from "react";
 export function RunProgress({
     run,
 }: {
-    readonly run: {
-        readonly state: string;
-        readonly startedAt: string | null;
-        readonly finishedAt: string | null;
-        readonly message: string | null;
-        readonly lastProgressAt: string | null;
-        readonly responding: boolean;
-    };
+    readonly run: ToolContracts["ops_jobs_detail"]["unpagedOutput"]["run"];
 }) {
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
@@ -34,11 +28,20 @@ export function RunProgress({
               )
           )
         : 0;
+    const failed = run.state === "failed" || run.state === "timed_out";
+    const severity = run.hasWarnings ? "warning" : "neutral";
     return (
-        <div className="space-y-2 text-sm" aria-label="Run progress">
-            <p>
-                Elapsed: {Math.floor(seconds / 60)}m {seconds % 60}s
-            </p>
+        <div className="space-y-2 text-sm wrap-anywhere" aria-label="Run progress">
+            {run.finishedAt && run.message && (
+                <Notice tone={failed ? "danger" : severity} urgent={false}>
+                    {run.message}
+                </Notice>
+            )}
+            {run.startedAt && (
+                <p>
+                    Elapsed: {Math.floor(seconds / 60)}m {seconds % 60}s
+                </p>
+            )}
             {["queued", "running"].includes(run.state) && (
                 <p>
                     {run.message ??

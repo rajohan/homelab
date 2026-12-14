@@ -11,13 +11,7 @@ export function OverviewLink({
     hash,
     incident,
 }: {
-    readonly to:
-        | "/infrastructure"
-        | "/applications"
-        | "/alerts"
-        | "/backups"
-        | "/jobs"
-        | "/updates";
+    readonly to: "/infrastructure" | "/alerts" | "/backups" | "/jobs" | "/updates";
     readonly hash?: string | undefined;
     readonly incident?: string | undefined;
     readonly children: ReactNode;

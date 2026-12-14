@@ -10,11 +10,7 @@ import { FileLibrary } from "../features/mira/FileLibrary";
 export function Files() {
     return (
         <div>
-            <PageHeader
-                icon={FilesIcon}
-                title="Files"
-                description="Uploads and files from Mira, its agents, automations and tasks."
-            />
+            <PageHeader icon={FilesIcon} title="Files" />
             <FileLibrary />
         </div>
     );

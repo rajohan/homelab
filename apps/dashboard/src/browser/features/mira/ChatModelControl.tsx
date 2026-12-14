@@ -107,10 +107,10 @@ export function ChatModelControl({
         <Popover
             triggerStyle="label"
             layout="feed"
-            triggerClassName="min-h-8 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-8 @max-[36rem]/chat-tools:min-w-8 @max-[36rem]/chat-tools:justify-center"
+            triggerClassName="min-h-11 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-11 @max-[36rem]/chat-tools:min-w-11 @max-[36rem]/chat-tools:justify-center"
             trigger={summary}
             disabled={archived}
-            label={archived ? label : `Open model settings. ${label}`}
+            label={archived ? label : `Model for this chat. ${label}`}
             anchor="bottom start"
             panelClassName="w-[min(24rem,calc(100vw-1rem))]"
         >

@@ -1,6 +1,7 @@
 import { AccountSettings } from "@homelab/ui/identity";
 
 import { AutomationAccess } from "../features/automation/AutomationAccess";
+import { AgentSettings } from "../features/mira/AgentSettings";
 import { MiraComputers } from "../features/mira/MiraComputers";
 import { useIdentityClient } from "../identity/IdentityClientContext";
 
@@ -11,7 +12,12 @@ import { useIdentityClient } from "../identity/IdentityClientContext";
 export function Settings() {
     const client = useIdentityClient();
     return (
-        <AccountSettings client={client}>
+        <AccountSettings
+            client={client}
+            extraSections={[
+                { id: "agents", label: "Agents and models", content: <AgentSettings /> },
+            ]}
+        >
             <MiraComputers />
             <AutomationAccess />
         </AccountSettings>

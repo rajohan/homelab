@@ -20,7 +20,6 @@ export function FallbackModel({
     owner = "work",
     agent,
     conversation,
-    mira,
 }: {
     readonly value: readonly string[];
     readonly onChange: (models: string[]) => void;
@@ -36,8 +35,6 @@ export function FallbackModel({
     readonly agent?: string | null | undefined;
     /** The choice of the conversation a task works in, which comes before the agent's. */
     readonly conversation?: readonly string[] | undefined;
-    /** Mira's choice as it is being edited, in place of the saved one. */
-    readonly mira?: readonly string[] | undefined;
 }) {
     const saved = useChatModels().data?.fallbackModels ?? [];
     const profile = useAgents().data?.find((entry) => entry.id === agent);
@@ -47,8 +44,7 @@ export function FallbackModel({
         inherits = { from: "conversation's fallback", models: conversation };
     else if (owner === "work" && profile?.fallbackModels.length)
         inherits = { from: `${profile.name}'s fallback`, models: profile.fallbackModels };
-    else if (owner !== "mira")
-        inherits = { from: "Mira's fallback", models: mira ?? saved };
+    else if (owner !== "mira") inherits = { from: "Mira's fallback", models: saved };
     const named = (id: string) =>
         models.find((entry) => entry.model === id)?.displayName || id;
     const current = value[0] ?? "";
@@ -73,7 +69,6 @@ export function FallbackModel({
     return (
         <FormField label={label}>
             <Select
-                label={label}
                 value={current}
                 disabled={!fresh || disabled}
                 options={options}

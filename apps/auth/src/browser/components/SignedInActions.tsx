@@ -1,5 +1,6 @@
 import { buttonStyles } from "@homelab/ui";
 import type { IdentityClient } from "@homelab/ui/identity/client";
+import { ArrowRight } from "lucide-react";
 
 import { AccountActions } from "./AccountActions";
 
@@ -17,6 +18,7 @@ export function SignedInActions({
     return (
         <div className="space-y-4">
             <a className={buttonStyles({ fullWidth: true })} href="/dashboard">
+                <ArrowRight size={16} aria-hidden="true" className="shrink-0" />
                 Continue
             </a>
             <AccountActions client={client} onSignedOut={onRefresh} />

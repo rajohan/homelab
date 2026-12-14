@@ -1,5 +1,5 @@
 import { checkBrowserViewerEmbedOutput } from "@homelab/contracts/generated/httpValidators";
-import { type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { type DesktopPage, viewerRequest } from "./desktopBrowserPreview";
 import { hasDesktopBridge, onNativeBrowserEvent, requestDesktop } from "./desktopClient";
@@ -13,20 +13,12 @@ export function useNativeBrowserSurface(
     enabled: boolean,
     frame: DesktopPage | null,
     zoom: number,
-    url: string,
-    foregroundControl: RefObject<(() => Promise<void>) | null>
+    url: string
 ) {
     const [surface, setSurface] = useState<DesktopPage | null>(null);
     const [detached, setDetached] = useState(false);
     const takeSurface = useRef<() => void>(null);
     const allowForeground = useRef<(() => Promise<void>) | null>(null);
-    useImperativeHandle(
-        foregroundControl,
-        () => async () => {
-            await allowForeground.current?.();
-        },
-        []
-    );
     const page = useRef(frame);
     const scale = useRef(zoom);
     const position = useRef<() => void>(null);
@@ -166,7 +158,6 @@ export function useNativeBrowserSurface(
                     current.documentId !== offer.documentId
                 )
                     current = {
-                        ...observed,
                         tabId: offer.tabId,
                         documentId: offer.documentId,
                     };
@@ -217,5 +208,5 @@ export function useNativeBrowserSurface(
             setDetached(false);
         };
     }, [eligible, slot, url]);
-    return { surface, renew, detached, takeSurface };
+    return { surface, renew, detached, takeSurface, allowForeground };
 }

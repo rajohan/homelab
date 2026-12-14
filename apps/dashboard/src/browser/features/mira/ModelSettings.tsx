@@ -3,16 +3,16 @@ import {
     miraContextLimits,
     type MiraModel,
 } from "@homelab/contracts/mira";
-import { FormField, Select } from "@homelab/ui";
+import { Badge, ErrorNotice, FormField, Select } from "@homelab/ui";
 
 import {
     clearedModel,
     inheritedModel,
     keptChoice,
     keptShown,
-    type ModelDefaults,
     ownThinking,
     thinkingName,
+    thinkingOptions,
 } from "./modelChoices";
 import { useAgents } from "./useAgents";
 import { useChatModels } from "./useChatModels";
@@ -29,7 +29,6 @@ export function ModelSettings({
     fresh,
     disabled = false,
     label = "Chat model",
-    defaults,
 }: {
     readonly draft: MiraChatSettings;
     readonly setDraft: (settings: MiraChatSettings) => void;
@@ -37,14 +36,13 @@ export function ModelSettings({
     readonly fresh: boolean;
     readonly disabled?: boolean;
     readonly label?: string;
-    /** Mira's defaults as they are being edited, in place of the saved ones. */
-    readonly defaults?: ModelDefaults | undefined;
 }) {
     const agent = useAgents().data?.find((entry) => entry.id === draft.agent);
-    const catalog = useChatModels().data;
-    const kept = inheritedModel(draft, agent, defaults ?? catalog);
+    const query = useChatModels();
+    const catalog = query.data;
+    const kept = inheritedModel(draft, agent, catalog);
     // The model left open offers what clearing a chosen one leads to, not the chosen one.
-    const cleared = clearedModel(draft, agent, defaults ?? catalog);
+    const cleared = clearedModel(draft, agent, catalog);
     const open = draft.model ? cleared.inherited : kept;
     const automatic = models.find((model) => model.model === open.model);
     const selected = models.find((model) => model.model === (draft.model ?? kept.model));
@@ -90,7 +88,17 @@ export function ModelSettings({
 
     return (
         <>
-            <FormField label="Model">
+            {query.error && <ErrorNotice error={query.error} />}
+            <FormField
+                label={
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                        Model{" "}
+                        {query.isSuccess && !fresh && (
+                            <Badge tone="warning">Mira offline</Badge>
+                        )}
+                    </span>
+                }
+            >
                 <Select
                     label={label}
                     value={draft.model ?? ""}
@@ -129,12 +137,7 @@ export function ModelSettings({
                                 disabled={!fresh || disabled || !selected}
                                 options={[
                                     keptThinking,
-                                    ...selected.supportedReasoningEfforts.map(
-                                        (entry) => ({
-                                            value: entry.reasoningEffort,
-                                            label: thinkingName(entry.reasoningEffort),
-                                        })
-                                    ),
+                                    ...thinkingOptions(selected),
                                     ...(draft.effort && !thinking
                                         ? [
                                               {
@@ -151,7 +154,7 @@ export function ModelSettings({
                                             { ...draft, effort: effort || null },
                                             { model: selected.model, effort: keptEffort },
                                             agent,
-                                            defaults ?? catalog
+                                            catalog
                                         )
                                     )
                                 }
@@ -192,7 +195,7 @@ export function ModelSettings({
                                             },
                                             { model: selected.model, effort: keptEffort },
                                             agent,
-                                            defaults ?? catalog
+                                            catalog
                                         )
                                     )
                                 }

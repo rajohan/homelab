@@ -95,3 +95,11 @@ export function taskPriorityTone(priority: MiraTask["priority"]) {
     if (priority === "urgent") return "danger";
     return priority === "high" ? "warning" : "neutral";
 }
+
+/** Name the lead of the task's linked conversation while keeping the operator distinct.
+ * @param task - The assignment and live specialist name from the task board.
+ * @returns The operator, Mira or the linked specialist.
+ */
+export function taskOwner(task: MiraTask) {
+    return task.assignee === "operator" ? "You" : (task.agentName ?? "Mira");
+}

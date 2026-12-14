@@ -13,7 +13,7 @@ import { notificationQueryKey } from "./queries";
 export function NotificationCenter() {
     const query = useQuery({
         queryKey: [...notificationQueryKey, "count"],
-        queryFn: ({ signal }) => api.notifications.list.query({ limit: 1 }, { signal }),
+        queryFn: ({ signal }) => api.notifications.list.query({ limit: 0 }, { signal }),
         ...queryRefresh("normal"),
         retry: false,
     });

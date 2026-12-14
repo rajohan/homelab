@@ -253,6 +253,7 @@ export function BrowserAnnotator({
                 <IconButton
                     size="sm"
                     icon={Trash2}
+                    variant="danger"
                     label="Clear drawing"
                     className="size-9 min-h-9"
                     disabled={marks.length === 0 && !label}

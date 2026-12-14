@@ -5,9 +5,12 @@ import {
     EmptyState,
     ErrorNotice,
     formatDateTime,
+    isCancellation,
     LoadingState,
     queryRefresh,
     SectionPanel,
+    Toast,
+    type ToastMessage,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarClock } from "lucide-react";
@@ -22,6 +25,7 @@ import { ScheduleHistory } from "./ScheduleHistory";
  * @returns A live schedule inventory; disabled schedules are neutral, not failures.
  */
 export function SchedulesPanel() {
+    const [toast, setToast] = useState<ToastMessage>();
     const [selected, setSelected] = useState<ScheduleSummary>();
     const query = useQuery({
         queryKey: ["operations", "schedules"],
@@ -31,11 +35,7 @@ export function SchedulesPanel() {
     });
     return (
         <>
-            <SectionPanel
-                title="Schedules"
-                description="Daily, interval or cron schedules follow the system clock. Host timers are managed separately."
-                icon={CalendarClock}
-            >
+            <SectionPanel tableSort icon={CalendarClock} title="Schedules">
                 {query.isPending && <LoadingState label="Loading schedules…" />}
                 {query.isError && <ErrorNotice error={query.error} />}
                 {query.isSuccess && query.data.length === 0 && (
@@ -103,12 +103,26 @@ export function SchedulesPanel() {
                                 id: "actions",
                                 label: "Actions",
                                 mobile: "actions",
-                                render: (row) => <ScheduleActions schedule={row} />,
+                                render: (row) => (
+                                    <ScheduleActions
+                                        schedule={row}
+                                        onError={(error) =>
+                                            setToast({
+                                                id: Date.now(),
+                                                message: `${row.label} · ${error.message}`,
+                                                tone: isCancellation(error)
+                                                    ? "neutral"
+                                                    : "danger",
+                                            })
+                                        }
+                                    />
+                                ),
                             },
                         ]}
                     />
                 )}
             </SectionPanel>
+            <Toast toast={toast} onDismiss={() => setToast(undefined)} />
             {selected && (
                 <ScheduleHistory
                     schedule={selected}

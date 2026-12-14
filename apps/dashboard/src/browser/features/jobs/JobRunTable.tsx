@@ -12,7 +12,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { formatJobActor } from "./formatJobActor";
+import { formatJobActor } from "./jobPresentation";
 import { JobStatus } from "./JobStatus";
 
 /**
@@ -63,7 +63,7 @@ export function JobRunTable({
                         id: "state",
                         sortValue: (row) => row.state,
                         label: "Status",
-                        render: (run) => <JobStatus state={run.state} />,
+                        render: (run) => <JobStatus run={run} />,
                     },
                     {
                         id: "size",
@@ -88,7 +88,11 @@ export function JobRunTable({
                         sortValue: (row) => formatJobActor(row.requestedBy),
                         label: "Requested by",
                         mobile: "wide",
-                        render: (run) => formatJobActor(run.requestedBy),
+                        render: (run) => (
+                            <span title={formatJobActor(run.requestedBy)}>
+                                {formatJobActor(run.requestedBy, true)}
+                            </span>
+                        ),
                     },
                     ...(rows.some(
                         (run) => run.state === "queued" || run.state === "running"

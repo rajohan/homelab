@@ -1,8 +1,11 @@
 import { taskFields } from "@homelab/contracts/generated/tools";
-import type { MiraTask, MiraTaskInput } from "@homelab/contracts/mira";
 import {
-    ActionGroup,
-    Button,
+    type MiraChatSettings,
+    miraDefaultChatSettings,
+    type MiraTask,
+    type MiraTaskInput,
+} from "@homelab/contracts/mira";
+import {
     DateTimePicker,
     dateTimePickerTimestamp,
     dateTimePickerValue,
@@ -16,13 +19,16 @@ import {
     Switch,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
+import { hasWorkChoices, workSummary } from "./modelChoices";
+import { useAgents } from "./useAgents";
 import { useChatModels } from "./useChatModels";
+import { WorkSettings } from "./WorkSettings";
 
 /**
  * Create or edit a task using shared fields and explicit completion criteria.
@@ -67,6 +73,9 @@ export function TaskEditor({
               }
     );
     const models = useChatModels();
+    const agents = useAgents();
+    const [settings, setSettings] = useState<MiraChatSettings>(miraDefaultChatSettings);
+    const choose = value.assignee === "mira" && !value.conversationId;
     // A task works in its linked conversation, whose fallback model and agent come
     // before Mira's when the task chooses none.
     const linked = useQuery({
@@ -93,6 +102,17 @@ export function TaskEditor({
               })
             : api.mira.tasks.create.mutate(input)
     );
+    const fallback = (
+        <FallbackModel
+            agent={choose ? settings.agent : linked.data?.agent}
+            conversation={linked.data?.fallbackModels}
+            value={value.fallbackModels ?? []}
+            onChange={(fallbackModels) => setValue({ ...value, fallbackModels })}
+            models={models.data?.models ?? []}
+            fresh={models.isSuccess && models.data.fresh}
+            disabled={save.isPending}
+        />
+    );
     return (
         <Modal
             title={task ? `Edit task #${task.number}` : "New task"}
@@ -107,6 +127,9 @@ export function TaskEditor({
                     void save
                         .mutateAsync({
                             ...value,
+                            ...(choose && hasWorkChoices(settings)
+                                ? { startSettings: settings }
+                                : {}),
                             labels: labels
                                 .split(",")
                                 .map((label) => label.trim())
@@ -136,6 +159,16 @@ export function TaskEditor({
                     maxLength={taskFields.description.maxLength}
                     onChange={(description) => setValue({ ...value, description })}
                 />
+                <MarkdownField
+                    label="Completion criteria"
+                    externalImages={externalImages}
+                    value={value.completionCriteria}
+                    maxLength={taskFields.completionCriteria.maxLength}
+                    onChange={(completionCriteria) =>
+                        setValue({ ...value, completionCriteria })
+                    }
+                    placeholder="What must be true before this task is done?"
+                />
                 <div className="grid gap-4 sm:grid-cols-3">
                     <Fieldset legend="Status">
                         <Select
@@ -155,7 +188,7 @@ export function TaskEditor({
                             label="Task assignee"
                             value={value.assignee}
                             options={[
-                                { value: "mira", label: "Mira" },
+                                { value: "mira", label: task?.agentName ?? "Agent" },
                                 { value: "operator", label: "You" },
                             ]}
                             onChange={(assignee) => setValue({ ...value, assignee })}
@@ -179,7 +212,7 @@ export function TaskEditor({
                     label="Start work"
                     description={
                         value.autoStart
-                            ? "Starts when you enable this on a ready task, assign it to Mira or move it out of Blocked or Done. Pauses and review requirements still apply."
+                            ? "Starts when you enable this on a ready task, assign it to an agent or move it out of Blocked or Done. Pauses and review requirements still apply."
                             : "Start with Run. Changes can still steer ongoing work and resume a started task after you unblock it."
                     }
                 >
@@ -195,26 +228,32 @@ export function TaskEditor({
                         }
                     />
                 </FormField>
-                <FallbackModel
-                    agent={linked.data?.agent}
-                    conversation={linked.data?.fallbackModels}
-                    value={value.fallbackModels ?? []}
-                    onChange={(fallbackModels) => setValue({ ...value, fallbackModels })}
-                    models={models.data?.models ?? []}
-                    fresh={models.data?.fresh === true}
-                    disabled={save.isPending}
-                />
-                {models.error && <ErrorNotice error={models.error} />}
-                <MarkdownField
-                    label="Completion criteria"
-                    externalImages={externalImages}
-                    value={value.completionCriteria}
-                    maxLength={taskFields.completionCriteria.maxLength}
-                    onChange={(completionCriteria) =>
-                        setValue({ ...value, completionCriteria })
-                    }
-                    placeholder="What must be true before this task is done?"
-                />
+                {choose ? (
+                    <WorkSettings
+                        scope="Task"
+                        settings={settings}
+                        onChange={setSettings}
+                        disabled={save.isPending}
+                        fallback={!!value.fallbackModels?.length}
+                    >
+                        {fallback}
+                    </WorkSettings>
+                ) : (
+                    value.assignee === "mira" && (
+                        <>
+                            {linked.data && (
+                                <p className="text-sm wrap-anywhere text-primary-300">
+                                    Linked chat ·{" "}
+                                    {workSummary(linked.data, agents.data, models.data)}.
+                                    Change the agent and model in that chat.
+                                </p>
+                            )}
+                            {linked.error && <ErrorNotice error={linked.error} />}
+                            {fallback}
+                            {models.error && <ErrorNotice error={models.error} />}
+                        </>
+                    )
+                )}
                 <FormField label="Labels, separated by commas">
                     <Input
                         value={labels}
@@ -225,29 +264,17 @@ export function TaskEditor({
                 {hasDue && (
                     <DateTimePicker label="Due at" value={due} onChange={setDue} />
                 )}
-                {save.error && <ErrorNotice error={save.error} />}
-                <ActionGroup>
-                    <Button
-                        icon={CircleX}
-                        variant="secondary"
-                        onClick={onClose}
-                        disabled={save.isPending}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        icon={Save}
-                        type="submit"
-                        busy={save.isPending}
-                        disabled={
-                            !value.title.trim() ||
-                            value.description.length > 32_000 ||
-                            (hasDue && !Number.isFinite(dateTimePickerTimestamp(due)))
-                        }
-                    >
-                        Save task
-                    </Button>
-                </ActionGroup>
+                <EditorActions
+                    label="Save task"
+                    onClose={onClose}
+                    pending={save.isPending}
+                    disabled={
+                        !value.title.trim() ||
+                        value.description.length > 32_000 ||
+                        (hasDue && !Number.isFinite(dateTimePickerTimestamp(due)))
+                    }
+                    error={save.error}
+                />
             </form>
         </Modal>
     );

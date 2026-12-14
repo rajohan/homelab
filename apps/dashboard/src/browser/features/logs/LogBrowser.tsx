@@ -1,6 +1,6 @@
 import type { CollectedLogQuery } from "@homelab/contracts/logs";
 import {
-    Card,
+    EmptyState,
     ErrorNotice,
     formatDateTimeParts,
     LoadingState,
@@ -10,7 +10,7 @@ import {
     Switch,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { ScrollText, X } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 
 import { api } from "../../api/client";
@@ -63,12 +63,11 @@ export function LogBrowser({
     if (sources.isError) return <ErrorNotice error={sources.error} />;
     if (!sources.data.configured)
         return (
-            <Card>
-                <p className="text-sm text-primary-400">
-                    Logs have not been configured. Set the read-only log endpoint for the
-                    dashboard to read collected logs here.
-                </p>
-            </Card>
+            <EmptyState
+                icon={ScrollText}
+                title="Logs not configured"
+                description="Set the read-only log endpoint to view redacted logs."
+            />
         );
     // Records from the day of the last read show the time alone.
     const today = formatDateTimeParts(query.dataUpdatedAt)[0];
@@ -80,7 +79,7 @@ export function LogBrowser({
                     className="min-w-full flex-1 @min-[52rem]/logs:min-w-56"
                     label="Search logs"
                     clearLabel="Clear log search"
-                    placeholder="Find text in logs…"
+                    placeholder="Search redacted logs…"
                     maxLength={160}
                     value={search}
                     onChange={setSearch}

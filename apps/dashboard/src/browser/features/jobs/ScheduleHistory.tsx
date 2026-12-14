@@ -15,12 +15,7 @@ export function ScheduleHistory({
     readonly onClose: () => void;
 }) {
     return (
-        <Modal
-            title={schedule.label}
-            description="Run history, execution status and recorded events."
-            onClose={onClose}
-            size="detail"
-        >
+        <Modal tableSort title={schedule.label} onClose={onClose} size="detail">
             <JobHistory action={schedule.action} view="all" embedded />
         </Modal>
     );

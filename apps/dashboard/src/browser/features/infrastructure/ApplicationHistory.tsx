@@ -12,6 +12,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { ResourceHistoryCharts } from "./ResourceHistoryCharts";
+import { useMetricsConfigured } from "./useInfrastructure";
 
 /**
  * Load bounded resource history only while the application's details are open.
@@ -27,7 +28,9 @@ export function ApplicationHistory({
     readonly name: string;
 }) {
     const [range, setRange] = useState<HistoryRange>("6h");
+    const configured = useMetricsConfigured();
     const query = useQuery({
+        enabled: configured,
         queryKey: ["operations", "infrastructure", "applicationHistory", id, range],
         queryFn: ({ signal }) =>
             api.infrastructure.applicationHistory.query({ id, range }, { signal }),
@@ -35,6 +38,18 @@ export function ApplicationHistory({
         ...queryRefresh("history"),
         retry: false,
     });
+    if (!configured)
+        return (
+            <DetailSection
+                anchor={anchor}
+                title="Resource history"
+                icon={ChartNoAxesCombined}
+            >
+                <p className="text-sm text-primary-400">
+                    Metrics history is not configured.
+                </p>
+            </DetailSection>
+        );
     return (
         <DetailSection
             anchor={anchor}

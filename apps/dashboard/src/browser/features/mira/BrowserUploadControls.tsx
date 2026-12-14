@@ -16,7 +16,11 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { attachBrowserFile } from "./attachBrowserFile";
 import type { BrowserFileCommand, BrowserFileTarget } from "./BrowserFileDialog";
-import { chatAttachmentAccept } from "./uploadChatAttachment";
+import {
+    attachmentSizeLabel,
+    chatAttachmentAccept,
+    fitsAttachmentLimit,
+} from "./uploadChatAttachment";
 
 /** Choose a chat attachment or local file and confirm the specific site's access to it.
  * @returns One confirmation that pins the file digest, page observation and target.
@@ -80,9 +84,9 @@ export function BrowserUploadControls({
         if (busy.current || list.length === 0) return;
         setNotice("");
         const file = list[0]!;
-        if (list.length !== 1 || file.size === 0 || file.size > 26_214_400) {
+        if (list.length !== 1 || !fitsAttachmentLimit(file)) {
             setLocal(null);
-            setNotice("Choose one file between 1 byte and 25 MiB.");
+            setNotice(`Choose one file between 1 byte and ${attachmentSizeLabel}.`);
             return;
         }
         setLocal({ file, id: crypto.randomUUID() });

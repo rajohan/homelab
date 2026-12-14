@@ -32,6 +32,15 @@ export function scheduleFields(
                 maximum: cronExpressionMaxLength,
             },
         ];
+    if (current.kind === "interval" && current.intervalSeconds % 60 !== 0)
+        return [
+            {
+                name: "seconds",
+                label: "Interval in seconds",
+                initial: String(current.intervalSeconds),
+                maximum: 7,
+            },
+        ];
     return [
         {
             name: "minutes",
@@ -56,7 +65,13 @@ export function scheduleFromValues(
 ): ScheduleConfiguration {
     if (kind === "daily") return { kind, time: values.time ?? "" };
     if (kind === "cron") return { kind, expression: (values.expression ?? "").trim() };
-    return { kind, intervalSeconds: Number(values.minutes) * 60 };
+    return {
+        kind,
+        intervalSeconds:
+            values.seconds === undefined
+                ? Number(values.minutes) * 60
+                : Number(values.seconds),
+    };
 }
 
 /**
@@ -73,5 +88,7 @@ export function validateScheduleValues(
     if (kind === "daily") return { time: "Enter a time from 00:00 to 23:59." };
     if (kind === "cron")
         return { expression: "Enter a cron expression with five fields." };
+    if (values.seconds !== undefined)
+        return { seconds: "Enter a whole number from 60 to 2592000 seconds." };
     return { minutes: "Enter an interval from 1 to 43200 minutes, in whole seconds." };
 }

@@ -12,11 +12,12 @@ import {
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, Trash2 } from "lucide-react";
+import { Archive, MessageSquare, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { operatorInbox } from "./operatorInbox";
 import { miraStatusTone } from "./statusTone";
 
 /**
@@ -36,6 +37,14 @@ export function ReportDetail({
         queryFn: () => api.mira.reports.read.query({ id }),
     });
     const report = query.data;
+    const inbox = useQuery({
+        ...operatorInbox,
+        enabled: Boolean(report?.conversationId && !report.deleted),
+    });
+    const pending =
+        !inbox.isError &&
+        !report?.deleted &&
+        inbox.data?.some((item) => item.conversationId === report?.conversationId);
     const change = useOperation((action: "archive" | "restore" | "delete") => {
         if (!report) throw new Error("The report has not loaded yet.");
         return api.mira.reports.change.mutate({ id, version: report.version, action });
@@ -67,6 +76,16 @@ export function ReportDetail({
                             {formatDateTime(report.createdAt)}
                         </span>
                     </div>
+                    {pending && report.conversationId && (
+                        <Link
+                            to="/mira/$conversationId"
+                            params={{ conversationId: report.conversationId }}
+                            className={buttonStyles({ variant: "primary" })}
+                        >
+                            <MessageSquare size={16} aria-hidden="true" />
+                            Review request in linked chat
+                        </Link>
+                    )}
                     {report.deleted ? (
                         <p className="text-sm text-primary-400">
                             The operator deleted the report content.
@@ -75,26 +94,25 @@ export function ReportDetail({
                         <Markdown externalImages="ask">{report.markdown}</Markdown>
                     )}
                     <ActionGroup>
-                        {!report.deleted && (
-                            <Button variant="danger" onClick={() => setDeleting(true)}>
-                                <Trash2 size={16} aria-hidden="true" />
-                                Delete
-                            </Button>
-                        )}
-                        {report.conversationId && (
+                        {!pending && report.conversationId && (
                             <Link
                                 to="/mira/$conversationId"
                                 params={{ conversationId: report.conversationId }}
                                 className={buttonStyles({
-                                    variant: report.deleted ? "primary" : "secondary",
+                                    variant: "primary",
                                 })}
                             >
-                                Open conversation and run
+                                <MessageSquare
+                                    size={16}
+                                    aria-hidden="true"
+                                    className="shrink-0"
+                                />
+                                Open chat
                             </Link>
                         )}
                         {!report.deleted && (
                             <Button
-                                variant="primary"
+                                variant={report.conversationId ? "secondary" : "primary"}
                                 busy={change.isPending}
                                 onClick={() =>
                                     change.mutate(
@@ -104,6 +122,16 @@ export function ReportDetail({
                             >
                                 <Archive size={16} aria-hidden="true" />
                                 {report.archivedAt ? "Restore" : "Archive"}
+                            </Button>
+                        )}
+                        {!report.deleted && (
+                            <Button
+                                variant="danger"
+                                disabled={change.isPending}
+                                onClick={() => setDeleting(true)}
+                            >
+                                <Trash2 size={16} aria-hidden="true" />
+                                Delete
                             </Button>
                         )}
                     </ActionGroup>

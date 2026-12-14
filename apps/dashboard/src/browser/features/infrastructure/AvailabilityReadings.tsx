@@ -25,6 +25,12 @@ export function AvailabilityReadings({
     if (query.isError) return <ErrorNotice error={query.error} />;
     if (!query.data) return <LoadingState label="Loading availability history…" />;
     const history = query.data;
+    if (history.monitorUnavailable && history.firstSampleAt === null)
+        return (
+            <p className="text-sm text-primary-400">
+                No availability history has been collected for this resource.
+            </p>
+        );
     return (
         <div className="space-y-3">
             <AvailabilityTimeline key={kind + ":" + id} history={history} />

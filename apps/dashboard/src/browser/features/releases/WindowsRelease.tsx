@@ -60,7 +60,7 @@ export function WindowsRelease({
             {computers.length === 0 ? (
                 <p className="text-primary-400">No Windows computers paired yet.</p>
             ) : (
-                <dl className="max-h-80 scroll-frame divide-y divide-primary-700 overscroll-contain bg-surface-card">
+                <dl className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
                     {computers.map((computer) => (
                         <div
                             key={computer.id}

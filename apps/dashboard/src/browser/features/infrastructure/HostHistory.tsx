@@ -18,6 +18,7 @@ import { useState } from "react";
 import { hostChartReadings } from "./hostChartReadings";
 import { hostHistoryOptions } from "./hostHistoryOptions";
 import { ResourceHistoryCharts } from "./ResourceHistoryCharts";
+import { useMetricsConfigured } from "./useInfrastructure";
 
 /**
  * Fetch only the selected host's historical series, using bounded server-owned queries.
@@ -50,7 +51,23 @@ export function HostHistory({
     const disk = disks.some((item) => item.device === diskChoice)
         ? diskChoice
         : (disks[0]?.device ?? null);
-    const query = useQuery(hostHistoryOptions(host.id, range, network, disk));
+    const configured = useMetricsConfigured();
+    const query = useQuery({
+        ...hostHistoryOptions(host.id, range, network, disk),
+        enabled: configured,
+    });
+    if (!configured)
+        return (
+            <DetailSection
+                anchor={anchor}
+                title="Resource history"
+                icon={ChartNoAxesCombined}
+            >
+                <p className="text-sm text-primary-400">
+                    Metrics history is not configured.
+                </p>
+            </DetailSection>
+        );
     return (
         <DetailSection
             icon={ChartNoAxesCombined}

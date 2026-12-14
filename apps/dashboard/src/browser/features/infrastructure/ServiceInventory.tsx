@@ -36,38 +36,43 @@ export function ServiceInventory({
     ]);
     return (
         <SectionPanel
-            title="Service checks"
-            description="Exporter reachability is separate from application health and end-to-end checks."
             icon={Activity}
-            actions={
-                <div className="flex flex-wrap items-center gap-2">
-                    <Select
-                        compact
-                        icon={Activity}
-                        label="Check type"
-                        value={kind}
-                        onChange={(value) => {
-                            setKind(value);
-                            setSearch("");
-                        }}
-                        options={[
-                            { value: "probe", label: "End-to-end probes" },
-                            { value: "service", label: "Native services" },
-                            { value: "exporter", label: "Metrics exporters" },
-                        ]}
-                    />
-                    {matching.length > 1 && (
-                        <SortControl label="service checks" {...control} />
-                    )}
-                </div>
+            title="Service checks"
+            order={
+                matching.length > 1 && <SortControl label="service checks" {...control} />
             }
         >
-            <SearchInput
-                value={search}
-                onChange={setSearch}
-                label="Search service checks"
-                placeholder="Find a check or host…"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+                <Select
+                    compact
+                    icon={Activity}
+                    label="Check type"
+                    value={kind}
+                    onChange={(value) => {
+                        setKind(value);
+                        setSearch("");
+                    }}
+                    options={[
+                        { value: "probe", label: "End-to-end probes" },
+                        { value: "service", label: "Native services" },
+                        { value: "exporter", label: "Metrics exporters" },
+                    ]}
+                />
+            </div>
+            {kind === "exporter" && (
+                <p className="text-sm text-primary-400">
+                    Exporter reachability is separate from application health and
+                    end-to-end checks.
+                </p>
+            )}
+            {(checks.length > 1 || search) && (
+                <SearchInput
+                    value={search}
+                    onChange={setSearch}
+                    label="Search service checks"
+                    placeholder="Find a check or host…"
+                />
+            )}
             {ordered.length > 0 ? (
                 <ScrollList
                     label="Service check results"

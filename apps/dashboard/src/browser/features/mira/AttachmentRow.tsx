@@ -1,6 +1,6 @@
 import { describeFile } from "@homelab/contracts/files";
 import type { MiraAttachment } from "@homelab/contracts/mira";
-import { Button, fileTypeIcons, IconButton } from "@homelab/ui";
+import { Button, fileTypeIcons, formatMetric, IconButton } from "@homelab/ui";
 import { X } from "lucide-react";
 
 /**
@@ -24,7 +24,7 @@ export function AttachmentRow({
         <li className="flex min-w-0 items-center gap-1 rounded-lg border border-primary-700 bg-surface-card p-1">
             <Button
                 variant="ghost"
-                className="min-w-0 flex-1 justify-start gap-2 px-2 text-left"
+                className="min-w-0 flex-1 justify-start gap-2 px-2 py-1 text-left"
                 aria-label={`Preview ${file.name}`}
                 onClick={onPreview}
             >
@@ -36,13 +36,12 @@ export function AttachmentRow({
                     <span className="block truncate text-xs font-normal text-primary-400">
                         {presentation.label}
                         {" · "}
-                        {file.bytes >= 1_048_576
-                            ? `${(file.bytes / 1_048_576).toFixed(1)} MiB`
-                            : `${(file.bytes / 1024).toFixed(1)} KiB`}
+                        {formatMetric(file.bytes, "bytes")}
                     </span>
                 </span>
             </Button>
             <IconButton
+                data-remove-attachment
                 icon={X}
                 label={`Remove ${file.name} from message`}
                 disabled={disabled}

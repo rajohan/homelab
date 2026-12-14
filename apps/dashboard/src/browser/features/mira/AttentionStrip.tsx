@@ -1,5 +1,6 @@
 import { Button, IconButton } from "@homelab/ui";
 import { ChevronUp } from "lucide-react";
+import type { Ref } from "react";
 
 import type { AttentionItem } from "./attention";
 
@@ -15,7 +16,9 @@ export function AttentionStrip({
     item,
     more,
     onExpand,
+    openRef,
 }: {
+    readonly openRef: Ref<HTMLButtonElement>;
     readonly item: AttentionItem;
     /** How many other items wait behind it. */
     readonly more: number;
@@ -24,7 +27,7 @@ export function AttentionStrip({
 }) {
     const last = item.open ? undefined : item.actions.at(-1);
     const main = last && (last.variant ?? "primary") === "primary" ? last : undefined;
-    const compact = "min-h-8 shrink-0 gap-1.5 px-2.5 py-1 text-xs sm:min-h-8";
+    const compact = "shrink-0 gap-1.5 px-2.5 py-1 text-xs";
     return (
         <div className="flex min-h-11 items-center gap-2 border-b border-primary-700 bg-primary-800/40 ps-3 pe-2 text-sm">
             <span
@@ -64,8 +67,9 @@ export function AttentionStrip({
                     <IconButton
                         icon={ChevronUp}
                         label="Open"
+                        ref={openRef}
                         aria-expanded={false}
-                        className="size-8 min-h-0 sm:min-h-0"
+                        className="sm:size-9"
                         onClick={() => onExpand(true)}
                     />
                 </div>
@@ -74,6 +78,7 @@ export function AttentionStrip({
                     size="sm"
                     variant="secondary"
                     icon={item.open?.icon ?? ChevronUp}
+                    ref={openRef}
                     aria-expanded={false}
                     className={`ms-auto ${compact}`}
                     onClick={() => onExpand(true)}

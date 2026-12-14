@@ -73,6 +73,8 @@ export function AutomationAccess() {
             {inventory.isPending && <LoadingState label="Loading automation accounts…" />}
             <ScrollList
                 label="Automation accounts"
+                bounded
+                className="max-h-[min(32.5rem,60dvh)]"
                 framed
                 rows={
                     inventory.data?.pages.flatMap((page) =>

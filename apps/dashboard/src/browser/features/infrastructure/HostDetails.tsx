@@ -8,6 +8,7 @@ import {
     EmptyState,
     formatDateTime,
     Modal,
+    Notice,
     SectionJumpMenu,
 } from "@homelab/ui";
 import { Gauge, History, Server } from "lucide-react";
@@ -83,10 +84,10 @@ export function HostDetails({
             {scoped && inventory ? (
                 <div className="space-y-5">
                     {stale && (
-                        <p className="text-sm text-amber-300">
+                        <Notice tone="warning">
                             Last observation {formatDateTime(inventory.capturedAt)} ·
                             Current readings unavailable
-                        </p>
+                        </Notice>
                     )}
                     <DetailSection
                         icon={Gauge}

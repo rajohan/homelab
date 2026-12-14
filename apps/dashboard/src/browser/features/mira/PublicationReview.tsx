@@ -6,6 +6,7 @@ import {
     buttonStyles,
     Card,
     ErrorNotice,
+    formatMetric,
     Modal,
     SectionHeader,
 } from "@homelab/ui";
@@ -42,7 +43,7 @@ export function PublicationReview({
         <Modal
             title={draft.state === "draft" ? "Review publication" : "Publication details"}
             onClose={onClose}
-            dismissible={!approve.isPending}
+            dismissible={!approve.isPending && !cancel.isPending}
             size="wide"
         >
             <div className="space-y-4">
@@ -56,7 +57,7 @@ export function PublicationReview({
                             </Badge>
                         }
                     />
-                    <p className="text-sm text-primary-300">
+                    <p className="text-sm wrap-anywhere text-primary-300">
                         {draft.content.target
                             ? `This replaces all existing files on ${draft.content.target.slug}.here.now. Changes made since the draft was prepared will stop publication.`
                             : "This creates a new here.now site."}{" "}
@@ -71,8 +72,9 @@ export function PublicationReview({
                                 <div className="min-w-0 flex-1 text-sm wrap-anywhere">
                                     <p>{file.path}</p>
                                     <p className="text-xs text-primary-400">
-                                        {file.name} · {(file.bytes / 1024).toFixed(1)} KiB
-                                        · {file.mediaType}
+                                        {file.name} · {formatMetric(file.bytes, "bytes")}
+                                        {" · "}
+                                        {file.mediaType}
                                     </p>
                                 </div>
                                 <AttachmentFileActions file={file} />
@@ -93,12 +95,7 @@ export function PublicationReview({
                 {approve.error && <ErrorNotice error={approve.error} />}
                 {cancel.error && <ErrorNotice error={cancel.error} />}
                 <ActionGroup>
-                    {[
-                        "draft",
-                        "queued",
-                        "verification_required",
-                        "queued_verification",
-                    ].includes(draft.state) && (
+                    {(draft.state === "draft" || draft.state === "queued") && (
                         <Button
                             icon={CircleX}
                             variant="danger"
@@ -138,6 +135,7 @@ export function PublicationReview({
                     )}
                     {draft.state === "draft" && (
                         <Button
+                            icon={Upload}
                             busy={approve.isPending}
                             disabled={cancel.isPending}
                             onClick={() =>
@@ -147,7 +145,6 @@ export function PublicationReview({
                                     .catch(() => {})
                             }
                         >
-                            <Upload size={16} aria-hidden="true" />
                             Publish publicly
                         </Button>
                     )}

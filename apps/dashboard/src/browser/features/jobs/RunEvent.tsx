@@ -1,6 +1,6 @@
 import { formatDateTime } from "@homelab/ui";
 
-import { formatJobActor } from "./formatJobActor";
+import { formatJobActor } from "./jobPresentation";
 
 const labels: Readonly<Record<string, string>> = {
     "jobs.enqueue": "Queued",

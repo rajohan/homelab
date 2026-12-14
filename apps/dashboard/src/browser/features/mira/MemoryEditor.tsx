@@ -72,8 +72,8 @@ export function MemoryEditor({
                     externalImages={memory ? "ask" : "show"}
                 />
                 <Switch
-                    label="Always include"
-                    description="Mira gets this memory in every run, not only when it matches the request. The memories with this on share 3000 characters, most recently changed first."
+                    label="Standing preference"
+                    description="Consider this first when memory is on. Standing preferences share 3,000 characters, most recently edited first."
                     checked={general}
                     onChange={setGeneral}
                 />

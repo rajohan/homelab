@@ -1,6 +1,7 @@
 import {
     DetailEntry,
     DetailFacts,
+    EmptyState,
     ErrorNotice,
     FilterBar,
     formatDateTime,
@@ -19,6 +20,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { ObservationBadge } from "../operations/ObservationBadge";
+import { incidentTitle } from "./incidentTitle";
 import { RuleStatus } from "./RuleStatus";
 
 /**
@@ -36,9 +38,12 @@ export function RulesPanel() {
     });
     const data = query.data;
     const stale = !data?.configured || query.isError || (data?.stale ?? true);
+    const needle = search.trim().toLowerCase();
     const rows = (data?.inventory?.rules ?? []).filter(
         (rule) =>
-            `${rule.name} ${rule.group}`.toLowerCase().includes(search.toLowerCase()) &&
+            `${rule.name} ${incidentTitle(rule.name)} ${rule.group}`
+                .toLowerCase()
+                .includes(needle) &&
             (filter === "all" ||
                 stale ||
                 rule.health !== "healthy" ||
@@ -57,7 +62,6 @@ export function RulesPanel() {
     return (
         <SectionPanel
             title="Monitoring rules"
-            description="Alerting rules, evaluation health and current status."
             icon={Activity}
             badge={
                 data && (
@@ -68,7 +72,7 @@ export function RulesPanel() {
                     />
                 )
             }
-            actions={<SortControl label="monitoring rules" {...control} />}
+            order={<SortControl label="monitoring rules" {...control} />}
         >
             {query.isPending && <LoadingState label="Loading monitoring rules…" />}
             {query.isError && <ErrorNotice error={query.error} />}
@@ -126,11 +130,16 @@ export function RulesPanel() {
                     )}
                 />
             ) : (
-                <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
-                    {search || filter !== "all"
-                        ? "No matching monitoring rules."
-                        : "No monitoring rule inventory is available."}
-                </p>
+                !query.isPending &&
+                !query.isError && (
+                    <EmptyState
+                        message={
+                            needle || filter !== "all"
+                                ? "No matching monitoring rules."
+                                : "No monitoring rule inventory is available."
+                        }
+                    />
+                )
             )}
         </SectionPanel>
     );

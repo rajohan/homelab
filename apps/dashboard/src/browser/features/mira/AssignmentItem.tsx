@@ -1,7 +1,7 @@
 import { Disclosure, DisclosureButton, DisclosurePanel } from "@headlessui/react";
 import { Badge, buttonStyles, Markdown } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
-import { Bot, ChevronDown, UsersRound } from "lucide-react";
+import { Bot, ChevronDown, MessageSquare, UsersRound } from "lucide-react";
 
 import type { api } from "../../api/client";
 import { miraStatusTone } from "./statusTone";
@@ -77,6 +77,7 @@ export function AssignmentItem({
                     params={{ conversationId: row.conversationId }}
                     className={buttonStyles({ variant: "secondary", size: "sm" })}
                 >
+                    <MessageSquare size={16} aria-hidden="true" className="shrink-0" />
                     Open its conversation
                 </Link>
                 {given.length > 0 && (

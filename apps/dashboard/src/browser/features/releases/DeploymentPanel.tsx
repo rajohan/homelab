@@ -68,11 +68,7 @@ export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string
                     className="@container/deployment space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm"
                 >
                     <div className="grid items-center gap-3 @min-[40rem]/deployment:grid-cols-[minmax(0,1fr)_auto]">
-                        <SectionHeader
-                            icon={Rocket}
-                            title={target.label}
-                            description="Check the release and confirm deployment."
-                        />
+                        <SectionHeader icon={Rocket} title={target.label} />
                         <div className="flex w-full flex-col gap-2 @min-[40rem]/deployment:w-auto @min-[40rem]/deployment:flex-row">
                             <Button
                                 icon={Rocket}

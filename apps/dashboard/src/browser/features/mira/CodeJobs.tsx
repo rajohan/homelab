@@ -1,12 +1,11 @@
 import type { MiraCodeJob } from "@homelab/contracts/miraCodeJobs";
 import {
     Badge,
-    Card,
+    EmptyState,
     HistoryEntry,
     LoadingState,
-    Modal,
     ScrollList,
-    SectionHeader,
+    SectionPanel,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Eye, Server, Terminal } from "lucide-react";
@@ -16,49 +15,31 @@ import { api } from "../../api/client";
 import { CodeJobDetails } from "./CodeJobDetails";
 import { codeJobCleanupDescriptions, codeJobTones } from "./codeJobPresentation";
 
-/**
- * Show durable code work in Jobs or an owned conversation.
- * @returns Shared bounded history and explicit draft/review actions.
+/** Show commands and results from Main in Jobs.
+ * @returns Owner-scoped history with review and cancellation actions.
  */
-export function CodeJobs({
-    onClose,
-    conversationId,
-}: {
-    readonly onClose?: () => void;
-    readonly conversationId?: string | undefined;
-}) {
+export function CodeJobs() {
     const [selected, setSelected] = useState<MiraCodeJob>();
     const query = useInfiniteQuery({
-        queryKey: ["operations", "mira", "code_jobs", conversationId],
+        queryKey: ["operations", "mira", "code_jobs"],
         initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam }) =>
-            api.mira.codeJobs.list.query({
-                ...(conversationId ? { conversationId } : {}),
-                ...(pageParam ? { before: pageParam } : {}),
-            }),
+            api.mira.codeJobs.list.query(pageParam ? { before: pageParam } : {}),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: 5000,
     });
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
-    const content = (
-        <div className="space-y-4">
-            <SectionHeader
-                title={onClose ? "Commands and results" : "Code jobs"}
-                icon={Terminal}
-                description="Commands, logs and results from Main."
-            />
+    return (
+        <SectionPanel title="Code jobs" icon={Terminal}>
             {query.isPending && <LoadingState label="Loading code jobs…" />}
             {!query.isPending && !query.error && rows.length === 0 && (
-                <p className="text-sm text-primary-400">
-                    No code jobs yet. Ask Mira to prepare a command in Chat.
-                </p>
+                <EmptyState message="No code jobs yet." />
             )}
             <ScrollList
                 label="Code job history"
                 rows={rows}
                 getKey={(job) => job.id}
                 framed
-                className="max-h-128"
                 renderItem={(job) => (
                     <HistoryEntry
                         title={job.content.title}
@@ -98,13 +79,6 @@ export function CodeJobs({
             {selected && (
                 <CodeJobDetails job={selected} onClose={() => setSelected(undefined)} />
             )}
-        </div>
-    );
-    return onClose ? (
-        <Modal title="Code jobs" onClose={onClose} size="wide">
-            {content}
-        </Modal>
-    ) : (
-        <Card>{content}</Card>
+        </SectionPanel>
     );
 }

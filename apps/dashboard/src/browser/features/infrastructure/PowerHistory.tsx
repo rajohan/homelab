@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { powerHistoryOptions } from "./powerHistoryOptions";
+import { useMetricsConfigured } from "./useInfrastructure";
 
 const charts: readonly {
     key: "load" | "charge" | "runtime" | "voltage";
@@ -32,7 +33,15 @@ const charts: readonly {
  */
 export function PowerHistory({ unit }: { readonly unit: UpsMetric }) {
     const [range, setRange] = useState<HistoryRange>("6h");
-    const query = useQuery(powerHistoryOptions(unit.id, range));
+    const configured = useMetricsConfigured();
+    const query = useQuery({
+        ...powerHistoryOptions(unit.id, range),
+        enabled: configured,
+    });
+    if (!configured)
+        return (
+            <p className="text-sm text-primary-400">Metrics history is not configured.</p>
+        );
     return (
         <div className="@container/history space-y-3 border-t border-primary-700 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

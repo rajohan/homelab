@@ -17,6 +17,7 @@ export function StoragePools({
 }) {
     return (
         <DetailList
+            panel={!anchor}
             icon={Database}
             title="Storage pools"
             anchor={anchor}
