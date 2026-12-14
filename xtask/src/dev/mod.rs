@@ -1,5 +1,6 @@
 mod database;
 mod fixture;
+pub(super) mod gallery;
 mod network;
 mod process;
 

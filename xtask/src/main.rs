@@ -270,6 +270,8 @@ fn run() -> Result {
         #[cfg(feature = "dev")]
         "dev" => dev::run(args),
         #[cfg(feature = "dev")]
+        "preview" if args.is_empty() => dev::gallery::run(),
+        #[cfg(feature = "dev")]
         "dev-services" => dev::services(args),
         #[cfg(feature = "dev")]
         "setup" => dev::setup(args),

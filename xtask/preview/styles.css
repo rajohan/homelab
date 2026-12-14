@@ -1,0 +1,12 @@
+@import "../../apps/dashboard/src/styles.css";
+@source "../../apps/auth/src/browser";
+@source "./";
+
+.preview-bar select {
+    min-height: 2.5rem;
+    max-width: 100%;
+    padding-inline: 0.75rem;
+    background: var(--homelab-raised);
+    border: 1px solid var(--homelab-line);
+    border-radius: 0.5rem;
+}

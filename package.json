@@ -6,6 +6,7 @@
     "scripts": {
         "setup": "cargo xtask setup",
         "dev": "cargo xtask dev",
+        "preview": "cargo xtask preview",
         "build": "cargo xtask-build build",
         "build:web": "cargo xtask-build web dashboard",
         "check": "cargo xtask-build check",

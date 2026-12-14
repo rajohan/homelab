@@ -10,7 +10,12 @@ use std::{
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-fn compile(target: &str, output: &Path, entry: Value, parameters: Value) -> Result {
+pub(super) fn compile(
+    target: &str,
+    output: &Path,
+    entry: Value,
+    parameters: Value,
+) -> Result {
     fs::create_dir_all(output)?;
     let mut compiler = crate::bun()
         .arg("--no-env-file")
