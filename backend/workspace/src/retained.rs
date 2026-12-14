@@ -1,8 +1,8 @@
 //! Private broker storage. Container output is staged until the broker confirms its exit.
-use crate::commit_id;
+use crate::{commit_id, valid_hash};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
@@ -13,7 +13,7 @@ use std::{
 use tempfile::NamedTempFile;
 
 pub const DIRECTORY: &str = "/var/lib/mira/workspaces";
-const LIMIT: u64 = 96 << 20;
+pub(crate) const LIMIT: u64 = 96 << 20;
 const CAPACITY: usize = 12;
 const WEEK: Duration = Duration::from_secs(7 * 86400);
 const HOUR: Duration = Duration::from_secs(3600);
@@ -50,27 +50,13 @@ pub struct Checkpoint {
 }
 
 pub struct Staged<'a> {
-    store: &'a Store,
-    key: String,
+    room: &'a Reservation,
     temp: NamedTempFile,
-    size: u64,
 }
 
-pub fn key(owner: &str, conversation: &str) -> String {
+fn key(owner: &str, conversation: &str) -> String {
     let json = serde_json::to_vec(&[owner, conversation]).expect("strings are JSON");
     hex::encode(Sha256::digest(json))
-}
-
-/// Where a task's source preparation saves. A task has one archive whatever commit it
-/// was bootstrapped on, so each save replaces the one from an earlier main.
-pub fn task_key(chat_key: &str, task: uuid::Uuid) -> String {
-    key(chat_key, &task.to_string())
-}
-
-fn is_key(s: &str) -> bool {
-    s.len() == 64
-        && s.bytes()
-            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }
 
 fn invalid() -> io::Error {
@@ -108,58 +94,40 @@ impl Store {
         self.reserved.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Keep room for the archive `key` until the reservation ends, so the workspace that
-    /// saves it there can, however many others save first. A full store gives up its
-    /// least recently saved archive. Fails only when open workspaces hold every place.
-    pub fn reserve(self: &Arc<Self>, key: &str) -> io::Result<Reservation> {
+    /// Reserve one archive before bootstrap. Task preparation and ordinary chat
+    /// edits have independent keys even when both use the same Git revision.
+    pub fn reserve(
+        self: &Arc<Self>,
+        owner: &str,
+        conversation: uuid::Uuid,
+        task: Option<uuid::Uuid>,
+    ) -> io::Result<Reservation> {
+        let chat = key(owner, &conversation.to_string());
+        let key = match task {
+            Some(task) => key(&chat, &task.to_string()),
+            None => chat,
+        };
         let _lock = self.lock()?;
-        let mut reserved = self.admit_locked(key)?;
-        *reserved.entry(key.to_owned()).or_default() += 1;
+        let mut reserved = self.reserved();
+        let idle = self.sweep_locked(&reserved)?;
+        let archive = self.archive(&key);
+        if !reserved.contains_key(&key) && !idle.iter().any(|(_, path)| *path == archive)
+        {
+            Self::make_room(idle, reserved.len())?;
+        }
+        *reserved.entry(key.clone()).or_default() += 1;
         Ok(Reservation {
             store: Arc::clone(self),
-            key: key.to_owned(),
+            key,
         })
     }
 
-    /// Make sure the store has a place for the archive `key`. One that is saved or held
-    /// by an open workspace has it already. Otherwise the least recently saved archives
-    /// no open workspace holds are removed until there is one: their edits are the ones
-    /// least likely to be continued, and refusing new work for them would stop Mira for
-    /// up to a week.
-    fn admit_locked(
-        &self,
-        key: &str,
-    ) -> io::Result<MutexGuard<'_, BTreeMap<String, usize>>> {
-        let path = self.archive(key)?;
-        let archived = self.sweep_locked()?;
-        let reserved = self.reserved();
-        if reserved.contains_key(key) || fs::symlink_metadata(&path).is_ok() {
-            return Ok(reserved);
-        }
-        let saved = |key: &str| {
-            self.archive(key)
-                .is_ok_and(|path| fs::symlink_metadata(path).is_ok())
-        };
-        let pending = reserved.keys().filter(|key| !saved(key)).count();
-        let excess = (archived + pending + 1).saturating_sub(CAPACITY);
+    /// Evict the least recently saved idle archives. Each reserved key counts
+    /// once regardless of whether its first save has happened yet.
+    fn make_room(mut idle: Vec<(SystemTime, PathBuf)>, held: usize) -> io::Result<()> {
+        let excess = (idle.len() + held + 1).saturating_sub(CAPACITY);
         if excess == 0 {
-            return Ok(reserved);
-        }
-        let mut idle = Vec::new();
-        for entry in fs::read_dir(&self.root)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let Some(other) = name.to_str().and_then(|n| n.strip_suffix(".tar.gz"))
-            else {
-                continue;
-            };
-            if !is_key(other)
-                || reserved.contains_key(other)
-                || !entry.file_type()?.is_file()
-            {
-                continue;
-            }
-            idle.push((entry.metadata()?.modified()?, entry.path()));
+            return Ok(());
         }
         if idle.len() < excess {
             return Err(io::Error::other(
@@ -173,7 +141,7 @@ impl Store {
                 result => result?,
             }
         }
-        Ok(reserved)
+        Ok(())
     }
 
     fn lock(&self) -> io::Result<File> {
@@ -182,17 +150,16 @@ impl Store {
         Ok(dir)
     }
 
-    fn archive(&self, key: &str) -> io::Result<PathBuf> {
-        if !is_key(key) {
-            return Err(invalid());
-        }
-        Ok(self.root.join(format!("{key}.tar.gz")))
+    fn archive(&self, key: &str) -> PathBuf {
+        self.root.join(format!("{key}.tar.gz"))
     }
 
-    fn sweep_locked(&self) -> io::Result<usize> {
+    fn sweep_locked(
+        &self,
+        reserved: &BTreeMap<String, usize>,
+    ) -> io::Result<Vec<(SystemTime, PathBuf)>> {
         let now = SystemTime::now();
-        let reserved = self.reserved().keys().cloned().collect::<BTreeSet<_>>();
-        let mut retained = 0;
+        let mut idle = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             let name = entry.file_name();
@@ -200,7 +167,7 @@ impl Store {
             else {
                 continue;
             };
-            if !is_key(key) || !entry.file_type()?.is_file() {
+            if !valid_hash(key) || !entry.file_type()?.is_file() {
                 continue;
             }
             let archive = suffix == "tar.gz";
@@ -215,30 +182,36 @@ impl Store {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 result => result?,
             };
-            let age = now.duration_since(meta.modified()?).unwrap_or_default();
+            let modified = meta.modified()?;
+            let age = now.duration_since(modified).unwrap_or_default();
             // An open workspace's archive stays until the workspace has saved over it.
-            let kept = archive && reserved.contains(key);
-            if !kept && age > if archive { WEEK } else { HOUR } {
+            if archive && reserved.contains_key(key) {
+                continue;
+            }
+            if age > if archive { WEEK } else { HOUR } {
                 match fs::remove_file(entry.path()) {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => (),
                     result => result?,
                 }
             } else if archive {
-                retained += 1;
+                idle.push((modified, entry.path()));
             }
         }
-        Ok(retained)
+        Ok(idle)
     }
 
-    pub fn sweep(&self) -> io::Result<usize> {
+    pub fn sweep(&self) -> io::Result<()> {
         let _lock = self.lock()?;
-        self.sweep_locked()
+        self.sweep_locked(&self.reserved())?;
+        Ok(())
     }
+}
 
-    pub fn load(&self, key: &str) -> io::Result<Option<Checkpoint>> {
-        let path = self.archive(key)?;
-        let _lock = self.lock()?;
-        self.sweep_locked()?;
+impl Reservation {
+    /// The reservation protects this archive from eviction until the guest closes.
+    pub fn load(&self) -> io::Result<Option<Checkpoint>> {
+        let path = self.store.archive(&self.key);
+        let _lock = self.store.lock()?;
         let mut file = match open_regular(&path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             result => result?,
@@ -258,58 +231,17 @@ impl Store {
         }))
     }
 
-    /// Resume edits for this task on the bootstrapped main commit, including edits
-    /// made before the operator refreshed the task's selected dependency versions.
-    /// Edits saved on an earlier main are not carried over: the workspace starts from
-    /// the new main and its save replaces them.
-    pub fn load_preparation(
-        &self,
-        chat_key: &str,
-        task: uuid::Uuid,
-        base: &str,
-    ) -> io::Result<Option<Checkpoint>> {
-        if !is_key(chat_key) || !commit_id(base) {
-            return Err(invalid());
-        }
-        let current = |saved: &Checkpoint| saved.revision == base;
-        Ok(match self.load(&task_key(chat_key, task))? {
-            Some(saved) => Some(saved).filter(current),
-            // Previous releases saved source work under the chat key. Never overwrite
-            // that archive, even when importing it into a matching preparation.
-            None => self.load(chat_key)?.filter(current),
-        })
-    }
-
-    pub fn stage(&self, key: &str, revision: &str) -> io::Result<Staged<'_>> {
-        if !is_key(key) || !commit_id(revision) {
+    pub fn stage(&self, revision: &str) -> io::Result<Staged<'_>> {
+        if !commit_id(revision) {
             return Err(invalid());
         }
         let mut temp = tempfile::Builder::new()
-            .prefix(&format!("{key}."))
+            .prefix(&format!("{}.", self.key))
             .rand_bytes(16)
             .suffix(".tmp")
-            .tempfile_in(&self.root)?;
+            .tempfile_in(&self.store.root)?;
         writeln!(temp, "{revision}")?;
-        Ok(Staged {
-            store: self,
-            key: key.into(),
-            temp,
-            size: 0,
-        })
-    }
-}
-
-impl Write for Staged<'_> {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if data.len() as u64 > LIMIT - self.size {
-            return Err(io::Error::other("The retained workspace exceeds 96 MiB."));
-        }
-        let n = self.temp.write(data)?;
-        self.size += n as u64;
-        Ok(n)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.temp.flush()
+        Ok(Staged { room: self, temp })
     }
 }
 
@@ -329,14 +261,13 @@ impl Staged<'_> {
         {
             return Err(invalid());
         }
-        let dir = self.store.lock()?;
-        let path = self.store.archive(&self.key)?;
+        let dir = self.room.store.lock()?;
+        let path = self.room.store.archive(&self.room.key);
         match fs::symlink_metadata(&path) {
             Ok(m) if !m.is_file() => return Err(invalid()),
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => (),
         }
-        drop(self.store.admit_locked(&self.key)?);
         self.temp.as_file().sync_all()?;
         self.temp.persist(path)?;
         dir.sync_all()

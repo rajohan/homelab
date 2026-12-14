@@ -195,7 +195,7 @@ impl Workspace {
             self.ctx.target.host_id,
             self.live.owner().run,
         );
-        let saved = self.live.close(&self.ctx).await.is_ok();
+        let saved = self.live.close().await.is_ok();
         if !saved && engine.recover_workspace(host, run).await.is_err() {
             tracing::warn!("A Main workspace container could not be removed yet");
         }

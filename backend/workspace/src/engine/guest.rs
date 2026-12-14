@@ -1,7 +1,7 @@
 //! The Main broker owns a few disposable checkouts per host, one for each operator run that
 //! opened one. Only bootstrap has network access.
 use super::*;
-use crate::{commit_id, valid_hash};
+use crate::{commit_id, retained, valid_hash};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub struct Guest {
@@ -271,8 +271,8 @@ impl Guest {
         let (mut src, mut dst) = tokio::io::split(stream);
         let write = async {
             if let Some(reader) = input {
-                let mut bounded = reader.take((96 << 20) + 1);
-                if tokio::io::copy(&mut bounded, &mut dst).await? > 96 << 20 {
+                let mut bounded = reader.take(retained::LIMIT + 1);
+                if tokio::io::copy(&mut bounded, &mut dst).await? > retained::LIMIT {
                     return Err(invalid());
                 }
                 dst.shutdown().await?;
@@ -311,7 +311,7 @@ impl Guest {
             false,
             None,
             out,
-            96 << 20,
+            retained::LIMIT as usize,
         )
         .await
     }

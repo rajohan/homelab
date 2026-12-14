@@ -9,7 +9,6 @@ use tokio::{
 pub(super) struct Live {
     grant: Grant,
     pub revision: String,
-    storage_key: String,
     guest: Arc<Guest>,
     peers: Arc<Semaphore>,
     stop: watch::Sender<bool>,
@@ -22,7 +21,7 @@ pub(super) struct Live {
     monitor: JoinSet<()>,
     /// Room in the store for the archive this workspace saves when it closes, so another
     /// workspace saving first cannot leave it without a place.
-    _room: retained::Reservation,
+    room: retained::Reservation,
 }
 
 /// What a tool call leaves to check in the guest once it ends. Its helper ends everything
@@ -57,26 +56,19 @@ fn failed(step: &'static str) -> impl FnOnce(std::io::Error) -> StatusCode {
 impl Live {
     pub async fn start(ctx: &Context, permission: Grant) -> Result<Self, StatusCode> {
         let key = permission.workspace;
-        let chat_key =
-            retained::key(&ctx.target.owner, &permission.conversation.to_string());
-        let storage_key = match permission.preparation {
-            Some(preparation) => retained::task_key(&chat_key, preparation.task),
-            None => chat_key.clone(),
-        };
-        // Room is taken before the bootstrap, so a store that has none costs no bootstrap.
         let room = ctx
             .store
-            .reserve(&storage_key)
+            .reserve(
+                &ctx.target.owner,
+                permission.conversation,
+                permission.preparation.map(|p| p.task),
+            )
             .map_err(failed("keep room for its saved edits"))?;
-        let checkpoint = match permission.preparation {
-            Some(_) => None,
-            None => ctx
-                .store
-                .load(&chat_key)
-                .map_err(failed("read the conversation's saved edits"))?,
-        };
+        let checkpoint = room.load().map_err(failed("read its saved edits"))?;
+        // A chat resumes its original revision. A source task starts at current main.
         let revision = checkpoint
             .as_ref()
+            .filter(|_| permission.preparation.is_none())
             .map_or("refs/heads/main", |c| c.revision.as_str());
         ctx.engine
             .recover_workspace(ctx.target.host_id, key.run)
@@ -94,14 +86,7 @@ impl Live {
             .await
             .map_err(failed("start and bootstrap its container"))?;
         let guest = Arc::new(guest);
-        let checkpoint = match permission.preparation {
-            Some(preparation) => ctx
-                .store
-                .load_preparation(&chat_key, preparation.task, &base)
-                .map_err(failed("read the task's saved edits"))?,
-            None => checkpoint,
-        };
-        if let Some(checkpoint) = checkpoint {
+        if let Some(checkpoint) = checkpoint.filter(|c| c.revision == base) {
             let mut reader = tokio::fs::File::from_std(checkpoint.archive);
             guest
                 .restore(&mut reader)
@@ -122,14 +107,13 @@ impl Live {
         Ok(Self {
             grant: permission,
             revision: base,
-            storage_key,
             guest,
             peers: Arc::new(Semaphore::new(6)),
             stop,
             tainted: Arc::new(AtomicBool::new(false)),
             calls: Arc::new(RwLock::new(())),
             monitor,
-            _room: room,
+            room,
         })
     }
     pub fn cancelled(&self) -> watch::Receiver<bool> {
@@ -197,7 +181,7 @@ impl Live {
             .map_err(|_| UNAVAILABLE)?;
         Ok(Reply::Json(StatusCode::OK, document))
     }
-    pub async fn close(mut self, ctx: &Context) -> Result<(), StatusCode> {
+    pub async fn close(mut self) -> Result<(), StatusCode> {
         self.stop.send_replace(true);
         self.monitor.shutdown().await;
         if self.tainted.load(Ordering::SeqCst) {
@@ -212,10 +196,7 @@ impl Live {
             let _all = self.peers.acquire_many(6).await.map_err(|_| UNAVAILABLE)?;
             // Nothing a command left behind may change the checkout while it is saved.
             self.guest.reap().await.map_err(|_| UNAVAILABLE)?;
-            let staged = ctx
-                .store
-                .stage(&self.storage_key, &self.revision)
-                .map_err(|_| UNAVAILABLE)?;
+            let staged = self.room.stage(&self.revision).map_err(|_| UNAVAILABLE)?;
             let mut file = staged.async_writer().map_err(|_| UNAVAILABLE)?;
             self.guest.save(&mut file).await.map_err(|_| UNAVAILABLE)?;
             drop(file);
