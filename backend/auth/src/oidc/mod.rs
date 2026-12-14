@@ -98,10 +98,5 @@ fn cookie<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .filter(|(k, _)| *k == name)
         .map(|(_, v)| v);
     let value = values.next()?;
-    (values.next().is_none()
-        && value.len() == 43
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
-    .then_some(value)
+    (values.next().is_none() && crate::crypto::valid_token(value)).then_some(value)
 }

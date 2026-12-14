@@ -219,12 +219,6 @@ struct Resource {
     session_id: Uuid,
     expires_at: i64,
 }
-fn opaque(value: &str) -> bool {
-    value.len() == 43
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
 pub async fn ticket(
     db: &mut PgConnection,
     cfg: &Configuration,
@@ -233,17 +227,10 @@ pub async fn ticket(
     nonce: String,
 ) -> Result<String, Failure> {
     let (target, _) = cfg.routes.target(raw)?;
-    if !opaque(&nonce) {
+    if !crypto::valid_token(&nonce) {
         return Err(Failure::invalid());
     }
     p.require_authenticated()?;
-    if p.mfa_at.is_none() {
-        return Err(Failure(
-            403,
-            "MFA_ENROLLMENT_REQUIRED",
-            "Register and verify a security method first.",
-        ));
-    }
     let origin = target.origin().ascii_serialization();
     let token = challenges::issue(
         db,
@@ -295,7 +282,7 @@ async fn redeem(
     token: &str,
     nonce: &str,
 ) -> Result<Response, Failure> {
-    if !opaque(token) || !opaque(nonce) {
+    if !crypto::valid_token(token) || !crypto::valid_token(nonce) {
         return Err(Failure::proof());
     }
     let mut tx = a.db.begin().await?;
@@ -396,12 +383,11 @@ pub async fn authorize(
         match sessions::by_id(&mut db, resource.session_id, &a.config).await {
             Ok(p) => {
                 p.require_authenticated()?;
-                if p.mfa_at.is_none() || !groups.iter().any(|g| p.groups.contains(g)) {
+                if !groups.iter().any(|g| p.groups.contains(g)) {
                     return Err(denied());
                 }
                 if value_matches_origin(&h, &origin) {
-                    sqlx::query("UPDATE auth_sessions SET last_seen_at=now() WHERE id=$1 AND last_seen_at<=now()-interval '1 minute'")
-                        .bind(p.session).execute(&mut *db).await?;
+                    sessions::record_activity(&mut db, p.session).await?;
                 }
                 let mut r = StatusCode::OK.into_response();
                 for (k, v) in [

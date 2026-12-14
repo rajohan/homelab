@@ -18,6 +18,14 @@ pub fn random<const N: usize>() -> Result<[u8; N], Failure> {
 pub fn token() -> Result<String, Failure> {
     Ok(B64.encode(random::<32>()?))
 }
+/// Check the wire format of the 32-byte URL-safe values produced by token().
+pub fn valid_token(token: &str) -> bool {
+    token.len() == 43
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 pub fn digest(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }

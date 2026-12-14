@@ -99,11 +99,7 @@ async fn recover(
         .bind(user)
         .execute(&mut *db)
         .await?;
-    let active = sqlx::query_scalar("SELECT id FROM auth_sessions WHERE user_id=$1")
-        .bind(user)
-        .fetch_all(&mut *db)
-        .await?;
-    sessions::revoke(db, &active).await?;
+    sessions::revoke_for_user(db, user, None).await?;
     sqlx::query("DELETE FROM auth_challenges WHERE user_id=$1")
         .bind(user)
         .execute(&mut *db)

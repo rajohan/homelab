@@ -32,16 +32,10 @@ impl Principal {
     }
     pub fn require_authenticated(&self) -> Result<(), Failure> {
         if self.authenticated() {
-            Ok(())
-        } else if self.enrolling() {
-            Err(Failure(
-                403,
-                "MFA_ENROLLMENT_REQUIRED",
-                "Register a security method to continue.",
-            ))
-        } else {
-            Err(Failure::mfa())
+            return Ok(());
         }
+        self.require_enrolled()?;
+        Err(Failure::mfa())
     }
     /// Refuse an account without a security method. Its session reads its own state and
     /// account, proves its password, registers the first method and signs out, nothing
@@ -98,13 +92,6 @@ impl Principal {
     }
 }
 
-fn valid_token(token: &str) -> bool {
-    token.len() == 43
-        && token
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-}
-
 pub enum Credential {
     Cookie(String),
     Bearer(String),
@@ -146,7 +133,7 @@ fn session_cookie<'a>(
                 if name != cfg.cookie_name(false) {
                     continue;
                 }
-                if found.is_some() || !valid_token(value) {
+                if found.is_some() || !crypto::valid_token(value) {
                     return Err(Failure::unauthorized());
                 }
                 found = Some(value);
@@ -327,6 +314,39 @@ pub async fn audit(
     sqlx::query("INSERT INTO auth_audit_events (id,user_id,event,created_at) VALUES ($1,$2,$3,now())")
     .bind(Uuid::now_v7()).bind(user).bind(event).execute(db).await?;
     Ok(())
+}
+
+/// Only call for interactive requests. Limit database writes on active sessions.
+pub async fn record_activity(
+    db: &mut PgConnection,
+    session: Uuid,
+) -> Result<(), Failure> {
+    sqlx::query(
+        "UPDATE auth_sessions SET last_seen_at=now()
+         WHERE id=$1 AND last_seen_at<=now()-interval '1 minute'",
+    )
+    .bind(session)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Under the account lock, end all of a user's sessions except the one
+/// explicitly kept. Passing None signs the user out everywhere.
+pub async fn revoke_for_user(
+    db: &mut PgConnection,
+    user: Uuid,
+    keep: Option<Uuid>,
+) -> Result<usize, Failure> {
+    let ids = sqlx::query_scalar(
+        "SELECT id FROM auth_sessions WHERE user_id=$1 AND id IS DISTINCT FROM $2",
+    )
+    .bind(user)
+    .bind(keep)
+    .fetch_all(&mut *db)
+    .await?;
+    revoke(db, &ids).await?;
+    Ok(ids.len())
 }
 
 /// Revoke grants and enqueue their existing encrypted logout notifications under the caller's user lock.
