@@ -1,3 +1,4 @@
+import type { AccountSnapshot } from "../../api/schemas";
 import type { AccountAction, AccountDialogProps } from "../../types";
 import { AuthenticatorDialog } from "./AuthenticatorDialog";
 import { EmailDialog } from "./EmailDialog";
@@ -11,14 +12,12 @@ import { SecurityKeyDialog } from "./SecurityKeyDialog";
  */
 export function AccountActionDialog({
     action,
-    email,
-    emailVerified,
+    account,
     onRecoveryCodes,
     ...props
 }: AccountDialogProps & {
     readonly action: AccountAction;
-    readonly email: string;
-    readonly emailVerified: boolean;
+    readonly account: AccountSnapshot;
     readonly onRecoveryCodes: (codes: readonly string[]) => void;
 }) {
     switch (action) {
@@ -26,7 +25,13 @@ export function AccountActionDialog({
             return <PasswordDialog {...props} />;
         }
         case "email": {
-            return <EmailDialog {...props} email={email} emailVerified={emailVerified} />;
+            return (
+                <EmailDialog
+                    {...props}
+                    email={account.user.email}
+                    emailVerified={account.user.emailVerified}
+                />
+            );
         }
         case "webauthn": {
             return <SecurityKeyDialog {...props} onRecoveryCodes={onRecoveryCodes} />;
@@ -39,6 +44,7 @@ export function AccountActionDialog({
                 <SecurityChangeDialog
                     {...props}
                     action={action}
+                    account={account}
                     onRecoveryCodes={onRecoveryCodes}
                 />
             );

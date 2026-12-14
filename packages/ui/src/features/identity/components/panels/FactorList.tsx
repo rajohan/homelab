@@ -13,6 +13,7 @@ export function FactorList({
     kind,
     onAction,
 }: AccountPanelProps & { readonly kind: "webauthn" | "totp" }) {
+    const last = data.factors.length === 1;
     const factors = data.factors.filter((factor) => factor.kind === kind);
     if (factors.length === 0)
         return (
@@ -35,8 +36,14 @@ export function FactorList({
                                 ? `Last used ${formatDateTime(factor.lastUsedAt)}`
                                 : "Not used yet"}
                         </p>
+                        {last && (
+                            <p className="mt-1 text-xs text-primary-300">
+                                Add another security method before removing this one.
+                            </p>
+                        )}
                     </div>
                     <IconButton
+                        disabled={last}
                         size="sm"
                         variant="danger"
                         icon={Trash2}

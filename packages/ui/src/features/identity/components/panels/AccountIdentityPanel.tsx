@@ -31,7 +31,6 @@ export function AccountIdentityPanel({ data, onAction }: AccountPanelProps) {
                             kind: "session",
                             current: true,
                             id: session.id,
-                            label: "your current session",
                         });
                 }}
             >

@@ -7,7 +7,9 @@ import {
     authRotateRecovery,
 } from "@homelab/contracts/generated/httpValidators";
 
-import { ConfirmDialog } from "../../../../index";
+import { ConfirmDialog, Notice } from "../../../../index";
+import { formatDateTime } from "../../../../lib/formatDateTime";
+import type { AccountSnapshot } from "../../api/schemas";
 import type { AccountDialogProps, ConfirmationAction } from "../../types";
 import { confirmationCopy } from "../../validation/confirmationCopy";
 import { confirmationMessage } from "../../validation/confirmationMessage";
@@ -21,13 +23,32 @@ export function SecurityChangeDialog({
     onClose,
     onComplete,
     action,
+    account,
     onRecoveryCodes,
 }: AccountDialogProps & {
+    readonly account: AccountSnapshot;
     readonly action: ConfirmationAction;
     readonly onRecoveryCodes: (codes: readonly string[]) => void;
 }) {
+    const target = typeof action === "object" ? action : undefined;
+    const session =
+        target?.kind === "session"
+            ? account.sessions.find(
+                  (item) => item.id === target.id && item.current === target.current
+              )
+            : undefined;
+    const unavailable =
+        (target?.kind === "session" && !session) ||
+        (target?.kind === "remove" &&
+            (account.factors.length < 2 ||
+                !account.factors.some((factor) => factor.id === target.id))) ||
+        (target?.kind === "application" &&
+            !account.applications.some((app) => app.id === target.id)) ||
+        (action === "others" && !account.sessions.some((item) => !item.current)) ||
+        (action === "recovery" && account.factors.length === 0);
     return (
         <ConfirmDialog
+            confirmDisabled={unavailable}
             {...confirmationCopy(action)}
             onClose={onClose}
             onConfirm={async () => {
@@ -50,6 +71,19 @@ export function SecurityChangeDialog({
                 }
                 await onComplete(confirmationMessage(action));
             }}
-        />
+        >
+            {unavailable && (
+                <Notice tone="warning">
+                    Account settings changed. Close this dialog and review the available
+                    actions.
+                </Notice>
+            )}
+            {session && !session.current && (
+                <div className="space-y-1 text-sm wrap-anywhere">
+                    <p>Started {formatDateTime(session.createdAt)}</p>
+                    <p className="text-xs text-primary-300">{session.userAgent}</p>
+                </div>
+            )}
+        </ConfirmDialog>
     );
 }

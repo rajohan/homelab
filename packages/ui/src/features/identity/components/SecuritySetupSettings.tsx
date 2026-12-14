@@ -105,8 +105,7 @@ export function SecuritySetupSettings({
                 <AccountActionDialog
                     action={state.action}
                     client={client}
-                    email={account.data.user.email}
-                    emailVerified={account.data.user.emailVerified}
+                    account={account.data}
                     onClose={state.closeAction}
                     onComplete={async (message) => {
                         setEnrolled(true);

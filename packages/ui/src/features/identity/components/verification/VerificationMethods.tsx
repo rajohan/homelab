@@ -85,7 +85,12 @@ export function VerificationMethods({
             />,
             "Enter your password to verify your identity."
         );
-    if (codeMethod && (codeMethod !== "recovery" || methods.data.recoveryAvailable))
+    if (
+        codeMethod &&
+        (codeMethod === "totp"
+            ? available.includes("totp")
+            : methods.data.recoveryAvailable)
+    )
         return frame(
             <FieldsForm
                 key={codeMethod}

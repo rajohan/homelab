@@ -14,13 +14,13 @@ export function confirmationCopy(action: ConfirmationAction): {
         if (action.kind === "application")
             return {
                 title: "Revoke app access?",
-                description: `"${action.label}" will need your approval again. Its active Homelab tokens will be revoked; logout notifications are sent where supported.`,
+                description: `"${action.label}" will need your approval again. Its active Homelab tokens will be revoked. It will receive a logout notification if supported.`,
                 confirmLabel: "Revoke access",
             };
         if (action.kind === "remove")
             return {
                 title: "Remove security method?",
-                description: `You will no longer be able to use "${action.label}" to verify your identity. Keep another security method or your recovery codes available.`,
+                description: `You will no longer be able to use "${action.label}" to verify your identity. Use another registered method next time.`,
                 confirmLabel: "Remove security method",
             };
         if (action.current)

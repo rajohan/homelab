@@ -192,8 +192,7 @@ export function AccountSettings({
                 <AccountActionDialog
                     action={state.action}
                     client={client}
-                    email={account.data.user.email}
-                    emailVerified={account.data.user.emailVerified}
+                    account={account.data}
                     onClose={state.closeAction}
                     onComplete={state.refresh}
                     onRecoveryCodes={state.setRecovery}

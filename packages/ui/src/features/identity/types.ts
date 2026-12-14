@@ -14,8 +14,7 @@ export type ConfirmationAction =
     | {
           readonly kind: "session";
           readonly id: string;
-          readonly label: string;
-          readonly current?: boolean;
+          readonly current: boolean;
       };
 export type AccountAction =
     | "password"
