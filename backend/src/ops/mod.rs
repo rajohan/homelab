@@ -446,7 +446,12 @@ pub(crate) fn restart_control(op: &str) -> bool {
 pub(crate) fn human_control(op: &str) -> bool {
     releases::human_control(op)
         || restart_control(op)
-        || op == "ops_updates_configurationRequest"
+        || matches!(
+            op,
+            "ops_updates_configurationRequest"
+                | "ops_updates_policy"
+                | "ops_updates_policyGroup"
+        )
 }
 
 pub fn grant(op: &str) -> Option<&'static str> {

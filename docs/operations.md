@@ -411,6 +411,17 @@ Never put bearer tokens in URLs or logs.
 `packages/contracts/src/automationGrants.json` lists the permissions used by the Rust service
 and the grouped Settings picker. The service checks each requested operation.
 
+Two permissions have different effects for an automation account and a signed-in operator.
+
+- With `updates:configure` and `jobs:run`, a machine client can queue the registered
+  `updates.automatic` and `homelab.automatic` jobs. These can install or deploy
+  eligible versions under existing policies. Only a verified operator can edit
+  the policies. Mira's chat job list is narrower.
+- A connected account with `maintenance:restart`, `updates:read` and `jobs:run`
+  lets Mira request approval for one eligible service in a manual chat. Only
+  the verified operator can confirm it. A machine token cannot submit a restart
+  directly or through the generic job queue.
+
 | Permission               | Authority                                                 |
 | ------------------------ | --------------------------------------------------------- |
 | `jobs:read`              | Run lists and run details                                 |
