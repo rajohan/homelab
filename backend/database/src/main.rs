@@ -24,6 +24,13 @@ const MIGRATIONS: &[Migration] = &[
         revision: 29,
         sql: include_str!("../../sql/migrations/dashboard/0029-retire-run-review.sql"),
     },
+    Migration {
+        component: "dashboard",
+        revision: 30,
+        sql: include_str!(
+            "../../sql/migrations/dashboard/0030-retire-review-instructions.sql"
+        ),
+    },
 ];
 
 #[derive(Deserialize)]
