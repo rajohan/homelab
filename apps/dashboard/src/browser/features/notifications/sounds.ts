@@ -1,5 +1,6 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 
+import { IdentityOwnerContext } from "../../identity/IdentityClientContext";
 import attention from "./sounds/attention.wav";
 import message from "./sounds/message.wav";
 import notification from "./sounds/notification.wav";
@@ -77,8 +78,8 @@ export function playSound(sound: Sound) {
     return new Audio(files[sound]).play();
 }
 
-async function playOnce(sound: Sound, position: string) {
-    const last = key + "." + sound;
+async function playOnce(owner: string, sound: Sound, position: string) {
+    const last = key + "." + sound + "." + owner;
     const play = async () => {
         if (!current.enabled || !current[sound]) return;
         try {
@@ -102,21 +103,25 @@ async function playOnce(sound: Sound, position: string) {
  * @param position - Latest committed sequence, or absent before the initial read.
  */
 export function useSoundEvent(sound: Sound, position: string | null | undefined) {
+    const owner = useContext(IdentityOwnerContext);
+    // The identity boundary remounts the listeners when the session changes.
     const last = useRef<string | null>(null);
     useEffect(() => {
-        last.current = observe(sound, last.current, position);
-    }, [sound, position]);
+        last.current = observe(owner, sound, last.current, position);
+    }, [owner, sound, position]);
 }
 
 function observe(
+    owner: string | undefined,
     sound: Sound,
     before: string | null,
     position: string | null | undefined
 ) {
+    if (!owner) return null;
     if (!position || !/^\d+$/.test(position)) return before;
     if (before !== null && BigInt(position) <= BigInt(before)) return before;
     if (before !== null && current.enabled && current[sound])
-        void playOnce(sound, position).catch(() => {
+        void playOnce(owner, sound, position).catch(() => {
             // Browsers can require interaction. Do not replay missed alerts later.
         });
     return position;

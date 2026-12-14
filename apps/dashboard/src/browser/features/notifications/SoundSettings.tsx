@@ -2,6 +2,7 @@ import { IconButton, Notice, SectionPanel, Switch } from "@homelab/ui";
 import { Play, Volume2 } from "lucide-react";
 import { useState } from "react";
 
+import { hasDesktopBridge } from "../mira/desktopClient";
 import { playSound, setSound, useSounds } from "./sounds";
 
 const rows = [
@@ -28,7 +29,11 @@ export function SoundSettings() {
         <SectionPanel title="Sounds" icon={Volume2}>
             <Switch
                 label="Play sounds"
-                description="On this device while the dashboard is open."
+                description={
+                    hasDesktopBridge()
+                        ? "In the Windows app only. Browser sounds are separate."
+                        : "In this browser only. Windows app sounds are separate."
+                }
                 checked={settings.enabled}
                 onChange={(value) => change("enabled", value)}
             />

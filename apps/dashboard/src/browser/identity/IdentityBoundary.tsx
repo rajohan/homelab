@@ -5,7 +5,7 @@ import { RotateCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { AuthorizationDeclined } from "./AuthorizationDeclined";
-import { IdentityClientContext } from "./IdentityClientContext";
+import { IdentityClientContext, IdentityOwnerContext } from "./IdentityClientContext";
 import { SecuritySetupPage } from "./SecuritySetupPage";
 /**
  * Render private dashboard content only while the current session is verified.
@@ -74,7 +74,9 @@ export function IdentityBoundary({
                 "authenticated"
             }
         >
-            {children}
+            <IdentityOwnerContext value={session.data.userId ?? session.data.username}>
+                {children}
+            </IdentityOwnerContext>
             <SecurityPrompt client={client} />
         </IdentityClientContext>
     );
