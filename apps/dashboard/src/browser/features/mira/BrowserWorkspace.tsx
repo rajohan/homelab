@@ -545,6 +545,7 @@ export function BrowserWorkspace({
                     control={interactive}
                     busy={blocked}
                     pendingAction={command.pendingAction}
+                    closingTab={command.closingTab}
                     onCommand={(input) => {
                         openingFrom.current =
                             input.action === "open" ? tabs.selectedId : undefined;

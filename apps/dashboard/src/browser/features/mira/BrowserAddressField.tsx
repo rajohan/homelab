@@ -22,7 +22,7 @@ export function BrowserAddressField({
     const [error, setError] = useState("");
     return (
         <form
-            className="min-w-0 flex-1"
+            className="@container/address min-w-0 flex-1"
             onSubmit={(event) => {
                 event.preventDefault();
                 const value = (draft ?? url ?? "").trim();
@@ -57,7 +57,7 @@ export function BrowserAddressField({
                 <Globe2
                     size={14}
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-3 z-1 text-primary-400"
+                    className="pointer-events-none absolute left-3 z-1 hidden text-primary-400 @min-[10rem]/address:block"
                 />
                 <Input
                     ref={field}
@@ -73,7 +73,7 @@ export function BrowserAddressField({
                     title={url ?? "New tab"}
                     value={readOnly ? (url ?? "") : (draft ?? url ?? "")}
                     aria-invalid={Boolean(error)}
-                    className="h-10 min-h-10 w-full rounded-lg border-primary-700 bg-surface-panel pr-9 pl-8 text-sm"
+                    className="h-10 min-h-10 w-full rounded-lg border-primary-700 bg-surface-panel pr-9 pl-2 text-sm @min-[10rem]/address:pl-8"
                     onFocus={(event) => event.currentTarget.select()}
                     onChange={(event) => {
                         setDraft(event.target.value);
@@ -100,7 +100,7 @@ export function BrowserAddressField({
                 )}
             </div>
             {error && (
-                <p role="alert" className="mt-1 text-xs text-red-300">
+                <p role="alert" className="mt-1 text-xs wrap-anywhere text-red-300">
                     {error}
                 </p>
             )}

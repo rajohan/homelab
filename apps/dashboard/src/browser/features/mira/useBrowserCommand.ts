@@ -18,9 +18,12 @@ export function useBrowserCommand() {
     const pending = useRef(false);
     const lifetime = useRef<AbortController | null>(null);
     type Operation = ToolContracts["browser_command"]["input"]["operation"];
-    const [pendingAction, setPendingAction] = useState<
-        Operation["method"] | Extract<Operation, { method: "tabs" }>["input"]["action"]
-    >();
+    const [progress, setProgress] = useState<{
+        action:
+            | Operation["method"]
+            | Extract<Operation, { method: "tabs" }>["input"]["action"];
+        closingTab?: string;
+    }>();
     const [error, setError] = useState<Error | null>(null);
     useEffect(
         () => () => {
@@ -31,10 +34,16 @@ export function useBrowserCommand() {
     const mutate = (input: ToolContracts["browser_command"]["input"]) => {
         if (pending.current) return false;
         pending.current = true;
-        setPendingAction(
-            input.operation.method === "tabs"
-                ? input.operation.input.action
-                : input.operation.method
+        const operation = input.operation;
+        setProgress(
+            operation.method === "tabs"
+                ? {
+                      action: operation.input.action,
+                      ...(operation.input.action === "close" && {
+                          closingTab: operation.input.tabId,
+                      }),
+                  }
+                : { action: operation.method }
         );
         setError(null);
         const controller = new AbortController();
@@ -73,10 +82,16 @@ export function useBrowserCommand() {
             )
             .finally(() => {
                 pending.current = false;
-                setPendingAction(undefined);
+                setProgress(undefined);
                 lifetime.current = null;
             });
         return true;
     };
-    return { mutate, isPending: pendingAction !== undefined, pendingAction, error };
+    return {
+        mutate,
+        isPending: progress !== undefined,
+        pendingAction: progress?.action,
+        closingTab: progress?.closingTab,
+        error,
+    };
 }

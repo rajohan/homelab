@@ -1,8 +1,17 @@
 @import "../../../../../packages/ui/src/styles/index.css";
+@source "./BrowserChrome.tsx";
 @source "../features/mira/BrowserNavigation.tsx";
+@source "../features/mira/BrowserViewportToolbar.tsx";
 @source "../features/mira/BrowserAddressField.tsx";
 
 :root {
     background: var(--color-surface-heading);
     overflow: hidden;
+}
+
+/* Report the content height to WebView2 even after the toolbar closes. */
+#root {
+    min-height: 0;
+    max-height: 240px;
+    overflow-y: auto;
 }
