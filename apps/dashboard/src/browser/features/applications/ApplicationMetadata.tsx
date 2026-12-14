@@ -67,7 +67,7 @@ export function ApplicationMetadata({
                 render={(row) => (
                     <DetailEntry name={row.container} description="Container port">
                         <DetailFacts
-                            inline
+                            layout="inline"
                             items={[
                                 { label: "Host address", value: row.hostAddress },
                                 { label: "Host port", value: row.hostPort },

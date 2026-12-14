@@ -120,7 +120,7 @@ export function PowerUnit({
             </div>
             {(row.transferLow === null) !== (row.transferHigh === null) && (
                 <DetailFacts
-                    inline
+                    layout="inline"
                     items={[
                         {
                             label: "Transfers to battery below",

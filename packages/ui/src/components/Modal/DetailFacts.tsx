@@ -23,10 +23,8 @@ const layouts = {
  */
 export function DetailFacts({
     items,
-    inline = false,
-    layout = inline ? "inline" : "grid",
+    layout = "grid",
 }: {
-    readonly inline?: boolean;
     readonly layout?: keyof typeof layouts;
     readonly items: readonly {
         label: string;

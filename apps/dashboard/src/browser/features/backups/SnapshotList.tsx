@@ -42,7 +42,7 @@ export function SnapshotList({
                     accessory={<SnapshotStatus snapshot={row} stale={unavailable} />}
                 >
                     <DetailFacts
-                        inline
+                        layout="inline"
                         items={[
                             {
                                 label: "Logical size",

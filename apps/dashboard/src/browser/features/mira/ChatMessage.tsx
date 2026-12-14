@@ -4,11 +4,11 @@ import { Bot, Square, Volume2 } from "lucide-react";
 
 import { AGENT_COLORS, agentPicture, MIRA, OPERATOR } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
+import { conversationTime } from "./conversationTime";
 import { fallbackLine } from "./fallbackText";
 import { MESSAGE_ACTION } from "./messageAction";
 import { MessageAttachments } from "./MessageAttachments";
 import { MessageReactions } from "./MessageReactions";
-import { messageTime } from "./messageTime";
 import { ReactionPicker } from "./ReactionPicker";
 import { miraStatusTone } from "./statusTone";
 
@@ -101,7 +101,7 @@ export function ChatMessage({
                                 dateTime={message.createdAt}
                                 title={formatDateTime(message.createdAt)}
                             >
-                                {messageTime(message.createdAt, today)}
+                                {conversationTime(message.createdAt, today, "message")}
                             </time>
                             {["failed", "interrupted"].includes(message.state) && (
                                 <Badge tone={miraStatusTone(message.state)}>

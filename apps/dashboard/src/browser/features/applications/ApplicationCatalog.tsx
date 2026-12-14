@@ -52,24 +52,25 @@ export function ApplicationCatalog({
                 entry.id === selected?.id ||
                 (entry.container && "container:" + entry.container.id === selected?.id)
         ) ?? selected;
-    const matches = (value: string) =>
-        value.toLowerCase().includes(search.trim().toLowerCase());
-    const rows = entries.filter((row) =>
-        matches(
-            [
-                row.name,
-                row.host,
-                row.project,
-                row.container?.containerName,
-                row.container?.image,
-            ].join(" ")
-        )
-    );
+    const term = search.trim().toLowerCase();
+    const matches = (value: string) => !term || value.toLowerCase().includes(term);
+    const rows = term
+        ? entries.filter((row) =>
+              matches(
+                  [
+                      row.name,
+                      row.host,
+                      row.project,
+                      row.container?.containerName,
+                      row.container?.image,
+                  ].join(" ")
+              )
+          )
+        : entries;
     const members = Map.groupBy(control.containers, (row) =>
         projectKey(row.host, row.project)
     );
-    const cores = (host: string) =>
-        inventory?.hosts.find((row) => row.host === host)?.cores ?? null;
+    const cores = new Map(inventory?.hosts.map((row) => [row.host, row.cores]));
     const { ordered, control: sort } = useInventorySort(rows, [
         {
             label: "Project",
@@ -83,11 +84,20 @@ export function ApplicationCatalog({
         },
         {
             label: "Container status",
-            value: (row) => row.container?.health ?? row.container?.state,
+            value: (row) =>
+                control.available(row.host)
+                    ? (row.container?.health ?? row.container?.state)
+                    : null,
         },
-        { label: "CPU", value: (row) => row.metric?.resources?.cpuPercent },
-        { label: "Memory", value: (row) => row.metric?.resources?.memoryUsed },
-        { label: "Restarts", value: (row) => row.metric?.restarts },
+        {
+            label: "CPU",
+            value: (row) => (stale ? null : row.metric?.resources?.cpuPercent),
+        },
+        {
+            label: "Memory",
+            value: (row) => (stale ? null : row.metric?.resources?.memoryUsed),
+        },
+        { label: "Restarts", value: (row) => (stale ? null : row.metric?.restarts) },
         { label: "Image", value: (row) => row.container?.image },
         {
             label: "Project size",
@@ -175,8 +185,7 @@ export function ApplicationCatalog({
                 </p>
             )}
             {control.query.data?.configured &&
-                (!control.query.data.fresh ||
-                    control.hosts.some((host) => !host.available)) && (
+                (!control.ready || control.hosts.some((host) => !host.available)) && (
                     <Notice tone="warning">
                         Container controls are unavailable on hosts without a fresh worker
                         observation.
@@ -232,7 +241,7 @@ export function ApplicationCatalog({
                         <ApplicationReadings
                             application={row.metric}
                             stale={stale}
-                            cores={cores(row.host)}
+                            cores={cores.get(row.host) ?? null}
                         />
                     ) : (
                         <span className="text-xs text-primary-400">
@@ -265,7 +274,7 @@ export function ApplicationCatalog({
                     key={selected?.id}
                     entry={active}
                     capturedAt={inventory?.capturedAt}
-                    cores={cores(active.host)}
+                    cores={cores.get(active.host) ?? null}
                     stale={stale}
                     available={control.available(active.host)}
                     logsAvailable={control.logsAvailable(active.host)}
