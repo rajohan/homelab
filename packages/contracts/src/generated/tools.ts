@@ -112,6 +112,10 @@ export type ArrayOf_Assignment = {
     askedIn: string;
     assignment: string;
     /**
+     * Whether the worker has been asked to stop this run.
+     */
+    cancelRequested: boolean;
+    /**
      * The conversation the assignment was worked on in.
      */
     conversationId: string;
@@ -134,7 +138,13 @@ export type ArrayOf_Assignment = {
     /**
      * The state of the assignment's run.
      */
-    state: string;
+    state:
+        | "queued"
+        | "running"
+        | "completed"
+        | "interrupted"
+        | "failed"
+        | "needs_attention";
 }[];
 export type ArrayOf_Agent = {
     changes: boolean;

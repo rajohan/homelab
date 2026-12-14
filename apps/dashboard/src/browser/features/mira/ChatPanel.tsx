@@ -763,7 +763,12 @@ export function ChatPanel({
                         {selectedTab === "browser" ? (
                             browserPane
                         ) : (
-                            <AssignmentPanel conversationId={id} active={active} />
+                            <AssignmentPanel
+                                conversationId={id}
+                                active={active}
+                                runId={run?.id}
+                                models={catalog.data?.models ?? []}
+                            />
                         )}
                     </ChatWorkspacePanel>
                 </>

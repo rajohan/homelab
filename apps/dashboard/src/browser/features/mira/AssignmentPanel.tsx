@@ -1,3 +1,4 @@
+import type { MiraModel } from "@homelab/contracts/mira";
 import { EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 
@@ -10,25 +11,42 @@ const working = (row: AssignmentRow) => row.state === "queued" || row.state === 
  * delegated in turn, while it runs and after.
  * @param props.conversationId The conversation that delegated the work.
  * @param props.active Whether the conversation has a turn under way.
+ * @param props.runId The latest turn, including turns completed between reads.
+ * @param props.models The parent chat's current catalog.
  * @returns The content of the Assignments pane.
  */
 export function AssignmentPanel({
     conversationId,
     active,
+    runId,
+    models,
 }: {
+    readonly runId: string | undefined;
+    readonly models: readonly MiraModel[];
     readonly conversationId: string;
     readonly active: boolean;
 }) {
     const query = useQuery({
-        queryKey: ["operations", "mira", "assignments", conversationId, active],
-        queryFn: ({ signal }) =>
-            api.mira.agents.assignments.query({ id: conversationId }, { signal }),
-        // Delegated work goes on after the turn that gave it, so the pane follows it too.
-        refetchInterval: (current) =>
-            active || current.state.data?.some(working) ? 3000 : false,
+        queryKey: ["operations", "mira", "assignments", conversationId],
+        queryFn: async ({ signal }) => ({
+            rows: await api.mira.agents.assignments.query(
+                { id: conversationId },
+                { signal }
+            ),
+            runId,
+            active,
+        }),
+        // Keep disclosures mounted across turns and read once more after a turn ends.
+        refetchInterval: (current) => {
+            const observed = current.state.data;
+            if (observed && (observed.runId !== runId || observed.active !== active))
+                return 1000;
+            return active || observed?.rows.some(working) ? 3000 : false;
+        },
     });
+    const modelNames = new Map(models.map((model) => [model.model, model.displayName]));
     const nested = new Map<string, AssignmentRow[]>();
-    for (const row of query.data ?? []) {
+    for (const row of query.data?.rows ?? []) {
         nested.set(row.askedIn, [...(nested.get(row.askedIn) ?? []), row]);
     }
     const given = nested.get(conversationId) ?? [];
@@ -48,6 +66,7 @@ export function AssignmentPanel({
                         <AssignmentItem
                             key={row.conversationId}
                             row={row}
+                            modelNames={modelNames}
                             nested={nested}
                         />
                     ))}

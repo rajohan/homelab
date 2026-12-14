@@ -322,7 +322,9 @@ pub(super) struct Assignment {
     model: Option<String>,
     assignment: String,
     /// The state of the assignment's run.
-    state: String,
+    state: super::conversations::output::RunState,
+    /// Whether the worker has been asked to stop this run.
+    cancel_requested: bool,
     reply: String,
     message: Option<String>,
     created_at: String,
@@ -1570,7 +1572,7 @@ pub(super) async fn call(
                             THEN 'Helper' ELSE 'Former specialist' END) AS agent,
                         r.settings->>'agent' IS NULL AS helper,
                         CASE WHEN r.state<>'queued' THEN r.settings->>'model' END AS model,
-                        left(u.content,4000) AS assignment,r.state,
+                        left(u.content,4000) AS assignment,r.state,r.cancel_requested AS "cancelRequested",
                         m.content AS reply,m.parts,r.message,
                         t.created_at::text AS "createdAt",r.finished_at::text AS "finishedAt"
                     FROM tree t
