@@ -205,7 +205,8 @@ Recent completions are selected by database completion time before applying the 
 so an older-created long-running job still appears when it finishes.
 
 Application run titles snapshot the confirmed container/project name, for example `Restart web`.
-Replays keep the original title even after inventory changes. Terminal failure explanations are
-recorded in Run events instead of repeated in a separate status box above the event list.
-For retained runs created before event messages existed, only the final matching outcome event
-inherits the saved run explanation; earlier attempts and explicitly recorded messages are unchanged.
+Replays keep the original title even after inventory changes. The run summary shows the final
+outcome. Run events show each attempt's own recorded explanation. Cancelling
+a queued retry ends it immediately and leaves the previous attempt's reason
+in its event. A running job keeps its progress and records the cancellation
+request until the worker or recovery reports the outcome.
