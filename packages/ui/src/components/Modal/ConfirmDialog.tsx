@@ -38,9 +38,16 @@ export function ConfirmDialog({
     const [failure, setFailure] = useState<{ error: unknown }>();
     const feedback = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
-        if (!failure) return;
-        feedback.current?.focus({ preventScroll: true });
-        feedback.current?.scrollIntoView({ block: "nearest" });
+        const notice = feedback.current;
+        if (!failure || !notice) return;
+        notice.focus({ preventScroll: true });
+        // Rotation can move scrolling from the fields to the whole panel.
+        const observer = new ResizeObserver(() => {
+            if (notice.ownerDocument.activeElement === notice)
+                notice.scrollIntoView({ block: "nearest" });
+        });
+        observer.observe(notice.closest('[data-ui="dialog-panel"]') ?? notice);
+        return () => observer.disconnect();
     }, [failure]);
     return (
         <Modal
@@ -75,7 +82,7 @@ export function ConfirmDialog({
         >
             <Form
                 id={formId}
-                className="space-y-4"
+                className="space-y-4 wrap-anywhere"
                 onSubmit={async () => {
                     if (pending || confirmDisabled) return;
                     setPending(true);

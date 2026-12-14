@@ -92,7 +92,7 @@ export function PolicyGroupControl({
                             }
                         />
                     )}
-                    <ul className="max-h-52 list-disc space-y-1 overflow-auto pl-5 text-sm text-primary-300">
+                    <ul className="list-disc space-y-1 pl-5 text-sm text-primary-300">
                         {intent.policies
                             .filter((policy) =>
                                 updatePolicyNeedsChange(policy, intent.enabled)
