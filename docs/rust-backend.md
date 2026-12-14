@@ -198,14 +198,24 @@ program paths, external paths to restore and the packaged software inventory.
 `updateTargets` names direct targets and their revisions. `guestTargets` lists
 Home Assistant separately on its VM host. Guarded files require individual review.
 
-`unitInputs` lists each shipped unit or drop-in with its explicit ordering
-(`After`, `Before`), dependency (`Requires`, `Wants`, `PartOf`), mount,
-state directory and file-backed credential references. For a local device
+`programs` includes absolute executable paths for service startup, reload and
+shutdown, including pre- and post-commands. It omits command arguments.
+`unitInputs` identifies the unit or drop-in declaring each ordering rule,
+dependency, conflict, timer target and install target. It includes mounts,
+state, runtime and working directories, file-backed credential paths and
+absolute path existence and mount point checks. For a local device
 mount the report also gives the device and destination (`What` and `Where`).
 An absent disk leaves the mount waiting. The plan omits remote mount sources
-and options. It reads the single-line
-directives used in this tree. Use the original file to resolve templates, package
-defaults and drop-in overrides. Ordering by itself does not start another unit.
+and options.
+
+Check `User`, `Group`, `SupplementaryGroups` and `DynamicUser` separately
+from accounts created by bootstrap. For example, Docker must supply the
+`docker` group on Main. Check `ReadWritePaths` against restored storage.
+Permission to write a path does not create the directory or recover its data.
+
+The plan reads the single-line directives used in this tree. Use the original
+file to resolve templates, package defaults and drop-in overrides. Ordering by
+itself does not start another unit.
 Verify the effective dependency graph on a booted replacement before joining
 the network. Compare the plan's `catalog` with the installed tool's report.
 

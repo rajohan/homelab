@@ -5,6 +5,15 @@ use homelab_versions::targets::{Driver, Recipe, Target};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+// The shipped units use single-line directives. Keep each consumer's allowlist
+// explicit so the recovery plan never includes full commands or environment values.
+fn directives(body: &str) -> impl Iterator<Item = (&str, &str)> {
+    body.lines().filter_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        Some((name.trim(), value.trim()))
+    })
+}
+
 /// Programs used by validators, units, registered native updates and host setup.
 pub(super) fn programs(host: &str, registry: &[Target]) -> Vec<String> {
     let mut paths = BTreeSet::new();
@@ -27,13 +36,19 @@ pub(super) fn programs(host: &str, registry: &[Target]) -> Vec<String> {
         if !entry.path.starts_with("/etc/systemd/system/") {
             continue;
         }
-        for line in String::from_utf8_lossy(entry.body).lines() {
-            let Some(command) = line
-                .strip_prefix("ExecStart=")
-                .or_else(|| line.strip_prefix("ExecStartPre="))
-            else {
+        for (directive, command) in directives(&String::from_utf8_lossy(entry.body)) {
+            if !matches!(
+                directive,
+                "ExecCondition"
+                    | "ExecStartPre"
+                    | "ExecStart"
+                    | "ExecStartPost"
+                    | "ExecReload"
+                    | "ExecStop"
+                    | "ExecStopPost"
+            ) {
                 continue;
-            };
+            }
             let program = command
                 .trim_start_matches(['-', '@', '+', '!', ':'])
                 .split_whitespace()
@@ -123,14 +138,33 @@ fn unit_inputs(host: &str) -> Vec<Value> {
         .iter()
         .filter(|e| e.hosts.contains(&host) && e.path.starts_with("/etc/systemd/system/"))
     {
-        for line in String::from_utf8_lossy(entry.body).lines() {
-            let Some((directive, value)) = line.trim().split_once('=') else {
-                continue;
-            };
+        for (directive, value) in directives(&String::from_utf8_lossy(entry.body)) {
             let values = match directive {
-                "After" | "Before" | "PartOf" | "Requires" | "Wants"
-                | "RequiresMountsFor" | "StateDirectory" => {
-                    value.split_whitespace().collect::<Vec<_>>()
+                "After"
+                | "Before"
+                | "PartOf"
+                | "Requires"
+                | "Wants"
+                | "Requisite"
+                | "Conflicts"
+                | "Unit"
+                | "WantedBy"
+                | "RequiresMountsFor"
+                | "StateDirectory"
+                | "RuntimeDirectory"
+                | "ReadWritePaths"
+                | "User"
+                | "Group"
+                | "SupplementaryGroups"
+                | "DynamicUser" => value.split_whitespace().collect::<Vec<_>>(),
+                "WorkingDirectory"
+                | "ConditionPathExists"
+                | "ConditionPathIsMountPoint"
+                | "AssertPathExists"
+                | "AssertPathIsMountPoint"
+                    if value.starts_with('/') =>
+                {
+                    vec![value]
                 }
                 "What" if mount_device(entry) == Some(value) => vec![value],
                 "Where" if entry.path.ends_with(".mount") && value.starts_with('/') => {
