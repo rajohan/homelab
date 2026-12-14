@@ -5,6 +5,7 @@ import {
     FormField,
     Input,
     Modal,
+    Notice,
     Select,
     Switch,
     Textarea,
@@ -25,12 +26,15 @@ import { useChatModels } from "./useChatModels";
  * @returns A version-checked form using shared form controls.
  */
 export function AgentForm({
-    agent,
+    agent: latest,
     onClose,
 }: {
     readonly agent?: MiraAgentProfile | undefined;
     readonly onClose: () => void;
 }) {
+    // A background refresh must never pair an older draft with a newer version.
+    const [agent] = useState(latest);
+    const changed = latest?.version !== agent?.version || latest?.id !== agent?.id;
     const [name, setName] = useState(agent?.name ?? "");
     const [role, setRole] = useState(agent?.role ?? "");
     const [instructions, setInstructions] = useState(agent?.instructions ?? "");
@@ -52,21 +56,24 @@ export function AgentForm({
     const selected = models.find((entry) => entry.model === model);
     const modelChanged =
         model !== (agent?.model ?? null) || effort !== (agent?.effort ?? null);
-    const save = useOperation(() =>
-        api.mira.agents.save.mutate({
-            ...(agent ? { id: agent.id, version: agent.version } : {}),
-            name,
-            role,
-            instructions,
-            model,
-            effort,
-            fallbackModels,
-            changes,
-            code,
-            ...(title.trim() && { title: title.trim() }),
-            ...(picture.color && { color: picture.color }),
-            ...(picture.icon && { icon: picture.icon }),
-        })
+    const save = useOperation((_: void, signal) =>
+        api.mira.agents.save.mutate(
+            {
+                ...(agent ? { id: agent.id, version: agent.version } : {}),
+                name,
+                role,
+                instructions,
+                model,
+                effort,
+                fallbackModels,
+                changes,
+                code,
+                ...(title.trim() && { title: title.trim() }),
+                ...(picture.color && { color: picture.color }),
+                ...(picture.icon && { icon: picture.icon }),
+            },
+            { signal }
+        )
     );
     const modelOptions = [
         { value: "", label: "Inherit model" },
@@ -77,6 +84,12 @@ export function AgentForm({
     ];
     if (model && !selected)
         modelOptions.push({ value: model, label: `${model} (unavailable)` });
+    const canSave =
+        !changed &&
+        !!name.trim() &&
+        !!role.trim() &&
+        !!instructions.trim() &&
+        !(modelChanged && model && !fresh);
     return (
         <Modal
             title={agent ? "Edit agent" : "New agent"}
@@ -87,6 +100,7 @@ export function AgentForm({
                 className="space-y-4"
                 onSubmit={(event) => {
                     event.preventDefault();
+                    if (!canSave || save.isPending) return;
                     void save
                         .mutateAsync(undefined)
                         .then(onClose)
@@ -96,6 +110,7 @@ export function AgentForm({
                 <FormField label="Name">
                     <Input
                         value={name}
+                        disabled={save.isPending}
                         onChange={(event) => setName(event.target.value)}
                         required
                         maxLength={32}
@@ -104,6 +119,7 @@ export function AgentForm({
                 <FormField label="Title">
                     <Input
                         value={title}
+                        disabled={save.isPending}
                         onChange={(event) => setTitle(event.target.value)}
                         maxLength={40}
                     />
@@ -119,6 +135,7 @@ export function AgentForm({
                 <FormField label="Role">
                     <Input
                         value={role}
+                        disabled={save.isPending}
                         onChange={(event) => setRole(event.target.value)}
                         required
                         maxLength={200}
@@ -127,6 +144,7 @@ export function AgentForm({
                 <FormField label="Instructions">
                     <Textarea
                         value={instructions}
+                        disabled={save.isPending}
                         onChange={(event) => setInstructions(event.target.value)}
                         required
                         rows={10}
@@ -202,16 +220,17 @@ export function AgentForm({
                         onChange={setCode}
                     />
                 </div>
+                {changed && !save.isPending && (
+                    <Notice tone="warning">
+                        This agent changed elsewhere. Copy any edits you want to keep,
+                        then reopen the agent to see the latest version.
+                    </Notice>
+                )}
                 <EditorActions
                     label="Save agent"
                     onClose={onClose}
                     pending={save.isPending}
-                    disabled={
-                        !name.trim() ||
-                        !role.trim() ||
-                        !instructions.trim() ||
-                        (modelChanged && !!model && !fresh)
-                    }
+                    disabled={!canSave}
                     error={save.error}
                 />
             </form>

@@ -74,8 +74,8 @@ export function AgentPictureField({
                         </p>
                     )}
                 </div>
-                {/* On a phone the actions take a line of their own, sharing it evenly. */}
-                <div className="flex gap-2 max-sm:w-full max-sm:*:flex-1">
+                {/* On a phone the actions share a row when both labels fit. */}
+                <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:flex-auto">
                     <Button
                         icon={Dices}
                         variant="secondary"

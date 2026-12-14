@@ -85,6 +85,9 @@ export function DashboardEventRefresh() {
         );
         // The automation list also displays each definition's current switch state.
         if (changed.has("presets") || changed.has("control")) changed.add("automation");
+        // Deleting an agent also changes channel membership, leadership and
+        // conversation grouping without a separate conversation event.
+        if (changed.has("agent")) changed.add("conversation");
         if (changed.size > 0)
             void client.invalidateQueries(
                 {
