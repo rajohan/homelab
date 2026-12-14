@@ -117,28 +117,15 @@ impl DeviceWork {
         desktop: bool,
         credential: &str,
     ) -> Result<Self> {
-        use std::{os::windows::fs::MetadataExt, process::Stdio};
+        use std::process::Stdio;
         use tokio::{io::AsyncWriteExt, process::Command};
-        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
         let error = "Could not start the installed device worker.";
-        let dir = std::env::current_exe()
-            .map_err(|_| error)?
-            .parent()
-            .ok_or(error)?
-            .to_path_buf();
-        let exe = dir.join("mira-device-work.exe");
-        let meta = std::fs::symlink_metadata(&exe).map_err(|_| error)?;
-        if !meta.file_type().is_file()
-            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        {
-            return Err(error);
-        }
-        let mut child = Command::new(exe)
+        let exe = crate::installation::package_file("mira-device-work.exe")?;
+        let dir = exe.parent().ok_or(error)?;
+        let mut child = Command::new(&exe)
             .arg("device-work")
             .arg(origin.origin().ascii_serialization())
             .env_clear()
-            // The device worker connects to the same HTTPS receiver as the native client.
-            .env("NODE_USE_SYSTEM_CA", "1")
             .envs(
                 [
                     "PATH",
