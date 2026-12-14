@@ -15,8 +15,10 @@ GitHub App creates the release PR, changelog, tag and GitHub release.
    app needs only the metadata, title and merge checks. Any other change gets the usual PR checks.
 4. **Publish release packages** builds and qualifies the tagged images, Windows installer
    and Linux archives. It checks both database baselines with the compiled release binary.
-5. For the first production switch to 1.0, follow the operator-approved write pause,
-   database adoption and recovery procedure. [First production switch](rust-backend.md#first-production-switch)
+5. For the coordinated switch to 2.0, check the [database prerequisites](operations.md#configuration-and-rollout)
+   and [deployment and recovery procedure](release-deployment.md) before scheduling
+   the write pause. The [first production switch](rust-backend.md#first-production-switch)
+   records the original 1.0 rollout.
 
 `fix` proposes a patch release and `feat` a minor release. `chore(deps)` publishes
 application dependency changes. Ordinary chores and GitHub Actions-only changes do

@@ -1,10 +1,15 @@
 # Dependency updates
 
-Dependabot keeps the update conventions from Mira-Dashboard: weekly Monday checks in `Europe/Oslo`, dependency labels, scoped Conventional Commit prefixes, and separate groups for major and minor/patch updates. Grouping reduces PR noise; it does not enable automatic merging. Review and merge updates through the normal repository checks.
+Dependabot keeps the repository's update conventions: weekly Monday checks in `Europe/Oslo`, dependency labels, scoped Conventional Commit prefixes, and separate groups for major and minor/patch updates. Grouping reduces PR noise; it does not enable automatic merging. Review and merge updates through the normal repository checks.
 
 GitHub Actions are checked at 06:30 in workflows and in the composite actions under `.github/actions`. Updates use the `type: dependencies` and `area: ci` labels and the `ci(deps)` prefix.
 
 Dependabot checks root frontend dependencies at 06:00 on Monday. It opens up to five version-update PRs, with the `type: dependencies` label and the `chore(deps)` prefix. The root `bun.lock` records the exact dependency tree for Linux and Windows. CI installs it with `bun install --frozen-lockfile --ignore-scripts`.
+
+Dependabot checks the root Cargo workspace at 06:15. It checks the development
+Compose definition at 06:45, the application, Home Assistant Alloy and browser
+proxy Dockerfiles at 07:00, 07:10 and 07:15 respectively, and the PVE exporter's
+Python requirements at 07:20. See the [schedule and groups](../.github/dependabot.yml).
 
 The source updater tracks official Bun and Rust releases. The Bun build uses `.bun-version` and `.bun-revision`. The Rust toolchain selected in `rust-toolchain.toml` supplies Cargo, rustfmt and Clippy. Each release pulls the official Rust base image for that toolchain. The build and code-check images receive a newer rustup when that base includes one. A separate Bun installation on a host is maintained from that host's Software inventory.
 
@@ -30,14 +35,12 @@ Audit packages already on alpha, beta or RC channels separately from `latest`. C
 ## Native and system dependencies
 
 The Rust worker talks directly to Chromium. The web viewer of the server browser has no dependency of its own. Dependabot covers the terminal's `@xterm/xterm` and `@xterm/addon-fit`. The terminal host uses the Debian `openssh-client` already in the Main image. Windows input retains `@trycua/cua-driver` and its platform libraries. There is no separate browser CLI download or unmanaged installer.
-Chromium comes from a Debian package in the Main Dockerfile. The existing release job refreshes that package layer using `PACKAGES_WEEK`; the weekly cache key takes effect when a release is built, rather than scheduling an independent deployment. Dependabot monitors both
-application and proxy base images. A separate Compose check tracks the PostgreSQL image shared by local development and CI. Installed Homelab images update through releases.
+Chromium comes from a Debian package in the Main Dockerfile. The existing release job refreshes that package layer using `PACKAGES_WEEK`; the weekly cache key takes effect when a release is built, rather than scheduling an independent deployment. The development Compose check covers the PostgreSQL image shared by local development and CI. Installed Homelab images update through releases.
 Windows build-tool pins are centralized in `package.json` under `config.windows`,
 including their checksum, publisher and official update feed. Skill source versions,
 revisions and source paths live under `config.skills`. The updater checks all these
 entries, the pinned Bun release and Rust toolchain feeds and the moby/profiles release behind the
-vendored Docker seccomp profile every hour. Dependabot continues to own npm dependencies,
-GitHub Actions and both Dockerfiles. The installed companion
+vendored Docker seccomp profile every hour. The installed companion
 continues to use the standard Homelab release updater; no locally installed helper is introduced.
 
 ## Source dependency checks
