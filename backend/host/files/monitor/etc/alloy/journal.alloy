@@ -1,0 +1,170 @@
+// Managed by homelab monitoring/logging. Contains no credential value.
+
+// One journal reader; source relabeling drops non-allowlisted entries.
+
+logging {
+  level = "warn"
+  format = "logfmt"
+}
+
+loki.relabel "selected_journal" {
+  forward_to = []
+
+  // Retain a service identity for every already-allowlisted unit.
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "(.+)[.]service"
+    target_label = "service"
+    replacement = "$1"
+  }
+
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "homelab-secrets[.]service|alertmanager\\.service|alloy\\.service|blackbox\\-exporter\\.service|chrony\\.service|grafana\\-server\\.service|grafana\\.service|homelab\\-log\\-canary\\.service|loki\\.service|nginx\\.service|node\\-exporter\\.service|prometheus\\-blackbox\\-exporter\\.service|prometheus\\-node\\-exporter\\.service|victoriametrics\\.service|vmalert\\.service|qemu\\-guest\\-agent\\.service|systemd\\-timesyncd\\.service"
+    action = "keep"
+  }
+
+  rule {
+    source_labels = ["__journal__comm"]
+    regex = "sudo|su|sshd|login"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    regex = "sudo|su|sshd|login"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal_priority"]
+    regex = "7"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "alertmanager\\.service"
+    target_label = "service"
+    replacement = "alertmanager"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "alloy\\.service"
+    target_label = "service"
+    replacement = "alloy"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "blackbox\\-exporter\\.service"
+    target_label = "service"
+    replacement = "blackbox-exporter"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "chrony\\.service"
+    target_label = "service"
+    replacement = "time-sync"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "grafana\\-server\\.service"
+    target_label = "service"
+    replacement = "grafana"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "grafana\\.service"
+    target_label = "service"
+    replacement = "grafana"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "homelab\\-log\\-canary\\.service"
+    target_label = "service"
+    replacement = "log-canary"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "loki\\.service"
+    target_label = "service"
+    replacement = "loki"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nginx\\.service"
+    target_label = "service"
+    replacement = "nginx"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "node\\-exporter\\.service"
+    target_label = "service"
+    replacement = "node-exporter"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "prometheus\\-blackbox\\-exporter\\.service"
+    target_label = "service"
+    replacement = "blackbox-exporter"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "prometheus\\-node\\-exporter\\.service"
+    target_label = "service"
+    replacement = "node-exporter"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "victoriametrics\\.service"
+    target_label = "service"
+    replacement = "victoriametrics"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "vmalert\\.service"
+    target_label = "service"
+    replacement = "vmalert"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "qemu\\-guest\\-agent\\.service"
+    target_label = "service"
+    replacement = "guest-agent"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "systemd\\-timesyncd\\.service"
+    target_label = "service"
+    replacement = "time-sync"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label = "level"
+  }
+}
+
+loki.source.journal "system" {
+  forward_to = [loki.process.sanitized.receiver]
+  relabel_rules = loki.relabel.selected_journal.rules
+  max_age = "2h"
+  format_as_json = false
+  labels = {host = "monitor"}
+}

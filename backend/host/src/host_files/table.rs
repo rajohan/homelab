@@ -1,5 +1,31 @@
-// Generated from backend/host/files. One row per file and per set of hosts that share its content.
+// One row per file and per set of hosts that share its content.
 use super::{Entry, Rollout};
+
+// Assemble a single file at compile time. Validate the complete configuration
+// on the host before replacing it, including any extra sources.
+macro_rules! alloy {
+    ($host:literal $(, $extra:literal)?) => {
+        Entry {
+            path: "/etc/alloy/config.alloy",
+            mode: 0o644,
+            group: "root",
+            hosts: &[$host],
+            body: concat!(
+                include_str!(concat!("../../files/", $host, "/etc/alloy/journal.alloy")),
+                "\n",
+                include_str!("../../files/all/etc/alloy/output.alloy"),
+                $(
+                    "\n",
+                    include_str!(concat!("../../files/", $host, "/etc/alloy/", $extra, ".alloy")),
+                )?
+            ).as_bytes(),
+            rollout: Rollout::Checked {
+                check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
+                unit: "alloy.service",
+            },
+        }
+    };
+}
 
 pub(super) const FILES: &[Entry] = &[
     Entry {
@@ -1375,127 +1401,17 @@ pub(super) const FILES: &[Entry] = &[
             unit: "alertmanager.service",
         },
     },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["adguard"],
-        body: include_bytes!("../../files/adguard/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["pbs"],
-        body: include_bytes!("../../files/pbs/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["nextcloud"],
-        body: include_bytes!("../../files/nextcloud/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["nas"],
-        body: include_bytes!("../../files/nas/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["main"],
-        body: include_bytes!("../../files/main/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["mesh"],
-        body: include_bytes!("../../files/mesh/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["db"],
-        body: include_bytes!("../../files/db/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["edge"],
-        body: include_bytes!("../../files/edge/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["pve"],
-        body: include_bytes!("../../files/pve/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["monitor"],
-        body: include_bytes!("../../files/monitor/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
-    Entry {
-        path: "/etc/alloy/config.alloy",
-        mode: 0o644,
-        group: "root",
-        hosts: &["sentinel"],
-        body: include_bytes!("../../files/sentinel/etc/alloy/config.alloy"),
-        rollout: Rollout::Checked {
-            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
-            unit: "alloy.service",
-        },
-    },
+    alloy!("adguard"),
+    alloy!("pbs"),
+    alloy!("nextcloud"),
+    alloy!("nas"),
+    alloy!("main", "compose"),
+    alloy!("mesh"),
+    alloy!("db"),
+    alloy!("edge", "compose"),
+    alloy!("pve", "storage"),
+    alloy!("monitor"),
+    alloy!("sentinel", "storage"),
     Entry {
         path: "/etc/blackbox-exporter/blackbox.yml",
         mode: 0o640,
