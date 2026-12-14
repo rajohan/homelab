@@ -1,6 +1,11 @@
 import { $createCodeNode } from "@lexical/code-core";
 import { INSERT_HORIZONTAL_RULE_COMMAND } from "@lexical/extension";
-import { $createLinkNode, $isLinkNode, TOGGLE_LINK_COMMAND } from "@lexical/link";
+import {
+    $createAutoLinkNode,
+    $createLinkNode,
+    $isLinkNode,
+    TOGGLE_LINK_COMMAND,
+} from "@lexical/link";
 import {
     $isListNode,
     INSERT_CHECK_LIST_COMMAND,
@@ -78,6 +83,7 @@ import { MarkdownContextMenu } from "./MarkdownContextMenu";
 import { $makeMarkdownImage } from "./MarkdownImageNode";
 import { MarkdownInsertImage } from "./MarkdownInsertImage";
 import { MarkdownLinkDialog } from "./MarkdownLinkDialog";
+import { $editableLink, matchWebAddress } from "./markdownLinks";
 import { MarkdownToolbarActions } from "./MarkdownToolbarActions";
 
 const headings = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
@@ -161,7 +167,7 @@ export function MarkdownToolbar({
                         saved.current = s.clone();
                         const anchor = s.anchor.getNode();
                         const parents = [anchor, ...anchor.getParents()];
-                        const current = parents.find((node) => $isLinkNode(node));
+                        const current = $editableLink(anchor);
                         setActiveLink(
                             current?.isParentOf(s.focus.getNode())
                                 ? current.getKey()
@@ -431,6 +437,13 @@ export function MarkdownToolbar({
                 // Detach this occurrence from any shared Markdown reference definition.
                 if (url)
                     node.replace($createLinkNode(url, { title: node.getTitle() }), true);
+                else if (
+                    matchWebAddress(node.getTextContent())?.text === node.getTextContent()
+                )
+                    node.replace(
+                        $createAutoLinkNode(node.getURL(), { isUnlinked: true }),
+                        true
+                    );
                 else {
                     for (const child of node.getChildren()) node.insertBefore(child);
                     node.remove();

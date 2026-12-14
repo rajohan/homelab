@@ -1,10 +1,10 @@
-import { $isLinkNode } from "@lexical/link";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { $getNearestNodeFromDOMNode, $getSelection, $isRangeSelection } from "lexical";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { DropdownMenu, type DropdownMenuAction } from "../DropdownMenu/DropdownMenu";
+import { $editableLink } from "./markdownLinks";
 
 /** Open editor actions at the mouse or keyboard caret without replacing native touch selection.
  * @returns A focus-managed menu scoped to the active editor.
@@ -55,11 +55,7 @@ export function MarkdownContextMenu({
                                   target instanceof Node ? target : root
                               );
                     if (!node) return null;
-                    return (
-                        [node, ...node.getParents()]
-                            .find((n) => $isLinkNode(n))
-                            ?.getKey() ?? null
-                    );
+                    return $editableLink(node)?.getKey() ?? null;
                 },
                 { editor }
             );

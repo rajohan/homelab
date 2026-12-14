@@ -6,13 +6,19 @@ import {
 import { CodeIndentExtension, CodeNode } from "@lexical/code-core";
 import { CodePrismExtension } from "@lexical/code-prism";
 import { HistoryExtension } from "@lexical/history";
-import { $isLinkNode, LinkExtension, TOGGLE_LINK_COMMAND } from "@lexical/link";
+import {
+    $isLinkNode,
+    AutoLinkExtension,
+    AutoLinkNode,
+    TOGGLE_LINK_COMMAND,
+} from "@lexical/link";
 import { CheckListExtension, ListExtension } from "@lexical/list";
 import {
     $convertSelectionToMarkdownString,
     $generateNodesFromMarkdownString,
     MdastAutolinkLiteralExtension,
     MdastCommonMarkExtension,
+    MdastExtension,
     MdastShadowRootQuoteExtension,
     MdastShortcutsExtension,
     MdastTableExtension,
@@ -47,10 +53,35 @@ import { markdownCodeSurface } from "./markdownCodeSurface";
 import { codeHighlightClasses, markdownTokenizer } from "./markdownCodeTokens";
 import { markdownInlineExtension } from "./markdownInlineExtension";
 import { markdownLanguage } from "./markdownLanguages";
+import { matchWebAddress, webAddress } from "./markdownLinks";
 import { markdownReferences } from "./markdownReferences";
 import { registerTypedUnderline } from "./markdownTypedUnderline";
 
 const endOnEnter = { enter: true };
+
+// Lexical joins adjacent runs. Skip a code prefix and let the following
+// plain run match its own address. Edits inside links use the full label.
+function $matchTypedAddress(text: string) {
+    const selection = $getSelection();
+    const anchor = $isRangeSelection(selection) ? selection.anchor.getNode() : null;
+    const parent = anchor?.getParent();
+    if (
+        $isTextNode(anchor) &&
+        parent &&
+        !$isLinkNode(parent) &&
+        !anchor.getTextContent().endsWith(text)
+    ) {
+        for (const child of parent.getChildren()) {
+            if (
+                $isTextNode(child) &&
+                child.hasFormat("code") &&
+                text.includes(child.getTextContent())
+            )
+                return null;
+        }
+    }
+    return matchWebAddress(text);
+}
 
 function $inCode(selection: BaseSelection) {
     return (
@@ -121,7 +152,48 @@ export const markdownEditorExtension = defineExtension({
         }),
         HistoryExtension,
         ListExtension,
-        LinkExtension,
+        configExtension(AutoLinkExtension, {
+            matchers: [$matchTypedAddress],
+            excludeParents: [
+                (parent) => {
+                    if (
+                        parent instanceof CodeNode ||
+                        $hasUpdateTag("markdown-load") ||
+                        $hasUpdateTag(PASTE_TAG)
+                    )
+                        return true;
+                    // Keep code and Markdown definitions literal.
+                    const selection = $getSelection();
+                    if (!$isRangeSelection(selection)) return true;
+                    const anchor = selection.anchor.getNode();
+                    return (
+                        !$isTextNode(anchor) ||
+                        anchor.hasFormat("code") ||
+                        !anchor.getParent()?.is(parent) ||
+                        !anchor.getTextContentSize() ||
+                        anchor.getTextContent().includes("`") ||
+                        /^\s*\[.+\]:/.test(parent.getTextContent())
+                    );
+                },
+            ],
+        }),
+        configExtension(MdastExtension, {
+            // Lexical normally exports automatically detected URLs as escaped text.
+            // Serialize them as links before the operator can press Send or Save.
+            exportRules: [
+                {
+                    type: AutoLinkNode,
+                    $export: (node: AutoLinkNode, ctx) =>
+                        node.getIsUnlinked()
+                            ? ctx.next()
+                            : {
+                                  type: "link",
+                                  url: node.getURL(),
+                                  children: ctx.exportInline(node),
+                              },
+                },
+            ],
+        }),
         CheckListExtension,
         TableExtension,
         configExtension(CodePrismExtension, {
@@ -165,6 +237,19 @@ export const markdownEditorExtension = defineExtension({
                     node.setLanguage(markdownLanguage(language));
             }),
             editor.registerNodeTransform(TextNode, (node) => {
+                // The browser can insert a fresh run before the empty caret after
+                // inline code. Retire that placeholder once the run takes over.
+                const after = node.getNextSibling();
+                if (
+                    node.getTextContentSize() &&
+                    !node.hasFormat("code") &&
+                    $isTextNode(after) &&
+                    after.isUnmergeable() &&
+                    after.isSimpleText() &&
+                    !after.getTextContentSize() &&
+                    !after.isSelected()
+                )
+                    after.remove();
                 if (!node.hasFormat("code") || !$hasUpdateTag(HISTORY_PUSH_TAG)) return;
                 const s = $getSelection();
                 if (
@@ -239,10 +324,7 @@ export const markdownEditorExtension = defineExtension({
                     // Keep the selected label and its inline formatting when pasting a URL.
                     if (
                         !selection.isCollapsed() &&
-                        /^https?:\/\/[^\s\\]+$/i.test(source) &&
-                        URL.canParse(source) &&
-                        !new URL(source).username &&
-                        !new URL(source).password &&
+                        webAddress(source) &&
                         selection
                             .getNodes()
                             .every(
