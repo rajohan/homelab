@@ -1,6 +1,13 @@
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
 import { Check, ChevronDown, ChevronsUpDown, type LucideIcon } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useReducer, useRef } from "react";
+import {
+    type ReactNode,
+    type RefObject,
+    useContext,
+    useEffect,
+    useReducer,
+    useRef,
+} from "react";
 
 import { cn } from "../../lib/classNames";
 import {
@@ -32,6 +39,8 @@ export function Select<T extends string>({
     compact = false,
     disclosure = false,
     closeOnWindowBlur = false,
+    triggerRef,
+    returnFocusRef,
     className,
 }: {
     readonly className?: string;
@@ -39,6 +48,9 @@ export function Select<T extends string>({
     readonly compact?: boolean;
     readonly disclosure?: boolean;
     readonly closeOnWindowBlur?: boolean;
+    readonly triggerRef?: RefObject<HTMLButtonElement | null>;
+    /** Receive focus if the selection removes this picker from the form. */
+    readonly returnFocusRef?: RefObject<HTMLElement | null>;
     readonly label?: string;
     readonly options: readonly SelectOption<T>[];
     readonly value: T;
@@ -48,7 +60,8 @@ export function Select<T extends string>({
     const invalid = useContext(FormFieldInvalidContext);
     const labelled = useContext(FormFieldLabelContext);
     const chosen = options.find((option) => option.value === value);
-    const trigger = useRef<HTMLButtonElement>(null);
+    const local = useRef<HTMLButtonElement>(null);
+    const trigger = triggerRef ?? local;
     const [generation, dismiss] = useReducer((value: number) => value + 1, 0);
     useEffect(() => {
         if (!closeOnWindowBlur) return;
@@ -58,12 +71,21 @@ export function Select<T extends string>({
         };
         window.addEventListener("blur", leave);
         return () => window.removeEventListener("blur", leave);
-    }, [closeOnWindowBlur]);
+    }, [closeOnWindowBlur, trigger]);
     return (
         <Listbox
             key={generation}
             value={value}
-            onChange={onChange}
+            onChange={(next) => {
+                const button = trigger.current;
+                onChange(next);
+                if (!button || !returnFocusRef) return;
+                const doc = button.ownerDocument;
+                doc.defaultView?.requestAnimationFrame(() => {
+                    if (!button.isConnected && doc.activeElement === doc.body)
+                        returnFocusRef.current?.focus();
+                });
+            }}
             invalid={invalid}
             {...(disabled === undefined ? {} : { disabled })}
         >
@@ -102,7 +124,14 @@ export function Select<T extends string>({
                         className="shrink-0 text-accent-300"
                     />
                 )}
-                <span className="min-w-0 flex-1 truncate">
+                <span
+                    className={cn(
+                        "min-w-0 flex-1",
+                        labelled && !compact
+                            ? "wrap-anywhere whitespace-normal"
+                            : "truncate"
+                    )}
+                >
                     {chosen?.selected ?? chosen?.label}
                 </span>
                 {Icon || disclosure ? (

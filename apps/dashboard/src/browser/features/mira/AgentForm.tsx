@@ -10,14 +10,14 @@ import {
     Switch,
     Textarea,
 } from "@homelab/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
 import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
-import { keptChoice, ownThinking, thinkingOptions } from "./modelChoices";
+import { compatibleEffort, modelOptions, thinkingOptions } from "./modelChoices";
 import { useChatModels } from "./useChatModels";
 
 /**
@@ -32,6 +32,7 @@ export function AgentForm({
     readonly agent?: MiraAgentProfile | undefined;
     readonly onClose: () => void;
 }) {
+    const modelButton = useRef<HTMLButtonElement>(null);
     // A background refresh must never pair an older draft with a newer version.
     const [agent] = useState(latest);
     const changed = latest?.version !== agent?.version || latest?.id !== agent?.id;
@@ -75,15 +76,6 @@ export function AgentForm({
             { signal }
         )
     );
-    const modelOptions = [
-        { value: "", label: "Inherit model" },
-        ...models.map((entry) => ({
-            value: entry.model,
-            label: entry.displayName || entry.model,
-        })),
-    ];
-    if (model && !selected)
-        modelOptions.push({ value: model, label: `${model} (unavailable)` });
     const canSave =
         !changed &&
         !!name.trim() &&
@@ -152,7 +144,7 @@ export function AgentForm({
                     />
                 </FormField>
                 {catalog.error && <ErrorNotice error={catalog.error} />}
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField
                         label={
                             <span className="inline-flex flex-wrap items-center gap-2">
@@ -164,39 +156,34 @@ export function AgentForm({
                         }
                     >
                         <Select
+                            triggerRef={modelButton}
                             label="Agent model"
                             value={model ?? ""}
                             disabled={!fresh || save.isPending}
-                            options={modelOptions}
+                            options={modelOptions(models, model, {
+                                value: "",
+                                label: "Inherit model",
+                            })}
                             onChange={(next) => {
                                 const entry = models.find((item) => item.model === next);
                                 setModel(next || null);
-                                setEffort(
-                                    entry?.supportedReasoningEfforts.some(
-                                        (item) => item.reasoningEffort === effort
-                                    )
-                                        ? effort
-                                        : null
-                                );
+                                setEffort(compatibleEffort(entry, effort));
                             }}
                         />
                     </FormField>
-                    {selected && selected.supportedReasoningEfforts.length > 0 && (
-                        <FormField label="Thinking">
-                            <Select
-                                label="Agent thinking level"
-                                value={effort ?? ""}
-                                disabled={!fresh || save.isPending}
-                                options={[
-                                    selected.defaultReasoningEffort
-                                        ? keptChoice(ownThinking(selected), "model's own")
-                                        : { value: "", label: ownThinking(selected) },
-                                    ...thinkingOptions(selected),
-                                ]}
-                                onChange={(next) => setEffort(next || null)}
-                            />
-                        </FormField>
-                    )}
+                    {selected &&
+                        (selected.supportedReasoningEfforts.length > 0 || !!effort) && (
+                            <FormField label="Thinking">
+                                <Select
+                                    returnFocusRef={modelButton}
+                                    label="Agent thinking level"
+                                    value={effort ?? ""}
+                                    disabled={!fresh || save.isPending}
+                                    options={thinkingOptions(selected, effort)}
+                                    onChange={(next) => setEffort(next || null)}
+                                />
+                            </FormField>
+                        )}
                 </div>
                 <FallbackModel
                     owner="agent"

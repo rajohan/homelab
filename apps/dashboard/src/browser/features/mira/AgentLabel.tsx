@@ -18,7 +18,7 @@ export function AgentLabel({
     return (
         <span className="inline-flex max-w-full items-center gap-1.5 align-top">
             <AgentPicture agent={agent} size="xs" />
-            <span className="truncate">{children}</span>
+            <span className="min-w-0 wrap-anywhere whitespace-normal">{children}</span>
         </span>
     );
 }

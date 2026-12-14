@@ -10,16 +10,76 @@ export function thinkingName(level: string): string {
     return level.charAt(0).toUpperCase() + level.slice(1);
 }
 
+type Choice = { value: string; label: string; selected?: string; disabled?: boolean };
+
+function choices(first: Choice, available: Choice[], saved: string | null | undefined) {
+    const options = [first, ...available];
+    if (saved && !available.some((item) => item.value === saved))
+        options.push({ value: saved, label: `${saved} (unavailable)`, disabled: true });
+    return options;
+}
+
 /**
- * List the Thinking choices in the provider's order.
- * @param model The model whose advertised choices to show.
- * @returns Only the Thinking options supplied by the provider.
+ * Offer the same model names in every picker and retain a missing saved value.
+ * @param models - The provider catalog in display order.
+ * @param saved - The explicit selection, if any.
+ * @param inherit - The choice that removes the explicit selection.
+ * @returns The inherited choice, offered models and any unavailable selection.
  */
-export function thinkingOptions(model: MiraModel) {
-    return model.supportedReasoningEfforts.map(({ reasoningEffort: value }) => ({
-        value,
-        label: thinkingName(value),
-    }));
+export function modelOptions(
+    models: readonly MiraModel[],
+    saved: string | null | undefined,
+    inherit: Choice
+) {
+    return choices(
+        inherit,
+        models.map((model) => ({
+            value: model.model,
+            label: model.displayName || model.model,
+        })),
+        saved
+    );
+}
+
+/**
+ * Keep a thinking level only when a newly chosen model offers it.
+ * @param model - The new explicit model, if any.
+ * @param effort - The previously selected level.
+ * @returns The compatible level or null to use the model's own choice.
+ */
+export function compatibleEffort(
+    model: MiraModel | undefined,
+    effort: string | null | undefined
+) {
+    return effort &&
+        model?.supportedReasoningEfforts.some((item) => item.reasoningEffort === effort)
+        ? effort
+        : null;
+}
+
+/**
+ * Include a saved level even if the provider no longer offers it.
+ * @param model - The selected model.
+ * @param saved - The explicit thinking level, if any.
+ * @param inherit - A level inherited from the agent or Mira instead of the model.
+ * @returns Options for selecting a supported level or clearing the override.
+ */
+export function thinkingOptions(
+    model: MiraModel,
+    saved: string | null | undefined,
+    inherit?: Choice
+) {
+    const own = model.defaultReasoningEffort
+        ? keptChoice(ownThinking(model), "model's own")
+        : { value: "", label: ownThinking(model) };
+    return choices(
+        inherit ?? own,
+        model.supportedReasoningEfforts.map(({ reasoningEffort: value }) => ({
+            value,
+            label: thinkingName(value),
+        })),
+        saved
+    );
 }
 
 /**
