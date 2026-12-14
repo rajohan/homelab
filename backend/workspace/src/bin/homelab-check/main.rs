@@ -12,13 +12,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod entry {
     use super::*;
     use homelab_workspace::check::{ARTIFACT_BYTES, Input};
-    use std::{
-        fs::{self},
-        io::Write,
-        os::unix::fs::DirBuilderExt,
-        path::Path,
-        time::Duration,
-    };
+    use std::{fs, io::Write, os::unix::fs::DirBuilderExt, path::Path, time::Duration};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
     const ROOT: &str = "/tmp/homelab-mira";
     fn directory(path: &Path, existing: bool) -> Result<()> {
@@ -43,12 +37,12 @@ mod entry {
         if args.as_slice() != ["--stdio"] {
             return Err("Use --stdio for the Main code host.".into());
         }
+        const MAX_REQUEST: usize = 6 * ARTIFACT_BYTES + 16384;
         let mut buf = Vec::new();
-        let mut stdin =
-            BufReader::new(tokio::io::stdin().take((6 * ARTIFACT_BYTES + 16385) as u64));
+        let mut stdin = BufReader::new(tokio::io::stdin().take((MAX_REQUEST + 1) as u64));
         tokio::time::timeout(Duration::from_secs(40), stdin.read_until(b'\n', &mut buf))
             .await??;
-        if buf.len() > 6 * ARTIFACT_BYTES + 16384 {
+        if buf.len() > MAX_REQUEST {
             return Err("Oversized check request.".into());
         }
         let input: Input = serde_json::from_slice(&buf)?;

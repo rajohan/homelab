@@ -5,7 +5,7 @@ use homelab_workspace::{
     commit_id,
 };
 use serde::Deserialize;
-use std::{fs, io::ErrorKind, path::Path};
+use std::{fs, path::Path};
 
 #[derive(Default)]
 pub(super) struct Verified {
@@ -15,13 +15,15 @@ pub(super) struct Verified {
     pub rust_revision: Option<String>,
 }
 
-fn pin(path: &Path, limit: u64) -> Result<Option<String>> {
-    match fs::symlink_metadata(path) {
-        Ok(m) if m.is_file() && m.len() <= limit => Ok(Some(fs::read_to_string(path)?)),
-        Ok(_) => Err(format!("Invalid toolchain pin file: {}", path.display()).into()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
+fn pin(root: &Path, name: &str, limit: u64) -> Result<String> {
+    let path = root.join(name);
+    if !path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= limit)
+    {
+        return Err(format!("Missing or invalid toolchain pin file: {name}").into());
     }
+    Ok(fs::read_to_string(path)?)
 }
 
 fn stable(version: &str) -> bool {
@@ -67,9 +69,8 @@ async fn bun(
     root: &Path,
     dir: &Path,
 ) -> Result<()> {
-    let version = pin(&root.join(".bun-version"), 128)?.ok_or("Missing .bun-version.")?;
-    let revision =
-        pin(&root.join(".bun-revision"), 128)?.ok_or("Missing .bun-revision.")?;
+    let version = pin(root, ".bun-version", 128)?;
+    let revision = pin(root, ".bun-revision", 128)?;
     let (version, revision) = (version.trim(), revision.trim());
     if !stable(version) || !commit_id(revision) {
         return Err("Expected an exact stable Bun version and full revision.".into());
@@ -146,28 +147,30 @@ async fn rust_pin(
     cmds: &Commands,
     root: &Path,
     dir: &Path,
-) -> Result<Option<RustPin>> {
-    let legacy = pin(&root.join("rust-toolchain"), 4096)?;
-    let toml = pin(&root.join("rust-toolchain.toml"), 4096)?;
-    let selected = match (legacy, toml) {
-        (None, None) => return Ok(None),
-        (Some(_), Some(_)) => return Err("The Rust toolchain pin is ambiguous.".into()),
-        (Some(raw), None) if stable(raw.trim()) => RustPin {
-            channel: raw.trim().into(),
-            profile: None,
-            components: vec![],
-            targets: vec![],
-        },
-        (Some(raw), None) | (None, Some(raw)) => {
-            // Keep the filename unrecognizable to rustup so the checkout cannot
-            // influence the bootstrap rustup/rustc process or supply a custom path.
-            fs::write(dir.join("selected-rust.toml"), raw)?;
-            let json = report.step(cmds, dir, "Read selected Rust toolchain", "/usr/local/bin/bun", &[
-                "--no-env-file", "-p", "JSON.stringify(Bun.TOML.parse(await Bun.file('selected-rust.toml').text()).toolchain)",
-            ], true).await?;
-            serde_json::from_slice(&json)?
-        }
-    };
+) -> Result<RustPin> {
+    if !root
+        .join("rust-toolchain")
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Err("Use only rust-toolchain.toml for the Rust toolchain.".into());
+    }
+    let raw = pin(root, "rust-toolchain.toml", 4096)?;
+    // Keep the filename unrecognizable to rustup so the checkout cannot
+    // influence the bootstrap rustup/rustc process or supply a custom path.
+    fs::write(dir.join("selected-rust.toml"), raw)?;
+    let parse = "JSON.stringify(Bun.TOML.parse(await Bun.file('selected-rust.toml').text()).toolchain)";
+    let json = report
+        .step(
+            cmds,
+            dir,
+            "Read selected Rust toolchain",
+            "/usr/local/bin/bun",
+            &["--no-env-file", "-p", parse],
+            true,
+        )
+        .await?;
+    let selected: RustPin = serde_json::from_slice(&json)?;
     if !stable(&selected.channel)
         || !matches!(
             selected.profile.as_deref(),
@@ -184,7 +187,7 @@ async fn rust_pin(
                 .into(),
         );
     }
-    Ok(Some(selected))
+    Ok(selected)
 }
 
 async fn rust_identity(
@@ -224,9 +227,7 @@ async fn rust(
 ) -> Result<()> {
     let pin = rust_pin(report, cmds, root, dir).await?;
     let mut actual = rust_identity(report, cmds, dir).await?;
-    let version = pin
-        .as_ref()
-        .map_or_else(|| actual.0.clone(), |p| p.channel.clone());
+    let version = pin.channel;
     if version == actual.0 {
         let bytes = report
             .step(
@@ -245,10 +246,7 @@ async fn rust(
         cmds.select_rust(installed, None);
     } else {
         cmds.select_rust(&version, Some(&dir.join("rustup")));
-        let profile = pin
-            .as_ref()
-            .and_then(|p| p.profile.as_deref())
-            .unwrap_or("minimal");
+        let profile = pin.profile.as_deref().unwrap_or("minimal");
         report
             .step(
                 cmds,
@@ -281,11 +279,15 @@ async fn rust(
     Ok(())
 }
 
-pub(super) async fn select(
-    report: &mut Report,
-    repo: &Checkout<'_>,
-    has_rust: bool,
-) -> Result<Commands> {
+pub(super) async fn select(report: &mut Report, repo: &Checkout<'_>) -> Result<Commands> {
+    if !repo
+        .root
+        .join("Cargo.toml")
+        .symlink_metadata()
+        .is_ok_and(|file| file.is_file())
+    {
+        return Err("Repository checks require a regular Cargo.toml.".into());
+    }
     let dir = repo
         .root
         .parent()
@@ -294,8 +296,6 @@ pub(super) async fn select(
     fs::create_dir(&dir)?;
     let mut cmds = repo.cmds.clone();
     bun(report, &mut cmds, repo.root, &dir).await?;
-    if has_rust {
-        rust(report, &mut cmds, repo.root, &dir).await?;
-    }
+    rust(report, &mut cmds, repo.root, &dir).await?;
     Ok(cmds)
 }

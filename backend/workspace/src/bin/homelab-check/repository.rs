@@ -1,27 +1,15 @@
 use super::{Result, process::Commands};
-use homelab_workspace::{Plan, check::ARTIFACT_BYTES, commit_id, repo_path, text_ok};
+use homelab_workspace::{
+    Plan,
+    check::{ARTIFACT_BYTES, GIT, GIT_OPTIONS},
+    commit_id, repo_path, text_ok,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-
-pub const GIT: &str = "/usr/bin/git";
-pub const OPTIONS: &[&str] = &[
-    "--no-replace-objects",
-    "--literal-pathspecs",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "credential.helper=",
-    "-c",
-    "protocol.file.allow=never",
-    "-c",
-    "http.followRedirects=false",
-];
 
 pub struct Checkout<'a> {
     pub cmds: &'a Commands,
@@ -34,7 +22,7 @@ struct Object {
 }
 impl Checkout<'_> {
     async fn git(&self, args: &[&str], input: &[u8], cap: usize) -> Result<Vec<u8>> {
-        let argv = [OPTIONS, args].concat();
+        let argv = [GIT_OPTIONS, args].concat();
         let out = self.cmds.run(self.root, GIT, &argv, input, cap).await?;
         if out.code != 0 || out.truncated || out.expired {
             return Err("Git did not finish within the check limits.".into());
@@ -211,7 +199,7 @@ impl Checkout<'_> {
                 .run(self.root, GIT, &args, &[], ARTIFACT_BYTES)
                 .await
         };
-        let mut result = run([OPTIONS, &args].concat()).await?;
+        let mut result = run([GIT_OPTIONS, &args].concat()).await?;
         if result.code == 0 && result.truncated {
             // A small edit to a generated single-line file can print megabytes of
             // unchanged text. Git's binary patch records an applicable delta instead.
@@ -220,7 +208,7 @@ impl Checkout<'_> {
             tokio::fs::create_dir_all(&info).await?;
             let attributes = info.join("attributes");
             tokio::fs::write(&attributes, b"* -diff\n").await?;
-            let compact = run([OPTIONS, &args].concat()).await;
+            let compact = run([GIT_OPTIONS, &args].concat()).await;
             tokio::fs::remove_file(attributes).await?;
             result = compact?;
         }

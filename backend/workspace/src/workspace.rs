@@ -1,6 +1,7 @@
 mod archive;
 mod snapshot;
 mod tool;
+use homelab_workspace::check::{GIT, GIT_OPTIONS, REPOSITORY};
 use std::{
     error::Error,
     fs,
@@ -12,26 +13,13 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const ROOT: &str = "/workspace/repo";
 fn git(root: &Path) -> Command {
-    let mut cmd = Command::new("/usr/bin/git");
+    let mut cmd = Command::new(GIT);
     configure_git(&mut cmd, root);
     cmd
 }
 fn configure_git(cmd: &mut Command, root: &Path) {
     cmd.current_dir(root)
-        .args([
-            "--no-replace-objects",
-            "--literal-pathspecs",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "credential.helper=",
-            "-c",
-            "protocol.file.allow=never",
-            "-c",
-            "http.followRedirects=false",
-        ])
+        .args(GIT_OPTIONS)
         .envs([
             ("GIT_CONFIG_NOSYSTEM", "1"),
             ("GIT_CONFIG_GLOBAL", "/dev/null"),
@@ -51,12 +39,7 @@ fn bootstrap(root: &Path, requested: &str) -> Result<()> {
     }
     fs::create_dir(root)?;
     check(git(root).args(["init", "-q", "--template=", "."]))?;
-    check(git(root).args([
-        "remote",
-        "add",
-        "origin",
-        "https://github.com/rajohan/homelab.git",
-    ]))?;
+    check(git(root).args(["remote", "add", "origin", REPOSITORY]))?;
     check(git(root).args([
         "fetch",
         "-q",
