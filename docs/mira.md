@@ -491,6 +491,9 @@ isolated synthetic preview before production deployment.
   The title travels with the answer, without a second model request. Only a
   completed answer can set it. A different title saved while the answer is
   streaming wins. Renaming a chat back to the placeholder makes it eligible again.
+- Right-click a link in a Markdown field to edit its address or remove the
+  link while keeping the text. Changing a reference link affects that occurrence
+  alone. Paste a web address over selected ordinary text to use it as the label.
 - The chat sidebar has three sections. Channels lists each channel with its threads.
   Agents lists Mira first, as Team lead with her own picture, with the conversations
   in no channel and with no agent, a deleted agent's included; then each agent with
