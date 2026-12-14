@@ -33,7 +33,7 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 | `HOMELAB_DASHBOARD_METRICS_URL`        | Prometheus-compatible API base URL, including any tenant prefix | Disabled     |
 | `HOMELAB_DASHBOARD_METRICS_TOKEN`      | Optional read-only bearer credential for dashboard and worker   | None         |
 | `HOMELAB_DASHBOARD_WORKER_CONCURRENCY` | Concurrent job handlers per worker, 1–16                        | 3            |
-| `HOMELAB_DASHBOARD_JOB_RETENTION_DAYS` | Completed jobs and operational audit retention, 1–365 days      | 30           |
+| `HOMELAB_DASHBOARD_JOB_RETENTION_DAYS` | Job, audit and domain event retention, 1–365 days               | 30           |
 | `HOMELAB_DASHBOARD_WORKER_HOST`        | Private health/metrics bind address                             | `127.0.0.1`  |
 | `HOMELAB_DASHBOARD_WORKER_PORT`        | Private health/metrics port                                     | 3112         |
 
@@ -44,16 +44,45 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
-Dashboard revision 2 retires Daytona. Revision 3 adds two retention indexes and revision 4 adds the general marker on saved memories and an index for task authorship. Neither needs preparation. Revision 5 adds searchable memory passages and needs the pgvector extension, which only a superuser can create. Before upgrading to it, install `postgresql-19-pgvector` on the database host and run, as `postgres` in the dashboard database, `CREATE SCHEMA vectors; CREATE EXTENSION vector WITH SCHEMA vectors; GRANT USAGE ON SCHEMA vectors TO <dashboard role>;`. Without it the migration stops before changing anything and says so. A new installation needs the same step before `homelab-db dashboard init`. A development or CI database connects as a superuser, so `init` creates the extension itself; the development Compose file uses the `pgvector/pgvector` image, and a PostgreSQL passed with `--postgres-bin` must have pgvector installed. Revision 6 adds the reported token usage of a run and needs no preparation. Revision 7 adds the specialist agents and needs no preparation. Revision 8 marks the conversations Mira opens for delegated assignments and needs no preparation. Revision 9 adds the summary a long conversation is compacted into and needs no preparation. Revision 10 adds the operator's default model and thinking level and needs no preparation. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment. Revision 11 changes no schema: it adds the Memory review preset, paused, to an installation that already has its automations and none that listens for a quiet conversation. Revision 12 adds the agents' setting for whether delegated work may change things, off for every agent, and needs no preparation. Revision 13 adds the separate setting for editing code in delegated work, also off for every agent. Revision 14 adds the writer of a message one agent passes to another and marks its queue entry; it needs no preparation. Revision 15 adds the queue of a message's further addressees and needs no preparation. Revision 16 adds channels, their members and folders, and a conversation's channel and folder; it needs no preparation. Revision 17 adds the number of runs in each state, which triggers on `job_runs` keep, and needs no preparation. The upgrade counts the existing runs once; that took 0.33 s for the 3.3 million runs in production. Revision 19 adds an agent's title and picture and removes folders, with the folder a conversation was filed in; its conversations stay where their channel or agent puts them. It needs no preparation. Revision 20 adds the depth of a delegated assignment and when its answer was reported, and removes the tables of Codex's own subagents and the subagent thread of a tool call, which production held none of. It needs no preparation. Revision 22 adds the emoji reactions the operator, Mira and the agents give the messages of a conversation and needs no preparation.
+**Before installation or upgrade**, check the database with the binaries for its
+current release. The 2.0 baseline requires versioned identity revision 1 and
+dashboard revision 27 for an existing installation. A 1.18.0 database already
+meets these starting revisions. Back up both databases before a coordinated cutover.
+Drain browser sessions. During the write pause, `homelab-db dashboard adopt`
+updates the console constraint to revision 28 so the operator can manage tabs
+and files while Mira works. Verify revision 28 with `inspect` before starting
+2.0. A rollback to 1.18 requires the matching pre-upgrade database.
+For earlier revisions or unversioned installations, use the [1.18.0 procedures](https://github.com/rajohan/homelab/blob/v1.18.0/docs/operations.md)
+and matching binaries on a restored copy first. Finish any pending legacy sandbox
+cleanup and reconcile uncertain publications before retiring that runtime.
+Never initialize over an existing database. See [release deployment](release-deployment.md)
+for the write pause, rollback and verification requirements.
+
+The dashboard baseline requires pgvector before tables are created. Install
+`postgresql-19-pgvector` on the database host. In a new dashboard database,
+run the following as `postgres`, substituting the actual dashboard role.
+
+```sql
+CREATE SCHEMA vectors;
+CREATE EXTENSION vector WITH SCHEMA vectors;
+GRANT USAGE ON SCHEMA vectors TO <dashboard role>;
+```
+
+For disposable development and CI databases the bootstrap superuser creates the
+extension during initialization. Both the supplied Compose image and any local
+PostgreSQL selected with `--postgres-bin` must include pgvector.
 
 The dashboard and the worker never change the schema themselves. The release's migration
-command does, with `homelab-db dashboard adopt`. Worker startup and web readiness fail
-closed on a schema mismatch. No production service is enabled by checking out this code.
+command does, with `homelab-db dashboard adopt`. Dashboard and worker startup
+check the recorded component and revision. Production Auth does the same for
+its own database. A matching revision alone cannot detect a changed table or
+index. Use `homelab-db <component> inspect` to verify the schema fingerprint.
+No production service is enabled by checking out this code.
 The dashboard image contains `homelab-backend` and `homelab-db`. Start its worker with the `worker` command.
 
 ## Schema migrations
 
-Each database has one baseline file in `backend/sql/baseline/` and numbered migrations in
+Each database has one baseline file in `backend/sql/baseline/` and any later migrations in
 `backend/sql/migrations/<component>/`. `homelab-db <component> init` creates a new database
 from the baseline and then applies every later migration. `homelab-db <component> adopt`,
 which a release runs during its write pause, applies the migrations an existing database
@@ -64,7 +93,7 @@ available.
 
 To change a schema:
 
-1. Add the next file, for example `backend/sql/migrations/dashboard/0004-add-index.sql`.
+1. Add the next file, for example `backend/sql/migrations/dashboard/0029-add-index.sql`.
    Write plain SQL for a database at the previous revision. It runs inside the upgrade
    transaction, so it cannot use `CREATE INDEX CONCURRENTLY`.
 2. List the file with its revision in `MIGRATIONS` in `backend/database/src/main.rs`.
@@ -78,20 +107,51 @@ The step is a digest of the schema objects the migration adds, removes or change
 database must change by exactly that step, whether it was created from the baseline or
 converted from the pre-1.0 schema.
 
-CI runs `init` and `inspect` for both databases, so a migration after the baseline that
-fails, or one whose fingerprint or step is missing or wrong, fails the build. CI does not
-run a migration at or below the baseline revision, such as `0002-retire-daytona.sql`,
-because a new database starts at the baseline. Do not edit those files. Services read
-`revision` from the same file and refuse to start on an older database, so deploy a schema
-change through the release flow. A release image's schema identity covers the baseline and
-every migration file, so automatic deployment never installs a release that migrates a
-database.
+CI runs `init` and `inspect` for both databases. A fresh installation executes
+the entire chain after the baseline. Verify upgrades separately on a restored
+database before rollout. The services read the revision from the same manifest.
+A changed baseline or migration changes the release schema identity and requires
+manual deployment review even when the final revision stays the same.
 
-A database converted from the pre-1.0 schema differs from a created one in details that no
-migration changes. Its fingerprint is checked against the committed one before the first
-later migration, and each later migration against its committed step. After that, the
-fingerprint stored in `homelab_meta.schema_revision` when the migration ran is the
-reference. A manual schema change makes the next `inspect` or `adopt` fail.
+The dashboard baseline was built from an empty 1.18.0 installation. It preserves
+the revision 27 fingerprint. A database originally converted from an older system
+can have a different exact schema. The tool also accepts its matching fingerprint
+recorded at the last verified migration. Later steps must match the committed
+change digest. Unexpected changes fail verification.
+
+### Restore rehearsal before 2.0
+
+Restore Auth and Dashboard separately into empty, isolated databases with the
+target PostgreSQL and extension versions. Keep jobs, agent execution and external
+connections disabled. Use the backup tool's fail-on-error mode. For a logical
+archive use `pg_restore --single-transaction --exit-on-error`. Verify roles, grants
+and ownership separately, especially if the rehearsal omits ownership or ACLs.
+Run `homelab-db <component> inspect` on the restored revision, then `adopt` on
+the disposable copy and inspect again. Compare known rows, linked progress,
+counters and the next generated task number. Check a referenced upload against
+its backup. Keep the original backup until the operator accepts the result.
+
+Before starting 2.0 on a restored copy, check for surviving update tasks
+from before [#261](https://github.com/rajohan/homelab/pull/261). Their
+version-8 task IDs once doubled as package selection keys.
+
+```sql
+SELECT count(*) FROM mira_tasks
+WHERE deleted_at IS NULL AND preparation_key IS NULL
+  AND substr(id::text, 15, 1) = '8';
+```
+
+Expect zero. If the count is positive, keep the workers stopped. Reconcile
+those preparations with the prior version before switching, then check
+again. Retain deleted records and linked history. A preparation with a key
+but no recorded package list cannot authorize a new skill plan. Review
+the current versions in Source dependencies.
+
+PostgreSQL 19 can flatten the comparisons generated by `BETWEEN` during a dump
+and restore. The fingerprint treats only the two known spellings of
+`mira_conversations_depth` as equal. A different bound or an unvalidated
+constraint still fails. Investigate any mismatch before starting workers.
+Never update the recorded fingerprint to make a restore pass.
 
 ### Extension versions
 
@@ -409,8 +469,15 @@ is shared with production; unconfigured integrations remain unavailable. It has
 no production control credentials. Stop with Ctrl+C to remove the temporary
 container and its development data.
 
-Expired job, audit, incident and notification rows are removed in repeated small
-transactions by the hourly retention job. Each batch checks cancellation and live
-worker ownership; completed batches remain committed if a later batch is interrupted.
-The 30-day default is a rolling age policy, not a database size ceiling: event volume
-varies, and PostgreSQL normally reuses deleted-row space instead of shrinking files.
+The hourly cleanup removes completed jobs, audit records, domain events, finished
+restart batches, resolved incidents and notifications. Each table drains in small
+transactions. Every batch checks cancellation and worker ownership. An interruption
+leaves prior batches committed. Only job deletion takes the queue lock.
+The job history reports removal counts for the successful attempt. A retry counts
+only its own work. Availability keeps today and the preceding 365 UTC days.
+
+At steady traffic, the 30-day default limits the amount of operational history.
+It does not put a byte limit on the database. PostgreSQL normally reuses space
+from expired rows. Watch the age of the oldest retained records as well as disk
+usage and the compressed size of the backup. Operator content and deployment
+evidence have separate lifetimes.
