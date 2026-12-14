@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 pub(crate) type Coord = Integer<0, 8191>;
 type Delta = Integer<-2400, 2400>;
-pub type ClipboardText = Text<0, 8192, false>;
+/// Maximum UTF-16 code units in one operator text transfer, matching JS string length.
+pub const CLIPBOARD_UNITS: usize = 8192;
+pub type ClipboardText = Text<0, CLIPBOARD_UNITS, false>;
 string_choices!(Button {
     Left: "left",
     Middle: "middle",
@@ -53,7 +55,7 @@ pub enum Clipboard {
 impl Clipboard {
     pub fn valid(&self) -> bool {
         match self {
-            Self::Paste { text } => text.encode_utf16().count() <= 8192,
+            Self::Paste { text } => text.encode_utf16().count() <= CLIPBOARD_UNITS,
             Self::Image { url } => crate::web_address(url).is_some(),
             _ => true,
         }
@@ -87,7 +89,7 @@ impl ClipboardReply {
         let valid = match (fields.get("ok")?.as_bool()?, fields.len()) {
             (false, 1) => true,
             (true, 2) => match fields.get("text") {
-                Some(text) => text.as_str()?.encode_utf16().count() <= 8192,
+                Some(text) => text.as_str()?.encode_utf16().count() <= CLIPBOARD_UNITS,
                 None => valid_image(fields.get("image")?.as_str()?),
             },
             _ => false,
