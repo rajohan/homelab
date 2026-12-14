@@ -291,8 +291,10 @@ file. Proxmox starts one guest at a time and waits a guest's `up` seconds before
 next, and it shuts the orders down in reverse, one order at a time. Only two guests
 have a wait: AdGuard (order 0, 5 seconds) for DNS and DB (order 1, 10 seconds) for
 PostgreSQL. Mesh and Edge share order 1. Main, Monitor, NAS and Nextcloud are order 2.
-PBS and Home Assistant, which nothing waits for, are order 3. A new order adds about 20
-seconds to a shutdown, so a new guest joins one of these.
+PBS and Home Assistant are order 3. Place a new guest according to its dependencies.
+On 13 December the ten guests shut down in 58 seconds across these four groups.
+See the [observed sequence and DNS checks](2.0.md#power-and-startup-evidence-13-december-2026)
+before changing the order.
 
 ## Restart navigation
 
@@ -315,7 +317,7 @@ When a host check expires or fails, Restarts keeps its last measured service cou
 and shows how many services await verification. Only fresh measurements authorize
 batch actions. A new successful check replaces the previous count, including zero.
 
-## Homelab release overview
+## Releases
 
 Set `HOMELAB_DASHBOARD_RELEASE_REPOSITORY=owner/repository` identically on both
 dashboard and worker to enable the read-only `homelab.release` job. The existing
@@ -397,22 +399,10 @@ Install the native host executable and run `sudo /usr/local/libexec/homelab-host
 
 For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
 
-## Retiring the legacy agent
+## Service restart detection
 
-The packaged catalog no longer includes AIOManager, OpenClaw, or the Codex CLI
-inside OpenClaw's private runtime. Mira and its pinned Codex runtime update through
-the Homelab release. Keep the ordinary Bun, Node and GitHub CLI update targets.
-
-At cutover, remove the matching live update/restart entries and
-`openclawManifest`/legacy Codex inventory source, then refresh inventory. Main has
-no remaining native application resource entries: disable its
-`homelab-native-resources.timer` and remove only its generated
-`native-resources.prom` output. Other hosts keep their native collectors. Mira
-continues to use the Docker resource collector. Before removing OpenClaw's
-workspace, detach code-server's `40-openclaw-view.conf` and ownership-view mount;
-retain its ordinary workspace, settings and independent GitHub credentials.
-Stop and disable the OpenClaw gateway, listener and secret-delivery services only
-after the new Mira runtime and provider connections are qualified.
+For installations that still have OpenClaw, the [original retirement steps](https://github.com/rajohan/homelab/blob/a2eafe9ed1cfdb71264106126ea2b5de2895cacf/docs/maintenance.md#retiring-the-legacy-agent)
+apply only to the earlier transition to Mira.
 
 For measured service restart requirements, install the Debian or Ubuntu
 `needrestart` package on each monitored systemd host. The dashboard invokes

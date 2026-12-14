@@ -4,6 +4,11 @@ This is the record of a finished migration. The TypeScript and Python server, wo
 programs named under "Source before 1.0" were removed in 1.0, and their replacements are the
 crates under `backend/`. The React applications and `packages/ui` in that column remain.
 
+For a replacement host, start with [SSH recovery](#ssh-access-during-recovery) and
+[the host plan](#rebuilding-a-host). For 2.0 use the [upgrade procedure](operations.md#configuration-and-rollout)
+and [current checks](2.0.md). The migration results and first production switch
+below are historical evidence.
+
 Baseline: Homelab 0.38.1, commit `15ade578`. This inventory follows the **execution environment**. Source extension alone does not identify a backend. The target for 1.0 is every Homelab-owned server and worker, including host-side programs invoked over SSH or deployed by systemd.
 
 | Area                     | Source before 1.0 and responsibility                                                                                                                                                            | Migration boundary                                                                                                                                                                                                                                                                                     |
@@ -208,8 +213,9 @@ This is a list of expected inputs. Compare it with the host's `host-files` and
 `inventory` reports and verify backups, application data and services separately.
 Local runtime paths, package dependencies and the contents of external files
 cannot be inferred from the plan. Install the OS trust store (`ca-certificates`
-on Debian) before downloading releases. The reviewed DNS health commands also
-need Python 3. Running the following command changes the host.
+on Debian) before downloading releases. The [DNS checks](../backend/host/src/maintenance/check.rs)
+run inside the Rust host tool. Install the matching tool before switching
+maintenance policies. Running the following command changes the host.
 
 `homelab-host bootstrap` prepares a host with its operating system and the host tool. It runs as root and can be repeated. Before changing the host it checks the required executables and groups listed by `bootstrap-plan` and contacts the running systemd manager. A missing prerequisite or unreachable manager stops setup before account or file changes. A minimal container alone cannot qualify a host. Accounts, groups, directories, links and diversions that already exist are left as they are; the host files are written as `host-files --apply` writes them, so a managed file with other content is replaced:
 
@@ -253,6 +259,9 @@ Exercise a restart batch with two independent hosts, a shared resource, a prefli
 In a 1.0 host recipe, configure the existing secret wrapper to invoke `{runner} release-backup dashboard` or `{runner} release-backup auth` directly. The runner is the installed native host executable. It supplies the selected database connection to `pg_dump` through a restricted libpq environment. A release stores its database backup and journal in the configured host state directory. Verified success removes the temporary dump. An interrupted migration keeps it for recovery.
 
 ### Release and recovery
+
+The following migration rehearsals describe the components available at the
+time. For current releases, follow [deployment and recovery](release-deployment.md).
 
 - **Replacement and recovery.** An isolated Linux build ran the native host executable with simulated Docker and systemd. Exercised a successful installation, a failed backup with restoration of the previous services, and a failed migration that retained the backup and stayed paused. Duplicate submissions produced a single runner. A separate case rejected foreign peers in the browser network before replacement.
 - **Worker handover and automatic policy.** A disposable PostgreSQL instance ran the coordinator across multiple workers with simulated host receipts. Losing a reply after Auth accepted a deployment led to journal inspection, followed by one dashboard submission. A newer inventory candidate survived reconciliation. Concurrent checks enqueued one automatic deployment. Changing its policy before replacement cancelled it.
@@ -339,7 +348,7 @@ For webhook delivery, configure the same `HOMELAB_EVENT_WEBHOOK_URLS` (a JSON ar
 
 ### Checks against the last TypeScript release
 
-The comparison starts at `15ade578` (0.38.1). Its dashboard router exposes 185 procedures. The current frontend calls 179. Of the paths, 173 retain their names and read/write classification. The six local code-job operations moved out of the Daytona namespace. Two cloud cleanup operations retired with Daytona. Automation access and the two machine publishers remain available to provisioned clients. Report history uses the report list and the shared preview formatter.
+The comparison started at `15ade578` (0.38.1). Its dashboard router exposed 185 procedures. The frontend under test called 179. Of the paths, 173 retained their names and read/write classification. The six local code-job operations moved out of the Daytona namespace. Two cloud cleanup operations retired with Daytona. Automation access and the two machine publishers remained available to provisioned clients. Report history used the report list and the shared preview formatter.
 
 On an isolated PostgreSQL 18 database, a browser signed in with a password and TOTP, completed OIDC consent and discovered every frontend operation through the Rust MCP server. The same account created, edited and deleted tasks and calendar appointments, added progress, received a conflict on a stale task revision, and created, read, archived and deleted a Markdown report. A separate automation credential read the task board. Additional checks covered TOTP enrollment and removal, recovery-code rotation and use, account activity, logout, attachment upload retries, conflicting contents, download, preview and removal.
 
@@ -364,6 +373,9 @@ The root `Cargo.toml` owns the workspace package version and dependency versions
 Rust uses the 2024 edition, four spaces, LF, line width 90 and import sorting. Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo build --workspace --locked`. TypeScript and React use the root TypeScript configurations. Bun fmt and Bun lint enforce the shared formatting and lint policies.
 
 ## Path to 1.0
+
+These were the original migration instructions. For current workspace access,
+use the [Mira guide](mira.md#local-code-execution). The provider shell is disabled.
 
 Homelab owns the entire identity flow, including third-party SSO, consent, MFA, session management, account settings and logout. Keep the existing Auth and dashboard screens. Use protocol and cryptography libraries inside Homelab Auth. A replacement identity product with its own account store or administrative UI does not fit this migration. Verify existing credentials on a restored copy. If a hardware key cannot be migrated, retain a working login method while the operator explicitly registers it again.
 

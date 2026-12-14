@@ -15,8 +15,8 @@ jobs; no Docker-specific progress protocol is required. Handlers remain responsi
 describing their own work, so new job types must add their appropriate messages.
 
 Progress updates are fenced by the current live, uncancelled claim. The latest message
-is stored on the run; consecutive duplicates are ignored and event history is capped at
-1,000 messages per run. Existing history retention applies. Final status and notifications
+is stored on the run; consecutive duplicates are ignored and each run records up to
+1,000 progress messages in its event history. Existing history retention applies. Final status and notifications
 are still produced by the worker's atomic settlement, not by a handler claiming success.
 An open active run refreshes every second in the foreground and stops polling at a
 terminal state. Closing the dialog does not cancel the job. Cancel through Jobs explicitly.
@@ -323,7 +323,7 @@ dashboard beyond what the driver always sends (`extra_float_digits`).
 Only code-registered, validated job types can execute. Queue admission, claims, schedules
 and audit transitions are transactional, and no LISTEN connection is required.
 
-- Workers with two or more slots reserve one existing slot for `light` and `network` control jobs. A three-slot worker has two general slots and one reserved slot; a one-slot worker remains general-purpose. Human-started checks use the same reserved capacity as scheduled checks. Long `interactive` updates cannot consume the reservation. Database admission enforces both total capacity and the non-control ceiling, including concurrent claims. Shared host/resource locks, intentional pauses and genuinely `exclusive` work still apply. A reserved slot can itself be busy with another bounded control job; it is not an immediate-execution guarantee.
+- Workers with two or more slots reserve one slot for `light` and `network` jobs with a timeout of at most 60 seconds. A three-slot worker has two general slots and one reserved slot; a one-slot worker remains general-purpose. Human-started checks use the same reserved capacity as scheduled checks. Long `interactive` updates cannot consume the reservation. Database admission enforces both total capacity and the non-control ceiling, including concurrent claims. Shared host/resource locks, intentional pauses and genuinely `exclusive` work still apply. A reserved slot can itself be busy with another bounded control job; it is not an immediate-execution guarantee.
 - Each run owns resource keys and a fenced 30-second lease renewed every five seconds.
 - Different resources can execute concurrently; overlapping resource keys cannot.
 - Work size is a code-owned resource class, captured on each run. `exclusive` runs
@@ -342,16 +342,19 @@ and audit transitions are transactional, and no LISTEN connection is required.
   triggers on `job_runs` keep. Every change of a run's state, the hourly removal of
   completed runs included, holds the queue lock, and the triggers take it too before they
   change a count, so the counts change one transaction at a time and never drift.
-- An orderly worker shutdown retires its registration after claims settle. Bounded
-  maintenance also removes stopped registrations and registrations silent for a day,
-  but never while a running claim still references them. A process whose registration
-  expired exits rather than silently accepting more work. Job history is independent.
+- Each worker process registers separately. [Jobs](../backend/src/ops/worker.rs)
+  lists up to 20 workers by most recent heartbeat. A worker that is draining or
+  has missed 30 seconds of heartbeats appears offline. After five minutes it
+  drops out of the list unless it still owns running work.
+- Orderly shutdown removes the registration after claims settle. The hourly
+  [cleanup](../backend/src/ops/runtime/retention.rs) checks up to 1,000 draining
+  or abandoned registrations using the five-minute cutoff for lost heartbeats.
+  It keeps any worker with a running job. Removal includes the worker's saved
+  catalog and preserves job and audit history.
 
 Monitoring incidents, backup protection and software observations are documented in
 [Monitoring operations](monitoring-operations.md). They use separate registered jobs,
 permissions and source-freshness states.
-
-- Each worker process has a unique registration, not a permanent host identity. Orderly shutdown removes its registration after all claims settle. The Jobs overview hides registrations after five minutes without a heartbeat, unless they still own running work. Hourly maintenance deletes those abandoned registrations with the same running-job guard. Job and audit history remains independent of these temporary registrations.
 
 ## Scheduling and worker control
 
@@ -362,8 +365,8 @@ Compose overlay mounts the host's `/etc/localtime` read-only into both processes
 Intervals retain their anchor when missed rather than drifting with scheduler ticks.
 
 Each job has a description, work size, manual **Run now**, schedule editor and its own
-paginated history. The main view shows all queue states (including zero counts), actual
-queued/running jobs, recent completed runs and worker heartbeat/capacity/version.
+paginated history. Activity shows active work and recent problems. Open **Worker details and history**
+for state totals, worker heartbeat, capacity and version.
 Run details show execution policy, attempts and a bounded event history without payloads.
 
 Disabling a schedule requires a reason. It can be indefinite or resume automatically at
