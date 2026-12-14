@@ -1,7 +1,7 @@
 //! The two Compose workspaces on Main that the ordinary Docker user starts. Each lists the
 //! Doppler keys it needs in `doppler-keys.txt`; only those reach Compose.
-use super::{DOCKER, DOPPLER, Outcome, directory, fail, token, tool};
-use crate::{command, local, python_json::quoted};
+use super::{DOCKER, Outcome, directory, fail, token};
+use crate::{command, local, python_json::quoted, secrets};
 use std::{
     collections::BTreeMap,
     fs,
@@ -181,63 +181,20 @@ async fn fetch(config: &str, names: &[String]) -> Outcome<Environment> {
     }
     let unavailable =
         || "App credentials unavailable; private details withheld".to_owned();
-    let mut keys = names.to_vec();
-    keys.extend(["DOPPLER_PROJECT".to_owned(), "DOPPLER_CONFIG".to_owned()]);
-    let selected = keys.join(",");
     let home = tempfile::Builder::new()
         .prefix(&format!("{config}-doppler-"))
         .tempdir()
         .map_err(|_| unavailable())?;
     let home_path = home.path().to_str().ok_or_else(unavailable)?;
-    let tool = tool();
-    let mut args = vec![
-        "run",
-        "--project",
-        "rajohan",
-        "--config",
-        config,
-        "--only-secrets",
-        &selected,
-        "--fallback",
-        cache.to_str().ok_or_else(unavailable)?,
-        "--config-dir",
-        home_path,
-        "--no-check-version",
-        "--no-liveness-ping",
-        "--attempts",
-        "1",
-        "--timeout",
-        "8s",
-        "--no-cache",
-        "--",
-        &tool,
-        "secrets",
-        "environment",
-    ];
-    args.extend(keys.iter().map(String::as_str));
-    // Standard error is discarded: Doppler may describe its request there.
-    let mut doppler =
-        command::prepared(DOPPLER, args, false, None).map_err(|_| unavailable())?;
-    doppler
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("HOME", home_path)
-        .env("DOPPLER_TOKEN", token);
-    let mask = local::private_umask();
-    let child = command::capture_command(doppler, None, Duration::from_secs(25)).await;
-    local::restore_umask(mask);
-    drop(home);
-    let (status, output, _) = child.map_err(|_| unavailable())?;
-    if !status.success() {
-        return Err(unavailable());
-    }
-    let values: Environment = serde_json::from_str(&output).map_err(|_| unavailable())?;
-    if values.get("DOPPLER_PROJECT").map(String::as_str) != Some("rajohan")
-        || values.get("DOPPLER_CONFIG").map(String::as_str) != Some(config)
-    {
-        return fail("Doppler app identity mismatch");
-    }
-    Ok(values)
+    secrets::selected(config, names, &token, &cache, home_path, false)
+        .await
+        .map_err(|error| {
+            if error == secrets::WRONG_SOURCE {
+                "Doppler app identity mismatch".to_owned()
+            } else {
+                unavailable()
+            }
+        })
 }
 
 async fn services_environment() -> Outcome<Environment> {

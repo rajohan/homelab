@@ -9,7 +9,7 @@ use crate::{
     python_json::{self, Node},
 };
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     fs,
     io::{Read, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, fchown},
@@ -21,9 +21,6 @@ const CONFIG: &str = "/etc/homelab-secrets";
 const RUN: &str = "/run/homelab-secrets";
 const STATE: &str = "/var/lib/homelab-secrets";
 const DOPPLER: &str = "/usr/bin/doppler";
-/// Doppler starts this tool again with the selected values in its environment. This is
-/// where it is installed, for a run whose own file was replaced by an update meanwhile.
-const TOOL: &str = "/usr/local/libexec/homelab-host";
 const MISSING: Fault = Fault("KeyError");
 const MISTYPED: Fault = Fault("TypeError");
 
@@ -142,43 +139,28 @@ fn manifest() -> Outcome<Manifest> {
     })
 }
 
-/// The selected values, in memory only. Doppler encrypts the cache itself.
-async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<HashMap<String, String>> {
-    if !local::root() {
-        return Err(Fault("Root required"));
-    }
-    directory(RUN, 0o755)?;
-    directory(STATE, 0o700)?;
-    let token = owned_file(&Path::new(CONFIG).join("doppler.token"), true)?;
-    let token = token.trim();
-    let format = regex::Regex::new(r"\Adp\.st\.(?:[a-z0-9_-]+\.)?[A-Za-z0-9]{40,44}\z")
-        .map_err(|_| Fault("Invalid reader token"))?;
-    if !format.is_match(token) {
-        return Err(Fault("Invalid reader token"));
-    }
-    let mut keys = cfg.keys.clone();
+pub(crate) const WRONG_SOURCE: Fault = Fault("Wrong Doppler source");
+
+/// Read only the named values. The caller verifies the token and cache ownership
+/// for its own account. Neither command output nor credentials enter errors.
+pub(crate) async fn selected(
+    config: &str,
+    names: &[String],
+    token: &str,
+    cache: &Path,
+    home: &str,
+    offline: bool,
+) -> Outcome<BTreeMap<String, String>> {
+    let mut keys = names.to_vec();
     keys.extend(["DOPPLER_PROJECT".to_owned(), "DOPPLER_CONFIG".to_owned()]);
-    let cache = Path::new(STATE).join("doppler.encrypted.json");
-    if cache.exists() {
-        owned_file(&cache, true)?;
-    }
-    let temporary = tempfile::Builder::new()
-        .prefix("cli-")
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir_in(RUN)?;
-    let home = temporary.path().to_str().ok_or(Fault("OSError"))?;
     let selected = keys.join(",");
-    let tool = std::env::current_exe()
-        .ok()
-        .filter(|path| path.is_file())
-        .and_then(|path| path.to_str().map(str::to_owned))
-        .unwrap_or_else(|| TOOL.to_owned());
+    let tool = local::host_tool();
     let mut args = vec![
         "run",
         "--project",
         "rajohan",
         "--config",
-        &cfg.config,
+        config,
         "--only-secrets",
         &selected,
         "--fallback",
@@ -214,7 +196,6 @@ async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<HashMap<String, String>
     let mask = local::private_umask();
     let child = command::capture_command(doppler, None, Duration::from_secs(25)).await;
     local::restore_umask(mask);
-    drop(temporary);
     let (status, output, _) = child.map_err(|error| {
         Fault(
             if error.downcast_ref::<command::Limit>() == Some(&command::Limit::Timeout) {
@@ -227,12 +208,39 @@ async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<HashMap<String, String>
     if !status.success() {
         return Err(Fault("Doppler retrieval failed; details withheld"));
     }
-    let values: HashMap<String, String> = serde_json::from_str(&output)?;
+    let values: BTreeMap<String, String> = serde_json::from_str(&output)?;
     if values.get("DOPPLER_PROJECT").map(String::as_str) != Some("rajohan")
-        || values.get("DOPPLER_CONFIG") != Some(&cfg.config)
+        || values.get("DOPPLER_CONFIG").map(String::as_str) != Some(config)
     {
-        return Err(Fault("Wrong Doppler source"));
+        return Err(WRONG_SOURCE);
     }
+    Ok(values)
+}
+
+/// The selected values, in memory only. Doppler encrypts the cache itself.
+async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<BTreeMap<String, String>> {
+    if !local::root() {
+        return Err(Fault("Root required"));
+    }
+    directory(RUN, 0o755)?;
+    directory(STATE, 0o700)?;
+    let token = owned_file(&Path::new(CONFIG).join("doppler.token"), true)?;
+    let token = token.trim();
+    let format = regex::Regex::new(r"\Adp\.st\.(?:[a-z0-9_-]+\.)?[A-Za-z0-9]{40,44}\z")
+        .map_err(|_| Fault("Invalid reader token"))?;
+    if !format.is_match(token) {
+        return Err(Fault("Invalid reader token"));
+    }
+    let cache = Path::new(STATE).join("doppler.encrypted.json");
+    if cache.exists() {
+        owned_file(&cache, true)?;
+    }
+    let temporary = tempfile::Builder::new()
+        .prefix("cli-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(RUN)?;
+    let home = temporary.path().to_str().ok_or(Fault("OSError"))?;
+    let values = selected(&cfg.config, &cfg.keys, token, &cache, home, offline).await?;
     if cfg.keys.iter().any(|key| {
         values
             .get(key)
@@ -255,7 +263,7 @@ fn environment(keys: &[String]) -> Outcome<()> {
     Ok(())
 }
 
-fn resolve(value: &Node, values: &HashMap<String, String>) -> Outcome<Node> {
+fn resolve(value: &Node, values: &BTreeMap<String, String>) -> Outcome<Node> {
     Ok(match value {
         Node::Map(entries) => {
             if let [(key, name)] = entries.as_slice()
@@ -288,7 +296,7 @@ struct Output {
     gid: u32,
 }
 
-fn render(cfg: &Manifest, values: &HashMap<String, String>) -> Outcome<Vec<Output>> {
+fn render(cfg: &Manifest, values: &BTreeMap<String, String>) -> Outcome<Vec<Output>> {
     let files = cfg.document.get("files").ok_or(MISSING)?;
     let mut result = Vec::new();
     for (name, item) in files.entries().ok_or(MISTYPED)? {

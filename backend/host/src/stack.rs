@@ -22,8 +22,6 @@ use std::{
 const DOPPLER: &str = "/usr/bin/doppler";
 const DOCKER: &str = "/usr/bin/docker";
 const SYSTEMCTL: &str = "/usr/bin/systemctl";
-/// Where this tool is installed, for the second stage that Doppler starts.
-const TOOL: &str = "/usr/local/libexec/homelab-host";
 
 type Outcome<T> = Result<T, String>;
 
@@ -50,15 +48,6 @@ fn token(config: &str, group: bool) -> Outcome<String> {
         return fail("Invalid credential format");
     }
     Ok(token.to_owned())
-}
-
-/// This tool's own file, or where it is installed when that file was replaced meanwhile.
-fn tool() -> String {
-    std::env::current_exe()
-        .ok()
-        .filter(|path| path.is_file())
-        .and_then(|path| path.to_str().map(str::to_owned))
-        .unwrap_or_else(|| TOOL.to_owned())
 }
 
 /// The application whose Compose file root starts on this host.
@@ -140,24 +129,43 @@ fn compose(name: &str, args: &[String]) -> Outcome<()> {
 /// grace period and all at once. At any other time it stops nothing, so stopping the
 /// unit that calls this never takes the applications down.
 fn stop_for_shutdown() -> Outcome<()> {
-    let read = |program: &str, args: &[&str]| {
-        Command::new(program)
-            .args(args)
-            .output()
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-            .map_err(|error| format!("{program} could not be started: {}", error.kind()))
-    };
-    if read(SYSTEMCTL, &["is-system-running"])?.trim() != "stopping" {
+    // A stopping systemd returns a nonzero exit status. Its state is authoritative.
+    let state = Command::new(SYSTEMCTL)
+        .arg("is-system-running")
+        .output()
+        .map_err(|_| "Could not check shutdown state")?;
+    if state.stdout.trim_ascii() != b"stopping" {
         return Ok(());
     }
-    let stops = read(DOCKER, &["ps", "--quiet"])?
-        .split_whitespace()
-        .filter_map(|container| {
-            Command::new(DOCKER).args(["stop", container]).spawn().ok()
-        })
+
+    let running = || -> Outcome<Vec<String>> {
+        let output = Command::new(DOCKER)
+            .args(["ps", "--quiet", "--no-trunc"])
+            .output()
+            .map_err(|_| "Could not list running containers")?;
+        if !output.status.success() {
+            return fail("Could not list running containers");
+        }
+        let ids =
+            std::str::from_utf8(&output.stdout).map_err(|_| "Invalid container list")?;
+        Ok(ids.split_whitespace().map(str::to_owned).collect())
+    };
+    let containers = running()?;
+    if containers.is_empty() {
+        return Ok(());
+    }
+    // Start all stops before waiting so every container gets its own grace period.
+    let stops = containers
+        .iter()
+        .filter_map(|id| Command::new(DOCKER).args(["stop", id]).spawn().ok())
         .collect::<Vec<_>>();
     for mut stop in stops {
         let _ = stop.wait();
+    }
+    // A container can disappear before its stop command runs. Check the final
+    // state even if a command failed to start or returned a successful status.
+    if !running()?.is_empty() {
+        return fail("Some containers are still running after the shutdown request");
     }
     Ok(())
 }
@@ -178,7 +186,11 @@ pub(crate) async fn run(args: &[String]) {
             with_secrets(name, rest(2))
         }
         [name @ ("dashboard" | "auth"), "compose", ..] => {
-            let mut inner = vec![tool(), "stack".to_owned(), (*name).to_owned()];
+            let mut inner = vec![
+                crate::local::host_tool(),
+                "stack".to_owned(),
+                (*name).to_owned(),
+            ];
             inner.push("compose-with-environment".to_owned());
             inner.extend_from_slice(rest(2));
             with_secrets(name, &inner)
