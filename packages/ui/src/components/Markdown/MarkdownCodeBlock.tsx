@@ -42,7 +42,7 @@ export function MarkdownCodeBlock({
                     iconOnly
                 />
             </div>
-            <div className="max-h-96 overflow-auto overscroll-contain">
+            <div className="max-h-(--code-block-height,24rem) overflow-auto overscroll-x-contain">
                 <SyntaxSource source={source} language={language} />
             </div>
         </div>

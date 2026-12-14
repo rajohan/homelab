@@ -7,14 +7,21 @@ import { SyntaxTokens } from "./SyntaxTokens";
 export function SyntaxSource({
     source,
     language,
+    wrap = false,
 }: {
     readonly source: string;
     readonly language: string;
+    /** Wrap long lines when the parent dialog already scrolls the document. */
+    readonly wrap?: boolean;
 }) {
     return (
-        // The box around it scrolls both ways, so its horizontal scrollbar stays in view
-        // however long the source is. One on these lines would sit below the last of them.
-        <pre className="markdown-code-lines m-0 w-max min-w-full overflow-visible">
+        <pre
+            className={
+                wrap
+                    ? "markdown-code-lines m-0 wrap-anywhere whitespace-pre-wrap!"
+                    : "markdown-code-lines m-0 w-max min-w-full overflow-visible"
+            }
+        >
             <code>
                 <SyntaxTokens
                     language={language}
