@@ -219,9 +219,11 @@ the integration deliberately uses the counter replacements.
 ## Automatic refresh
 
 `queryRefresh` in shared UI defines polling, focus and reconnect behavior.
-Job queues, workers, schedules and run details refresh every 5 seconds;
-infrastructure every 5 seconds; session identity every 15 seconds; account settings, automation
-access, activity and system status every 30 seconds; chart history every 60 seconds.
+Job queues, workers, schedules, run details and infrastructure refresh every
+5 seconds. Session identity refreshes every 15 seconds. Account settings,
+automation access and activity refresh every 30 seconds. Chart history
+refreshes every 60 seconds. Overview reads each source independently.
+The dashboard version returned by `system_status` does not measure health.
 Polling pauses in background tabs and resumes when focused or reconnected.
 Mutations still invalidate affected queries immediately. Open forms retain their
 unsaved values during refresh. Interactive verification challenges are not polled.

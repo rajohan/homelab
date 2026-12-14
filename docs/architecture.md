@@ -24,7 +24,9 @@ RP ID; arbitrary sibling origins are not accepted.
 - `packages/contracts` supplies TypeScript types and form schemas to the React apps. Rust and TypeScript both read the JSON catalogs for automation permissions, activity fields and improvement policy.
 
 Axum serves Auth and the dashboard. Their Rust services handle OIDC and API requests.
-Valibot validates browser forms. The Rust services validate incoming requests and publish MCP tool schemas. The TypeScript client types are maintained separately from those schemas.
+Valibot validates browser forms. The Rust services validate incoming requests and publish MCP tool schemas. The Rust contract exporter and `xtask/src/contracts.rs` generate the HTTP types,
+validators and MCP tool types under `packages/contracts/src/generated`. Keep handwritten
+presentation helpers and form schemas outside that directory.
 
 PostgreSQL owns all durable auth state, rate limits and one-use operations. There is no separate
 Valkey dependency to reconcile for identity. Account-level row locks serialize security changes;
@@ -44,8 +46,10 @@ validation; the generic `FieldsForm` accepts validation without knowing about pa
 
 Each React component lives in its own named file; `react/no-multi-comp` enforces this. Related
 components sit together in `layout/`, `pages/`, `components/panels/` or `components/dialogs/`.
-Hooks and API clients are separate from presentation. Server modules are grouped into
-`config/`, `http/`, `security/`, `database/` and `oidc/`.
+Hooks and API clients are separate from presentation. Dashboard handlers live
+in `backend/src/web`. The dashboard and MCP use the same operations in
+`backend/src/ops` and agent services in `backend/src/mira`. Auth keeps its
+HTTP and issuer modules in `backend/auth/src/http` and `backend/auth/src/oidc`.
 
 Both apps import the same stylesheet from `packages/ui/src/styles/index.css`. The shared UI stylesheet owns the Mira dark base,
 focus indicators, scrollbar styling and Tailwind setup. The root `tailwind.config.ts` owns
@@ -73,7 +77,7 @@ transaction, and application availability publishes only on transitions. See [no
 
 ## Runtime and delivery
 
-One root manifest and lockfile supply dependencies. Auth has its own deployable
+The Cargo workspace and root Bun manifest each have a committed lockfile. Auth has its own deployable
 image. Main services share one image with Chromium and the bundled browser worker;
 browser sessions and code execution still use their existing resource boundaries.
 The small network proxy retains its separate image and existing network scopes.

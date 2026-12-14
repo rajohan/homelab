@@ -36,7 +36,8 @@ coverage jobs or repeated full verification runs to a small change.
 
 ## Review and release
 
-Use a focused branch and a Conventional Commit PR title. Describe the behavior,
+Use a focused branch and a scoped Conventional Commit PR title such as
+`fix(dashboard): keep sort controls visible`. Describe the behavior,
 validation and relevant rollout implications. Resolve CI and review findings;
 never bypass branch protection. The two required Actions checks are `Verify builds and PR title`
 (frontend, Rust, Windows package and PR title) and `Verify security scans`. The security
@@ -51,7 +52,10 @@ files embedded only by Linux services select Linux. A Windows change in the
 same PR still selects Windows. Shared code, build inputs and unclassified
 paths select both. Only the release app's verified version bump skips all scans and PR builds.
 Code changes merged to `main`, weekly scans and manual runs analyze all platforms.
-PR builds run before merge. Release tags build and qualify the distributable packages.
+Editing PR metadata still validates the title. On an ordinary PR an edit
+without a base change may reuse the last build gate for that PR and merge SHA.
+Missing evidence, a cancelled run or a failed build requires fresh builds.
+CodeQL selection is independent. PR builds run before merge. Release tags build and qualify the distributable packages.
 
 Release Please owns version/changelog changes. The release workflow builds the
 publishable artifacts directly, without rerunning PR checks or transferring large

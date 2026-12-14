@@ -1,8 +1,9 @@
 # Notifications
 
 The dashboard inbox is separate from Alertmanager, Pushover and the identity email outbox. It
-does not install a second push pipeline or change existing delivery. The header bell reads only
-counts until opened; the panel provides server-filtered read state and severity, virtualized
+does not install a second push pipeline or change existing delivery. The header bell requests counts with `limit` set to zero. This skips the
+message query and returns an empty list with no next cursor. Opening the panel enables
+server-filtered read state and severity, virtualized
 cursor history, per-item read/unread/dismiss and bounded bulk actions.
 
 `publish_notification` in `backend/src/ops/inbox.rs` is the producer boundary. A source and stable source key identify
@@ -19,6 +20,9 @@ account identity. Reading requires `notifications:read`; personal acknowledgemen
 state per operator. Dismissal preserves a receipt so a producer replay cannot resurrect an event.
 Page rows, receipts, counts and the bulk cutoff share one read-only, repeatable-read transaction;
 a concurrent commit cannot advance the returned cutoff beyond that page's database snapshot.
+A transaction lock per operator orders receipt changes before the batch reads
+its targets. Clearing read items after a concurrent mark-unread leaves that item visible.
+The panel disables bulk actions that would only affect the opposite read-state filter.
 Bulk actions capture a database-generated publication sequence boundary and process 100 records
 per transaction; later publications are not consumed even when producer clocks differ. UUIDs
 remain event identities only: newest-first pagination and cursors also use publication order,
@@ -29,6 +33,9 @@ always server-derived, never guessed from loaded pages.
 
 Final manual job outcomes and final scheduled failures/timeouts publish once with the run ID.
 Retries do not emit premature failures. Successful automatic jobs and read-only update preparation stay in Jobs without creating inbox notifications; failures and timeouts remain visible. Explicit operator jobs retain their completion notifications.
+Failed agent runs and those requiring review link to the agent run in Jobs. Only
+the built-in agent publisher's warning with a run UUID has that target. A link
+does not confer access to the run or its conversation.
 Application host availability publishes on transitions, not on every poll. Other integrations
 can call the same producer without coupling themselves to React or a delivery provider.
 

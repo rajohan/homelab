@@ -18,7 +18,11 @@ image, the host records the previous and new public pins in
 service file on the corresponding repository's `main` branch. It reads that
 file from GitHub and changes only the validated image reference. The GitHub
 Contents API creates one commit and uses the current blob SHA for concurrency
-control. The updater never stages files from the production workspace.
+control. Each receipt requires the Mira account ID, login and user type.
+The publisher verifies the original Git blob against the downloaded bytes.
+After a write, it checks the path, new blob ID and commit ID in the
+[GitHub Contents response](https://docs.github.com/en/rest/repos/contents).
+The updater never stages files from the production workspace.
 
 The publisher uses its Rust YAML parser to locate the image scalar
 at `services.<service>.image` regardless of indentation. Each public service

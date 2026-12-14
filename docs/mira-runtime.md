@@ -17,12 +17,13 @@ the call and its result. A chat or task run shows what it is doing through
 with `tools::receipt`, and takes the operator's messages and task changes from
 `runtime/guidance.rs` while it works. Codex and Claude are the two implementations.
 
-Each account is ready on its own. The executor stores every account's state in the
-runtime status, and the dashboard shows them all in the same shape and words. A run
-starts only while the account that runs its model is connected, and a queued run says
-which account it waits for. Mira is ready while any account is connected. A default
-model whose account is signed out stays the default, so work using it waits for that
-account instead of moving to another provider.
+The first executor heartbeat waits for both configured accounts to report.
+Subsequent checks run independently, 30 seconds after the previous check
+finishes or on a login update. The dashboard and queue require a fresh executor
+heartbeat and a connected account checked less than 90 seconds ago. They allow
+up to five seconds of forward clock skew on account checks. The executor can
+accept work when at least one connected account offers a model, unless a
+deployment is draining it.
 
 A further provider implements `Runtime` with an `Account` of its own: its inspection
 with its models, the models it runs, and a run that translates its stream into
@@ -42,7 +43,7 @@ When no workspace can open, `mira_code_workspace_open` says why, in the tool res
 
 ## ChatGPT model selection
 
-Chat and Automations share the native Codex model catalog and capability controls.
+Chat and Automations use the shared catalog of models and their capabilities.
 Changes to model, thinking level and speed apply to the next run. Existing runs keep their frozen model settings. Code jobs record their own execution target.
 Display preferences apply immediately. Permission changes revoke delegated approvals
 and apply to new actions in the current run. Recall restrictions prevent further
@@ -50,20 +51,18 @@ retrieval but cannot withdraw context already sent to the model.
 
 The executor refreshes Codex's native model catalog and reported quota, and adds the
 Claude models while Claude's subscription is accepted, whether or not ChatGPT is signed
-in ([Claude through Claude Code](#claude-through-claude-code)). An account that cannot
-be checked keeps the models of its last check, and its work waits until it is checked
-again.
-An unavailable selection waits without advancing an automation's
-occurrence; an explicitly available model can still run when the deployment default
-is unavailable. Automation preferences are copied into conversations and queued runs.
+in ([Claude through Claude Code](#claude-through-claude-code)). When an account check fails, the executor
+keeps its last catalog for display. A cached entry cannot authorize a run.
+An unavailable default can stay selected. Scheduled work can proceed on
+an explicitly selected available model or its configured fallback.
+Without either, an automation waits before consuming its occurrence.
+
+The executor binds a run to the account selected at claim time. A catalog
+change during dispatch does not redirect the request to a different provider.
+Only the configured fallback can change that choice. See [Mira](mira.md)
+for the order of overrides, deadlines and limits on retrying work.
 Inference uses the ChatGPT and Claude subscriptions only. The executor's OpenAI API key
 is used for memory embeddings only.
-
-The removal migration resets retired provider model/effort/speed preferences to the
-ChatGPT default in conversations, automation definitions and queued runs, preserving
-all other settings, pauses, messages and historical outcomes. Cached catalogs and
-quotas are cleared until the executor reports fresh values. Remove retired provider
-secrets from deployment configuration; they are no longer read or passed by Compose.
 
 The [official app-server protocol](https://learn.chatgpt.com/docs/app-server) provides
 authentication, streaming, thread restoration, host tools and interruption over a
@@ -83,6 +82,13 @@ skill trees beside the executable. Work runs register only enabled packages with
 native Codex discovery; see [Mira skills](mira-skills.md). System wrappers may change the user
 or discard `CODEX_HOME`. Scripted launchers are rejected. The protocol was qualified with Codex CLI 0.164.0;
 regenerate schemas and rerun this pilot when a runtime update changes that contract.
+
+On 12 December 2026 the locked Codex 0.177.3 returned `gpt-6.3-astra` in
+`model/list` with a clean offline identity. Mira accepted all 12 entries and
+all seven Astra identifiers in the Thinking menu. The 0.177.3 app-server
+schema takes a single string for `turn/start.effort`. Model availability comes from each connected
+account. Keep model IDs and effort values provider-driven. This catalogue check
+does not qualify a signed-in turn or change a saved default.
 
 Create an empty model workspace and a separate private Codex home outside the source
 checkout. Protect the latter with owner-only permissions; on Windows use an
@@ -117,7 +123,11 @@ Provider credentials stay in the existing private Codex home.
 
 In the Linux deployment, mount `/var/lib/mira/codex/skills` as a private tmpfs using
 the settings in `deploy/compose.mira.yaml`. Codex regenerates its system skills on
-startup and Mira verifies them against the running image. The rest of the profile
+startup. The builder records both the complete file tree and the system skills
+returned by `skills/list` in an empty workspace. Mira checks both against the
+running image. Codex 0.177.3 installed seven system skill folders on Windows
+and exposed six. Every file is still checked, including those in the unlisted
+folder. Package the backend and the runtime together. The rest of the profile
 persists across releases. Apply the same mount to separately managed Compose files.
 
 Messages waiting for their account's authentication display the reason and retain
@@ -319,7 +329,7 @@ keys and GitHub tokens are not forwarded. This environment filtering is not an O
 security sandbox: production execution still needs its planned service identity,
 filesystem/network restrictions and scoped service adapters.
 
-## Before production integration
+## Deployment qualification
 
 - The product core now persists conversations, turns, outcomes and tool receipts
   separately from provider IDs. Authenticated dashboard operations and scoped product
@@ -327,9 +337,9 @@ filesystem/network restrictions and scoped service adapters.
   an uncertain receipt must not become an automatic retry.
 - Enforce service-owned directories and process/resource restrictions. A configured
   executable/path is operator authority, not user chat input.
-- Add runtime replacement/drain coordination and update verification to the Mira
-  image. Its pinned dependency follows reviewed Homelab releases; the OpenClaw
-  runtime keeps its separate native update owner.
+- Check replacement and drain coordination during a release rehearsal. The
+  executor records a drained window after active work and logins settle.
+  Its pinned dependencies follow reviewed Homelab releases.
 - Qualify the Windows companion and bounded driver, including the actual desktop
   acceptance in [the delivery plan](mira.md). No desktop readiness is implied here.
 - Keep voice billing separate: ChatGPT/Codex usage credits are not an API balance.
@@ -337,7 +347,7 @@ filesystem/network restrictions and scoped service adapters.
 
 ## Effective runtime isolation
 
-Initialization must return the canonical dedicated `codexHome` before account inspection. Effective configuration must retain every disabled capability, web search disabled by default, file-only credentials, the OpenAI provider and no custom provider definitions or MCP servers. Direct manual Chat enables live provider web search at thread start and resume. Tasks and automations keep their existing tool sets. Thread start and resume must also report `modelProvider: openai`.
+Initialization must return the canonical dedicated `codexHome` before account inspection. Effective configuration must retain every disabled capability, web search disabled by default, file-only credentials, the OpenAI provider and no custom provider definitions or MCP servers. The run's authority enables live search for manual work and eligible brief and summary reports. Thread start and resume must also report `modelProvider: openai`.
 
 The root `package.json` and `bun.lock` select the Codex version. The Mira build starts that exact native executable in a temporary unauthenticated profile, extracts its bundled system skills and writes their SHA-256 fingerprints beside the packaged executable. No second version or hand-maintained hash list is committed. The native runtime refreshes its own generated cache during initialization; Mira checks its contents and effective catalog before creating a thread. Extra, missing, altered or linked entries still fail closed. Dependency PRs update the package and lockfile; the build regenerates the skill metadata automatically.
 
@@ -399,8 +409,7 @@ are absent from the prompts and text tool output. The model must call the normal
 tool router, display the returned data URL with the code-mode image helper, and
 read each exact answer from the image. Commentary may precede the answer, but
 the final line must contain the one correct six-digit code, with no conflicting
-codes elsewhere. The command prints the selected model and capability results. The visual probe uses an ephemeral thread. The text probe deletes its synthetic thread after the recovery check. CI uses synthetic transport and qualification fixtures and
-never needs provider credentials or inference.
+codes elsewhere. The command prints the selected model and capability results. The visual probe uses an ephemeral thread. The text probe deletes its synthetic thread after the recovery check. CI does not exercise these signed-in paths.
 
 This qualifies the visual return channel only. Browser/desktop drivers, paired
 hosts, session authority, takeover and live computer acceptance remain separate
@@ -476,13 +485,9 @@ runs preserve the source for the next safe maintenance attempt. User-uploaded fi
 product messages, memories and tool receipts are not deleted by this mechanism.
 Backups retain their existing retention policy; this does not rewrite old backups.
 
-Regression coverage includes native compaction lifecycle/cancellation, complete
-call/output boundaries, image withdrawal, database lease loss, failed compaction,
-and deferred deletion. A live qualification
-with the pinned Codex runtime on 2026-11-11 preserved a visually read random value,
+A live qualification with the then-pinned Codex runtime on 2026-11-11 preserved a visually read random value,
 the original task reference and completed-action context after image-free transfer;
-both generated test threads were deleted afterward. Production activation uses the
-normal reviewed release and additive `provider_retired_threads` migration.
+both generated test threads were deleted afterward. The dashboard baseline includes `provider_retired_threads`.
 
 ## Voice
 
@@ -542,5 +547,5 @@ Outside the dedicated Main workspace native shell and exec are disabled. Other r
 computer, remote control, connectors/plugins, hooks, workspace installation,
 memory and delegation. Mira already owns the relevant permission and execution
 paths. Native `view_image` would expose local service files outside the attachment
-interface. Experimental `code_mode_tool_search` is unnecessary for Mira's two-entry
-discovery/invocation router; `tool_suggest` is for integrations not enabled here.
+interface. Mira enables and checks `code_mode_tool_search` with code mode
+and interruption support. The tool router still enforces the permissions of the run.

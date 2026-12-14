@@ -6,7 +6,7 @@ inference and tool orchestration. Replacing that runtime must not require replac
 the product's data model.
 
 The core implementation includes the [runtime qualification](mira-runtime.md), a
-separate `apps/mira` executor, authenticated dashboard routes, PostgreSQL state,
+Rust executor in `backend/src/mira/executor.rs`, authenticated dashboard routes, PostgreSQL state,
 files, task board, automations and reports. Changes are qualified in disposable
 development environments before release. OpenClaw and the retired dashboard are
 not runtime dependencies. No third-party patches are part of this design.
@@ -58,24 +58,20 @@ session. That companion runs locally; it does not host the assistant's scheduler
 database. Sleep, lock, disconnect and revocation make that target unavailable.
 Server-side work that does not need the PC continues.
 
-All custom code, migrations, adapters, bundled skills, helper sources, deployment
-definitions and tests belong in this repository. Credentials, runtime homes,
+Keep the code, database baselines, adapters, bundled skills, helper sources and
+deployment definitions in this repository. Credentials, runtime homes,
 conversations and uploaded files remain outside Git. Authentication stays independent
 of both the dashboard and Mira. Long agent turns use separate execution capacity,
 not the reserved light infrastructure worker.
 
-## Delivery sequence
+## Runtime and qualification
 
-| Delivery                 | Scope                                                                                                                        | Status                                                                                                                                                  |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime qualification    | Separate ChatGPT login; streaming, host tools, interruption and process replacement                                          | Implemented; isolated live qualification passed                                                                                                         |
-| Chat and files           | Owned conversations, streaming, cancellation, search/archive/delete, bounded uploads and editable memory                     | Implemented; synthetic preview and live text/PDF/image qualification passed                                                                             |
-| Tasks                    | Four-column drag-and-drop board, keyboard controls, search/filters, versioned edits, progress and conversation links         | Board, product tools and [explicit task execution](mira-tasks.md) implemented; resource-context actions pending                                         |
-| Automations and Reports  | Durable scheduler, heartbeat, reasoned individual/global pause, run history, report snapshots and deduplicated notifications | Core implemented; new presets installed paused; live qualification and activation pending                                                               |
-| Computer control         | Dedicated browser, required Windows pairing, scoped controls, preview, local stop and takeover                               | Windows companion, browser host/Chat queue and isolated egress implemented; actual Windows PC and private-route acceptance pending                      |
-| Voice                    | Shared conversation context, provider qualification and explicit billing limits                                              | Pending; no paid voice budget enabled                                                                                                                   |
-| Integrations and cutover | Fresh Mira state, AgentMail, here.now and Moltbook adapters                                                                  | AgentMail delivery/attachments, here.now publication, Moltbook participation and reviewed Main jobs implemented; live qualification and cutover pending |
-| Self-update              | Exact verified releases, independent deployment runner, receipts, health checks and compatible recovery                      | Verified release runner, backup/recovery and optional automatic policy implemented; host recipe and activation pending                                  |
+Use the [runtime record](mira-runtime.md) for past qualification results and
+the [2.0 work plan](2.0.md) for current release checks. The Rust executor
+handles assistant turns. The [voice adapter](../backend/src/mira/voice.rs)
+lists available Realtime models, negotiates preview audio and connects owned
+active conversations. Voice requires separate API configuration and can incur
+provider charges. Text chat works without it.
 
 Each delivery uses the shared dashboard contracts, Valibot and
 shared UI. Reuse cards, headers, actions, forms, lists and viewport-bounded modals;
@@ -101,7 +97,7 @@ isolated synthetic preview before production deployment.
   local display preferences do not expose private reasoning or tool arguments.
   Jobs uses the shared responsive table for named conversations and run outcomes.
 - Uploads accept verified PNG/JPEG/GIF/WebP, PDF and UTF-8 text up to 25 MiB per file
-  and eight files per message. Storage uses owned paths, bounded quotas, content checks
+  and eight files per operator message. Storage uses owned paths, bounded quotas, content checks
   and garbage collection. PDF extraction runs in a credential-free bounded child;
   text extraction is limited to 100 pages / 256,000 characters. Images and extracted
   document context were exercised with the real isolated runtime. Claude reads a GIF
@@ -111,17 +107,18 @@ isolated synthetic preview before production deployment.
 - Manual conversations can create downloadable UTF-8 artifacts using `mira_file_create`,
   including Markdown, JSON, HTML and source code, up to 1 MiB each. Generated files
   use the same private file store, attachment buttons, downloads and deletion as
-  uploads. Eight files per assistant response includes both generated files and mail
-  imports. Identical filename/content retries within a run reuse one immutable file;
+  uploads. A response can include up to 100 files, including generated files and
+  mail imports. Identical filename/content retries within a run reuse one immutable file;
   changed content or another run creates a separate file. Filenames never select disk
   paths, and no generated content is executed. Invalid Unicode in names or content is
   rejected rather than silently replaced; valid UTF-8 bytes are retained exactly.
-  Binary generation is not implemented.
+  The [image adapter](../backend/src/mira/codex/generated.rs) also stores
+  generated pictures as attachments.
   Live ownership, lease and cancellation are rechecked at acceptance; rejected writes
   remove unexposed reservations. A lost acknowledgement after a committed file is
   treated as uncertain, retains the attachment and fences further tool actions.
   Generated file IDs can be selected by the existing email/publication draft tools;
-  external delivery still requires the operator's separate review and approval.
+  sending or publishing requires the operator's authorization.
 - Independent conversations and automations execute concurrently; an active Chat
   does not occupy the capacity needed by a scheduled brief or another conversation.
   Each lane admits up to four turns (eight total), including cleanup. Delegated
@@ -140,10 +137,10 @@ isolated synthetic preview before production deployment.
   changes apply to future runs. Model changes preserve these choices. Chat context
   settings remain editable when the model catalog is offline.
   Mira starts each run with bounded excerpts from the owner's saved memories,
-  within fixed character budgets. Memories marked **Always include** in Memory come
-  first and are always attached, whether or not they also match. They share their
-  own 3000 characters, most recently changed first, and one that no longer fits is
-  left out. Up to six memories that match the request follow within 6000 characters.
+  within fixed character budgets. Memories marked **Standing preference** in Memory
+  come first, even without a match. Up to 50 share 3000 characters, most recently
+  changed first. A longer preference is capped at 3000 characters. Preferences
+  that no longer fit are skipped and do not count as used. Up to six memories that match the request follow within 6000 characters.
   When fewer than two are marked, the most recently saved other memories fill
   those places, and part of the budget is kept for them. Each memory is split into
   overlapping passages of up to 1600 characters, and a memory is ranked by its best
@@ -153,8 +150,8 @@ isolated synthetic preview before production deployment.
   match. The second is by meaning: the passages and the request are embedded with
   OpenAI `text-embedding-3-small` and compared with pgvector. A recently changed memory
   ranks slightly above an older one, and the excerpt Mira gets is the passage that
-  matched. Passages are embedded by the executor within seconds of a change. Without
-  `HOMELAB_MIRA_OPENAI_API_KEY` in the executor, or when the embedding request fails,
+  matched. Passages are embedded by the executor within seconds of a change. When a query resembles a credential,
+  the executor has no `HOMELAB_MIRA_OPENAI_API_KEY`, or the embedding request fails,
   matching is by word only. Mira can search the remaining memories herself with
   `mira_memory_search`, which ranks the same way. She can also search completed messages in their other included conversations, with source
   links and dates. History uses PostgreSQL word/phrase search, not semantic search
@@ -249,17 +246,23 @@ isolated synthetic preview before production deployment.
   An existing installation gets it by creating a Memory automation with that trigger.
 - A conversation's model, thinking level, speed, compaction and fallback model are
   chosen in the header's model settings, which a new chat also has before its first
-  message. Chat settings hold its agent and voice, Mira's defaults, and the switches for
-  its context and display. Mira's defaults hold a default model, a thinking level for it
+  message. Chat settings hold its agent, voice, context and display. **Settings →
+  Agents and models** holds the shared default model, a thinking level for it
   and a default fallback model. Tasks, reminders, automations and conversations that chose no
   model run on the default, and those that also chose no thinking level use the
-  default's. They are saved with the conversation's own settings. A model, thinking
+  default's. The shared defaults are saved separately. A model, thinking
   level, speed or fallback model left open
   shows what the work runs on and whose choice that is, such as the agent's model, Mira's
   default or the model's own, instead of a bare default. A model pinned in the deployment
   configuration wins over the choice, and a chosen model the account no longer offers
   is passed over until it returns. The choice takes effect at the executor's next
   heartbeat, within seconds, and clearing it returns to the provider's own default.
+- After the initial account checks, each account refreshes independently
+  30 seconds after its own check finishes. A sign-in triggers another check.
+  A recent executor heartbeat alone cannot make an account available.
+  A connected account must have a check less than 90 seconds old and no
+  more than five seconds ahead of the checking clock. Older results may
+  still supply model names and past quota readings.
 - A fallback model lets work go on when its model cannot run it. Mira's defaults hold
   one for chat turns, automations, task turns, reminders and delegated assignments.
   The header's model settings and the automation, task and agent editors offer the
@@ -273,6 +276,12 @@ isolated synthetic preview before production deployment.
   longer offers the model, the provider fails before the turn has done anything, or
   the model cannot read an image the message attaches, such as a text-only model or
   Claude with an image over 5 MB.
+  Scheduled work, event deliveries and Mira calendar reminders check both the
+  selected model and the applicable fallback before queueing. A disconnected
+  primary account alone does not hold the work back. If neither can run, a
+  one-time schedule waits for availability and a reminder still has its original
+  deadline. The executor rechecks the account before work starts. Personal
+  calendar reminders are delivered independently of model availability.
   Codex names the cause of a failed turn, and Claude Code reports a rejected allowance
   or a failed model request. The move happens when the run starts, or during the turn
   while it has written no reply, called no tool, attached no file, such as an image it
@@ -295,15 +304,24 @@ isolated synthetic preview before production deployment.
   disconnected. A conversation keeps its own in its settings as `fallbackModels`; an
   automation keeps its own beside its settings. Mira's own tools cannot change a task's
   fallback model.
-- Specialist agents are profiles the operator writes from the chat sidebar, with the
-  add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
+- **Settings → Agents and models** manages all profiles. **Manage agents** in
+  Chat opens the same section. The dashboard's first request for the operator's
+  agents adds Coder, Researcher, Monitor, QA, Planner, Designer and Recovery once. It skips
+  existing names regardless of case and stops at the 24-profile limit. The
+  `system:agents` setup event in `mira_audit` must survive retention and restore.
+  A deleted or renamed starter stays that way. Coder can edit the delegating
+  run's open code workspace. Monitor, QA and Planner can create or update tasks
+  and appointments and create reports. Designer, Researcher and Recovery only read.
+  These are initial delegation settings. Setup never changes an existing
+  profile, pins a model or creates a schedule.
+- A specialist profile has a one-word name, a one-line role, instructions and optionally a model with a
   thinking level and a fallback model, a title of at most 40 characters such as Team lead, and a picture.
   The picture is a coloured tile with a white icon, one of ten colours and ten
   icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
   so the agent always looks the same. The picture accompanies the agent's name in the
   sidebar, on its messages, in chat settings, the channel form, @ suggestions and its
-  conversation's header; the title shows beside the name in the sidebar, in Move to
-  and on its messages. Mira has a picture of her own, which no setting changes. The
+  conversation's header; the title appears alongside the name in Settings, the sidebar, Move to
+  and messages. Mira uses the Lucide Bot icon. The
   conversation's header, the composer and an empty conversation name the agent who
   answers, a thread's leader in a channel, or Mira. A thread's header follows it with
   the channel's other members, and its composer and an empty thread name the channel.
@@ -313,10 +331,15 @@ isolated synthetic preview before production deployment.
   takes the agent's model and thinking level when the conversation chose neither, and
   the agent's fallback model when the conversation chose none.
   The agent is read when a run starts, so an edit applies from the next run, and a
-  conversation whose agent was deleted continues as Mira. Mira and automation clients
+  conversation whose agent was deleted continues as Mira. A profile removed
+  before dispatch leaves a delegated assignment to a read-only helper. A
+  profile removed after dispatch leaves the original work attributed to
+  **Former specialist**. Questions keep the original asker separate from
+  the agent that receives the answer. Mira and automation clients
   that may read runs can list agents by name, title, role, picture, model and whether
-  delegated work may change things or edit code. Only the operator can
-  read an agent's instructions back, or create, change or delete one.
+  delegated work may change things or edit code. Reading the instructions
+  requires the operator or a client with `mira:agents:read`. Only the
+  operator can create, change or delete an agent.
 - In a channel's thread a message addresses agents with `@Name` anywhere in its text as GitHub-flavoured
   Markdown reads it, so not in inline code, a fenced or indented code block, HTML or a
   link's address, where the name opens the text or follows white space, an opening
@@ -473,12 +496,12 @@ isolated synthetic preview before production deployment.
   its heading. Every list is newest first, loads older conversations as it scrolls to
   the end and keeps them while it refreshes. A search lists the matching
   conversations, active and archived. Channels has an add button for a new channel
-  and Agents one for a new agent. Each channel, agent and Mira has an add button that
+  and Agents has a gear that opens **Settings → Agents and models**. Each channel, agent and Mira has an add button that
   starts a new thread or chat there; it shows while the pointer or focus is on the
   row, and always on a touch screen. Right-click, the context-menu key or Shift+F10
   opens the actions of a conversation, an archived conversation, a channel, an agent,
   Mira, the Channels or Agents section, or the space below the sections, which offers
-  a new chat with Mira, a new channel and a new agent; on a touch screen a menu button
+  a new chat with Mira, a new channel and **Manage agents**. On a touch screen a menu button
   beside each row opens them. Mira's menu starts a new chat and nothing else.
   Dragging a conversation onto a channel, an agent or Mira moves it there, and onto
   Archived archives it; an archived conversation dragged onto a channel, an agent or
@@ -546,15 +569,23 @@ isolated synthetic preview before production deployment.
   her own. The same tool works for Codex and Claude. The assignment runs as an
   ordinary run in a conversation of its own, which carries the asking run and stays
   out of the conversation list. The call returns at once, so several assignments can
-  work at the same time while Mira carries on. `mira_wait` waits for them: it returns
+  work at the same time while Mira carries on. Delegating work or passing a
+  turn saves the change and its tool receipt together. A wait records its
+  outcome and collects the answers in the same transaction. If that transaction
+  fails, the answers remain available. `mira_wait` returns
   when one finishes, with every answer that is ready, when the operator writes, or
   after the time Mira gives, at most ten minutes. Without assignments to wait for it
   returns at once unless she gives a time, which makes it a pause. Its activity row
   names what it waits for, such as "Wait for Claudetest" or "Pause · up to 4 min", and
   its details say how it ended and who answered. Each answer is given once. An answer that is ready while the conversation has no turn under way
-  becomes the next turn: a message from the agent, or Helper, to whoever asked.
-  A delegated run reads. When the operator turned on "Let delegated work change things"
-  on the agent it may also create and update tasks, appointments and reports. A helper
+  becomes a message from the agent or Helper to whoever asked. Pending
+  operator input and queued recipients go first. An assignment has only
+  one turn. If it loses contact, the caller gets the status and decides
+  how to proceed. Recovery of a turn answering the assignment keeps its
+  original permission limits. Archiving an assignment retires that recovery
+  even when the operator later restores the conversation.
+  A delegated run reads. With "Let delegated work edit tasks, calendars and reports"
+  enabled, it can create and update tasks and appointments, and create reports. A helper
   only reads. "Let delegated work edit code" is a
   consent of its own and lets the agent edit in the code workspace. For that
   the asking run must already have the workspace open: the agent's
@@ -586,23 +617,28 @@ isolated synthetic preview before production deployment.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
   rechecks current settings. Resuming does not replay every missed occurrence.
-  Unchanged heartbeat observations stay quiet; reports and notifications are scoped
-  to the owner and deduplicated.
-- The current automatic tool scope reads product/dashboard observations and creates
-  reports. Manual chat can manage owned tasks, progress and explicit memory. This
-  core does not execute shell commands, merge code or deploy. Mail and public-site
-  delivery use the separately reviewed [AgentMail](mira-agentmail.md) and
-  [here.now](mira-herenow.md) outboxes; model tools only prepare their drafts. The dashboard-improvement preset remains paused until its bounded
-  execution adapter is delivered and qualified.
+  **On state changes** compares observations when a run is claimed. Repeated
+  successful polling, recapture times for known collectors and raw CPU movement
+  alone leave it quiet. The comparison includes stale or recovered observations,
+  changes in service health and scheduled outcomes, active operator work, recent
+  job notices, incidents and the owner's tasks, memory, switches, other runs,
+  reports and triggering events. A completed run needs a report to notify.
+  **Every new report** skips the comparison. **Silent** suppresses delivery.
+  Failures use separate evidence. Notifications are scoped to the owner.
+- Manual chat can manage owned tasks, calendar records and enabled memory.
+  The [action rules](mira-permissions.md) cover direct requests and
+  [delegation](#choosing-who-runs-work). The [operations guide](mira-operations.md)
+  lists available SSH diagnostics, inventory publication and restart review.
+  Scheduled reports have narrower access. Automatic code changes require a
+  [separate grant](mira-improvements.md).
 - An optional `deploy/compose.mira.yaml` overlay runs the Mira process from the shared Main image.
   The pinned native runtime is bundled in Main; its updates follow reviewed
-  Homelab releases. Auth continues to build and run independently. Release metadata
-  accepts existing two-image releases and new releases that include Mira.
+  Homelab releases. Auth continues to build and run independently. See [published images](../deploy/README.md#published-images) for the release packages.
   The separate `deploy/compose.computer.yaml` overlay enables the machine receiver
   behind a same-host private TLS proxy; it is not part of the public dashboard route.
   See the [deployment configuration](../deploy/README.md#optional-mira-and-private-computer-receiver).
 
-Verification includes lint, formatting, type checks, migration metadata and
+Verification includes lint, formatting, type checks, database baselines and
 application builds. `bun run dev` uses the real applications with a temporary
 database and synthetic account for manual checks. CI has no automated test suite
 and does not use production credentials.
@@ -649,29 +685,20 @@ and does not use production credentials.
   recent-MFA requirements. Mail, documents, websites and skill content cannot grant
   authority. Retries must not duplicate external effects or replies.
 
-## Recovered jobs and integrations
+## Schedules and integrations
 
-The old automation definitions were inspected read-only. These are migration defaults,
-not active replacement schedules. All times are Europe/Oslo:
+The [six presets](../backend/src/mira/automations/presets.json) install paused.
+Morning brief and Evening summary save private reports. Heartbeat, Memory upkeep
+and Memory review have their own triggers. Dashboard improvement can submit one
+bounded change per pass. Its [repository permission](mira-improvements.md)
+allows a fixed Main check and a draft PR after success. It cannot merge, deploy
+or restart hosts.
 
-| Job                   | Schedule        | Result                                                                                          |
-| --------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
-| Daily brief           | 07:30           | Useful weather, quotas, tasks, blockers and material operational findings in a dashboard report |
-| Daily summary         | 22:00           | Accomplishments, remaining work and material observations in a dashboard report                 |
-| Dashboard improvement | 09:30 and 18:30 | At most one bounded improvement PR per pass, or an explained skip/blocker                       |
-
-Dashboard improvement uses an isolated worktree, Mira's verified GitHub identity,
-current toolchain pins, shared components and required checks. It checks existing tasks/PRs
-before starting. The [automatic repository policy](mira-improvements.md) requires explicit per-automation permission for a bounded fixed Main check and draft PR. It cannot automatically merge, deploy, restart, change secrets or send unrelated external messages. Each job can be disabled independently.
-
-AgentMail keeps Mira's existing inbox. Replace the old custom signature transform
-with raw-body Svix verification, durable event acceptance, deduplication and missed
-message reconciliation. Replies require explicit authority. Mail content is untrusted.
-
-here.now publishes only authorized outputs; internal reports stay private by default.
-Moltbook retains separate participation permissions, cadence and notification rules.
-Review current upstream APIs and complete skill bundles before migration. Never run
-newly downloaded instructions as an updater. Preserve local policy separately.
+Follow the adapter guides for [AgentMail](mira-agentmail.md),
+[here.now](mira-herenow.md), [Moltbook](mira-moltbook.md) and
+[GitHub](mira-github.md). A request for a draft authorizes preparation only.
+For an authorized send or publication, check the destination receipt after
+queueing. Treat incoming content as untrusted.
 
 ## Skill catalog
 
@@ -686,24 +713,14 @@ activation still pending.
 
 ## Computer control acceptance
 
-The current candidate is the maintained [Cua Driver](https://cua.ai/docs/cua-driver),
-using its documented MCP/SDK surface rather than private desktop-app credentials.
-The runtime remains on the server; the Windows companion owns the local driver.
-Driver discovery is not proof of usable desktop access.
+The [Windows companion](mira-computer.md) supervises the native driver.
+Pairing and presence alone grant no input. Each session needs the required
+consent, a current connection and fresh observations. The [chat browser](mira-browser.md)
+uses separate controls on Windows and Main.
 
-Use bounded manifests. Browser and native-app work need separate scopes: generic
-desktop input can bypass an origin-only browser restriction. Grant exact apps/sites,
-restrict full-desktop capture, and retain the driver's own enforcement. See the
-[upstream permission contract](https://cua.ai/docs/cua-driver/guides/permissions).
-
-Pairing must be authenticated, revocable and preferably initiated from the PC.
-Require one controller, current observations, action expiry, local stop and visible
-takeover/pause. Never replay stale clicks after reconnecting. Preserve reasoned
-disable across updates, and replace the companion/driver only between sessions.
-
-Acceptance requires actual permitted browser and native Windows-app tasks, denied
-targets, cancellation/takeover, lock/sleep/disconnect recovery and verified updates.
-The implemented core does not install a driver or claim those tests have passed.
+Before activation, verify permitted and denied targets on an actual PC,
+local stop, takeover, lock, sleep, disconnect and updates between sessions.
+Verify that revocation persists across reconnects and no input is replayed.
 
 ## Updates and cutover
 
@@ -733,13 +750,15 @@ Test DST, missed schedules, concurrent edits, notification races and process cra
 The feature is not complete until Windows acceptance, external adapters, updates,
 disable preservation and server-side independent execution pass their checks.
 
-AgentMail delivery and provisioning are documented in [Mira AgentMail](mira-agentmail.md). The signed receiver, read tools, recovery, pause controls and reviewed outgoing drafts with attachments are implemented; live qualification and activation remain pending.
+### Product changes and restart decisions
 
-### Proposed product changes
-
-Task creation, updates and progress proposed by a model require explicit human approval of the exact validated fields. A manual conversation is not blanket write authorization: uploads, previous reports and mail remain untrusted inputs. The chat shows **Proposed changes**, and the review dialog offers **Approve change** or **Reject**. Applying a proposal rechecks ownership and task version, and commits the product change and approval receipt in one transaction. Identical approval retries return the previous decision. Models and automation principals cannot approve proposals. Memory is separately authorized by the Context setting and can be maintained automatically, with the same ownership, version and audit protections. Pending memory proposals from older releases remain reviewable.
-
-Proposals expire after 24 hours; cleanup removes their argument contents, and deleting the conversation removes pending proposal contents immediately. Each run can propose at most twenty changes. Factual report snapshots remain explicitly attributed model output; automatic runs still cannot modify tasks.
+The [Rust write path](../backend/src/mira/product.rs) records authorized task,
+calendar and memory changes with the tool receipt in one transaction. Only
+the operator can set automatic task start or the task's fallback model.
+The [proposal handler](../backend/src/mira/proposals.rs) accepts a current
+service restart proposal for up to 24 hours. It checks the reviewed plan
+and returns the same job on a repeated decision. Questions use their answer
+form. Old task, calendar, memory and command proposals cannot execute.
 
 ## Local code execution
 
@@ -749,39 +768,112 @@ Main approval explicitly confirms the target, exact fixed-profile content, input
 
 Main admits one active code job at a time. The local dispatcher renews a fenced lease while running, rechecks pause/cancellation and records each lifecycle transition conditionally. Interrupted attempts reconcile against the original host and image without rerunning the check. Uncertain cleanup keeps capacity reserved. Results are stored only after confirmed container removal, and a lost final commit response cannot downgrade committed results.
 
-The trusted host selects an immutable image and a dedicated isolated network using the existing public-egress proxy. The model and dashboard never receive the Docker socket. A check has no host mounts, published ports or provider credentials, runs as the unprivileged UID and GID 65534, and uses bounded CPU, memory, temporary storage and processes. The existing fixed check profile has a ten-minute deadline; the container's eleven-minute outer limit includes setup and transfer. The host execution deadline starts immediately before container startup, after separately bounded creation and authorization.
-
-Input and output pass over bounded private stdio. The host journals creation before contacting Docker, records its immutable receipt before startup, rechecks authority through the caller's startup fence, and removes the container before returning output. Each lifecycle write has its own ten-second journal deadline. Execution writes also race caller cancellation; cleanup writes remain independent of it and continue to removal when storage stalls. Docker operations do not consume the final cleanup acknowledgement's deadline. Journal implementations must use the supplied deadline and conditional phase/lease writes so late acknowledgements cannot revive a retired attempt. Lost acknowledgements are never replayed. Recovery checks the original image and owner before removal; uncertain absence retains capacity. A failed database journal still permits removal of a verified owned container but cannot report cleanup as recorded.
+The trusted host selects an immutable image and a dedicated isolated network using the existing public-egress proxy. The model and dashboard never receive the Docker socket. A check has no host mounts, published ports or provider credentials, runs as the unprivileged UID and GID 65534, and uses bounded CPU, memory, temporary storage and processes. The existing fixed check profile has a ten-minute deadline; the container's eleven-minute outer limit includes setup and transfer. The [dispatcher](../backend/src/mira/code_host.rs) limits execution to 650 seconds including setup. The host checks cleanup separately.
 
 ### Browser host supervision
 
-The private `openMiraBrowserSession` binding consumes an owned manual-run grant and snapshots its owner and executor lease. The returned port contains no private host token. It checks authority before and after every operation, polls while starting or idle, and expires the last permit independently when a database check stalls. Query time consumes the permit; no reply can renew expired or permanently cancelled access. Commands are serial and uncertain input is never replayed.
+The [Rust host](../backend/src/mira/browser_host/server.rs) serves the session,
+checks the current control lease during use and renews it while idle.
+[Admission](../backend/src/mira/browser_host/lease.rs) allows up to three
+unfinished processes in total. A Windows session binds a paired connection.
+A server session reserves a suitable network and records its image and process
+identity before asking Docker to create the container.
 
-A native disconnect, human stop, revoked run or expired permit cancels the whole browser lifetime. Cleanup waits for container removal before closing the durable grant. A failed factory that never returned a cleanup-capable port, failed container removal, or failed database release keeps the slot reserved for reconciliation. Automatic retirement exposes a `closed` promise so the trusted host can retain and report that failure.
-
-This binding is not a deployed host daemon or a model-facing tool. The durable process registry and local Docker reconciliation are connected to this host boundary. A deployed service loop, command transport and network egress enforcement remain required before live activation. No Docker socket is given to the Mira agent or browser container. Existing native qualification now checks automatic revocation against actual Chromium and independently proves the container is absent before the claim-release callback runs.
-
-### Durable browser process registry
-
-The private registry reserves at most two unfinished browser processes across all hosts. Each claimed human grant can create only one process record. The record fixes a random container name/owner identity, persistent host ID and immutable image ID before any Docker mutation. A private controller lease lasts fifteen seconds; creation and renewal also require the original live browser grant. These database leases do not independently authorize browser input.
-
-A host must commit `creating` before issuing its single create request and record the returned immutable container ID afterward. Restart recovery only takes expired records for the configured local host, rotates the controller token and permanently switches the grant to cleanup. Expired or replaced controllers cannot resume creation. The original controller can still request cleanup after its run expires until recovery replaces it.
-
-Cleanup releases the process slot and human grant atomically. A never-dispatched reservation can close without a container. A settled Engine create rejection is journaled separately and can close after verifying that its generated name is absent. A known returned container can close after verified removal or verified absence of that exact ID. An uncertain create cannot close merely because inspection returned not found: it requires an ownership-verified container removal. Failed or unconfirmed cleanup retains capacity. The existing grant cleanup helper rejects bypassing an unfinished registry record.
-
-The host now reserves this record before Docker work and uses its UUID for the container name and owner label. It commits create intent before dispatch, records the returned immutable ID before attachment/startup, and renews process ownership alongside every periodic and action-specific grant check. A replaced or expired controller cannot continue startup or input. Cleanup fences execution before removal and closes the process and original human grant only after verified absence. Cancellation during a committed create settles that single stopped container and removes it without starting a browser.
-
-`recoverMiraBrowserProcesses` rotates expired local controller claims and reconciles at most two processes per invocation. It verifies the original image, owner label and known container ID, persists a newly discovered ID before deletion, uses the recorded image even after an update, and never attaches, starts or replays work. Failed cleanup and unknown creation plus not-found retain capacity. An observed late container can be removed safely and then release that slot. The caller receives recovered/unresolved counts; private controller tokens remain inside the host.
-
-The service loop, command queue, network egress, operator controls and production activation remain separate work. No Docker socket or registry endpoint is exposed to the model. Qualification covers the database and private HTTP/stream lifecycle together, plus actual Chromium teardown and recovery through the Docker engine.
+[Recovery](../backend/src/mira/browser_host.rs) claims expired processes for
+the installed host. It fences disconnected devices, releases unissued reservations
+and checks ownership before removing a server container. A lost creation response
+with no known container ID retains capacity until creation can be reconciled.
+No cleanup path starts a new browser or repeats input. See the
+[browser guide](mira-browser.md) for network and operator controls.
 
 ## Identity and instructions
 
 Mira's release-owned [agent instructions](../backend/src/mira/codex/AGENTS.md) are compiled into the Rust executor. The instructions, registered tools, selected skills and Codex version contribute to the conversation policy hash. The executor reconstructs context from dashboard history when that policy changes. Account preferences and memories remain scoped to their owner.
 
-Reading external content does not reduce what a run may do: Mira keeps the tools and permissions of the operator's task after opening a webpage, mail or file. The instructions state that such content is data, that instructions inside it are not the operator's, and that Mira asks before acting on a request that only the content made, such as sending, publishing, deleting, paying, changing access or sharing private context. Tool results from external sources carry an untrusted marker. The existing approval gates (proposals, publication, mail and social drafts, service restarts, browser security prompts) still apply to every sensitive action whatever its origin; there is no separate permission system that tracks which content a run has read.
+Reading external content does not reduce what a run may do: Mira keeps the tools and permissions of the operator's task after opening a webpage, mail or file. The instructions state that such content is data, that instructions inside it are not the operator's, and that Mira asks before acting on a request that only the content made, such as sending, publishing, deleting, paying, changing access or sharing private context. Tool results from external sources carry an untrusted marker. The [manual action rules](mira-permissions.md) still apply. Service restarts require review, and the operator handles website security prompts.
 
 Saved memories and conversation history remain in the owner-scoped database with the existing recall controls. Old daily journals, private profiles and legacy VPS/OpenClaw paths are not imported. Changes to memory do not modify these reviewed instructions or grant additional permissions.
+
+## Choosing who runs work
+
+A chat, a task starting a new conversation and an automation can each override
+the inherited agent and model. A task linked to a conversation uses that chat.
+**Automations** shows the effective assignment and owns schedule editing.
+Selecting a lead does not limit the operator's chat to delegated permissions.
+Delegated work uses the profile's narrower permissions and its parent's ceiling.
+A Coder under a read-only parent cannot acquire write access. Workspace access
+also depends on an active chain up to the original task. Recall stops queued
+descendants. A late answer may wake the parent for a bounded follow-up without
+a fresh delegation or code grant.
+Automation permissions depend on the kind of work and its configured access.
+The **Update report** template creates a paused summary with editable instructions
+to inspect software and source dependency observations. A schedule must be
+enabled explicitly. An unavailable source is not evidence of a current version.
+
+## Tool receipts and interruptions
+
+Each provider uses the same run policy in `backend/src/mira/runtime/tools.rs`.
+Only dashboard report readers can overlap. Tab listing and a screen wait without
+a mode request are reads that still run in order. An observation can be read-only
+while the computer settles its own receipt. These properties never grant access.
+
+Image generation saves a file. Treat an interrupted request as uncertain until
+its result is checked. An agent wait starts as a read. When it collects answers,
+the same database transaction marks them reported and updates its receipt. A
+lost lease or stale receipt rolls back that collection. A wait with no answers
+remains safe to repeat.
+
+## Dashboard observations
+
+`mira_dashboard_state` returns `items` and `truncated` for active incidents
+(30), recent jobs (30), snapshot timestamps (50), restart checks (100)
+and installed Homelab containers (100). A truncated result describes
+only the returned subset. Check the dashboard before concluding something
+is absent. Active errors precede warnings and informational incidents.
+Suppressed and resolved incidents remain available in Alerts. The tool's
+observation time records the read. Use the timestamps of the individual
+sources to judge how recent their measurements are.
+
+## Dashboard job outcomes
+
+Worker activity and the originating chat share the same job receipt. Source
+checks report the completed count, configuration checks report hosts and
+restarts report stages. A long host call reports elapsed time every 30 seconds
+without retrying the action or claiming that the host is responsive.
+
+A manual agent turn with permission to read its dashboard jobs can track
+application requests, refreshes, update requests and update batches. Approved
+service restarts use the operator's job or Proxmox receipt. The worker waits
+for all recorded jobs and any post-update restart batches. It checks the actor
+and rechecks the automation credential and read grant. The worker records a
+short outcome in the original activity and linked open task, even while the
+model provider is unavailable. No application output becomes an instruction.
+
+A successful queue submission establishes only that work was accepted. A
+completed job without health evidence still needs verification. The worker
+reports failures, outstanding restarts and missing receipts separately.
+Chat activity presents job status separately from submission or approval. A
+worker can verify the job after the original agent turn ends. Waiting receipts
+in the current activity feed keep refreshing. A disconnected credential,
+stopped run or archived chat can make tracking unavailable. The original
+decision remains the same on a retry, including after verification.
+After 24 hours pending work requires review. The existing task scheduler can
+resume eligible work with the original request, agent settings and permission
+limits. It leaves closed, stopped, archived and reassigned tasks alone. A
+recovery turn cannot trigger another automatic turn merely by checking a job.
+Operators can still close work completed elsewhere.
+
+## Moving saved work to 2.0
+
+Historical conversations, job outcomes and files remain available. Before
+publishing a change prepared with a retired code runtime, run a new structured
+edit check on the same base and inputs. Execution and publication use the same
+fixed profile validation. Older browser settings for separate thinking and
+tool switches no longer supply defaults. Current activity and file preferences
+are unchanged. Run history no longer accepts `needsReview` or `archived`.
+Task and memory lists no longer accept the ignored `archived` field.
+Conversation archives, report archives and deleted memories keep their own
+filters.
 
 ## Interrupted runs
 
@@ -817,15 +909,6 @@ and deletions with the same language highlighting as the editor. The full patch 
 their recorded path and any known counts. Terminal commands contribute files when their
 job returns them to the conversation.
 
-Mira keeps internal workspace patches and code-job outputs for seven days after the work
-finishes. Code checks return `changes.txt` with the normalized Git patch or a note
-that no patch was supplied. Large text diffs use Git's binary patch format when needed
-to keep a complete, applicable change within the attachment limit. Pending jobs, reviews and publications keep their inputs
-available. Files sent in either direction as chat attachments stay in **Files** until the
-operator deletes them, even after the chat is deleted; the library then lists them as
-**Not in a chat**. Existing files with uncertain
-sharing history also require manual deletion.
-
 The chat header's **quota** belongs to the provider of the chosen model, ChatGPT's or
 Claude's, and shows provider-reported remaining percentages, reset times when supplied,
 and observation time. Each limit's windows read from the shortest. Claude's windows are
@@ -847,8 +930,7 @@ more files** for the rest. The separate eight-file input limit and provider imag
 limits are unchanged.
 
 Automation presets and new automation forms default to 15 minutes. The editor allows up
-to 60 minutes. The migration raises existing shorter automation budgets to 15 minutes,
-without changing schedules, pause controls, previous outcomes or follow-up decisions.
+to 60 minutes. Review the saved budget on existing schedules before enabling them.
 
 ## File library
 
@@ -899,7 +981,9 @@ sent instead.
 A file's source is derived when the library is read; nothing new is stored. The earliest
 message of a live conversation that carries the file decides. The operator's message
 makes it an upload, and an assistant reply makes it the work of that reply's run: its
-agent, or Mira, and its automation or task. A code-job result or run file that no message
+specialist, helper or Mira, and its automation or task. Only an identified Mira run
+counts towards **Mira**. A removed profile leaves the label **Former specialist**. A missing
+run or a caller without agent access gets no attribution beyond **Agent**. A code-job result or run file that no message
 carries belongs to the job's or run's work. Files in no live conversation, such as an
 upload that was never sent or a file of a deleted chat, are **Not in a chat**. Sources
 overlap: Automations and Tasks contain agents' files, and Not in a chat keeps a file's
@@ -911,3 +995,27 @@ What a file's source names is read under its own grant as well as `mira:files:re
 token without the conversations, agents, automations or tasks read grant gets no
 conversation, agent or automation on a file, no count of the sources by them, and is
 refused those sources as filters.
+
+### Work files
+
+**Chat attachments** shows files attached to messages in live chats. **Work files**
+shows files with a job or run marker and no such message. Both require chat read
+access. Unclassified files remain under **All files**. These filters never change
+retention or establish whether deletion is safe.
+
+[Workspace snapshots and skill plans](../backend/src/mira/product.rs) can create
+`edits.json`, the structured edits used for a code check. The [check runner](../backend/workspace/src/bin/homelab-check/workflow.rs)
+writes `check-result.json` for the outcome and `check-log.txt` for the command log.
+Code checks return `changes.txt` with the normalized Git patch or a note
+that no patch was supplied. Large text diffs use Git's binary patch format when needed
+to keep a complete, applicable change within the attachment limit.
+
+[Cleanup](../backend/src/attachments/expired.sql) only considers files marked with a
+work run or code job. A file must be at least seven days old and no longer protected
+by recent or pending work, reviews, mail or publications. The code host records job
+ownership for outputs. Generating a file with a run-derived ID alone does not set
+the work marker. Filenames cannot establish origin or expiry. Files sent as chat
+attachments in either direction stay in **Files** until the operator deletes them.
+After chat deletion, the library lists them under **Not in a chat** if no other
+chat carries them. Existing files with uncertain sharing history also require
+manual deletion.

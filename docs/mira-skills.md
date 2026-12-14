@@ -1,12 +1,12 @@
 # Mira skills
 
-The Automations page contains nine release-owned skill packages. Impeccable and
+The Automations page lists the release-owned skill packages. Impeccable and
 Intent contain the complete original upstream skill trees at the root-manifest
 revisions. Their instructions, references, agent definitions, templates, helper
 script sources, licenses and attribution are preserved as exact UTF-8 bytes with
-their original repository-relative paths. The other seven packages contain
+their original repository-relative paths. The other packages contain
 Homelab's integration guidance with standard
-SKILL.md name/description frontmatter. All nine packages reach every provider the
+SKILL.md name/description frontmatter. All packages reach every provider the
 same way: Codex installs and discovers them natively, and Mira gives any other provider
 the same packages from the compiled release. There is no parallel skill engine.
 

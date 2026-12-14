@@ -12,7 +12,11 @@ The executor uses a dedicated identity and known-host file for each target. It c
 
 For a service restart, Mira reads the current maintenance plan and proposes its target and revision in the chat. **Queue restart** uses the same admission checks and worker or external controller as Restarts. A changed plan requires a fresh review. Open the proposal in Activity and select **View restart** to see the same job or controller result as in Worker activity. Whole-host reboots use their existing dashboard confirmation.
 
-For a pending command saved by an earlier version, **Approve inspection** is available when the exact command matches a built-in inspection or a registered diagnostic for that host. Approval wakes the conversation. The resumed inspection checks the host binding and any approved diagnostic revision, consumes the approval once and returns its exit code and output. The review shows when an old command has no matching operation. Task, calendar and memory proposals apply the reviewed change in the decision transaction.
+In 2.0, saved command approvals from older clients cannot start a new inspection.
+Ask for a new inspection in Chat. Old pending task, calendar and memory proposals
+also cannot execute. Current writes use the active run's permissions and record
+their result in the same transaction as the change. Historical activity remains
+available under the normal retention policy.
 
 ## Deployment
 
@@ -26,7 +30,7 @@ Use `deploy/compose.mira-operations.yaml` after a reviewed release. Provide a pr
             "id": "main",
             "label": "Main",
             "host": "10.77.20.2",
-            "user": "rajohan",
+            "user": "lab-operator",
             "port": 22,
             "identityFile": "/run/secrets/mira-operations/main",
             "knownHostsFile": "/run/secrets/mira-operations/known_hosts"
@@ -42,9 +46,9 @@ Use `deploy/compose.mira-operations.yaml` after a reviewed release. Provide a pr
 }
 ```
 
-Replace the synthetic owner with the intended Homelab account. Configure each target with its dedicated identity, pinned host key and the permissions needed for its advertised inspections and inventory service. Mount the configuration read-only. To qualify the deployment, check the reported targets, a fixed inspection on each host, and the GitHub identity on Main.
+Replace the sample owner with the Homelab account ID and `user` with the provisioned SSH login on that host. The SSH login does not establish the GitHub identity. Before any repository publication on Main, verify that the active GitHub account is `mira-2026` and that Git identifies Mira as both author and committer. Configure each target with its dedicated identity, pinned host key and the permissions needed for its advertised inspections and inventory service. Mount the configuration read-only. To qualify the deployment, check the reported targets, a fixed inspection on each host, and the GitHub identity on Main.
 
-The optional `inspections` list also accepts `service_state` with a systemd `unit` and `package_version` with a Debian `package`. Mira discovers names in the target's `registeredInspections` and calls `mira_homelab_inspect` with `{"target":"main","inspect":"registered","name":"journal-disk"}`. The executor supplies the configured arguments.
+The optional `inspections` list accepts `filesystem_usage` and `directory_usage` with a path, `service_state` and `service_journal` with a systemd `unit`, and `package_version` with a Debian `package`. Mira discovers names in the target's `registeredInspections` and calls `mira_homelab_inspect` with `{"target":"main","inspect":"registered","name":"journal-disk"}`. The executor supplies the configured arguments.
 
 ## Dashboard operations in chat
 
@@ -56,7 +60,7 @@ On the first rollout, confirm the account and its grants in Settings with recent
 
 The `application_logs` view uses the managed host and full container ID from `applications`. Its range, search and continuation cursor match the dashboard log viewer. Logs reach the selected model provider as untrusted diagnostic text. Manual chat can also queue `clean_expired_history`, which applies the deployment's existing retention policy.
 
-For fresh software inventory, `mira_dashboard_publish_inventory` starts the registered host's `homelab-update-inventory@<source>.service` using Mira's bound SSH access. The source ID must match the SSH target, the host must have the publisher installed, and Mira's dashboard account needs `updates:read` and `updates:publish`. The collector reads the host and submits the measurements with its source-specific credential. Mira compares the capture timestamp with the previous dashboard observation before reporting publication. This action and history cleanup are available only in manually requested work.
+For fresh software inventory, `mira_dashboard_publish_inventory` starts the registered host's `homelab-update-inventory@<source>.service` using Mira's bound SSH access. The source ID must match the SSH target, the host must have the publisher installed, and Mira's dashboard account needs `updates:read` and `updates:publish`. The collector reads the host and submits the measurements with its source-specific credential. Mira checks that the publisher is unchanged and the host's capture time advanced. An installation can update the stored inventory without a new capture. That alone cannot confirm publication. This action and history cleanup are available only in manually requested work.
 
 | Area                        | Views and actions                                                                                                                                                                                                                 |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

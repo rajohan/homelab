@@ -1,7 +1,8 @@
 # Mira reviewed GitHub publication
 
 Use `mira_github_create_pr` with a successful fixed structured-edit check and the
-requested PR title/body. The direct call queues the exact tested snapshot under
+a scoped Conventional Commit title and a nonempty body. For example, use
+`chore(deps): update source dependencies`. The direct call queues the exact tested snapshot under
 the direct manual-action policy. There is no separate
 local PR-drafting workflow or model-facing execute tool. Read
 `mira_github_publications` for the confirmed provider result. The durable queue
@@ -22,7 +23,7 @@ remains a deployment step, separate from merging the overlay.
 
 ## Repository context for chat and automations
 
-The same provisioned integration offers four passive tools: `mira_github_work` reads current main and open PRs; `mira_github_pull_request` reads one PR description and changed paths; `mira_github_tree` lists source paths; and `mira_github_file` reads a selected complete UTF-8 file. This gives improvement planning access to existing work and actual source before a separately approved cloud check. The read tools do not grant write authority. Separately, [automatic frontend improvements](mira-improvements.md) can queue fixed checks and draft publication under an explicit per-automation operator grant; merge and deployment remain outside that policy.
+The same provisioned integration offers four passive tools: `mira_github_work` reads current main and open PRs; `mira_github_pull_request` reads one PR description and changed paths; `mira_github_tree` lists source paths; and `mira_github_file` reads a selected complete UTF-8 file. This gives improvement planning access to existing work and actual source before a separately authorized check on Main. The read tools do not grant write authority. Separately, [automatic repository improvements](mira-improvements.md) can queue fixed checks and draft publication under an explicit per-automation operator grant; merge and deployment remain outside that policy.
 
 Open PRs are paged in groups of 25, up to 40 pages. Listings are explicitly best-effort observations: concurrent changes may shift pages, and even a complete first page is not an atomic guarantee that competing work is absent. PR details recheck the same head and metadata around each changed-file page, return at most 8,000 description characters and 30 paths per page (300 total), and disclose truncation. They do not return patches or claim CI, approval or mergeability status. Fork URLs are metadata only and are never followed.
 
@@ -50,6 +51,6 @@ Before activation, delivery still needs provider qualification, scoped credentia
 
 ## Validation and API references
 
-Tests use a synthetic GitHub transport, with no live API writes. They cover source-byte verification, preserved files/modes, wrong identity and authorship, changed main/branches, malformed and oversized responses, revocation/cancellation, uncertain responses at every mutation, durable-receipt failure and read-only reconciliation. Existing sandbox patch roundtrips exercise the extracted shared parser.
+For isolated qualification, use a synthetic GitHub transport without live API writes. Check source-byte verification, preserved files/modes, wrong identity and authorship, changed main/branches, malformed and oversized responses, revocation/cancellation, uncertain responses at every mutation, durable-receipt failure and read-only reconciliation. Round-trip the same edit plan through the sandbox and the shared parser. These are qualification steps, not a maintained test suite.
 
 The adapter uses the documented REST Git data and pull-request APIs with an explicit API version (`2026-03-10`): [trees](https://docs.github.com/en/rest/git/trees), [commits](https://docs.github.com/en/rest/git/commits), [references](https://docs.github.com/en/rest/git/refs) and [pull requests](https://docs.github.com/en/rest/pulls/pulls).
