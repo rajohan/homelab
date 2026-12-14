@@ -157,13 +157,28 @@ pub(super) async fn progress(
     input: ProgressPage,
 ) -> Result<Page<Progress, Uuid>, Error> {
     // This single snapshot verifies ownership and paginates progress for the same live task.
-    let page: Option<Json<Vec<Progress>>> = sqlx::query_scalar(r#"
-        SELECT coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id DESC) FROM
-            (SELECT id, actor, content, created_at AS "createdAt" FROM mira_progress
-            WHERE task_id=t.id AND ($3::uuid IS NULL OR id<$3) ORDER BY id DESC LIMIT 31) p),
-            '[]'::jsonb)
-        FROM mira_tasks t WHERE t.id=$1 AND t.owner=$2 AND t.deleted_at IS NULL"#)
-        .bind(input.id).bind(owner).bind(input.before).fetch_optional(pool).await?;
+    let query = concat!(
+        r#"SELECT coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id DESC) FROM
+            (SELECT n.id, n.actor, n.content, n.created_at AS "createdAt",
+                n.actor='human:'||t.owner AS "operatorAuthored",
+                (SELECT "#,
+        crate::mira::run_agent_name!(),
+        r#"
+                 FROM mira_runs r JOIN mira_conversations c
+                    ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
+                 WHERE r.owner=t.owner AND r.id=CASE WHEN n.actor LIKE 'mira:%'
+                    AND pg_input_is_valid(substr(n.actor,6),'uuid') THEN substr(n.actor,6)::uuid END
+                ) AS agent
+             FROM mira_progress n WHERE n.task_id=t.id AND ($3::uuid IS NULL OR n.id<$3)
+             ORDER BY n.id DESC LIMIT 31) p), '[]'::jsonb)
+        FROM mira_tasks t WHERE t.id=$1 AND t.owner=$2 AND t.deleted_at IS NULL"#
+    );
+    let page: Option<Json<Vec<Progress>>> = sqlx::query_scalar(query)
+        .bind(input.id)
+        .bind(owner)
+        .bind(input.before)
+        .fetch_optional(pool)
+        .await?;
     let Json(mut rows) = page.ok_or_else(|| Error::missing("Task not found."))?;
     let next_cursor = if rows.len() > 30 {
         rows.truncate(30);

@@ -213,6 +213,9 @@ pub(super) struct Task {
 pub(super) struct Progress {
     pub id: Uuid,
     actor: String,
+    /// The agent on the writing run, independent of later task reassignment.
+    agent: Option<String>,
+    operator_authored: bool,
     content: String,
     created_at: Timestamp,
 }
