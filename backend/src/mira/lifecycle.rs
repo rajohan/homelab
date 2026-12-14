@@ -76,6 +76,25 @@ pub(super) async fn change(
     Ok(Value::Null)
 }
 
+/// The operator move holds the controls lock and the versioned conversation row.
+/// Keep the ordinary lifecycle checks inside its transaction.
+pub(super) async fn set_archived(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    id: Uuid,
+    archived: bool,
+) -> Result<i32, Error> {
+    if let Some(message) = blocker(tx, owner, id).await? {
+        return Err(Error::conflict(&message));
+    }
+    let action = if archived {
+        Action::Archive
+    } else {
+        Action::Restore
+    };
+    apply(tx, owner, id, action, &crate::actor(owner)).await
+}
+
 async fn blocker(
     tx: &mut Transaction<'_, Postgres>,
     owner: &str,
@@ -95,7 +114,7 @@ async fn apply(
     id: Uuid,
     action: Action,
     actor: &str,
-) -> Result<(), Error> {
+) -> Result<i32, Error> {
     let (archive, delete, event) = match action {
         Action::Archive => (true, false, "conversation.archive"),
         Action::Restore => (false, false, "conversation.restore"),
@@ -107,11 +126,12 @@ async fn apply(
     if delete {
         scrub(tx, owner, actor, id).await?;
     }
-    sqlx::query("UPDATE mira_conversations SET archived_at=CASE WHEN $3 THEN now() END,deleted_at=CASE WHEN $4 THEN now() END,
+    let version = sqlx::query_scalar::<_, i32>("UPDATE mira_conversations SET archived_at=CASE WHEN $3 THEN now() END,deleted_at=CASE WHEN $4 THEN now() END,
         reported_at=CASE WHEN ($3 OR $4) AND parent_run_id IS NOT NULL THEN coalesce(reported_at,now()) ELSE reported_at END,
-        title=CASE WHEN $4 THEN 'Deleted conversation' ELSE title END,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
-        .bind(owner).bind(id).bind(archive).bind(delete).execute(&mut **tx).await?;
-    crate::event_as(tx, owner, actor, event, &id.to_string()).await
+        title=CASE WHEN $4 THEN 'Deleted conversation' ELSE title END,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2 RETURNING version")
+        .bind(owner).bind(id).bind(archive).bind(delete).fetch_one(&mut **tx).await?;
+    crate::event_as(tx, owner, actor, event, &id.to_string()).await?;
+    Ok(version)
 }
 
 async fn retire(

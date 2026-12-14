@@ -8,6 +8,8 @@ import {
     DropdownMenu,
     EmptyState,
     IconButton,
+    LoadingState,
+    Notice,
     SearchInput,
     Toast,
     type ToastMessage,
@@ -78,7 +80,7 @@ const plugins: NonNullable<ComponentProps<typeof DragDropProvider>["plugins"]> =
         announcements: {},
         screenReaderInstructions: {
             draggable:
-                "Drag onto a channel, an agent, Mira or Archived to move it there. From the keyboard, Move to, Archive and Restore are in its menu.",
+                "Drag onto a channel, an agent, Mira or Archived to move it there. From the keyboard, use Move to, Archive, Restore or Restore to in its menu.",
         },
     }),
 ];
@@ -144,7 +146,8 @@ export function ConversationList({
     const menu = useMenuPoint();
     const channels = useChannels();
     const agents = useAgents();
-    const totals = useUnreadTotals().data;
+    const unread = useUnreadTotals();
+    const totals = unread.data;
     const channelUnread = new Map(
         totals?.channels.map((entry) => [entry.id, entry.unread])
     );
@@ -169,6 +172,7 @@ export function ConversationList({
         0
     );
     const archivedCount = useQuery({
+        enabled: !unreadOnly,
         queryKey: ["operations", "mira", "conversations", "count", searching && search],
         queryFn: ({ signal }) =>
             api.mira.conversations.count.query(
@@ -182,15 +186,8 @@ export function ConversationList({
     const perform = (call: (signal: AbortSignal) => Promise<unknown>) =>
         operation.mutateAsync(call);
     const file = useOperation(
-        (
-            input: {
-                id: string;
-                version: number;
-                channel?: string;
-                agent?: string | null;
-            },
-            signal
-        ) => api.mira.conversations.file.mutate(input, { signal })
+        (input: Parameters<typeof api.mira.conversations.file.mutate>[0], signal) =>
+            api.mira.conversations.file.mutate(input, { signal })
     );
     useEffect(() => {
         const timer = setInterval(() => setNow(new Date()), MINUTE_MS);
@@ -230,37 +227,58 @@ export function ConversationList({
     };
     // Where a conversation is listed: its row while the group is open, otherwise the
     // group's heading.
-    const focusIn = (chat: MiraConversationSummary, group: string) =>
-        setFocusKey(
-            isSidebarOpen(group, group === "mira")
-                ? `chat:${group}:${chat.id}`
-                : `group:${group}`
-        );
-    const send = (chat: MiraConversationSummary, version: number, to: Destination) =>
-        file.mutateAsync({ id: chat.id, version, ...moveInput(to) });
-    // Each action reports what it did with an Undo where it can be taken back, and
-    // reports a failure in the same place.
-    const relocate = (
+    const focusIn = (chat: MiraConversationSummary, group: string) => {
+        const archived = group === "archived";
+        if (searching) {
+            setFocusKey(`chat:${archived ? "archived" : "results"}:${chat.id}`);
+            return;
+        }
+        const parent = group.startsWith("channel:") ? "channels" : "agents";
+        const section = archived ? "archived" : parent;
+        if (!isSidebarOpen(`section:${section}`, !archived)) {
+            setFocusKey(`group:${section}`);
+            return;
+        }
+        const visible =
+            archived ||
+            (unreadOnly
+                ? isSidebarOpen(`unread:${group}`, true)
+                : isSidebarOpen(group, group === "mira"));
+        setFocusKey(visible ? `chat:${group}:${chat.id}` : `group:${group}`);
+    };
+    // Restore and move together. Dropping back on the original channel must
+    // keep the thread's own responder even if the channel leader changed.
+    const relocate = async (
         chat: MiraConversationSummary,
         destination: Destination,
         dropped: boolean
     ) => {
         const before = placement(chat);
-        const sent = async () => {
-            const moved = await send(chat, chat.version, destination);
-            const undo = async () => {
-                setToast(undefined);
-                await send(chat, moved.version, undoMove(before));
-                focusIn(chat, groupOf(before));
-            };
-            if (!dropped) focusIn(chat, groupOf(placement(moved)));
-            notify(`Moved “${chat.title}” to ${nameOf(destination)}.`, {
-                label: "Undo",
-                icon: Undo2,
-                onSelect: () => void undo().catch(fail),
+        const previous = undoMove(before);
+        const archived = chat.archivedAt !== null;
+        const moved = await file.mutateAsync({
+            id: chat.id,
+            version: chat.version,
+            ...moveInput(isAt(before, destination) ? previous : destination),
+            ...(archived && { archived: false }),
+        });
+        const undo = async () => {
+            setToast(undefined);
+            await file.mutateAsync({
+                id: chat.id,
+                version: moved.version,
+                ...moveInput(previous),
+                ...(archived && { archived: true }),
             });
+            focusIn(chat, archived ? "archived" : groupOf(before));
         };
-        void sent().catch(fail);
+        if (!dropped) focusIn(chat, groupOf(placement(moved)));
+        const action = archived ? "Restored" : "Moved";
+        notify(`${action} “${chat.title}” to ${nameOf(destination)}.`, {
+            label: "Undo",
+            icon: Undo2,
+            onSelect: () => void undo().catch(fail),
+        });
     };
     const change = (
         chat: MiraConversationSummary,
@@ -294,33 +312,6 @@ export function ConversationList({
         await restore(chat, chat.version);
         notify(`Restored “${chat.title}”.`);
     };
-    // An archived conversation dropped on a channel, an agent or Mira is restored there;
-    // Undo takes it back and archives it again.
-    const reopen = async (chat: MiraConversationSummary, destination: Destination) => {
-        setToast(undefined);
-        const before = placement(chat);
-        await change(chat, chat.version, "restore");
-        // Restoring raised the conversation's version by one.
-        let version = chat.version + 1;
-        const moving = !isAt(before, destination);
-        if (moving) {
-            const moved = await send(chat, version, destination);
-            version = moved.version;
-        }
-        const undo = async () => {
-            setToast(undefined);
-            if (moving) {
-                const back = await send(chat, version, undoMove(before));
-                version = back.version;
-            }
-            await change(chat, version, "archive");
-        };
-        notify(`Restored “${chat.title}” to ${nameOf(destination)}.`, {
-            label: "Undo",
-            icon: Undo2,
-            onSelect: () => void undo().catch(fail),
-        });
-    };
     const rename = async (chat: MiraConversationSummary, title: string) => {
         await perform((signal) =>
             api.mira.conversations.rename.mutate(
@@ -352,7 +343,7 @@ export function ConversationList({
         setFocusKey,
         rename: (chat, title) => rename(chat, title).catch(fail),
         move: (chat, destination, dropped = false) =>
-            relocate(chat, destination, dropped),
+            void relocate(chat, destination, dropped).catch(fail),
         archive: (chat, place) => void archive(chat, place).catch(fail),
         restore: (chat) => void restored(chat).catch(fail),
         remove: (chat, place) => setRemovingChat({ chat, place }),
@@ -388,6 +379,7 @@ export function ConversationList({
                 )}
                 <SearchInput
                     label="Search conversations"
+                    maxLength={160}
                     value={search}
                     onChange={setSearch}
                     placeholder="Search history…"
@@ -427,10 +419,11 @@ export function ConversationList({
                         const archived = chat.archivedAt !== null;
                         if ("archive" in target) {
                             if (!archived) void archive(chat).catch(fail);
-                        } else if (archived) {
-                            void reopen(chat, target.destination).catch(fail);
-                        } else if (!isAt(placement(chat), target.destination)) {
-                            relocate(chat, target.destination, true);
+                        } else if (
+                            archived ||
+                            !isAt(placement(chat), target.destination)
+                        ) {
+                            sidebar.move(chat, target.destination, true);
                         }
                     }}
                 >
@@ -454,9 +447,19 @@ export function ConversationList({
                         // The dialog that embeds the list scrolls it; the rail scrolls its own.
                         className={`space-y-0.5 p-0.5 ${embedded ? "" : "-mr-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-3.5"}`}
                     >
-                        {unreadOnly && !searching && totals?.total === 0 && !kept && (
-                            <EmptyState message="No unread conversations." />
+                        {unreadOnly && !searching && unread.isPending && (
+                            <LoadingState label="Loading unread conversations…" />
                         )}
+                        {unreadOnly && !searching && unread.isError && (
+                            <Notice tone="warning">
+                                Could not refresh unread conversations. Retrying…
+                            </Notice>
+                        )}
+                        {unreadOnly &&
+                            !searching &&
+                            unread.isSuccess &&
+                            totals?.total === 0 &&
+                            !kept && <EmptyState message="No unread conversations." />}
                         {searching && (
                             <SidebarSection id="results" title="Results" forceOpen>
                                 <ConversationRows

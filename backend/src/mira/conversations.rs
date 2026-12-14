@@ -53,7 +53,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<FileInput>(
         "mira_conversations_file",
-        "Move a versioned conversation into a channel as a thread its leader answers, or out of any channel to an agent or Mira. A move that changes who answers is refused while a run of the conversation is queued or running.",
+        "Move a versioned conversation into a channel as a thread its leader answers, or out of any channel to an agent or Mira. Optionally restore or archive it in the same transaction. A move that changes who answers is refused while a run of the conversation is queued or running.",
     ),
     Operation::new::<super::lifecycle::Change>(
         "mira_conversations_change",
@@ -197,6 +197,8 @@ struct FileInput {
     id: Uuid,
     #[schemars(range(min = 1))]
     version: i32,
+    /// Restore (false) or archive (true) as part of the move. Omit to preserve archive status.
+    archived: Option<bool>,
     /// Make the conversation a thread of this channel. Leave out to take it out of any
     /// channel.
     channel: Option<Uuid>,
@@ -229,6 +231,9 @@ pub(super) mod unread;
 /// that changes who answers it is refused while a run of it is queued or running.
 async fn file(pool: &PgPool, owner: &str, q: FileInput) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
+    if q.archived.is_some() {
+        lock_controls(&mut tx, owner).await?;
+    }
     let leader = match q.channel {
         Some(channel) => sqlx::query_scalar::<_, Option<Uuid>>(
             "SELECT leader FROM mira_channels WHERE owner=$1 AND id=$2",
@@ -264,11 +269,13 @@ async fn file(pool: &PgPool, owner: &str, q: FileInput) -> Result<Value, Error> 
         agent_of!(),
         " FROM mira_conversations c
          WHERE c.id=$1 AND c.owner=$2 AND c.version=$3 AND c.deleted_at IS NULL
+           AND ($4::boolean IS NULL OR (c.archived_at IS NULL)=$4)
          FOR UPDATE OF c"
     ))
     .bind(q.id)
     .bind(owner)
     .bind(q.version)
+    .bind(q.archived)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| {
@@ -292,8 +299,8 @@ async fn file(pool: &PgPool, owner: &str, q: FileInput) -> Result<Value, Error> 
             "Stop the active run, or let it finish, before moving the conversation to another channel or agent.",
         ));
     }
-    // Moving is no activity, so the conversation keeps its place in the list. The row is
-    // locked at the version read above.
+    // Moving alone keeps the list position. A simultaneous archive or restore
+    // uses the normal lifecycle, including retirement and audit, under this lock.
     let version = sqlx::query_scalar::<_, i32>(
         "UPDATE mira_conversations SET channel_id=$3,
             settings=CASE WHEN $4::uuid IS NULL THEN settings-'agent'
@@ -308,6 +315,12 @@ async fn file(pool: &PgPool, owner: &str, q: FileInput) -> Result<Value, Error> 
     .fetch_one(&mut *tx)
     .await?;
     crate::event(&mut tx, owner, "conversation.moved", &q.id.to_string()).await?;
+    let version = match q.archived {
+        Some(archived) => {
+            super::lifecycle::set_archived(&mut tx, owner, q.id, archived).await?
+        }
+        None => version,
+    };
     tx.commit().await?;
     Ok(json!(output::Moved {
         version,

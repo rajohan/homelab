@@ -5,6 +5,7 @@ import { type ReactNode, useId } from "react";
 
 import type { DropTarget } from "./conversationMove";
 import { SIDEBAR_ADD, SIDEBAR_MENU_ROOM } from "./sidebarColumn";
+import { useSidebarFocus } from "./sidebarContext";
 import { useSidebarOpen } from "./sidebarOpen";
 import { UnreadBadge } from "./UnreadBadge";
 import { unreadCount } from "./unreadCount";
@@ -52,6 +53,7 @@ export function SidebarSection({
     const [remembered, setOpen] = useSidebarOpen(`section:${id}`, initiallyOpen);
     const open = forceOpen || remembered;
     const content = useId();
+    const focus = useSidebarFocus(`group:${id}`);
     const menu = useMenuPoint();
     const ActionIcon = add?.icon ?? Plus;
     const Chevron = open ? ChevronDown : ChevronRight;
@@ -84,8 +86,13 @@ export function SidebarSection({
                 data-target={isDropTarget || undefined}
                 className="flex min-h-9 items-center justify-between gap-2 rounded-lg data-target:bg-accent-400/15 data-target:ring-1 data-target:ring-accent-400"
             >
-                <h3 className="min-w-0 flex-1">
+                <h3
+                    ref={forceOpen ? focus : undefined}
+                    tabIndex={forceOpen ? -1 : undefined}
+                    className="min-w-0 flex-1"
+                >
                     <button
+                        ref={forceOpen ? undefined : focus}
                         type="button"
                         aria-expanded={open}
                         aria-controls={content}
