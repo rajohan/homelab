@@ -117,6 +117,7 @@ export function JobActivity({
             <Popover
                 controlRef={controlRef}
                 layout="feed"
+                panelClassName="shell-feed"
                 label={query.isError ? "Worker activity, status unavailable" : label}
                 trigger={
                     <>

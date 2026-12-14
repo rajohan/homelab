@@ -23,6 +23,14 @@ body:has(header.h-shell-header) > .os-scrollbar-vertical {
     top: var(--spacing-shell-header);
 }
 
+/* Header feeds already fit the viewport by width. Keep both limits in CSS
+   so the anchor's inline measurements cannot resize the panel a second time.
+   Reserve the header and the two 8px gaps around the open panel. */
+.shell-feed {
+    max-width: none !important;
+    max-height: calc(100dvh - var(--spacing-shell-header) - 16px) !important;
+}
+
 .mira-emoji-picker {
     --epr-bg-color: var(--homelab-panel);
     --epr-category-label-bg-color: var(--homelab-panel);

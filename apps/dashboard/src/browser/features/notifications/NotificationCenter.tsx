@@ -29,6 +29,7 @@ export function NotificationCenter() {
         <Popover
             label={label}
             layout="feed"
+            panelClassName="shell-feed"
             trigger={
                 <>
                     <Bell size={20} aria-hidden="true" />
