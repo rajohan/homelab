@@ -27,6 +27,7 @@ import { eventsOnDay, localDay } from "../features/calendar/calendarDays";
 import { CalendarEditor } from "../features/calendar/CalendarEditor";
 import { calendarLocation } from "../features/calendar/calendarLocation";
 import { CalendarMonth } from "../features/calendar/CalendarMonth";
+import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /** Show the calendar shared by the operator and Mira.
  * @returns A responsive month view and daily agenda backed by owned appointments.
@@ -36,6 +37,7 @@ export function Calendar() {
         calendarLocation,
         useSearch({ from: "/calendar" })
     );
+    useLinkedDialogFocus(eventId, "event");
     const navigate = useNavigate({ from: "/calendar" });
     const linked = useQuery({
         queryKey: ["operations", "mira", "calendar-event", eventId],
