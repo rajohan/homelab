@@ -27,7 +27,8 @@ export function BrowserSelectMenu({
         (selected ?? element).focus({ preventScroll: true });
         if (selected)
             element.scrollTop =
-                selected.offsetTop - (element.clientHeight - selected.offsetHeight) / 2;
+                selected.offsetTop -
+                Math.max(0, (element.clientHeight - selected.offsetHeight) / 2);
         const key = (event: KeyboardEvent) => {
             if (event.key === "Escape") {
                 event.stopPropagation();
@@ -82,20 +83,19 @@ export function BrowserSelectMenu({
                     >
                         {option.group !== null &&
                             option.group !== menu.options[index - 1]?.group && (
-                                <span className="block truncate px-3 pt-1.5 pb-0.5 text-xs font-medium text-primary-400">
+                                <span className="block px-3 pt-1.5 pb-0.5 text-xs font-medium wrap-anywhere text-primary-400">
                                     {option.group}
                                 </span>
                             )}
                         <button
                             type="button"
                             disabled={option.disabled}
-                            title={option.label}
                             aria-current={index === menu.selected}
                             data-current={index === current ? "" : undefined}
-                            className={`block w-full truncate px-3 py-1.5 text-left text-primary-100 hover:bg-primary-800 focus-visible:bg-primary-800 focus-visible:outline-none disabled:text-primary-500 ${index === menu.selected ? "font-medium text-accent-300" : ""} ${option.group ? "pl-6" : ""}`}
+                            className={`block w-full px-3 py-1.5 text-left wrap-anywhere text-primary-100 hover:bg-primary-800 focus-visible:bg-primary-800 focus-visible:outline-none disabled:text-primary-500 ${index === menu.selected ? "font-medium text-accent-300" : ""} ${option.group ? "pl-6" : ""}`}
                             onClick={() => choose(index)}
                         >
-                            {option.label || " "}
+                            {option.label.trim() ? option.label : <em>Blank option</em>}
                         </button>
                     </li>
                 ))}
