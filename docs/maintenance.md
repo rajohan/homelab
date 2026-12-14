@@ -395,6 +395,12 @@ Main and Edge use `homelab-host retain-docker-images` for their digest-pinned Co
 
 An image is eligible only when its repository is pinned in Compose and has a running container. Both its build and last tag must be at least seven days old. The cleaner keeps tagged images, container bindings including stopped containers, the immediate predecessor of the oldest running build, Compose and environment pins, and Mira's runtime, browser and code image bindings. It also protects the last successful deployment's rollback pins and journals with an unresolved outcome. Changed or unfamiliar configuration can stop cleanup. Docker removes selected images by ID without force or parent pruning.
 
+On Main, the short-lived code guest has no running container between jobs.
+Treat the exact local image ID in Mira's `code.json` as active only when
+it identifies a single `code-check` digest alongside the Compose-pinned
+dashboard in the same GHCR repository. Apply the same age, predecessor,
+container and recovery protections. Stop if the configured ID changes.
+
 Install the native host executable and run `sudo /usr/local/libexec/homelab-host retain-docker-images main` or use `edge` on the Auth host. After reviewing its output, write the `homelab-docker-image-cleanup.service` and `.timer` [host files](rust-backend.md#host-files) with `homelab-host host-files --apply` as root, then run `systemctl enable --now homelab-docker-image-cleanup.timer`. The timer uses the hostname to select the project directories and runs at 05:15 with up to fifteen minutes of jitter. Check its counts and the Docker removal outcome with `journalctl -u homelab-docker-image-cleanup.service`.
 
 For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
