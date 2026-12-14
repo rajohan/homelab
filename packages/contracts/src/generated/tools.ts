@@ -4002,6 +4002,7 @@ export interface Presets {
 export interface Run {
     id: string;
     requestId: string;
+    version: number;
 }
 export interface StartedRun {
     conversationId: string;

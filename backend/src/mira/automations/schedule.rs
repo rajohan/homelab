@@ -118,7 +118,7 @@ pub(crate) async fn tick(pool: &PgPool) -> Result<usize, Error> {
         {
             continue;
         }
-        launch(&mut tx, &owner, "mira:scheduler", id, Uuid::now_v7(), false).await?;
+        launch(&mut tx, &owner, "mira:scheduler", id, Uuid::now_v7(), None).await?;
         if s.once() {
             sqlx::query("UPDATE mira_automations SET next_run_at=NULL WHERE id=$1")
                 .bind(id)

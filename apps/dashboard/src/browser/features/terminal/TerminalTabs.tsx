@@ -1,6 +1,6 @@
 import { DropdownMenu, ghostButtonHover, IconButton } from "@homelab/ui";
 import { Plus, Server, SquareTerminal, X } from "lucide-react";
-import { useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
 export interface TerminalTab {
     readonly key: string;
@@ -19,6 +19,7 @@ export function TerminalTabs({
     tabs,
     selected,
     targets,
+    openButton,
     full,
     closing,
     onSelect,
@@ -27,6 +28,7 @@ export function TerminalTabs({
 }: {
     readonly tabs: readonly TerminalTab[];
     readonly selected: string | undefined;
+    readonly openButton: RefObject<HTMLButtonElement | null>;
     readonly targets: readonly { readonly id: string; readonly label: string }[];
     /** Whether this page already holds as many shells as the host allows. */
     readonly full: boolean;
@@ -37,6 +39,24 @@ export function TerminalTabs({
     readonly onOpen: (target: { readonly id: string; readonly label: string }) => void;
 }) {
     const strip = useRef<HTMLDivElement>(null);
+    // Scroll the strip alone so selecting a shell never moves the page.
+    useLayoutEffect(() => {
+        const list = strip.current;
+        const item = list?.querySelector('[aria-selected="true"]')?.parentElement;
+        if (!list || !item) return;
+        const reveal = () => {
+            const bounds = list.getBoundingClientRect();
+            const tab = item.getBoundingClientRect();
+            if (tab.left < bounds.left) list.scrollLeft += tab.left - bounds.left;
+            else if (tab.right > bounds.right)
+                list.scrollLeft += tab.right - bounds.right;
+        };
+        reveal();
+        const observer = new ResizeObserver(reveal);
+        observer.observe(list);
+        observer.observe(item);
+        return () => observer.disconnect();
+    }, [selected, tabs.length]);
     return (
         <div className="flex shrink-0 items-center gap-0.5 rounded-t-lg border border-b-0 border-primary-700 bg-surface-heading px-1.5 pt-1">
             {tabs.length > 0 && (
@@ -48,11 +68,12 @@ export function TerminalTabs({
                 >
                     {tabs.map((tab) => {
                         const current = tab.key === selected;
+                        const ending = closing.has(tab.key);
                         return (
                             <div
                                 key={tab.key}
                                 role="presentation"
-                                className={`flex min-w-0 shrink-0 items-center rounded-t-lg border border-b-0 ${current ? "border-primary-700 bg-primary-900 text-primary-50" : `border-transparent text-primary-400 transition-colors motion-reduce:transition-none ${ghostButtonHover}`}`}
+                                className={`group/tab flex max-w-full items-center rounded-t-lg border border-b-0 ${current ? "shrink-0 border-primary-700 bg-primary-900 text-primary-50" : `min-w-24 border-transparent text-primary-400 transition-colors motion-reduce:transition-none ${ghostButtonHover}`}`}
                             >
                                 <button
                                     type="button"
@@ -63,7 +84,10 @@ export function TerminalTabs({
                                     tabIndex={current ? 0 : -1}
                                     title={tab.label}
                                     className="flex h-10 max-w-48 min-w-0 cursor-pointer items-center gap-2 rounded-t-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
-                                    onClick={() => onSelect(tab.key)}
+                                    aria-disabled={ending}
+                                    onClick={() => {
+                                        if (!ending) onSelect(tab.key);
+                                    }}
                                     onKeyDown={(event) => {
                                         const items = [
                                             ...(strip.current?.querySelectorAll<HTMLButtonElement>(
@@ -87,7 +111,7 @@ export function TerminalTabs({
                                     <SquareTerminal
                                         size={14}
                                         aria-hidden="true"
-                                        className="shrink-0"
+                                        className={current ? "shrink-0" : "hidden"}
                                     />
                                     <span className="truncate">{tab.label}</span>
                                 </button>
@@ -98,8 +122,8 @@ export function TerminalTabs({
                                     icon={X}
                                     label={`Close shell: ${tab.label}`}
                                     tabIndex={current ? 0 : -1}
-                                    disabled={closing.has(tab.key)}
-                                    className="mr-0.5 size-8 min-h-8 [&_svg]:size-3.5"
+                                    busy={ending}
+                                    className={`mr-0.5 size-8 min-h-8 text-primary-400 hover:bg-transparent hover:text-primary-50 active:bg-transparent [&_svg]:size-3.5 ${current || ending ? "" : "pointer-fine:invisible pointer-fine:group-focus-within/tab:visible pointer-fine:group-hover/tab:visible"}`}
                                     onClick={() => onClose(tab)}
                                 />
                             </div>
@@ -109,6 +133,7 @@ export function TerminalTabs({
             )}
             <DropdownMenu
                 label={full ? "New shell: close a shell first" : "New shell"}
+                triggerRef={openButton}
                 icon={Plus}
                 align="start"
                 disabled={full}
