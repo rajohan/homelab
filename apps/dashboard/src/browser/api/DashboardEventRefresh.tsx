@@ -3,6 +3,7 @@ import { queryRefresh } from "@homelab/ui";
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
+import { useSoundEvent, useSounds } from "../features/notifications/sounds";
 import { readEventPositions } from "./mcp";
 
 type Positions = HttpContracts["eventPositions"]["output"];
@@ -66,13 +67,18 @@ function stream(key: QueryKey) {
  */
 export function DashboardEventRefresh() {
     const client = useQueryClient();
+    const sounds = useSounds();
     const previous = useRef<Positions | undefined>(undefined);
     const { data } = useQuery({
         queryKey: ["event-positions"],
         queryFn: ({ signal }) => readEventPositions(signal),
         ...queryRefresh("fast"),
+        refetchIntervalInBackground:
+            sounds.enabled && (sounds.message || sounds.attention),
         gcTime: 0,
     });
+    useSoundEvent("message", data?.reply);
+    useSoundEvent("attention", data?.attention);
     useEffect(() => {
         if (!data) return;
         const before = previous.current;

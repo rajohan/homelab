@@ -536,7 +536,7 @@ impl Claim {
                 .bind(self.id).bind(&self.owner).fetch_one(&mut *tx).await? {
             let id = Uuid::now_v7();
             sqlx::query("INSERT INTO mira_reports(id,owner,title,kind,markdown,run_id) VALUES($1,$2,$3,$4,$5,$6)")
-             .bind(id).bind(&self.owner).bind(&self.title).bind(&self.kind).bind(published).bind(self.id).execute(&mut *tx).await?;
+             .bind(id).bind(&self.owner).bind(&self.title).bind(&self.kind).bind(&published).bind(self.id).execute(&mut *tx).await?;
             crate::event_as(
                 &mut tx,
                 &self.owner,
@@ -567,6 +567,21 @@ impl Claim {
         .bind(suggestion)
         .execute(&mut *tx)
         .await?;
+        // A completed reply is distinct from typing, a reaction, a read marker
+        // or a delegated result that only goes back to its parent.
+        if state == "completed"
+            && matches!(self.kind.as_str(), "chat" | "task")
+            && !self.delegated
+            && !published.trim().is_empty()
+        {
+            crate::events::append(
+                &mut tx,
+                &self.owner,
+                "reply.completed",
+                &self.chat.to_string(),
+            )
+            .await?;
+        }
         // An operator may have renamed the chat while the answer was streaming.
         let title = answer
             .title()

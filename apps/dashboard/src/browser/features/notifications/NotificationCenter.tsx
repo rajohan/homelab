@@ -5,18 +5,22 @@ import { Bell } from "lucide-react";
 import { api } from "../../api/client";
 import { NotificationPanel } from "./NotificationPanel";
 import { notificationQueryKey } from "./queries";
+import { useSoundEvent, useSounds } from "./sounds";
 
 /**
  * Keep the notification count current without mounting or fetching full history.
  * @returns The global inbox trigger with an explicit unavailable state on read failures.
  */
 export function NotificationCenter() {
+    const sounds = useSounds();
     const query = useQuery({
         queryKey: [...notificationQueryKey, "count"],
         queryFn: ({ signal }) => api.notifications.list.query({ limit: 0 }, { signal }),
         ...queryRefresh("normal"),
+        refetchIntervalInBackground: sounds.enabled && sounds.notification,
         retry: false,
     });
+    useSoundEvent("notification", query.data && (query.data.through ?? "0"));
     const count = query.isError ? undefined : query.data?.unreadCount;
     const countLabel =
         count === undefined ? "Notifications, loading" : `Notifications, ${count} unread`;

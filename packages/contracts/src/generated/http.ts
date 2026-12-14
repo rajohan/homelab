@@ -1713,6 +1713,8 @@ export interface Event1 {
         | "task"
         | "calendar"
         | "conversation"
+        | "reply"
+        | "attention"
         | "memory"
         | "agent"
         | "report"
@@ -1757,6 +1759,8 @@ export interface Definitions {
             | "task"
             | "calendar"
             | "conversation"
+            | "reply"
+            | "attention"
             | "memory"
             | "agent"
             | "report"
@@ -1801,6 +1805,8 @@ export interface Poll {
         | "task"
         | "calendar"
         | "conversation"
+        | "reply"
+        | "attention"
         | "memory"
         | "agent"
         | "report"
@@ -1842,6 +1848,8 @@ export interface PollResult {
             | "task"
             | "calendar"
             | "conversation"
+            | "reply"
+            | "attention"
             | "memory"
             | "agent"
             | "report"
@@ -1870,6 +1878,7 @@ export interface TransportEventPositionsOutput {
     agent?: string;
     alerts?: string;
     applications?: string;
+    attention?: string;
     automation?: string;
     backups?: string;
     calendar?: string;
@@ -1889,6 +1898,7 @@ export interface TransportEventPositionsOutput {
     presets?: string;
     publication?: string;
     releases?: string;
+    reply?: string;
     report?: string;
     run?: string;
     schedules?: string;
@@ -1923,6 +1933,8 @@ export interface Subscribe {
         | "task"
         | "calendar"
         | "conversation"
+        | "reply"
+        | "attention"
         | "memory"
         | "agent"
         | "report"
@@ -2355,6 +2367,8 @@ export const httpOperations = {
             "task",
             "calendar",
             "conversation",
+            "reply",
+            "attention",
             "memory",
             "agent",
             "report",

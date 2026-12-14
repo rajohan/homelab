@@ -155,6 +155,13 @@ pub(super) async fn propose(
         &who.chat().to_string(),
     )
     .await?;
+    crate::events::append(
+        &mut tx,
+        who.owner(),
+        "attention.approval",
+        &who.chat().to_string(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(json!(Awaiting::AwaitingApproval {
         request_id: receipt
