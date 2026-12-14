@@ -8,15 +8,22 @@ import { CloudOff, RotateCw, Settings } from "lucide-react";
  */
 export function ConnectionStatus({
     busy,
+    disconnected,
     onRetry,
 }: {
     readonly busy: boolean;
+    readonly disconnected: boolean;
     readonly onRetry: () => void;
 }) {
     return (
-        <SectionPanel title="Operations" icon={CloudOff}>
+        <SectionPanel
+            title={disconnected ? "Overview unavailable" : "Operations"}
+            icon={CloudOff}
+        >
             <Notice tone="danger">
-                Dashboard readings are unavailable. Infrastructure health is unknown.
+                {disconnected
+                    ? "Could not refresh system health, requests or activity. Any visible items may be out of date."
+                    : "Dashboard readings are unavailable. Infrastructure health is unknown."}
             </Notice>
             <div className="flex flex-wrap gap-2">
                 <Button

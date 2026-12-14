@@ -1,3 +1,4 @@
+import { queryRefresh } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 
 import { incidentSummary } from "../alerts/incidentQueries";
@@ -6,8 +7,15 @@ import { configurationQuery } from "../configuration/configurationQuery";
 import { useInfrastructure } from "../infrastructure/useInfrastructure";
 import { workerOverviewQuery } from "../jobs/workerOverviewQuery";
 import { restartPlansQuery } from "../maintenance/restartPlansQuery";
+import { operatorInbox } from "../mira/operatorInbox";
+import { useAgentRuns } from "../mira/useAgentRuns";
+import { useRequestAttention } from "../mira/useRequestAttention";
+import { useTaskColumn } from "../mira/useTaskColumn";
+import { recentNotifications } from "../notifications/queries";
 import { useSourceDependencies } from "../releases/useSourceDependencies";
 import { summarizeUpdates, updateInventoryQuery } from "../updates/updateInventoryQuery";
+
+const refresh = queryRefresh("normal");
 
 /** Read the same observations as the domain pages; only current samples contribute to live totals.
  * @returns Independent query states, current measurements and domain summaries.
@@ -21,6 +29,11 @@ export function useOverviewReadings() {
     const worker = useQuery(workerOverviewQuery);
     const restarts = useQuery(restartPlansQuery);
     const configuration = useQuery(configurationQuery);
+    const inbox = useQuery(operatorInbox);
+    const drafts = useRequestAttention(undefined, refresh.refetchInterval);
+    const blocked = useTaskColumn("blocked", "", "all");
+    const agents = useAgentRuns("active");
+    const recent = useQuery(recentNotifications);
     const page = incidents.data;
     const alerts =
         page?.configured && page.capturedAt && !page.stale && !incidents.isError
@@ -44,13 +57,23 @@ export function useOverviewReadings() {
         restarts,
         configuration,
     ];
+    const activity = [inbox, blocked, drafts.actions, agents.query, recent];
     // A retry without cached data temporarily changes an error back to pending.
-    const unavailable = queries.every(
-        (q) => q.isError || (q.isPending && q.errorUpdatedAt > 0)
-    );
+    const failed = (q: (typeof queries)[number] | (typeof activity)[number]) =>
+        q.isError || (q.isPending && q.errorUpdatedAt > 0);
+    const unavailable = queries.every((q) => failed(q));
+    // Never obscure independent requests or previously loaded activity during a partial outage.
+    const disconnected = unavailable && activity.every((q) => failed(q));
+    const retryQueries = disconnected ? [...queries, ...activity] : queries;
     const jobCount = (state: string) =>
         queue?.counts.find((row) => row.state === state)?.count ?? 0;
     return {
+        inbox,
+        drafts,
+        blocked,
+        agents,
+        recent,
+        disconnected,
         infra,
         incidents,
         updates,
@@ -70,9 +93,9 @@ export function useOverviewReadings() {
         active,
         pending: queries.some((q) => q.isPending),
         unavailable,
-        retrying: unavailable && queries.some((q) => q.isFetching),
+        retrying: unavailable && retryQueries.some((q) => q.isFetching),
         retry: () => {
-            for (const q of queries) void q.refetch({ cancelRefetch: false });
+            for (const q of retryQueries) void q.refetch({ cancelRefetch: false });
         },
         jobCount,
     };

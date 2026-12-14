@@ -49,15 +49,9 @@ function firstQuestion(proposal: MiraProposal): string {
  * approvals and action requests, reviewed in their dialogs.
  * @param conversationId - Scope questions and approvals to this conversation. Omit for global drafts.
  * @param actionInterval - How often the current view needs fresh draft status.
- * @returns The items for the attention slot, and the open review dialog.
+ * @returns The attention items, open dialog and draft query for coordinated retries.
  */
-export function useRequestAttention(
-    conversationId?: string,
-    actionInterval = 5000
-): {
-    readonly items: AttentionItem[];
-    readonly dialog: ReactNode;
-} {
+export function useRequestAttention(conversationId?: string, actionInterval = 5000) {
     const [review, setReview] = useState<
         | { readonly kind: "proposal"; readonly proposal: MiraProposal }
         | { readonly kind: "action"; readonly action: ActionRequest }
@@ -204,5 +198,5 @@ export function useRequestAttention(
                 }}
             />
         );
-    return { items, dialog };
+    return { items, dialog, actions };
 }

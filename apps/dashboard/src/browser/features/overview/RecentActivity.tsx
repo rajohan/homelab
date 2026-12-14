@@ -6,7 +6,6 @@ import {
     LoadingState,
     SectionPanel,
 } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Activity } from "lucide-react";
 
@@ -15,18 +14,22 @@ import {
     notificationTones,
 } from "../notifications/describeNotification";
 import { notificationTarget } from "../notifications/notificationTarget";
-import { recentNotifications } from "../notifications/queries";
+import type { OverviewReadings } from "./useOverviewReadings";
 
 /** Display recent activity from the signed-in operator's notification inbox, without acknowledging entries.
+ * @param props - Recent notices and whether the page already reports the read failure.
  * @returns A time-ordered list with links to the reported destinations.
  */
-export function RecentActivity() {
-    const query = useQuery(recentNotifications);
+export function RecentActivity({
+    recent: query,
+    disconnected,
+}: Pick<OverviewReadings, "recent" | "disconnected">) {
     const rows = query.data?.notifications ?? [];
+    if (disconnected && rows.length === 0) return null;
     return (
         <SectionPanel icon={Activity} title="Recent activity">
             {query.isPending && <LoadingState label="Loading recent activity…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            {!disconnected && query.isError && <ErrorNotice error={query.error} />}
             {query.isSuccess && rows.length === 0 && (
                 <EmptyState message="No recent notifications." />
             )}
