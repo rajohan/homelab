@@ -146,7 +146,11 @@ export function FieldsForm({
                             }
                         </form.Field>
                     ))}
-                    {children && <Fieldset disabled={submitting}>{children}</Fieldset>}
+                    {children && (
+                        <Fieldset className="min-w-0" disabled={submitting}>
+                            {children}
+                        </Fieldset>
+                    )}
                     {error !== undefined && <ErrorNotice error={error} />}
                     <ActionGroup>
                         {onCancel && (

@@ -22,6 +22,7 @@ pub(super) struct Window {
 #[serde(rename_all = "camelCase")]
 pub(super) struct DeploymentPolicy {
     target: String,
+    revision: String,
     version: i64,
     mode: PolicyMode,
     window: Window,

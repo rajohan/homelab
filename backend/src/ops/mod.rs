@@ -76,7 +76,7 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "ops_releases_deployment_policy",
         "updates:configure",
         Access::StepUp,
-        "Set the confirmed deployment scope and daily maintenance window.",
+        "Set the deployment scope and daily window using the reviewed policy version and revision from the deployment overview.",
     ),
     (
         "ops_releases_deployment_pause",
