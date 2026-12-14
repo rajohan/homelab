@@ -165,29 +165,6 @@ pub(super) struct MiraVersion {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum PairingState {
-    Paired,
-    Pending,
-    Revoked,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Computer {
-    id: String,
-    label: String,
-    version: i64,
-    state: PairingState,
-    platform: Option<String>,
-    companion_version: Option<String>,
-    paired_at: Option<String>,
-    expires_at: String,
-    last_seen_at: Option<String>,
-    connected: bool,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
 pub(super) enum ImageRole {
     Auth,
     Dashboard,
@@ -234,16 +211,6 @@ pub(super) struct Runtime {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ComputerRelease {
-    version: String,
-    revision: String,
-    size: f64,
-    sha256: String,
-    url: String,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
 pub(super) struct Release {
     repository: String,
     version: String,
@@ -261,7 +228,15 @@ pub(super) struct Release {
     dashboard_schema: Option<String>,
     browser: Option<Runtime>,
     code: Option<Runtime>,
-    computer: Option<ComputerRelease>,
+    computer: Option<crate::companion::Installer>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ReleaseObservation {
+    #[serde(flatten)]
+    observation: super::Observation<Release>,
+    expires_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -273,6 +248,6 @@ pub(super) struct Releases {
     auth: Vec<AuthVersion>,
     mira: Option<MiraVersion>,
     computers_available: bool,
-    computers: Vec<Computer>,
-    release: Option<super::Observation<Release>>,
+    computers: Vec<crate::companion::Computer>,
+    release: Option<ReleaseObservation>,
 }

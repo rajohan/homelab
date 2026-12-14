@@ -5,7 +5,7 @@ mod device;
 pub(crate) mod model;
 mod operator;
 mod output;
-pub(crate) use output::output_schema;
+pub(crate) use output::{Computer, Installer, output_schema};
 mod receiver;
 mod update;
 
@@ -98,21 +98,27 @@ pub(crate) async fn cleanup(pool: &PgPool) -> Result<(), Error> {
     Ok(())
 }
 
+// Pairing proves presence. Only a matching Windows app can present local consent.
+fn sharing_compatible(row: &sqlx::postgres::PgRow) -> Result<bool, Error> {
+    Ok(row.try_get::<Option<&str>, _>("platform")? == Some("win32")
+        && row.try_get::<Option<&str>, _>("companion_version")?
+            == Some(env!("CARGO_PKG_VERSION")))
+}
+
 pub(crate) async fn computers(
     db: &mut sqlx::PgConnection,
     owner: &str,
     current: bool,
-) -> Result<Vec<output::Computer>, Error> {
-    let rows: Vec<sqlx::types::Json<output::Computer>> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'label',label,'version',version,'state',state,'platform',platform,
-             'companionVersion',companion_version,'pairedAt',to_char(paired_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-             'expiresAt',to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-             'lastSeenAt',to_char(last_seen_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-             'connected',(state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp()) IS TRUE)
-             FROM (SELECT * FROM mira_computers WHERE owner=$1 AND (state='paired' OR (state='pending' AND expires_at>clock_timestamp()))
-             ORDER BY (expires_at>clock_timestamp()) DESC,created_at DESC,id DESC LIMIT 50) eligible
-             WHERE NOT $2 OR (state='paired' AND expires_at>clock_timestamp()) ORDER BY (expires_at>clock_timestamp()) DESC,created_at DESC,id DESC")
-        .bind(owner).bind(current).fetch_all(db).await?;
-    Ok(rows.into_iter().map(|r| r.0).collect())
+) -> Result<Vec<Computer>, Error> {
+    let rows = sqlx::query(
+        "SELECT id,label,version,state,platform,companion_version,paired_at,expires_at,last_seen_at,
+           (state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp()) IS TRUE AS connected
+         FROM mira_computers
+         WHERE owner=$1 AND (state='paired' OR (state='pending' AND expires_at>clock_timestamp()))
+           AND (NOT $2 OR (state='paired' AND expires_at>clock_timestamp()))
+         ORDER BY (expires_at>clock_timestamp()) DESC,created_at DESC,id DESC LIMIT 50"
+    ).bind(owner).bind(current).fetch_all(db).await?;
+    rows.iter().map(Computer::from_row).collect()
 }
 pub(crate) async fn call(
     pool: &PgPool,

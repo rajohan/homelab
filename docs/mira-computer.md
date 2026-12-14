@@ -141,7 +141,12 @@ bounded, including a rolling thirty-two-command limit per minute during assistan
 The server stores separate consent for one paired computer, either for the
 current job (legacy callers) or, by default, retained across manual replies in the same conversation.
 `mira.computers.access.request` requires fresh human MFA and
-an exact displayed computer version. A request is only pending consent: the
+the version of the selected pairing. All new sharing requests, including a
+single window for one run, require a connected Windows app that reports the
+same version as the dashboard. The server reports `sharingCompatible` separately
+from connection status and rechecks both before reserving a request. When
+names match, compare the pairing ID shown in Settings with the one in Chat.
+Linux presence does not make a device eligible. A request is only pending consent: the
 installed Windows companion must obtain a separate local approval before accepting
 it. Chat controls and the local consent UI use the same protocol.
 

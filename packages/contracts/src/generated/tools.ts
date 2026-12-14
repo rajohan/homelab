@@ -95,6 +95,7 @@ export type ArrayOf_Computer = {
     lastSeenAt: string | null;
     pairedAt: string | null;
     platform: "win32" | "linux" | "darwin" | null;
+    sharingCompatible: boolean;
     state: "paired" | "pending";
     version: number;
 }[];
@@ -8719,10 +8720,10 @@ export interface Releases {
         label: string;
         lastSeenAt: string | null;
         pairedAt: string | null;
-        platform: string | null;
-        state: "paired" | "pending" | "revoked";
+        platform: "win32" | "linux" | "darwin" | null;
+        sharingCompatible: boolean;
+        state: "paired" | "pending";
         version: number;
-        [k: string]: unknown;
     }[];
     computersAvailable: boolean;
     configured: boolean;
@@ -8735,6 +8736,7 @@ export interface Releases {
     } | null;
     release: {
         capturedAt: string;
+        expiresAt: string;
         fresh: boolean;
         value: {
             authSchema?: string;
@@ -8767,7 +8769,6 @@ export interface Releases {
                 size: number;
                 url: string;
                 version: string;
-                [k: string]: unknown;
             } | null;
             dashboardSchema?: string;
             images: {

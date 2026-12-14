@@ -3,7 +3,8 @@ use crate::mcp::serialized_schema;
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sqlx::{Row, postgres::PgRow};
 use uuid::Uuid;
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -30,13 +31,31 @@ pub(crate) struct Computer {
     state: ComputerState,
     platform: Option<Platform>,
     companion_version: Option<String>,
-    #[schemars(with = "Option<DateTime<Utc>>")]
-    paired_at: Option<String>,
-    #[schemars(with = "DateTime<Utc>")]
-    expires_at: String,
-    #[schemars(with = "Option<DateTime<Utc>>")]
-    last_seen_at: Option<String>,
+    paired_at: Option<DateTime<Utc>>,
+    expires_at: DateTime<Utc>,
+    last_seen_at: Option<DateTime<Utc>>,
     connected: bool,
+    sharing_compatible: bool,
+}
+
+impl Computer {
+    pub(super) fn from_row(row: &PgRow) -> Result<Self, crate::Error> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            label: row.try_get("label")?,
+            version: row.try_get("version")?,
+            state: serde_json::from_value(json!(row.try_get::<&str, _>("state")?))?,
+            platform: serde_json::from_value(json!(
+                row.try_get::<Option<&str>, _>("platform")?
+            ))?,
+            companion_version: row.try_get("companion_version")?,
+            paired_at: row.try_get("paired_at")?,
+            expires_at: row.try_get("expires_at")?,
+            last_seen_at: row.try_get("last_seen_at")?,
+            connected: row.try_get("connected")?,
+            sharing_compatible: super::sharing_compatible(row)?,
+        })
+    }
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -96,7 +115,7 @@ pub(super) struct Access {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Installer {
+pub(crate) struct Installer {
     version: String,
     revision: String,
     size: u64,

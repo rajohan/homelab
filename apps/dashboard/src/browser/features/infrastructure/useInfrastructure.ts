@@ -1,8 +1,8 @@
 import { queryRefresh } from "@homelab/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
 
 import { api } from "../../api/client";
+import { useExpired } from "../operations/useExpired";
 
 const inventoryQuery = queryOptions({
     queryKey: ["operations", "infrastructure", "inventory"],
@@ -33,15 +33,7 @@ export function useInfrastructure() {
     // invalidation while a refresh is in flight does not age the measurement.
     const captured = Date.parse(inventory?.capturedAt ?? "");
     const expires = Math.min(captured, query.dataUpdatedAt) + 180_000;
-    const expired = useSyncExternalStore(
-        (notify) => {
-            const remaining = expires - Date.now();
-            if (!(remaining > 0)) return () => {};
-            const timer = setTimeout(notify, remaining + 1);
-            return () => clearTimeout(timer);
-        },
-        () => !Number.isFinite(expires) || Date.now() >= expires
-    );
+    const expired = useExpired(expires);
     const stale = query.isError || !configured || !inventory || expired;
     return { query, inventory, stale, configured };
 }

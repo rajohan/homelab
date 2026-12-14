@@ -2,22 +2,26 @@ import type { MiraComputerSummary } from "@homelab/contracts/miraComputers";
 import {
     Badge,
     Button,
-    buttonStyles,
     Card,
     ConfirmDialog,
+    EmptyState,
     ErrorNotice,
     LoadingState,
+    RefreshButton,
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Download, Monitor, Plus, RotateCw, Unplug } from "lucide-react";
+import { Monitor, Plus, Unplug } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { useExpired } from "../operations/useExpired";
 import { useOperation } from "../operations/useOperation";
+import { WindowsDownload } from "../releases/WindowsDownload";
 import { ComputerPairDialog } from "./ComputerPairDialog";
 import { olderComputerVersion } from "./computerVersions";
 import { DesktopComputer } from "./DesktopComputer";
+import { computerName, useComputers } from "./useComputers";
 
 /**
  * Manage the signed-in operator's paired computers using the existing Settings card design.
@@ -26,25 +30,17 @@ import { DesktopComputer } from "./DesktopComputer";
 export function MiraComputers() {
     const [pairing, setPairing] = useState(false);
     const [selected, setSelected] = useState<MiraComputerSummary>();
-    const query = useQuery({
-        queryKey: ["operations", "mira", "computers"],
-        queryFn: ({ signal }) => api.mira.computers.list.query(undefined, { signal }),
-        refetchInterval: 15_000,
-        retry: false,
-    });
+    const { query, fresh } = useComputers(15_000);
+    const computers = query.data ?? [];
     const release = useQuery({
         queryKey: ["operations", "mira", "computer-download"],
         queryFn: ({ signal }) => api.mira.computers.download.query(undefined, { signal }),
         refetchInterval: 60_000,
         retry: false,
     });
-    const download =
-        !release.isError &&
-        release.data?.expiresAt &&
-        Date.parse(release.data.expiresAt) >
-            Math.max(query.dataUpdatedAt, release.dataUpdatedAt)
-            ? release.data.download
-            : null;
+    const expiresAt = Date.parse(release.data?.expiresAt ?? "");
+    const expired = useExpired(expiresAt);
+    const download = !release.isError && !expired ? release.data?.download : null;
     const revoke = useOperation((computer: MiraComputerSummary, signal) =>
         api.mira.computers.revoke.mutate(
             { id: computer.id, version: computer.version },
@@ -59,28 +55,11 @@ export function MiraComputers() {
                     className={`grid gap-2 ${download ? "@min-[48rem]/computers:grid-cols-2" : ""}`}
                 >
                     {download && (
-                        <a
-                            href={download.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={buttonStyles({
-                                variant: "secondary",
-                                size: "sm",
-                                fullWidth: true,
-                            })}
-                            onClick={(event) => {
-                                if (
-                                    Date.parse(release.data?.expiresAt ?? "") <=
-                                    Date.now()
-                                ) {
-                                    event.preventDefault();
-                                    void release.refetch();
-                                }
-                            }}
-                        >
-                            <Download size={16} aria-hidden="true" />
-                            Download Homelab
-                        </a>
+                        <WindowsDownload
+                            url={download.url}
+                            expiresAt={expiresAt}
+                            refresh={() => void release.refetch()}
+                        />
                     )}
                     <Button size="sm" fullWidth onClick={() => setPairing(true)}>
                         <Plus size={16} aria-hidden="true" />
@@ -89,79 +68,93 @@ export function MiraComputers() {
                 </div>
             </div>
             <DesktopComputer />
-            <p className="text-sm text-primary-400">
-                {download
-                    ? `Windows 10 or later · x64 · Version ${download.version}. Install Homelab, then pair this computer.`
-                    : "Windows download is unavailable until a tested release has been checked."}
-            </p>
+            {release.isPending && <LoadingState label="Checking Windows download…" />}
+            {release.error && <ErrorNotice error={release.error} />}
+            {release.isSuccess && (
+                <p className="text-sm text-primary-400">
+                    {download
+                        ? `Windows 10 or later · x64 · Version ${download.version}`
+                        : "Windows download unavailable. Refresh Releases to check for a verified installer."}
+                </p>
+            )}
             {query.isPending && <LoadingState label="Loading computers…" />}
             {query.error && (
                 <div className="space-y-3">
                     <ErrorNotice error={query.error} />
-                    <Button
-                        icon={RotateCw}
-                        variant="secondary"
+                    <RefreshButton
+                        pending={query.isFetching}
                         onClick={() => void query.refetch()}
                     >
                         Try again
-                    </Button>
+                    </RefreshButton>
                 </div>
             )}
-            {query.data?.length === 0 && (
-                <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
-                    No computers paired yet.
-                </p>
+            {fresh && computers.length === 0 && (
+                <EmptyState message="No computers paired yet." />
             )}
-            <div className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
-                {query.data?.map((computer) => {
-                    const status = computerStatus(computer, query.dataUpdatedAt);
-                    return (
-                        <section key={computer.id} className="@container/computer p-4">
-                            <div className="grid gap-3 @min-[32rem]/computer:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/computer:items-center">
-                                <SectionHeader
-                                    title={computer.label}
-                                    icon={Monitor}
-                                    badge={
-                                        <div className="flex flex-wrap gap-2">
-                                            <Badge tone={computerStatusTone(status)}>
-                                                {status}
-                                            </Badge>
-                                            {download &&
-                                                computer.state === "paired" &&
-                                                Date.parse(computer.expiresAt) >
-                                                    query.dataUpdatedAt &&
-                                                computer.platform === "win32" &&
-                                                olderComputerVersion(
-                                                    computer.companionVersion,
-                                                    download.version
-                                                ) && (
-                                                    <Badge tone="warning">
-                                                        Update available
-                                                    </Badge>
-                                                )}
-                                        </div>
-                                    }
-                                    description={
-                                        computer.platform
-                                            ? `${platformLabel(computer.platform)} · ${computer.companionVersion ?? "Unknown version"}`
-                                            : "Complete pairing in the companion app."
-                                    }
-                                />
-                                <Button
-                                    variant="secondary"
-                                    className="w-full @min-[32rem]/computer:w-auto"
-                                    onClick={() => setSelected(computer)}
-                                >
-                                    <Unplug size={16} aria-hidden="true" />
-                                    {computer.state === "pending"
-                                        ? "Cancel pairing"
-                                        : "Revoke"}
-                                </Button>
-                            </div>
-                        </section>
-                    );
-                })}
-            </div>
+            {computers.length > 0 && (
+                <div className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
+                    {computers.map((computer) => {
+                        const status = fresh
+                            ? computerStatus(computer, query.dataUpdatedAt)
+                            : "Status unavailable";
+                        return (
+                            <section
+                                key={computer.id}
+                                className="@container/computer p-4"
+                            >
+                                <div className="grid gap-3 @min-[32rem]/computer:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/computer:items-center">
+                                    <SectionHeader
+                                        title={computerName(computer, computers)}
+                                        icon={Monitor}
+                                        badge={
+                                            <div className="flex flex-wrap gap-2">
+                                                <Badge tone={computerStatusTone(status)}>
+                                                    {status}
+                                                </Badge>
+                                                {fresh &&
+                                                    download &&
+                                                    computer.state === "paired" &&
+                                                    Date.parse(computer.expiresAt) >
+                                                        query.dataUpdatedAt &&
+                                                    computer.platform === "win32" &&
+                                                    olderComputerVersion(
+                                                        computer.companionVersion,
+                                                        download.version
+                                                    ) && (
+                                                        <Badge tone="warning">
+                                                            Update available
+                                                        </Badge>
+                                                    )}
+                                            </div>
+                                        }
+                                        description={
+                                            computer.platform
+                                                ? `${platformLabel(computer.platform)} · ${computer.companionVersion ?? "Unknown version"}`
+                                                : "Complete pairing in the companion app."
+                                        }
+                                    />
+                                    <Button
+                                        variant="secondary"
+                                        className="w-full @min-[32rem]/computer:w-auto"
+                                        onClick={() =>
+                                            setSelected({
+                                                ...computer,
+                                                label: computerName(computer, computers),
+                                            })
+                                        }
+                                    >
+                                        <Unplug size={16} aria-hidden="true" />
+                                        {computer.state === "pending"
+                                            ? "Cancel pairing"
+                                            : "Revoke"}
+                                    </Button>
+                                </div>
+                            </section>
+                        );
+                    })}
+                </div>
+            )}
             {pairing && <ComputerPairDialog onClose={() => setPairing(false)} />}
             {selected && (
                 <ConfirmDialog
@@ -199,6 +192,5 @@ function platformLabel(platform: string): string {
 
 function computerStatusTone(status: string) {
     if (status === "Connected") return "positive";
-    if (status === "Disconnected" || status === "Pairing expired") return "warning";
-    return status === "Waiting for pairing" ? "info" : "neutral";
+    return status === "Waiting for pairing" ? "info" : "warning";
 }

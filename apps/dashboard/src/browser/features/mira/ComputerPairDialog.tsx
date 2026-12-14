@@ -6,12 +6,14 @@ import {
     FieldsForm,
     formatDateTime,
     Modal,
+    Notice,
 } from "@homelab/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, MonitorSmartphone } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { useExpired } from "../operations/useExpired";
 import { useOperation } from "../operations/useOperation";
 import { hasDesktopBridge, requestDesktop } from "./desktopClient";
 
@@ -21,6 +23,7 @@ import { hasDesktopBridge, requestDesktop } from "./desktopClient";
  */
 export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }) {
     const [ticket, setTicket] = useState<{ token: string; expiresAt: string }>();
+    const expired = useExpired(Date.parse(ticket?.expiresAt ?? ""));
     const queryClient = useQueryClient();
     const localPair = useMutation({
         mutationFn: (token: string) => requestDesktop({ action: "pair", ticket: token }),
@@ -35,6 +38,7 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
         setTicket({ token: result.token, expiresAt: result.expiresAt });
         // The mutation cache must not retain the one-time secret after this dialog closes.
     });
+    const showCode = ticket && (!expired || localPair.isPending);
     const canPairHere = hasDesktopBridge();
     const pairingInstruction = canPairHere
         ? "Select Pair this Windows PC to connect it to your account."
@@ -43,14 +47,14 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
         <Modal
             title="Pair a computer"
             description={
-                ticket
+                showCode
                     ? pairingInstruction
                     : "Give this computer a name you will recognize."
             }
             onClose={onClose}
             dismissible={!pair.isPending && !localPair.isPending}
         >
-            {ticket ? (
+            {showCode ? (
                 <div className="space-y-4">
                     {localPair.error && <ErrorNotice error={localPair.error} />}
                     <div className="flex items-start gap-2 rounded-lg border border-primary-700 bg-surface-card p-3">
@@ -70,6 +74,7 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
                         <Button
                             icon={Check}
                             variant={canPairHere ? "secondary" : "primary"}
+                            disabled={localPair.isPending}
                             onClick={onClose}
                         >
                             Done
@@ -79,11 +84,8 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
                                 icon={MonitorSmartphone}
                                 busy={localPair.isPending}
                                 onClick={() => {
-                                    if (Date.parse(ticket.expiresAt) <= Date.now()) {
-                                        setTicket(undefined);
-                                        return;
-                                    }
-                                    localPair.mutate(ticket.token);
+                                    if (Date.parse(ticket.expiresAt) > Date.now())
+                                        localPair.mutate(ticket.token);
                                 }}
                             >
                                 Pair this Windows PC
@@ -92,14 +94,29 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
                     </ActionGroup>
                 </div>
             ) : (
-                <FieldsForm
-                    fields={[{ name: "label", label: "Computer name", maximum: 80 }]}
-                    submitLabel="Create pairing code"
-                    onCancel={onClose}
-                    onSubmit={async (values) => {
-                        await pair.mutateAsync(values.label ?? "");
-                    }}
-                />
+                <div className="space-y-4">
+                    {ticket && (
+                        <Notice tone="warning">
+                            Pairing code expired. Create a new one.
+                        </Notice>
+                    )}
+                    <FieldsForm
+                        fields={[
+                            {
+                                name: "label",
+                                label: "Computer name",
+                                initial: pair.variables ?? "",
+                                maximum: 80,
+                            },
+                        ]}
+                        submitLabel="Create pairing code"
+                        onCancel={onClose}
+                        onSubmit={async (values) => {
+                            localPair.reset();
+                            await pair.mutateAsync(values.label ?? "");
+                        }}
+                    />
+                </div>
             )}
         </Modal>
     );

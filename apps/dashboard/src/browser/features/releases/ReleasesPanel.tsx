@@ -15,6 +15,7 @@ import { ExternalLink, PackageCheck, Tag } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { useExpired } from "../operations/useExpired";
 import { DeploymentPanel } from "./DeploymentPanel";
 import { WindowsRelease } from "./WindowsRelease";
 
@@ -36,6 +37,9 @@ export function ReleasesPanel() {
     );
     const data = query.data;
     const release = data?.release;
+    const expiresAt = Date.parse(release?.expiresAt ?? "");
+    const expired = useExpired(expiresAt);
+    const fresh = release?.fresh && !query.isError && !expired;
     const publication = release ? releasePublicationState(release.value) : "unverified";
     const publishing = publication === "publishing";
     const verification = {
@@ -44,7 +48,7 @@ export function ReleasesPanel() {
         failed: "Publication failed",
         unverified: "Not verified",
     }[publication];
-    const unverifiedTone = release?.fresh && publishing ? "info" : "warning";
+    const unverifiedTone = fresh && publishing ? "info" : "warning";
     return (
         <SectionPanel
             id="homelab-release"
@@ -123,12 +127,12 @@ export function ReleasesPanel() {
                                 badge={
                                     <Badge
                                         tone={
-                                            release.fresh && release.value.verified
+                                            fresh && release.value.verified
                                                 ? "positive"
                                                 : unverifiedTone
                                         }
                                     >
-                                        {release.fresh ? verification : "Status outdated"}
+                                        {fresh ? verification : "Status outdated"}
                                     </Badge>
                                 }
                                 actions={
@@ -184,7 +188,7 @@ export function ReleasesPanel() {
             {data?.computersAvailable && !query.isError && (
                 <WindowsRelease
                     data={data}
-                    checkedAt={query.dataUpdatedAt}
+                    expiresAt={fresh ? expiresAt : null}
                     refresh={() => {
                         void query.refetch();
                     }}
