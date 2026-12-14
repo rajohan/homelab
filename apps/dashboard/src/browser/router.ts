@@ -1,9 +1,4 @@
-import {
-    createRootRoute,
-    createRoute,
-    createRouter,
-    type RouterHistory,
-} from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import * as v from "valibot";
 
 import { incidentLocation } from "./features/alerts/incidentLocation";
@@ -18,7 +13,6 @@ import { Alerts } from "./pages/Alerts";
 import { Backups } from "./pages/Backups";
 import { Calendar } from "./pages/Calendar";
 import { Files } from "./pages/Files";
-import { Identity } from "./pages/Identity";
 import { Infrastructure } from "./pages/Infrastructure";
 import { Jobs } from "./pages/Jobs";
 import { Logs } from "./pages/Logs";
@@ -35,10 +29,9 @@ import { Updates } from "./pages/Updates";
 
 /**
  * Build the dashboard route tree with shared layout and error handling.
- * @param history - Optional router history, used for isolated navigation tests.
  * @returns A configured dashboard router.
  */
-export function createDashboardRouter(history?: RouterHistory) {
+export function createDashboardRouter() {
     const root = createRootRoute({
         component: Shell,
         notFoundComponent: NotFound,
@@ -47,11 +40,6 @@ export function createDashboardRouter(history?: RouterHistory) {
         getParentRoute: () => root,
         path: "/",
         component: Overview,
-    });
-    const identity = createRoute({
-        getParentRoute: () => root,
-        path: "/identity",
-        component: Identity,
     });
     const infrastructure = createRoute({
         getParentRoute: () => root,
@@ -142,7 +130,6 @@ export function createDashboardRouter(history?: RouterHistory) {
                 component: Updates,
             }),
             overview,
-            identity,
             infrastructure,
             createRoute({
                 getParentRoute: () => root,
@@ -162,7 +149,6 @@ export function createDashboardRouter(history?: RouterHistory) {
                 component: Settings,
             }),
         ]),
-        ...(history ? { history } : {}),
     });
 }
 

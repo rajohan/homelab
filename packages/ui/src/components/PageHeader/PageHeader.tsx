@@ -5,21 +5,19 @@ import { cn } from "../../lib/classNames";
 import { HeadingLabel } from "../SectionHeader/HeadingLabel";
 
 /**
- * Render a page heading with optional introductory text, status and an eyebrow label.
+ * Render a page heading with optional description, status and actions.
  * @returns The component's rendered content for its current state.
  */
 export function PageHeader({
     title,
     icon,
     description,
-    eyebrow,
     accessory,
     actions,
 }: {
     title: string;
     icon?: LucideIcon;
     description?: ReactNode;
-    eyebrow?: string;
     accessory?: ReactNode;
     actions?: ReactNode;
 }) {
@@ -27,11 +25,6 @@ export function PageHeader({
         <header className="@container/page-header mb-3">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <div className="min-w-0">
-                    {eyebrow && (
-                        <p className="text-xs font-semibold tracking-widest text-primary-400 uppercase">
-                            {eyebrow}
-                        </p>
-                    )}
                     <div
                         className={cn(
                             "my-2 flex flex-wrap items-center gap-x-3 gap-y-2",
