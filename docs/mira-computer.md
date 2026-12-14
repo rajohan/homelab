@@ -605,11 +605,15 @@ the fixed Homelab address using its existing OS-vault pairing, even when no pref
 file exists. The app stays in the tray; a missing or rejected pairing leaves it
 disconnected. Startup never enrolls the computer or approves a window.
 
-Automatic upgrades preserve the selected task and update the shortcut to the new
-immutable version. Run the installer again and uncheck the startup task to remove
-it; uninstall also removes the shortcut. Standard [Inno Setup task persistence](https://jrsoftware.org/ishelp/topic_setup_useprevioustasks.htm)
-keeps this choice with the per-user installation. No Windows service, elevated
-scheduled task, new listener or extra credential file is installed.
+Use **Start with Windows** in the installed app's Settings to add or remove the
+shortcut. Without the installer template this switch is unavailable. If Windows
+cannot read the shortcut, check the account's Startup folder and retry in Settings.
+
+Setup checks the current user's shortcut when selecting the startup task on
+upgrade (`UsePreviousTasks=no`). Explicit installer task selections take precedence.
+Setup updates enabled shortcuts to the new version. Uninstall removes the shortcut.
+No Windows service, elevated scheduled task, new listener or extra credential file
+is installed.
 
 ## Windows window capture and element input
 

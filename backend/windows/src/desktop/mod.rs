@@ -383,7 +383,6 @@ impl App {
         let err = match action {
             Action::State {} => {
                 self.reply(doc, id, None, |s| s.native_browser = Some(true));
-                self.reply(doc, id, None, |_| {}); // Older dashboards reject unknown capabilities.
                 return;
             }
             Action::EmbedBrowser {
@@ -422,10 +421,16 @@ impl App {
                 } else {
                     None
                 };
-                match installation::start_on_login(change){
-                    Ok(v)=>self.reply(doc,id,None,|s|s.start_on_login=Some(v)),
-                    Err(_) if change.is_none()=>self.reply(doc,id,None,|_|{}),
-                    Err(_)=>self.reply(doc,id,Some("Could not change the Windows startup shortcut. Check this account’s Startup folder."),|_|{}),
+                match installation::start_on_login(change) {
+                    Ok(value) => self.reply(doc, id, None, |s| s.start_on_login = value),
+                    Err(_) => {
+                        let message = if change.is_some() {
+                            "Could not change the Windows startup shortcut."
+                        } else {
+                            "Could not read the Windows startup shortcut."
+                        };
+                        self.reply(doc, id, Some(message), |_| {});
+                    }
                 }
                 return;
             }

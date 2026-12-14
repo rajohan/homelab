@@ -60,24 +60,30 @@ fn folder(id: &windows::core::GUID) -> io::Result<PathBuf> {
     unsafe { CoTaskMemFree(Some(p.0.cast())) };
     Ok(PathBuf::from(path.to_os_string()))
 }
-fn startup_paths() -> io::Result<(PathBuf, PathBuf)> {
+fn shortcut_exists(path: &Path) -> io::Result<bool> {
+    installation::local_path(path, true).map_err(io::Error::other)?;
+    match fs::metadata(path) {
+        Ok(m) if m.is_file() && m.len() > 0 => Ok(true),
+        Ok(_) => Err(io::Error::other("Invalid startup shortcut.")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+pub(super) fn start_on_login(change: Option<bool>) -> io::Result<Option<bool>> {
     let template = folder(&FOLDERID_LocalAppData)?
         .join(r"Programs\Homelab\MiraComputer\Homelab startup.lnk");
+    if !shortcut_exists(&template)? {
+        // Only the installed app has a shortcut template.
+        return match change {
+            None => Ok(None),
+            Some(_) => Err(io::Error::other("Windows startup requires setup.")),
+        };
+    }
     let shortcut = folder(&FOLDERID_Startup)?.join("Homelab.lnk");
-    for p in [&template, &shortcut] {
-        installation::local_path(p, true).map_err(io::Error::other)?;
-    }
-    if !template.is_file() {
-        return Err(io::Error::other(
-            "Install Homelab for this Windows account to change startup.",
-        ));
-    }
-    Ok((template, shortcut))
-}
-pub(super) fn start_on_login(change: Option<bool>) -> io::Result<bool> {
-    let (template, shortcut) = startup_paths()?;
+    let enabled = shortcut_exists(&shortcut)?;
     match change {
-        Some(true) if !shortcut.exists() => {
+        Some(true) if !enabled => {
             fs::create_dir_all(shortcut.parent().unwrap())?;
             let mut input = fs::File::open(template)?;
             let mut out = fs::File::create_new(&shortcut)?;
@@ -88,10 +94,10 @@ pub(super) fn start_on_login(change: Option<bool>) -> io::Result<bool> {
                 return Err(err);
             }
         }
-        Some(false) if shortcut.exists() => fs::remove_file(&shortcut)?,
-        _ => (),
+        Some(false) if enabled => fs::remove_file(&shortcut)?,
+        _ => return Ok(Some(enabled)),
     }
-    shortcut.try_exists()
+    shortcut_exists(&shortcut).map(Some)
 }
 
 pub(super) fn package(exe: &Path) -> io::Result<()> {
