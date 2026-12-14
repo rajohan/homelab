@@ -615,8 +615,11 @@ export function ChatPanel({
                 {!archived && (
                     <VoiceStatus
                         voice={voice}
-                        error={voiceState.error}
+                        error={[voiceState.error, voiceState.deliveryError]
+                            .filter(Boolean)
+                            .join(" ")}
                         pending={voiceState.pending}
+                        returnFocus={workspaceButton}
                     />
                 )}
                 <div className="flex min-h-0 flex-1 flex-col overflow-clip">

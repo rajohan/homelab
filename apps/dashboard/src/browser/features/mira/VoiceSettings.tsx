@@ -1,22 +1,19 @@
 import { miraVoiceNames } from "@homelab/contracts/miraVoice";
 import { ErrorNotice, FormField, IconButton, Select } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Play } from "lucide-react";
+import { Play, Square } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-import { api } from "../../api/client";
 import type { MiraVoiceConnection } from "./voiceConnection";
+import { voiceModels } from "./voiceModels";
 
 /** Configure the shared audio transport from Chat settings.
  * @returns Voice model, speaking voice and an explicit preview; changes apply immediately.
  */
 export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }) {
     const state = useSyncExternalStore(voice.subscribe, voice.snapshot);
-    const catalog = useQuery({
-        queryKey: ["operations", "mira", "voice-models"],
-        queryFn: () => api.mira.voice.models.query(),
-        staleTime: 60_000,
-    });
+    const catalog = useQuery(voiceModels);
+    const previewing = state.readingId === "voice-preview";
     const models = catalog.data?.models ?? [];
     const available = catalog.data?.configured === true && models.includes(state.model);
     return (
@@ -53,9 +50,9 @@ export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }
                 <IconButton
                     variant="secondary"
                     className="size-form-control"
-                    icon={Play}
-                    label="Preview voice"
-                    disabled={!available}
+                    icon={previewing ? Square : Play}
+                    label={previewing ? "Stop preview" : "Preview voice"}
+                    disabled={!previewing && !available}
                     onClick={() =>
                         voice.read({
                             id: "voice-preview",
