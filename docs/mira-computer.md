@@ -12,7 +12,7 @@ codes or account tokens. Browser cookies live in the current Windows user's
 files, so upgrades keep the sign-in. Sign out in the shared account menu as on web.
 
 Pairing is optional for Chat and other server work. In Windows, Settings > Computers
-also shows local connection status and Connect, Stop connection, Update app and
+also shows local connection status and Connect, Stop, Update app and
 Remove pairing. After creating a pairing code with the existing fresh verification,
 **Pair this Windows PC** passes that one-use code directly to the local companion;
 successful pairing starts the connection. Existing pairings reconnect when the app
@@ -551,7 +551,10 @@ progress was hidden. Automatic checks stay in the background.
 When the update is ready, **Later** leaves the connection open. **Update and reopen**
 ends local computer access, waits for the companion and its controllers to exit,
 then installs the verified release. Stopping the connection, closing Homelab or
-locking the PC during download cancels the update.
+locking the PC during download cancels the update. **Stop** in Settings
+and **Cancel update and disconnect** in the tray stop both the connection
+and the update. When the PC is already disconnected, the tray offers
+**Cancel update**. Work running on the server continues.
 
 The companion reports the verified version as soon as the download begins. When the
 download finishes it transfers a separate bounded metadata line and the exact installer
