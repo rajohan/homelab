@@ -3,7 +3,14 @@ import {
     miraDefaultChatSettings,
     type MiraWorkspaceTab,
 } from "@homelab/contracts/mira";
-import { Button, DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
+import {
+    Button,
+    DropdownMenu,
+    EmptyState,
+    ErrorNotice,
+    LoadingState,
+    type PopoverControl,
+} from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -24,6 +31,7 @@ import { MIRA } from "./agentAppearance";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
 import { AttentionSlot } from "./AttentionSlot";
+import { chatMessage } from "./chatCommands";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatModelControl } from "./ChatModelControl";
@@ -80,6 +88,7 @@ export function ChatWelcome({
         client.setQueryData(["mira-new-chat-id"], conversationId);
     }, [client, conversationId]);
     const draft = useChatDraft(conversationId);
+    const modelControl = useRef<PopoverControl>(null);
     const channels = useChannels();
     const room = channels.data?.find((entry) => entry.id === channel);
     const profiles = useAgents();
@@ -148,7 +157,7 @@ export function ChatWelcome({
                 ...source,
                 conversationId,
                 requestId: conversationId,
-                text,
+                ...chatMessage(text),
                 attachmentIds: draft.attachments.map((file) => file.id),
                 ...initial,
             },
@@ -253,6 +262,7 @@ export function ChatWelcome({
                             />
                             <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
                                 <ChatModelControl
+                                    controlRef={modelControl}
                                     key={lead}
                                     model={model}
                                     modelId={shown.model ?? null}
@@ -340,7 +350,11 @@ export function ChatWelcome({
                                 sending={start.isPending}
                                 onBrowse={() => setSelectingFile(true)}
                                 onSend={() => start.mutateAsync(undefined)}
-                                onSetup={() => setShowSettings(true)}
+                                welcome
+                                onSettings={() => setShowSettings(true)}
+                                onMemory={onMemory}
+                                onAssignments={() => selectTab("assignments")}
+                                onModel={() => modelControl.current?.open()}
                                 to={speaker?.name ?? MIRA.name}
                                 channel={room?.name}
                                 voices={

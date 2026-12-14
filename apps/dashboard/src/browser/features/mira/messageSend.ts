@@ -1,3 +1,5 @@
+import { chatCommand } from "./chatCommands";
+
 /** The longest message the composer sends. */
 export const MESSAGE_LIMIT = 32_000;
 
@@ -32,6 +34,7 @@ export function canSendMessage(draft: {
 }): boolean {
     return (
         Boolean(draft.text.trim()) &&
+        chatCommand(draft.text)?.goal !== "" &&
         draft.text.length <= MESSAGE_LIMIT &&
         !draft.blocked &&
         !draft.uploading &&
