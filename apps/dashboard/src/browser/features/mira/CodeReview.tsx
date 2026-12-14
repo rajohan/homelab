@@ -7,7 +7,6 @@ import {
     Card,
     ErrorNotice,
     LoadingState,
-    Modal,
     Notice,
     RefreshButton,
     SectionHeader,
@@ -25,6 +24,7 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { attachmentUrl } from "./attachmentUrl";
 import { CodeFiles } from "./CodeFiles";
+import { ReviewModal } from "./ReviewModal";
 import { miraStatusTone } from "./statusTone";
 
 /**
@@ -32,19 +32,16 @@ import { miraStatusTone } from "./statusTone";
  * @returns A bounded shared dialog; only a fresh verified source can be approved.
  */
 export function CodeReview({
-    draft: initial,
+    draft,
+    refreshing,
+    refreshError,
     onClose,
 }: {
     readonly draft: MiraCodePublication;
+    readonly refreshing: boolean;
+    readonly refreshError: Error | null;
     readonly onClose: () => void;
 }) {
-    const current = useQuery({
-        queryKey: ["operations", "mira", "code", initial.id],
-        queryFn: () => api.mira.code.read.query({ id: initial.id }),
-        initialData: initial,
-        refetchInterval: 5000,
-    });
-    const draft = current.data;
     const source = useQuery({
         queryKey: ["operations", "mira", "code-source", draft.id, draft.contentHash],
         queryFn: () => api.mira.code.source.query({ id: draft.id }),
@@ -67,11 +64,11 @@ export function CodeReview({
     );
     const number = draft.number ?? draft.observation?.pullRequest?.number;
     return (
-        <Modal
+        <ReviewModal
+            refreshError={refreshError}
             title={draft.state === "draft" ? "Review code proposal" : "Code publication"}
-            size="detail"
             onClose={onClose}
-            dismissible={!approve.isPending && !cancel.isPending}
+            busy={approve.isPending || cancel.isPending || inspect.isPending}
         >
             <div className="space-y-4">
                 <Card className="space-y-4">
@@ -92,7 +89,6 @@ export function CodeReview({
                         {draft.content.body}
                     </p>
                 </Card>
-                {current.error && <ErrorNotice error={current.error} />}
                 {draft.state === "draft" && (
                     <Card className="space-y-3">
                         <SectionHeader title="Checked files" icon={CheckCheckIcon} />
@@ -177,8 +173,7 @@ export function CodeReview({
                             busy={approve.isPending}
                             disabled={
                                 cancel.isPending ||
-                                current.isError ||
-                                current.isFetching ||
+                                refreshing ||
                                 source.isError ||
                                 source.isFetching ||
                                 !verified
@@ -196,6 +191,6 @@ export function CodeReview({
                     )}
                 </ActionGroup>
             </div>
-        </Modal>
+        </ReviewModal>
     );
 }

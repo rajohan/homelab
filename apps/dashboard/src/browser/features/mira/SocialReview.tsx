@@ -9,7 +9,6 @@ import {
     formatDateTime,
     FormField,
     Input,
-    Modal,
     SectionHeader,
 } from "@homelab/ui";
 import { CircleX, ExternalLink, MessageSquare, Send } from "lucide-react";
@@ -17,6 +16,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { ReviewModal } from "./ReviewModal";
 import { miraStatusTone } from "./statusTone";
 
 /**
@@ -25,9 +25,11 @@ import { miraStatusTone } from "./statusTone";
  */
 export function SocialReview({
     draft,
+    refreshError,
     onClose,
 }: {
     readonly draft: MiraSocialDraft;
+    readonly refreshError: Error | null;
     readonly onClose: () => void;
 }) {
     const [answer, setAnswer] = useState("");
@@ -55,13 +57,13 @@ export function SocialReview({
     const postId =
         draft.content.kind === "post" ? draft.providerId : draft.content.postId;
     return (
-        <Modal
+        <ReviewModal
+            refreshError={refreshError}
             title={
                 draft.state === "draft" ? "Review Moltbook draft" : "Moltbook submission"
             }
             onClose={onClose}
-            dismissible={!busy}
-            size="wide"
+            busy={busy}
         >
             <div className="space-y-4">
                 <Card className="space-y-4">
@@ -201,6 +203,6 @@ export function SocialReview({
                     )}
                 </ActionGroup>
             </div>
-        </Modal>
+        </ReviewModal>
     );
 }

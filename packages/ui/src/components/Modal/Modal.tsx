@@ -14,6 +14,14 @@ import { trackVisualViewport } from "../../lib/trackVisualViewport";
 import { IconButton } from "../Button/IconButton";
 import { BreakableName } from "../Inventory/BreakableName";
 
+// A closing menu can reclaim focus from the non-tabbable dialog root.
+// Prefer a form's explicit focus target, otherwise give the close button focus.
+function fallbackFocus(button: HTMLButtonElement | null) {
+    if (!button) return;
+    const panel = button.closest('[data-ui="dialog-panel"]');
+    if (panel && !panel.querySelector("[data-autofocus]")) button.dataset.autofocus = "";
+}
+
 /**
  * Present a dismissible, focus-managed dialog with a shared title and close control.
  * @returns The component's rendered content for its current state.
@@ -123,6 +131,7 @@ export function Modal({
                                 )}
                                 {dismissible && (
                                     <IconButton
+                                        ref={fallbackFocus}
                                         icon={X}
                                         label="Close dialog"
                                         onClick={onClose}

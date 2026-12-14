@@ -1,4 +1,3 @@
-import type { MiraCodeJob } from "@homelab/contracts/miraCodeJobs";
 import {
     Badge,
     EmptyState,
@@ -12,14 +11,15 @@ import { Eye, Server, Terminal } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { CodeJobDetails } from "./CodeJobDetails";
-import { codeJobCleanupDescriptions, codeJobTones } from "./codeJobPresentation";
+import { ActionReview } from "./ActionReview";
+import { codeJobCleanupDescriptions, codeJobLabels } from "./codeJobPresentation";
+import { miraStatusTone } from "./statusTone";
 
 /** Show commands and results from Main in Jobs.
  * @returns Owner-scoped history with review and cancellation actions.
  */
 export function CodeJobs() {
-    const [selected, setSelected] = useState<MiraCodeJob>();
+    const [selected, setSelected] = useState<string>();
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "code_jobs"],
         initialPageParam: undefined as string | undefined,
@@ -45,8 +45,8 @@ export function CodeJobs() {
                         title={job.content.title}
                         icon={Server}
                         badge={
-                            <Badge tone={codeJobTones[job.state]}>
-                                {job.state.replaceAll("_", " ")}
+                            <Badge tone={miraStatusTone(job.state)}>
+                                {codeJobLabels[job.state]}
                             </Badge>
                         }
                         showSingleActionInline
@@ -55,14 +55,18 @@ export function CodeJobs() {
                                 id: "details",
                                 label: job.state === "draft" ? "Review" : "View job",
                                 icon: Eye,
-                                onSelect: () => setSelected(job),
+                                onSelect: () => setSelected(job.id),
                             },
                         ]}
                     >
                         <p className="text-primary-400">
                             Main · {codeJobCleanupDescriptions[job.cleanup]}
                         </p>
-                        {job.message && <p className="text-primary-300">{job.message}</p>}
+                        {job.message && (
+                            <p className="wrap-anywhere text-primary-300">
+                                {job.message}
+                            </p>
+                        )}
                     </HistoryEntry>
                 )}
                 continuation={{
@@ -77,7 +81,10 @@ export function CodeJobs() {
                 }}
             />
             {selected && (
-                <CodeJobDetails job={selected} onClose={() => setSelected(undefined)} />
+                <ActionReview
+                    action={{ kind: "job", id: selected }}
+                    onClose={() => setSelected(undefined)}
+                />
             )}
         </SectionPanel>
     );

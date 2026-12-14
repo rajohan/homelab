@@ -3,7 +3,6 @@ import { mutation, query } from "./mcp";
 export const miraActions = {
     codeJobs: {
         list: query("mira_code_jobs_list"),
-        read: query("mira_code_jobs_read"),
         input: query("mira_code_jobs_input"),
         save: mutation("mira_code_jobs_save"),
         approve: mutation("mira_code_jobs_approve"),
@@ -17,7 +16,6 @@ export const miraActions = {
         cancel: mutation("mira_social_cancel"),
     },
     code: {
-        read: query("mira_code_read"),
         list: query("mira_code_list"),
         save: mutation("mira_code_save"),
         approve: mutation("mira_code_approve"),
