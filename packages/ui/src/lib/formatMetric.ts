@@ -31,7 +31,9 @@ export function formatMetric(
             return `${Math.floor(value / 86_400)}d ${Math.floor((value % 86_400) / 3600)}h`;
         if (value >= 3600)
             return `${Math.floor(value / 3600)}h ${Math.floor((value % 3600) / 60)}m`;
-        return `${Math.floor(value / 60)}m`;
+        if (value < 60) return `${numberFormat.format(value)}s`;
+        const seconds = Math.floor(value % 60);
+        return `${Math.floor(value / 60)}m` + (seconds ? ` ${seconds}s` : "");
     }
     if (unit === "bytes" || unit === "bytes/s" || unit === "bits/s") {
         const divisor = unit === "bits/s" ? 1000 : 1024;

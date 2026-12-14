@@ -1,7 +1,8 @@
-import { buttonStyles, SuccessNotice } from "@homelab/ui";
+import { buttonStyles, Notice, RefreshButton } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ListTodo, MessageSquare } from "lucide-react";
+import { useRef } from "react";
 
 import { api } from "../../api/client";
 
@@ -13,6 +14,7 @@ export function SourcePreparationResult({
 }: {
     readonly task: { id: string; number: number; created: boolean };
 }) {
+    const taskLink = useRef<HTMLAnchorElement>(null);
     const detail = useQuery({
         queryKey: ["operations", "mira", "task", task.id, "detail"],
         queryFn: ({ signal }) => api.mira.tasks.read.query({ id: task.id }, { signal }),
@@ -24,22 +26,27 @@ export function SourcePreparationResult({
                 ? 5000
                 : false,
     });
-    const conversationId = detail.data?.conversationId;
+    const current = detail.isError ? undefined : detail.data;
+    const conversationId = current?.conversationId;
     return (
-        <SuccessNotice>
+        <Notice tone={detail.isError ? "warning" : "positive"}>
             <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <span className="min-w-0 flex-1 basis-52">
                     <strong className="block">
                         Task #{task.number} {task.created ? "created" : "already exists"}
                     </strong>
-                    {detail.data && (
+                    {detail.isError && (
+                        <span className="block">Task details unavailable.</span>
+                    )}
+                    {current && (
                         <span className="block wrap-anywhere text-primary-200">
-                            {detail.data.title}
+                            {current.title}
                         </span>
                     )}
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
                     <Link
+                        ref={taskLink}
                         to="/tasks"
                         search={{ task: task.number }}
                         className={buttonStyles({ variant: "secondary", size: "sm" })}
@@ -47,6 +54,19 @@ export function SourcePreparationResult({
                         <ListTodo size={16} aria-hidden="true" />
                         Open task
                     </Link>
+                    {detail.isError && (
+                        <RefreshButton
+                            size="sm"
+                            pending={detail.isFetching}
+                            onClick={() => {
+                                // The retry button disappears when the details return.
+                                taskLink.current?.focus({ preventScroll: true });
+                                void detail.refetch();
+                            }}
+                        >
+                            Retry details
+                        </RefreshButton>
+                    )}
                     {conversationId && (
                         <Link
                             to="/mira/$conversationId"
@@ -59,6 +79,6 @@ export function SourcePreparationResult({
                     )}
                 </span>
             </span>
-        </SuccessNotice>
+        </Notice>
     );
 }
