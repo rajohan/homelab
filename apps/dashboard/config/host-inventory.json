@@ -208,6 +208,10 @@
         "apt": true,
         "nativeApplications": [
             {
+                "provider": "nut",
+                "path": "/usr/bin/upsc"
+            },
+            {
                 "provider": "node-exporter",
                 "path": "/usr/local/bin/node_exporter"
             },

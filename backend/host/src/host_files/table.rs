@@ -1879,7 +1879,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/apt/preferences.d/homelab-nut-local",
         mode: 0o644,
         group: "root",
-        hosts: &["sentinel"],
+        hosts: &["pve", "sentinel"],
         body: include_bytes!("../../files/all/etc/apt/preferences.d/homelab-nut-local"),
         rollout: Rollout::Plain,
     },
@@ -1920,6 +1920,16 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/nut-monitor.service.d/20-pve-guests.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["pve"],
+        body: include_bytes!(
+            "../../files/pve/etc/systemd/system/nut-monitor.service.d/20-pve-guests.conf"
+        ),
+        rollout: Rollout::Guarded { check: &[] },
+    },
+    Entry {
         path: "/etc/nut/local-shutdown.conf",
         mode: 0o644,
         group: "root",
@@ -1947,24 +1957,8 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/nut/ups.conf",
         mode: 0o640,
         group: "nut",
-        hosts: &["pve"],
-        body: include_bytes!("../../files/pve/etc/nut/ups.conf"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/nut/ups.conf",
-        mode: 0o640,
-        group: "nut",
         hosts: &["sentinel"],
         body: include_bytes!("../../files/sentinel/etc/nut/ups.conf"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/nut/upsd.conf",
-        mode: 0o640,
-        group: "nut",
-        hosts: &["pve"],
-        body: include_bytes!("../../files/pve/etc/nut/upsd.conf"),
         rollout: Rollout::Plain,
     },
     Entry {
@@ -1981,14 +1975,6 @@ pub(super) const FILES: &[Entry] = &[
         group: "nut",
         hosts: &["sentinel"],
         body: include_bytes!("../../files/sentinel/etc/nut/upssched.conf"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/nut/upssched.conf",
-        mode: 0o640,
-        group: "nut",
-        hosts: &["pve"],
-        body: include_bytes!("../../files/pve/etc/nut/upssched.conf"),
         rollout: Rollout::Plain,
     },
     Entry {

@@ -309,6 +309,9 @@ pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
 /// without reading credentials. Directory presence cannot prove its contents or access.
 pub(super) const SECRETS: &[(&str, &[&str])] = &[
     ("/etc/homelab-secrets/doppler.token", ALL),
+    // NUT monitor credentials are local. Restore PVE's shutdown policy with them.
+    ("/etc/nut/upsmon.conf", &["pve", "sentinel"]),
+    ("/etc/nut/upsd.users", &["sentinel"]),
     // Restore approved policies separately. A file placement never grants restart authority.
     (crate::maintenance::LOCAL_AUTHORITY, ALL),
     (crate::maintenance::AUTHORITY, &["pve"]),
