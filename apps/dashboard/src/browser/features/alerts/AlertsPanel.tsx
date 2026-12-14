@@ -129,6 +129,7 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                                 tone: row.state === "resolved" ? "positive" : "neutral",
                                 title: (
                                     <Link
+                                        id={`incident-${row.id}`}
                                         to="/alerts"
                                         hash={true}
                                         hashScrollIntoView={false}

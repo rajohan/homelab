@@ -29,6 +29,7 @@ import {
 
 import { api } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
+import { useLinkedDialogFocus } from "../../layout/useLinkedDialogFocus";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
 import { AssignmentComposer } from "./AssignmentComposer";
@@ -170,6 +171,7 @@ export function ChatPanel({
     );
     const [presented, setPresented] = useState(false);
     const workspaceButton = useRef<HTMLButtonElement>(null);
+    useLinkedDialogFocus(settingsOpen ? id : undefined, workspaceButton);
     const [viewingBrowser, setViewingBrowser] = useState(initialBrowser);
     const launch = useOpenChatBrowser(id, (grant) =>
         setViewingBrowser(

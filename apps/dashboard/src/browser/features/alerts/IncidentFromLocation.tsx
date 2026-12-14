@@ -4,6 +4,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import * as v from "valibot";
 
 import { api } from "../../api/client";
+import { useLinkedDialogFocus } from "../../layout/useLinkedDialogFocus";
 import { IncidentDetails } from "./IncidentDetails";
 import { incidentLocation } from "./incidentLocation";
 import { incidentSummary } from "./incidentQueries";
@@ -24,6 +25,7 @@ export function IncidentFromLocation() {
         retry: false,
         refetchInterval: focus ? 15_000 : false,
     });
+    useLinkedDialogFocus(focus && (occurrence.data?.id ?? focus), "incident");
     const current = useQuery({
         ...incidentSummary,
         enabled: Boolean(focus) && occurrence.data?.state !== "resolved",
