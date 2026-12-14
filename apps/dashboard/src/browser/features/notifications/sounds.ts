@@ -83,7 +83,8 @@ async function playOnce(sound: Sound, position: string) {
         if (!current.enabled || !current[sound]) return;
         try {
             const seen = localStorage.getItem(last);
-            if (seen === position) return;
+            // A slower tab can deliver an older poll after another tab played.
+            if (seen && /^\d+$/.test(seen) && BigInt(seen) >= BigInt(position)) return;
         } catch {
             if (!document.hasFocus()) return;
         }
