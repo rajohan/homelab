@@ -1,5 +1,4 @@
-//! What the secret and certificate verbs share: a failure that can only carry fixed text,
-//! and private files written in one step.
+//! Shared host checks, fixed error categories and atomic writes for private files.
 use std::{
     fmt, fs, io,
     io::Write,
@@ -133,4 +132,18 @@ pub(crate) fn certificates(pem: &[u8]) -> Vec<&[u8]> {
         blocks.push(&pem[start..at]);
     }
     blocks
+}
+
+/// Public unicast IPv4 for both DNS updates and Sentinel's outbound checks.
+pub(crate) fn public_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    let [a, b, c, d] = ip.octets();
+    !(ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_documentation()
+        || a == 0
+        || a >= 224
+        || (a == 100 && (64..128).contains(&b))
+        || (a == 192 && b == 0 && c == 0 && !matches!(d, 9 | 10))
+        || (a == 198 && matches!(b, 18 | 19)))
 }

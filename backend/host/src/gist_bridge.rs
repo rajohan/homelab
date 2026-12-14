@@ -429,6 +429,22 @@ fn extension_plan(
     Ok((pending, ignored))
 }
 
+/// Resume after the last attempted ID, even if it succeeded and left the queue.
+/// The allowlist gives a stable order independent of the Windows export order.
+fn extension_batch<'a>(
+    pending: &'a [Pending],
+    last: Option<&str>,
+) -> impl Iterator<Item = &'a Pending> {
+    let offset = last
+        .and_then(|id| ALLOWED_EXTENSIONS.iter().position(|&name| name == id))
+        .map_or(0, |index| index + 1);
+    ALLOWED_EXTENSIONS[offset..]
+        .iter()
+        .chain(&ALLOWED_EXTENSIONS[..offset])
+        .filter_map(|&id| pending.iter().find(|item| !item.manual && item.id == id))
+        .take(2)
+}
+
 struct Merged {
     result: Settings,
     changed: usize,
@@ -782,17 +798,17 @@ async fn bridge(args: &[String]) -> Result<()> {
         return Ok(());
     }
     // Only reviewed extensions the registry carries are updated, two per run.
-    let (mut updated, mut failed) = (0, 0);
+    let (mut updated, mut registry_failed, mut install_failed) = (0, 0, 0);
+    let mut last = state["lastAttemptedExtension"].as_str();
     if policy["updateReviewedExtensions"] == true {
-        for item in pending.iter().filter(|item| !item.manual).take(2) {
-            let done = match registry_check(&client, item).await {
-                Ok(()) => install(item, owner).await,
-                Err(error) => Err(error),
-            };
-            if done.is_ok() {
-                updated += 1;
+        for item in extension_batch(&pending, last) {
+            last = Some(&item.id);
+            if registry_check(&client, item).await.is_err() {
+                registry_failed += 1;
+            } else if install(item, owner).await.is_err() {
+                install_failed += 1;
             } else {
-                failed += 1;
+                updated += 1;
             }
         }
     }
@@ -814,13 +830,16 @@ async fn bridge(args: &[String]) -> Result<()> {
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let state = json!({"version": 1, "gist": GIST, "managedKeys": managed,
-        "sourceDigests": snapshot.digests, "lastSuccess": now});
+        "sourceDigests": snapshot.digests, "lastSuccess": now,
+        "lastAttemptedExtension": last});
     atomic(&state_file, &pretty(&state)?, 0o600, owner)?;
     println!(
         "{}",
         json!({"mode": "apply", "changed_portable_keys": settings.changed,
             "removed_managed_keys": settings.removed, "extensions_updated": updated,
-            "extensions_failed_or_unavailable": failed,
+            "extensions_failed_or_unavailable": registry_failed + install_failed,
+            "extension_registry_failures": registry_failed,
+            "extension_install_failures": install_failed,
             "extensions_pending": pending.len() - updated,
             "static_extensions_pending_review":
                 pending.iter().filter(|item| item.manual).count(),
