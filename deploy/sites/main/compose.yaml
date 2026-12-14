@@ -27,6 +27,61 @@ x-maintenance-targets:
 # The release recipe of this project. The host holds the same recipe in
 # /etc/homelab-updates/release-targets.json and refuses one that differs.
 x-deployment-targets: &deployment-targets '[{"id":"main","label":"Homelab","connection":"main-apt","project":"homelab-dashboard","directory":"/etc/homelab-dashboard","composeFile":"/etc/homelab-dashboard/compose.yaml","composeSource":"main","stateDirectory":"/var/lib/homelab-releases","composeCommand":["/etc/homelab-dashboard/run.sh"],"backupCommand":["/usr/bin/env","PGSSLROOTCERT=system","/etc/homelab-dashboard/with-secrets.sh","{runner}","release-backup","dashboard"],"migrateCommand":["/etc/homelab-dashboard/run.sh","run","--rm","--no-deps","-T","--pull","never","--entrypoint","homelab-db","dashboard","dashboard","adopt"],"mira":true,"browserConfigFile":"/etc/homelab-mira/browser.json","browserProxyUnits":["homelab-mira-browser-proxy-a.service","homelab-mira-browser-proxy-b.service","homelab-mira-browser-proxy-c.service","homelab-mira-browser-proxy-d.service","homelab-mira-browser-proxy-e.service","homelab-mira-browser-proxy-f.service","homelab-mira-code-proxy.service"],"services":[{"name":"dashboard","app":"dashboard"},{"name":"worker","app":"dashboard"},{"name":"mira","app":"mira"},{"name":"mira-browser-host","app":"mira"},{"name":"mira-browser-proxy-a","app":"mira-browser-proxy"},{"name":"mira-browser-proxy-b","app":"mira-browser-proxy"},{"name":"mira-browser-proxy-c","app":"mira-browser-proxy"},{"name":"mira-browser-proxy-d","app":"mira-browser-proxy"},{"name":"mira-browser-proxy-e","app":"mira-browser-proxy"},{"name":"mira-browser-proxy-f","app":"mira-browser-proxy"},{"name":"mira-code-proxy","app":"mira-browser-proxy"},{"app":"dashboard","name":"terminal-host"}],"units":["homelab-dashboard.service","homelab-dashboard-worker.service","homelab-mira.service","homelab-mira-browser-host.service","homelab-mira-browser-proxy-a.service","homelab-mira-browser-proxy-b.service","homelab-mira-browser-proxy-c.service","homelab-mira-browser-proxy-d.service","homelab-mira-browser-proxy-e.service","homelab-mira-browser-proxy-f.service","homelab-mira-code-proxy.service","homelab-terminal-host.service"],"environmentFile":"/etc/homelab-dashboard/release.env","auth":{"id":"auth","label":"Auth","connection":"edge-apt","project":"homelab-auth","directory":"/etc/homelab-auth","composeFile":"/etc/homelab-auth/compose.yaml","stateDirectory":"/var/lib/homelab-releases","composeCommand":["/etc/homelab-auth/run.sh"],"backupCommand":["/usr/bin/env","PGSSLROOTCERT=system","/etc/homelab-auth/with-secrets.sh","{runner}","release-backup","auth"],"migrateCommand":["/etc/homelab-auth/run.sh","run","--rm","--no-deps","-T","--pull","never","--entrypoint","homelab-db","auth","identity","adopt"],"mira":false,"services":[{"name":"auth","app":"auth"}],"units":["homelab-auth.service"],"environmentFile":"/etc/homelab-auth/release.env"},"localCodeConfigFile":"/etc/homelab-mira/code.json"}]'
+# Keep the release image and the dedicated network explicit on each service.
+x-proxy-runtime: &proxy-runtime
+    read_only: true
+    cap_drop:
+        - ALL
+    cap_add:
+        - NET_ADMIN
+        - SETUID
+        - SETGID
+        - SETPCAP
+    security_opt:
+        - no-new-privileges:true
+    sysctls:
+        net.ipv4.ip_forward: "0"
+    tmpfs:
+        - /tmp:rw,nosuid,nodev,size=16m,mode=1777
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 64
+    restart: "no"
+    stop_grace_period: 5s
+    logging:
+        driver: local
+        options:
+            max-size: 2m
+            max-file: "2"
+
+x-proxy-client: &proxy-client
+    aliases:
+        - mira-egress
+    interface_name: browser
+
+x-proxy-outbound: &proxy-outbound
+    interface_name: external
+    gw_priority: 1
+
+x-isolated-network: &isolated-network
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+        com.docker.network.bridge.gateway_mode_ipv4: isolated
+
+x-internet: &internet
+    - internet
+    - 10.77.10.14
+    - 10.77.0.0/16
+    - fde7:3c56:e387::/48
+
+x-connected: &connected
+    - connected
+    - 10.77.10.14
+    - 10.77.0.0/16
+    - fde7:3c56:e387::/48
+    - ${HOMELAB_MIRA_BROWSER_DEV_HOST:-}
+
 services:
     dashboard:
         image: "{{image:dashboard}}"
@@ -320,241 +375,46 @@ services:
             - mira
     mira-browser-proxy-a:
         image: "{{image:mira-browser-proxy}}"
-        read_only: true
-        cap_drop:
-            - ALL
-        cap_add:
-            - NET_ADMIN
-            - SETUID
-            - SETGID
-            - SETPCAP
-        security_opt:
-            - no-new-privileges:true
-        sysctls:
-            net.ipv4.ip_forward: "0"
-        tmpfs:
-            - /tmp:rw,nosuid,nodev,size=16m,mode=1777
-        cpus: 0.5
-        mem_limit: 128m
-        pids_limit: 64
-        restart: "no"
-        stop_grace_period: 5s
-        logging:
-            driver: local
-            options:
-                max-size: 2m
-                max-file: "2"
+        <<: *proxy-runtime
         networks:
-            mira-browser-a:
-                aliases:
-                    - mira-egress
-                interface_name: browser
-            mira-browser-connected-outbound:
-                interface_name: external
-                gw_priority: 1
-        command:
-            - internet
-            - 10.77.10.14
-            - 10.77.0.0/16
-            - fde7:3c56:e387::/48
+            mira-browser-a: *proxy-client
+            mira-browser-connected-outbound: *proxy-outbound
+        command: *internet
     mira-browser-proxy-b:
         image: "{{image:mira-browser-proxy}}"
-        read_only: true
-        cap_drop:
-            - ALL
-        cap_add:
-            - NET_ADMIN
-            - SETUID
-            - SETGID
-            - SETPCAP
-        security_opt:
-            - no-new-privileges:true
-        sysctls:
-            net.ipv4.ip_forward: "0"
-        tmpfs:
-            - /tmp:rw,nosuid,nodev,size=16m,mode=1777
-        cpus: 0.5
-        mem_limit: 128m
-        pids_limit: 64
-        restart: "no"
-        stop_grace_period: 5s
-        logging:
-            driver: local
-            options:
-                max-size: 2m
-                max-file: "2"
+        <<: *proxy-runtime
         networks:
-            mira-browser-b:
-                aliases:
-                    - mira-egress
-                interface_name: browser
-            mira-browser-connected-outbound:
-                interface_name: external
-                gw_priority: 1
-        command:
-            - connected
-            - 10.77.10.14
-            - 10.77.0.0/16
-            - fde7:3c56:e387::/48
-            - ${HOMELAB_MIRA_BROWSER_DEV_HOST:-}
+            mira-browser-b: *proxy-client
+            mira-browser-connected-outbound: *proxy-outbound
+        command: *connected
     mira-browser-proxy-c:
         image: "{{image:mira-browser-proxy}}"
-        read_only: true
-        cap_drop:
-            - ALL
-        cap_add:
-            - NET_ADMIN
-            - SETUID
-            - SETGID
-            - SETPCAP
-        security_opt:
-            - no-new-privileges:true
-        sysctls:
-            net.ipv4.ip_forward: "0"
-        tmpfs:
-            - /tmp:rw,nosuid,nodev,size=16m,mode=1777
-        cpus: 0.5
-        mem_limit: 128m
-        pids_limit: 64
-        restart: "no"
-        stop_grace_period: 5s
-        logging:
-            driver: local
-            options:
-                max-size: 2m
-                max-file: "2"
+        <<: *proxy-runtime
         networks:
-            mira-browser-c:
-                aliases:
-                    - mira-egress
-                interface_name: browser
-            mira-browser-connected-outbound:
-                interface_name: external
-                gw_priority: 1
-        command:
-            - connected
-            - 10.77.10.14
-            - 10.77.0.0/16
-            - fde7:3c56:e387::/48
-            - ${HOMELAB_MIRA_BROWSER_DEV_HOST:-}
+            mira-browser-c: *proxy-client
+            mira-browser-connected-outbound: *proxy-outbound
+        command: *connected
     mira-browser-proxy-d:
         image: "{{image:mira-browser-proxy}}"
-        read_only: true
-        cap_drop:
-            - ALL
-        cap_add:
-            - NET_ADMIN
-            - SETUID
-            - SETGID
-            - SETPCAP
-        security_opt:
-            - no-new-privileges:true
-        sysctls:
-            net.ipv4.ip_forward: "0"
-        tmpfs:
-            - /tmp:rw,nosuid,nodev,size=16m,mode=1777
-        cpus: 0.5
-        mem_limit: 128m
-        pids_limit: 64
-        restart: "no"
-        stop_grace_period: 5s
-        logging:
-            driver: local
-            options:
-                max-size: 2m
-                max-file: "2"
+        <<: *proxy-runtime
         networks:
-            mira-browser-d:
-                aliases:
-                    - mira-egress
-                interface_name: browser
-            mira-browser-connected-outbound:
-                interface_name: external
-                gw_priority: 1
-        command:
-            - connected
-            - 10.77.10.14
-            - 10.77.0.0/16
-            - fde7:3c56:e387::/48
-            - ${HOMELAB_MIRA_BROWSER_DEV_HOST:-}
+            mira-browser-d: *proxy-client
+            mira-browser-connected-outbound: *proxy-outbound
+        command: *connected
     mira-browser-proxy-e:
         image: "{{image:mira-browser-proxy}}"
-        read_only: true
-        cap_drop:
-            - ALL
-        cap_add:
-            - NET_ADMIN
-            - SETUID
-            - SETGID
-            - SETPCAP
-        security_opt:
-            - no-new-privileges:true
-        sysctls:
-            net.ipv4.ip_forward: "0"
-        tmpfs:
-            - /tmp:rw,nosuid,nodev,size=16m,mode=1777
-        cpus: 0.5
-        mem_limit: 128m
-        pids_limit: 64
-        restart: "no"
-        stop_grace_period: 5s
-        logging:
-            driver: local
-            options:
-                max-size: 2m
-                max-file: "2"
+        <<: *proxy-runtime
         networks:
-            mira-browser-e:
-                aliases:
-                    - mira-egress
-                interface_name: browser
-            mira-browser-connected-outbound:
-                interface_name: external
-                gw_priority: 1
-        command:
-            - internet
-            - 10.77.10.14
-            - 10.77.0.0/16
-            - fde7:3c56:e387::/48
+            mira-browser-e: *proxy-client
+            mira-browser-connected-outbound: *proxy-outbound
+        command: *internet
     mira-browser-proxy-f:
         image: "{{image:mira-browser-proxy}}"
-        read_only: true
-        cap_drop:
-            - ALL
-        cap_add:
-            - NET_ADMIN
-            - SETUID
-            - SETGID
-            - SETPCAP
-        security_opt:
-            - no-new-privileges:true
-        sysctls:
-            net.ipv4.ip_forward: "0"
-        tmpfs:
-            - /tmp:rw,nosuid,nodev,size=16m,mode=1777
-        cpus: 0.5
-        mem_limit: 128m
-        pids_limit: 64
-        restart: "no"
-        stop_grace_period: 5s
-        logging:
-            driver: local
-            options:
-                max-size: 2m
-                max-file: "2"
+        <<: *proxy-runtime
         networks:
-            mira-browser-f:
-                aliases:
-                    - mira-egress
-                interface_name: browser
-            mira-browser-connected-outbound:
-                interface_name: external
-                gw_priority: 1
-        command:
-            - internet
-            - 10.77.10.14
-            - 10.77.0.0/16
-            - fde7:3c56:e387::/48
+            mira-browser-f: *proxy-client
+            mira-browser-connected-outbound: *proxy-outbound
+        command: *internet
     mira-browser-host:
         image: "{{image:mira}}"
         command:
@@ -652,38 +512,10 @@ services:
             - fde7:3c56:e387:10::14
     mira-code-proxy:
         image: "{{image:mira-browser-proxy}}"
-        read_only: true
-        cap_drop:
-            - ALL
-        cap_add:
-            - NET_ADMIN
-            - SETUID
-            - SETGID
-            - SETPCAP
-        security_opt:
-            - no-new-privileges:true
-        sysctls:
-            net.ipv4.ip_forward: "0"
-        tmpfs:
-            - /tmp:rw,nosuid,nodev,size=16m,mode=1777
-        cpus: 0.5
-        mem_limit: 128m
-        pids_limit: 64
-        restart: "no"
-        stop_grace_period: 5s
-        logging:
-            driver: local
-            options:
-                max-size: 2m
-                max-file: "2"
+        <<: *proxy-runtime
         networks:
-            mira-browser-outbound:
-                interface_name: external
-                gw_priority: 1
-            mira-code:
-                aliases:
-                    - mira-egress
-                interface_name: browser
+            mira-browser-outbound: *proxy-outbound
+            mira-code: *proxy-client
     terminal-host:
         image: "{{image:dashboard}}"
         command: [terminal-host]
@@ -743,43 +575,15 @@ networks:
                   ip_range: 172.21.128.0/17
                 - subnet: fd55:d90d:e31d::/64
                   gateway: fd55:d90d:e31d::1
-    mira-browser-a:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-b:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-c:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-d:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-e:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
-    mira-browser-f:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
+    mira-browser-a: *isolated-network
+    mira-browser-b: *isolated-network
+    mira-browser-c: *isolated-network
+    mira-browser-d: *isolated-network
+    mira-browser-e: *isolated-network
+    mira-browser-f: *isolated-network
     mira-browser-outbound:
         enable_ipv6: false
-    mira-code:
-        internal: true
-        enable_ipv6: false
-        driver_opts:
-            com.docker.network.bridge.gateway_mode_ipv4: isolated
+    mira-code: *isolated-network
     mira-browser-connected-outbound:
         enable_ipv6: true
         ipam:
