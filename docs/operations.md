@@ -371,6 +371,10 @@ and audit transitions are transactional, and no LISTEN connection is required.
 
 - Workers with two or more slots reserve one slot for `light` and `network` jobs with a timeout of at most 60 seconds. A three-slot worker has two general slots and one reserved slot; a one-slot worker remains general-purpose. Human-started checks use the same reserved capacity as scheduled checks. Long `interactive` updates cannot consume the reservation. Database admission enforces both total capacity and the non-control ceiling, including concurrent claims. Shared host/resource locks, intentional pauses and genuinely `exclusive` work still apply. A reserved slot can itself be busy with another bounded control job; it is not an immediate-execution guarantee.
 - Each run owns resource keys and a fenced 30-second lease renewed every five seconds.
+  Starting, renewing, writing progress and settling a job check the database
+  clock after locking its row. If the lease expires during a lock wait, the
+  next claim pass handles recovery. An earlier transaction start cannot extend
+  the lease or authorize a late result.
 - Different resources can execute concurrently; overlapping resource keys cannot.
 - Work size is a code-owned resource class, captured on each run. `exclusive` runs
   alone across the queue; at most one `host-heavy` run executes at a time. `light`,
@@ -555,6 +559,12 @@ transactions. Every batch checks cancellation and worker ownership. An interrupt
 leaves prior batches committed. Only job deletion takes the queue lock.
 The job history reports removal counts for the successful attempt. A retry counts
 only its own work. Availability keeps today and the preceding 365 UTC days.
+
+The restart count covers batches. In the same transaction the worker retires
+expired Proxmox results for their verified or refused controller steps. The
+step, controller ID, actor and outcome must agree. Direct requests keep their
+replay evidence. Active, uncertain and chat-linked results stay intact.
+Older results whose parent has already expired cannot be attributed safely.
 
 At steady traffic, the 30-day default limits the amount of operational history.
 It does not put a byte limit on the database. PostgreSQL normally reuses space

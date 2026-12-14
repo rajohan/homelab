@@ -218,12 +218,25 @@ impl Claim {
     /// Record that the handler is about to start and renew the lease, so time spent waiting to claim the job is
     /// not counted as time the job ran.
     pub async fn begin(&self, pool: &PgPool) -> Result<bool, Error> {
-        Ok(sqlx::query("UPDATE job_runs SET started_at=clock_timestamp(),lease_expires_at=now()+interval '30 seconds' WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested")
-            .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)
+        self.extend(pool, true).await
     }
     pub async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
-        Ok(sqlx::query("UPDATE job_runs SET lease_expires_at=now()+interval '30 seconds' WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested")
-            .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)
+        self.extend(pool, false).await
+    }
+    async fn extend(&self, pool: &PgPool, starting: bool) -> Result<bool, Error> {
+        let updated = sqlx::query(concat!(
+            include_str!("live_claim.sql"),
+            " UPDATE job_runs j
+              SET started_at=CASE WHEN $3 THEN clock_timestamp() ELSE j.started_at END,
+                  lease_expires_at=clock_timestamp()+interval '30 seconds'
+              FROM owned WHERE j.id=owned.id AND NOT owned.cancel_requested"
+        ))
+        .bind(self.id)
+        .bind(self.token)
+        .bind(starting)
+        .execute(pool)
+        .await?;
+        Ok(updated.rows_affected() == 1)
     }
     /// Obtain a database-only transaction whose writes are fenced by this live claim.
     pub async fn transaction<'p>(
@@ -247,9 +260,15 @@ impl Claim {
         if queue {
             lock_queue(&mut tx).await?;
         }
-        let found:Option<Uuid>=sqlx::query_scalar("SELECT id FROM job_runs WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested FOR UPDATE")
-            .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
-        if found.is_none() {
+        let live: bool = sqlx::query_scalar(concat!(
+            include_str!("live_claim.sql"),
+            " SELECT EXISTS(SELECT FROM owned WHERE NOT cancel_requested)"
+        ))
+        .bind(self.id)
+        .bind(self.token)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !live {
             return Err(Error::conflict("Worker ownership changed."));
         }
         Ok(tx)
@@ -352,8 +371,19 @@ impl Claim {
     ) -> Result<Option<&'static str>, Error> {
         let mut tx = pool.begin().await?;
         lock_queue(&mut tx).await?;
-        let run=sqlx::query("SELECT cancel_requested,attempt,retry_safe AND attempt<attempt_limit AND NOT(action='updates.releases' AND EXISTS(SELECT 1 FROM job_runs q WHERE q.action='updates.releases' AND q.state='queued' AND NOT q.cancel_requested AND q.id!=r.id AND(q.payload->>'source' IS NULL OR q.payload->>'source'=r.payload->>'source'))) AS retry FROM job_runs r WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() FOR UPDATE")
-            .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
+        let run = sqlx::query(concat!(
+            include_str!("live_claim.sql"),
+            " SELECT cancel_requested,attempt,retry_safe AND attempt<attempt_limit
+                AND NOT(action='updates.releases' AND EXISTS(
+                    SELECT FROM job_runs q WHERE q.action='updates.releases'
+                    AND q.state='queued' AND NOT q.cancel_requested AND q.id!=r.id
+                    AND (q.payload->>'source' IS NULL OR q.payload->>'source'=r.payload->>'source')
+                )) AS retry FROM owned r"
+        ))
+        .bind(self.id)
+        .bind(self.token)
+        .fetch_optional(&mut *tx)
+        .await?;
         let state = if let Some(r) = run {
             let cancelled = r.try_get::<bool, _>("cancel_requested")?;
             // Work that finished before a cancellation was noticed did happen, so it is not

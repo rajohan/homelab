@@ -51,11 +51,8 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), E
         pool,
         claim,
         days,
-        1000,
-        "DELETE FROM operation_snapshots WHERE key IN (
-                SELECT key FROM operation_snapshots WHERE key LIKE 'maintenance.batch:%'
-                AND value->>'phase' IN ('complete','attention')
-                AND captured_at < now()-make_interval(days=>$1) LIMIT $2)",
+        100,
+        include_str!("expire_restart_batches.sql"),
     )
     .await?;
     let incidents = drain(
