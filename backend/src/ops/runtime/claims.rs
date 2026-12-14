@@ -264,11 +264,14 @@ impl Claim {
     ) -> T {
         let start = tokio::time::Instant::now();
         let updates = async {
+            let period = std::time::Duration::from_secs(30);
+            let mut ticks = tokio::time::interval_at(start + period, period);
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                ticks.tick().await;
                 let elapsed = start.elapsed().as_secs();
                 if self
-                    .progress(pool, &format!("{message} · Waiting for {elapsed} s."))
+                    .report_wait(pool, &format!("{message} · {elapsed} s elapsed"))
                     .await
                     .is_err()
                 {
@@ -281,6 +284,16 @@ impl Claim {
             result = request => result,
             () = updates => unreachable!(),
         }
+    }
+
+    async fn report_wait(&self, pool: &PgPool, message: &str) -> Result<(), Error> {
+        let mut tx = self.transaction(pool).await?;
+        // This optional write locks the same row as lease renewal. Bound it on
+        // the server, since dropping a Rust future can leave SQL running.
+        sqlx::query("SET LOCAL statement_timeout = '2s'")
+            .execute(&mut *tx)
+            .await?;
+        self.write_progress(tx, message).await
     }
 
     /// Keep the final report on success. Intermediate messages only belong in history.
@@ -300,7 +313,15 @@ impl Claim {
     }
 
     pub async fn progress(&self, pool: &PgPool, message: &str) -> Result<(), Error> {
-        let mut tx = self.transaction(pool).await?;
+        self.write_progress(self.transaction(pool).await?, message)
+            .await
+    }
+
+    async fn write_progress(
+        &self,
+        mut tx: Transaction<'_, Postgres>,
+        message: &str,
+    ) -> Result<(), Error> {
         let changed = sqlx::query(
             "UPDATE job_runs SET message=$2 WHERE id=$1 AND message IS DISTINCT FROM $2",
         )
