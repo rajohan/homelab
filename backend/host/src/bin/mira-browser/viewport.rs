@@ -3,42 +3,14 @@ use super::{
     pipe::Browser,
     tabs::{Tab, invalid},
 };
-use serde::{Deserialize, Serialize};
+pub(super) use homelab_browser::wire::viewer::Viewport;
 use serde_json::json;
 use std::io;
 
-#[derive(Clone, Default, Deserialize, Serialize)]
-#[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
-pub(super) enum Viewport {
-    #[default]
-    Auto,
-    Panel {
-        width: u32,
-        height: u32,
-    },
-    Desktop {
-        width: u32,
-        height: u32,
-    },
-    Mobile {
-        width: u32,
-        height: u32,
-    },
+fn dimensions(mode: &Viewport) -> (u32, u32) {
+    mode.dimensions().unwrap_or((1280, 800))
 }
-impl Viewport {
-    pub(super) fn dimensions(&self) -> io::Result<(u32, u32)> {
-        let (w, h) = match *self {
-            Self::Auto => (1280, 800),
-            Self::Panel { width, height }
-            | Self::Desktop { width, height }
-            | Self::Mobile { width, height } => (width, height),
-        };
-        if !(240..=2560).contains(&w) || !(200..=2160).contains(&h) || w * h > 4_194_304 {
-            return Err(invalid());
-        }
-        Ok((w, h))
-    }
-}
+
 #[derive(Default)]
 pub(super) struct Setting {
     pub(super) current: Viewport,
@@ -46,10 +18,13 @@ pub(super) struct Setting {
     waiting: Vec<String>,
 }
 impl Setting {
+    pub(super) fn dimensions(&self) -> (u32, u32) {
+        dimensions(&self.current)
+    }
     /// A tab without a window has no size of its own, so each one is given the size outright.
     fn apply(browser: &mut Browser, tab: &Tab, mode: &Viewport) -> io::Result<()> {
-        let (width, height) = mode.dimensions()?;
-        let mobile = matches!(mode, Viewport::Mobile { .. });
+        let (width, height) = dimensions(mode);
+        let mobile = mode.mobile();
         tab.call(browser,"Emulation.setDeviceMetricsOverride",json!({"width":width,"height":height,"screenWidth":width,"screenHeight":height,"deviceScaleFactor":1,"mobile":mobile,"scale":1}))?;
         tab.call(
             browser,
@@ -72,13 +47,15 @@ impl Setting {
         tabs: &[Tab],
         next: Viewport,
     ) -> io::Result<()> {
-        next.dimensions()?;
+        if !next.valid() {
+            return Err(invalid());
+        }
         let mut waiting = Vec::new();
         for (i, tab) in tabs.iter().enumerate() {
             match Self::apply(browser, tab, &next) {
                 Ok(()) => (),
                 // A page that waits in a dialog answers nothing. It is resized afterwards.
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                Err(error) if homelab_browser::page::waits(&error) => {
                     waiting.push(tab.session.clone())
                 }
                 Err(error) => {
@@ -101,7 +78,7 @@ impl Setting {
                 .find(|tab| &tab.session == session)
                 .is_some_and(|tab| {
                     Self::apply(browser, tab, current)
-                        .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
+                        .is_err_and(|error| homelab_browser::page::waits(&error))
                 })
         });
     }

@@ -129,7 +129,7 @@ pub(super) async fn claim(pool: &PgPool, target: &Target) -> Result<Option<Job>,
     if !admission {
         return Ok(None);
     }
-    let Some(row)=sqlx::query("SELECT id,binding,binding_hash,content,content_hash,conversation_id,task_id,control_version,state,coalesce(approved_at>clock_timestamp()-interval '15 minutes',false) AS fresh FROM mira_code_jobs WHERE owner=$1 AND binding->>'hostId'=$2 AND (cleanup='pending' OR (state='running' AND phase='collecting') OR state='queued') AND (lease_expires_at IS NULL OR lease_expires_at<=now()) AND (retry_at IS NULL OR retry_at<=now()) ORDER BY (state='queued'),approved_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")
+    let Some(row)=sqlx::query(concat!("SELECT id,binding,binding_hash,content,content_hash,conversation_id,task_id,control_version,state,", fresh_approval!("approved_at"), " AS fresh FROM mira_code_jobs WHERE owner=$1 AND binding->>'hostId'=$2 AND (cleanup='pending' OR (state='running' AND phase='collecting') OR state='queued') AND (lease_expires_at IS NULL OR lease_expires_at<=now()) AND (retry_at IS NULL OR retry_at<=now()) ORDER BY (state='queued'),approved_at,id LIMIT 1 FOR UPDATE SKIP LOCKED"))
         .bind(&target.owner).bind(target.host_id.to_string()).fetch_optional(&mut *tx).await? else{return Ok(None);};
     let original: Target = serde_json::from_value(row.try_get("binding")?)?;
     if !original.valid()

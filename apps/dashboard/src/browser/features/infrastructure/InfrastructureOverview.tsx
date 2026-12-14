@@ -2,8 +2,8 @@ import type {
     InfrastructureHost,
     InfrastructureInventory,
 } from "@homelab/contracts/infrastructure";
-import { PageSections } from "@homelab/ui";
-import { useState } from "react";
+import { SectionViews } from "@homelab/ui";
+import { type ReactNode, useState } from "react";
 
 import { ApplicationCatalog } from "../applications/ApplicationCatalog";
 import { AvailabilityBrowser } from "./AvailabilityBrowser";
@@ -19,24 +19,24 @@ import { StorageInventory } from "./StorageInventory";
  */
 export function InfrastructureOverview({
     inventory,
-    loading,
     stale,
+    notice,
 }: {
+    readonly notice?: ReactNode;
     readonly stale: boolean;
     readonly inventory: InfrastructureInventory | null | undefined;
-    readonly loading: boolean;
 }) {
     const [selected, setSelected] = useState<InfrastructureHost>();
     return (
-        <div className="space-y-5">
-            <PageSections
+        <>
+            <SectionViews
                 label="Infrastructure sections"
+                notice={notice}
                 sections={[
                     ...(inventory
                         ? [
                               {
                                   id: "hosts",
-
                                   label: "Hosts and guests",
                                   content: (
                                       <HostInventory
@@ -75,22 +75,17 @@ export function InfrastructureOverview({
                         : []),
                     {
                         id: "applications",
-
                         label: "Applications",
                         content: (
-                            <ApplicationCatalog
-                                inventory={inventory}
-                                stale={stale}
-                                loading={loading}
-                            />
+                            <ApplicationCatalog inventory={inventory} stale={stale} />
                         ),
                     },
                     ...(inventory
                         ? [
                               {
                                   id: "services",
-
-                                  label: "Services and probes",
+                                  list: true,
+                                  label: "Service checks",
                                   content: (
                                       <ServiceInventory
                                           services={inventory.services}
@@ -116,6 +111,6 @@ export function InfrastructureOverview({
                     onClose={() => setSelected(undefined)}
                 />
             )}
-        </div>
+        </>
     );
 }

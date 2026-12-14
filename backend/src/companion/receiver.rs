@@ -170,7 +170,8 @@ async fn handle(
         "access/pending" | "access/accept" | "access/stop" | "access/permit" => {
             super::consent::call(&s.pool, &token, &op, input).await
         }
-        _ => device::heartbeat(&s.pool, &token, input).await,
+        "heartbeat" => device::heartbeat(&s.pool, &token, input).await,
+        _ => return reject(StatusCode::NOT_FOUND),
     };
     match result {
         Ok(data) => response(StatusCode::OK, data),

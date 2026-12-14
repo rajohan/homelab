@@ -200,8 +200,7 @@ async fn running(unit: &str) -> Result<bool> {
 
 /// Whether the path is a unit file an operator masked: a link to `/dev/null`.
 pub(super) fn masked(path: &str) -> bool {
-    unit_of(path).is_some_and(|unit| path.ends_with(unit))
-        && fs::read_link(path).is_ok_and(|to| to == Path::new("/dev/null"))
+    defines(path) && fs::read_link(path).is_ok_and(|to| to == Path::new("/dev/null"))
 }
 
 /// Stops a retired unit that still runs although an earlier release already removed
@@ -234,13 +233,52 @@ async fn started(unit: &str) -> Result<String> {
     )
     .await?;
     let stamp = printed.trim();
-    if !status.success()
-        || stamp.is_empty()
-        || !stamp.bytes().all(|b| b.is_ascii_hexdigit())
-    {
+    if !status.success() || !homelab_versions::targets::valid_invocation(stamp) {
         return Err("host_systemd_unavailable".into());
     }
     Ok(stamp.to_owned())
+}
+
+pub(super) const SECRETS: &str = "homelab-secrets.service";
+
+/// Reload only through the unit's own reload operation. A release says
+/// nothing about whether the service has users or work in flight.
+pub(super) async fn refresh(unit: &str, waiting: &mut Vec<String>) -> Result<bool> {
+    if !running(unit).await? {
+        return Ok(false);
+    }
+    let reload = state(
+        &["show", "--property=CanReload", "--value", "--", unit],
+        &["yes", "no"],
+    )
+    .await?;
+    if reload == "no" {
+        waiting.push(unit.to_owned());
+        return Ok(false);
+    }
+    software::run(SYSTEMCTL, &["reload", "--", unit], 300).await?;
+    Ok(true)
+}
+
+/// A reload writes new credentials without stopping dependents. An active
+/// service may still hold its startup environment until its next invocation.
+pub(super) async fn secret_consumers(
+    entries: impl Iterator<Item = &'static Entry>,
+) -> Result<Vec<String>> {
+    let mut consumers = Vec::new();
+    for entry in entries {
+        if name_of(entry.path).is_none()
+            || !String::from_utf8_lossy(entry.body).lines().any(|line| {
+                line.trim().strip_prefix("Requires=").is_some_and(|units| {
+                    units.split_whitespace().any(|name| name == SECRETS)
+                })
+            })
+        {
+            continue;
+        }
+        consumers.extend(units_of(entry.path).await?);
+    }
+    Ok(consumers)
 }
 
 /// Whether a unit file names a staged unit as something to start along with it.
@@ -373,9 +411,9 @@ fn record(running: &[(String, String)]) -> Result<()> {
     super::write::replace(path, body.as_bytes())
 }
 
-/// Whether the unit is restarted without an operator. Restarting a timer only re-arms it.
+/// Rearming a timer changes its schedule without restarting its service.
 fn automatic(unit: &str) -> bool {
-    unit.ends_with(".timer") || policy::RESTART.contains(&unit)
+    unit.ends_with(".timer")
 }
 
 /// Remembers, before their files change, the units they define or change.
@@ -430,9 +468,7 @@ async fn restarted(unit: &str, lasting: bool) -> Result<()> {
     Ok(())
 }
 
-/// Restarts, once systemd has read the new files, the units that may be restarted
-/// without asking. Returns those and the ones that did not come back, which stay
-/// recorded for the next run.
+/// Rearm timers once systemd has read the new files. Keep failures for retry.
 pub(super) async fn settle() -> Result<(Vec<String>, Vec<String>)> {
     let mut kept = Vec::new();
     let mut done = Vec::new();

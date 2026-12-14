@@ -102,6 +102,10 @@ async fn enabled(occ: &[String]) -> Result<BTreeMap<String, String>> {
         &run(occ, &["app:list", "--shipped=false", "--output=json"], 120).await?,
     )
     .map_err(|_| "invalid_nextcloud_apps")?;
+    // PHP encodes an empty map as an empty array.
+    if list["enabled"].as_array().is_some_and(Vec::is_empty) {
+        return Ok(BTreeMap::new());
+    }
     let apps = list["enabled"]
         .as_object()
         .filter(|apps| apps.len() <= 100)
@@ -119,11 +123,12 @@ async fn offered(occ: &[String], app: Option<&str>) -> Result<BTreeMap<String, S
     args.extend(app);
     let mut found = BTreeMap::new();
     for line in run(occ, &args, 300).await?.lines() {
-        if let Some((app, v)) = line.split_once(" new version available: ")
-            && id(app)
-            && version(v)
+        let Some((app, v)) = line.split_once(" new version available: ") else {
+            continue;
+        };
+        if !id(app) || !version(v) || found.insert(app.to_owned(), v.to_owned()).is_some()
         {
-            found.insert(app.to_owned(), v.to_owned());
+            return Err("invalid_nextcloud_apps".into());
         }
     }
     Ok(found)
@@ -185,11 +190,13 @@ pub(crate) fn observe(path: &Path) -> Result<Vec<App>> {
     let mut text = String::new();
     File::open(path)?.take(1 << 20).read_to_string(&mut text)?;
     let state: State = serde_json::from_str(&text)?;
-    let age = Utc::now().timestamp() - state.checked_at;
-    if !(0..=FRESH).contains(&age)
+    let now = Utc::now().timestamp();
+    let mut seen = BTreeSet::new();
+    if !(now - FRESH..=now).contains(&state.checked_at)
         || state.apps.len() > 100
         || state.apps.iter().any(|a| {
             !id(&a.id)
+                || !seen.insert(&a.id)
                 || !version(&a.installed)
                 || a.available
                     .as_deref()

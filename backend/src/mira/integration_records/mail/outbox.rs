@@ -42,20 +42,24 @@ async fn warn(
 
 /// A manual chat's delegated consent remains valid only while its originating work is authorized.
 async fn authorized(db: &mut PgConnection, owner: &str, id: Uuid) -> Result<bool, Error> {
-    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_mail_drafts d JOIN mira_switches s ON s.owner=d.owner AND s.key='integration:agentmail'
-      WHERE d.id=$1 AND d.owner=$2 AND s.enabled AND s.version=d.control_version AND s.binding_hash=d.binding_hash AND d.approved_at>clock_timestamp()-interval '15 minutes'
-      AND (d.approval_run_id IS NULL OR EXISTS(SELECT FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
-          WHERE r.id=d.approval_run_id AND r.owner=d.owner AND (r.approval_revoked_at IS NULL OR d.approved_at>r.approval_revoked_at) AND r.automation_id IS NULL AND r.manual AND NOT r.cancel_requested
-          AND (r.state='completed' OR (r.state='running' AND r.lease_expires_at>clock_timestamp())) AND c.archived_at IS NULL AND c.deleted_at IS NULL
-          AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at)))))")
+    Ok(sqlx::query_scalar(concat!("SELECT EXISTS(SELECT FROM mira_mail_drafts d JOIN mira_switches s ON s.owner=d.owner AND s.key='integration:agentmail'
+      WHERE d.id=$1 AND d.owner=$2 AND s.enabled AND s.version=d.control_version AND s.binding_hash=d.binding_hash AND ", fresh_approval!("d.approved_at"), "
+      AND ", approval_origin!(), ")"))
         .bind(id).bind(owner).fetch_one(db).await?)
 }
 pub(super) async fn receiver_matches(
     db: &mut PgConnection,
     hash: &str,
 ) -> Result<bool, Error> {
-    Ok(sqlx::query_scalar::<_,bool>("SELECT binding_hash IS NOT DISTINCT FROM $1 AND heartbeat_at>clock_timestamp()-interval '45 seconds' FROM mira_integration_receivers WHERE key='agentmail' FOR SHARE")
-        .bind(hash).fetch_optional(db).await?.unwrap_or(false))
+    Ok(sqlx::query_scalar::<_, bool>(concat!(
+        "SELECT binding_hash IS NOT DISTINCT FROM $1 AND ",
+        fresh_heartbeat!("heartbeat_at"),
+        " FROM mira_integration_receivers WHERE key='agentmail' FOR SHARE"
+    ))
+    .bind(hash)
+    .fetch_optional(db)
+    .await?
+    .unwrap_or(false))
 }
 pub(in crate::mira) async fn reconcile(
     pool: &PgPool,

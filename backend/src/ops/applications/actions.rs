@@ -4,6 +4,7 @@ use super::{
     *,
 };
 use crate::ops::runtime::claims::Claim;
+use futures_util::TryStreamExt;
 use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -102,7 +103,7 @@ struct Plan<'a> {
     ordered: Vec<&'a Member>,
     edges: BTreeMap<&'a str, Vec<(&'a Member, Condition)>>,
     completed: HashSet<&'a str>,
-    preserved: HashSet<&'a str>,
+    // A restart or stop keeps previously stopped consumers stopped.
     untouched: HashSet<&'a str>,
     coordinated: bool,
 }
@@ -115,21 +116,16 @@ impl<'a> Plan<'a> {
         };
         let coordinated = project || rows.len() > 1;
         let ids: HashSet<_> = rows.iter().map(|m| m.container_id()).collect();
-        let stopped_consumers: HashSet<_> = rows
+        let untouched = rows
             .iter()
-            .filter(|m| !project && root != Some(m.container_id()) && m.stopped())
+            .filter(|m| {
+                !project
+                    && intent.operation != Operation::Start
+                    && root != Some(m.container_id())
+                    && m.stopped()
+            })
             .map(|m| m.container_id())
             .collect();
-        let preserved = if intent.operation == Operation::Restart {
-            stopped_consumers.clone()
-        } else {
-            HashSet::new()
-        };
-        let untouched = if intent.operation == Operation::Start {
-            HashSet::new()
-        } else {
-            stopped_consumers
-        };
         let mut edges = BTreeMap::new();
         let mut completed = HashSet::new();
         for m in &rows {
@@ -177,7 +173,6 @@ impl<'a> Plan<'a> {
             ordered,
             edges,
             completed,
-            preserved,
             untouched,
             coordinated,
         })
@@ -312,7 +307,7 @@ impl Action<'_> {
         let ordered = self.plan.ordered.clone();
         let starts: HashSet<_> = ordered
             .iter()
-            .filter(|r| !self.plan.preserved.contains(r.container_id()))
+            .filter(|r| !self.plan.untouched.contains(r.container_id()))
             .map(|r| r.container_id())
             .collect();
         if op != Operation::Stop {
@@ -348,25 +343,25 @@ impl Action<'_> {
             }
         }
         self.membership().await?;
-        for m in ordered {
-            let current = self.docker.member(m.container_id()).await?;
+        let ids = ordered
+            .iter()
+            .map(|m| m.container_id().to_owned())
+            .collect();
+        let mut checked = self.docker.members(ids);
+        while let Some(current) = checked.try_next().await? {
             let ok = if op == Operation::Stop
-                || self.plan.preserved.contains(m.container_id())
+                || self.plan.untouched.contains(current.container_id())
             {
                 current.stopped()
             } else {
-                self.plan.final_condition(m).met(&current)
+                self.plan.final_condition(&current).met(&current)
             };
             if !ok {
                 return Err(changed());
             }
         }
         self.claim
-            .progress(
-                self.db,
-                "All selected containers reached the requested state.",
-            )
-            .await
+            .summary("All selected containers reached the requested state.")
     }
 }
 pub(super) async fn perform(
@@ -381,10 +376,8 @@ pub(super) async fn perform(
             "Checking the selected containers and their current state.",
         )
         .await?;
-    let mut inventory = vec![];
-    for id in docker.list().await? {
-        inventory.push(docker.member(&id).await?);
-    }
+    let inventory: Vec<Member> =
+        docker.members(docker.list().await?).try_collect().await?;
     let plan = Plan::new(&inventory, intent)?;
     Action {
         db,

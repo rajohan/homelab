@@ -4,7 +4,12 @@ import {
     snapshotSortColumns,
     updateSortColumns,
 } from "@homelab/contracts/generated/tools";
-import { tablePage, type TableSort } from "@homelab/contracts/tableSort";
+import {
+    type TableCursor,
+    tablePage,
+    type TableSort,
+} from "@homelab/contracts/tableSort";
+import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 
 export const incidentPage = tablePage(incidentSortColumns);
 export const snapshotPage = tablePage(snapshotSortColumns);
@@ -23,6 +28,9 @@ export function sortedListQuery(
 ) {
     return {
         queryKey: [...scope, sort],
+        initialPageParam: undefined as TableCursor | undefined,
+        getNextPageParam: (page: { nextCursor: TableCursor | null }) =>
+            page.nextCursor ?? undefined,
         placeholderData: <T>(
             data: T,
             previous: { queryKey: readonly unknown[] } | undefined
@@ -31,5 +39,23 @@ export function sortedListQuery(
             scope.every((value, index) => value === previous.queryKey[index])
                 ? data
                 : undefined,
+    };
+}
+
+/**
+ * Pause automatic continuation during refresh and sort changes.
+ * @param query - Server-paged results with their current loading state.
+ * @param loadingLabel - Accessible feedback while older rows are requested.
+ * @returns Scroll controls that retry the specific read that failed.
+ */
+export function listContinuation(query: UseInfiniteQueryResult, loadingLabel: string) {
+    return {
+        hasMore: query.hasNextPage,
+        loading: query.isFetchingNextPage,
+        refreshing: query.isRefetching || query.isPlaceholderData,
+        error: query.isError ? query.error : undefined,
+        loadingLabel,
+        onLoadMore: () =>
+            void (query.isRefetchError ? query.refetch() : query.fetchNextPage()),
     };
 }

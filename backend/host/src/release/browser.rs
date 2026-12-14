@@ -146,6 +146,37 @@ fn valid_proxy_command(mode: Option<&str>, cmd: &[Value]) -> bool {
     }
 }
 
+/// A normal release reuses the approved networks. Refuse a changed attachment
+/// or mode before stopping services, while the installed proxies still work.
+/// Docker inspection remains authoritative for the live IDs after replacement.
+pub(super) fn check_candidate(
+    bindings: &[Binding],
+    installed: &Value,
+    desired: &Value,
+) -> Result<()> {
+    const INVALID: &str = "browser_proxy_mapping";
+    for binding in bindings {
+        let service = &desired["services"][&binding.service];
+        let links = service["networks"].as_object().ok_or(INVALID)?;
+        let command = match &service["command"] {
+            Value::Array(cmd) => cmd.as_slice(),
+            Value::Null => &[],
+            _ => return Err(INVALID.into()),
+        };
+        if !valid_proxy_command(binding.mode.as_deref(), command)
+            || links.len() != 2
+            || installed["services"][&binding.service]["networks"] != service["networks"]
+            || links.keys().any(|name| {
+                desired["networks"][name].is_null()
+                    || desired["networks"][name] != installed["networks"][name]
+            })
+        {
+            return Err(INVALID.into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn inspect_slots(
     recipe: &Recipe,
     bindings: &[Binding],

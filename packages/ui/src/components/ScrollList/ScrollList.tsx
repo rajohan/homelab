@@ -22,6 +22,7 @@ export function ScrollList<T>({
     itemClassName,
     framed = false,
     fill = false,
+    bounded = false,
 }: {
     readonly label: string;
     readonly rows: readonly T[];
@@ -33,46 +34,53 @@ export function ScrollList<T>({
     readonly framed?: boolean;
     /** Take the height of the surrounding layout instead of a fixed share of the window. */
     readonly fill?: boolean;
+    /** Give an embedded feed its own viewport outside section and dialog layouts. */
+    readonly bounded?: boolean;
 }) {
     const scrollRef = useRef<HTMLElement>(null);
-    useOverlayScrollbars(scrollRef);
+    const listRef = useRef<HTMLUListElement>(null);
+    const ownViewport = fill || bounded;
+    useOverlayScrollbars(ownViewport ? scrollRef : null);
+    if (
+        !ownViewport &&
+        rows.length === 0 &&
+        !continuation?.hasMore &&
+        !continuation?.error
+    )
+        return null;
     return (
         <div
             className={cn(
-                "relative grid scroll-anchor-boundary",
+                "relative grid scroll-anchor-boundary shrink-0",
                 fill && "h-full min-h-0 grid-rows-[minmax(0,1fr)]"
             )}
         >
             <section
                 ref={scrollRef}
                 aria-label={label}
-                tabIndex={0}
+                data-ui={ownViewport ? "list-body" : undefined}
+                tabIndex={ownViewport ? 0 : undefined}
                 className={cn(
-                    fill ? "min-h-0" : "max-h-[min(32.5rem,60dvh)]",
-                    "min-w-0 focus-visible:outline-2 focus-visible:outline-accent-500",
-                    framed && rows.length > 0
-                        ? "scroll-frame bg-surface-card"
-                        : "overflow-auto rounded-lg",
-                    continuation?.hasMore &&
-                        (continuation.loading || continuation.refreshing) &&
-                        "overscroll-y-contain",
+                    "min-h-0 min-w-0 rounded-lg",
+                    ownViewport &&
+                        "overflow-auto focus-visible:outline-2 focus-visible:outline-accent-500",
+                    framed &&
+                        rows.length > 0 &&
+                        "border border-primary-700 bg-surface-card",
                     className
                 )}
             >
                 <Virtualizer
                     count={rows.length}
-                    scrollRef={scrollRef}
+                    listRef={listRef}
                     getKey={(index) => {
                         const row = rows[index];
                         return row === undefined ? String(index) : getKey(row);
                     }}
                 >
-                    {({ items, totalSize, measureElement }) => (
-                        <ul className="[overflow-anchor:none]">
-                            <li
-                                aria-hidden="true"
-                                style={{ height: items[0]?.start ?? 0 }}
-                            />
+                    {({ items, before, after, measureElement }) => (
+                        <ul ref={listRef} className="[overflow-anchor:none]">
+                            <li aria-hidden="true" style={{ height: before }} />
                             {items.map((item) => {
                                 const row = rows[item.index];
                                 return row === undefined ? null : (
@@ -95,10 +103,7 @@ export function ScrollList<T>({
                             <li
                                 aria-hidden="true"
                                 style={{
-                                    height: Math.max(
-                                        0,
-                                        totalSize - (items.at(-1)?.end ?? 0)
-                                    ),
+                                    height: after,
                                 }}
                             />
                         </ul>
@@ -106,7 +111,7 @@ export function ScrollList<T>({
                 </Virtualizer>
                 {continuation && (
                     <InfiniteScrollTrigger
-                        rootRef={scrollRef}
+                        {...(ownViewport ? { rootRef: scrollRef } : {})}
                         itemCount={rows.length}
                         {...continuation}
                     />

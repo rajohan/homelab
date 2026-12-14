@@ -2,10 +2,6 @@ use super::*;
 use chrono::{DateTime, Utc};
 use sqlx::Row;
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
-
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum LoginState {
@@ -61,9 +57,16 @@ impl Connection {
     }
 }
 
+pub(super) fn recent(at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    let age = now - at;
+    age >= chrono::TimeDelta::seconds(-account_clock_skew!())
+        && age < chrono::TimeDelta::seconds(account_max_age!())
+}
+
 /// The accounts the executor last reported, from the runtime status's `providers`. An
 /// account reads as `error` unless the executor is `fresh` and checked it recently.
 pub(super) fn connections(stored: &Value, fresh: bool) -> Vec<Connection> {
+    let now = Utc::now();
     stored
         .as_array()
         .into_iter()
@@ -87,7 +90,7 @@ pub(super) fn connections(stored: &Value, fresh: bool) -> Vec<Connection> {
                 .as_str()
                 .filter(|at| {
                     DateTime::parse_from_rfc3339(at)
-                        .is_ok_and(|at| (Utc::now() - at.to_utc()).num_seconds() < 90)
+                        .is_ok_and(|at| recent(at.to_utc(), now))
                 })
                 .filter(|_| fresh);
             let state = if checked.is_some() { state } else { "error" };
@@ -165,7 +168,13 @@ pub(super) async fn call(
     match op {
         "mira_chatgpt_status" => {
             let _: Empty = serde_json::from_value(input)?;
-            let runtime=sqlx::query("SELECT providers,heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(pool).await?;
+            let runtime = sqlx::query(concat!(
+                "SELECT providers,",
+                fresh_heartbeat!("heartbeat_at"),
+                " AS fresh FROM mira_runtime_status WHERE id=1"
+            ))
+            .fetch_optional(pool)
+            .await?;
             let fresh = runtime.as_ref().is_some_and(|r| r.get::<bool, _>("fresh"));
             let stored = runtime.map_or(Value::Null, |r| r.get::<Value, _>("providers"));
             let chatgpt = &super::codex::ACCOUNT;
@@ -187,7 +196,13 @@ pub(super) async fn call(
         "mira_chatgpt_login" => {
             let _: Empty = serde_json::from_value(input)?;
             let mut tx = pool.begin().await?;
-            let fresh=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND heartbeat_at>now()-interval '45 seconds')").fetch_one(&mut *tx).await?;
+            let fresh = sqlx::query_scalar::<_, bool>(concat!(
+                "SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ",
+                fresh_heartbeat!("heartbeat_at"),
+                ")"
+            ))
+            .fetch_one(&mut *tx)
+            .await?;
             if !fresh {
                 return Err(Error::precondition(
                     "Mira is offline. Reconnect the executor before signing in.",

@@ -79,7 +79,7 @@ pub(in crate::mira) async fn permission(
     owner: &str,
     hash: &str,
 ) -> Result<Option<i32>, Error> {
-    Ok(sqlx::query_scalar("SELECT s.version FROM mira_switches s WHERE s.owner=$1 AND s.key='code:main' AND s.enabled AND s.binding_hash=$2 AND EXISTS(
-        SELECT FROM mira_integration_receivers h WHERE h.key=s.key AND h.binding_hash=s.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds')")
+    Ok(sqlx::query_scalar(concat!("SELECT s.version FROM mira_switches s WHERE s.owner=$1 AND s.key='code:main' AND s.enabled AND s.binding_hash=$2 AND EXISTS(
+        SELECT FROM mira_integration_receivers h WHERE h.key=s.key AND h.binding_hash=s.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), ")"))
         .bind(owner).bind(hash).fetch_optional(connection).await?)
 }

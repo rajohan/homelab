@@ -1,4 +1,4 @@
-import { PageHeader, PageSections } from "@homelab/ui";
+import { PageHeader, SectionContent, SectionViews } from "@homelab/ui";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ListChecks } from "lucide-react";
 import * as v from "valibot";
@@ -10,6 +10,7 @@ import { SchedulesPanel } from "../features/jobs/SchedulesPanel";
 import { WorkerPanel } from "../features/jobs/WorkerPanel";
 import { CodeJobs } from "../features/mira/CodeJobs";
 import { CodeLibrary } from "../features/mira/CodeLibrary";
+import { MiraRunDetails } from "../features/mira/MiraRunDetails";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
 
 /**
@@ -17,57 +18,95 @@ import { MiraRunHistory } from "../features/mira/MiraRunHistory";
  * @returns The jobs workspace within the shared dashboard shell.
  */
 export function Jobs() {
-    const { run } = v.parse(jobLocation, useSearch({ from: "/jobs" }));
+    const { run, agentRun, history } = v.parse(jobLocation, useSearch({ from: "/jobs" }));
     const navigate = useNavigate({ from: "/jobs" });
+    function closeRun() {
+        void navigate({
+            to: "/jobs",
+            search: history ? { history } : {},
+            hash: true,
+            hashScrollIntoView: false,
+            resetScroll: false,
+            replace: true,
+        });
+    }
     return (
-        <div className="space-y-4">
-            <PageHeader
-                icon={ListChecks}
-                title="Jobs"
-                description="Run background work, manage schedules and inspect outcomes."
-            />
-            <PageSections
-                deferBelowFold
+        <>
+            <PageHeader icon={ListChecks} title="Jobs" />
+            <SectionViews
                 label="Jobs sections"
                 sections={[
-                    { id: "workers", label: "Workers", content: <WorkerPanel /> },
                     {
-                        id: "queue",
-                        label: "Queue",
-                        // Anchor the page to the section being read as active jobs come and go.
-                        className: "[overflow-anchor:none]",
-                        content: <JobHistory view="active" title="Queued and running" />,
+                        id: "workers",
+                        label: "Activity",
+                        content: (
+                            <>
+                                <WorkerPanel />
+                                <div
+                                    id="queue"
+                                    className="scroll-mt-18 [overflow-anchor:none]"
+                                >
+                                    <SectionContent label="Queued and running" embedded>
+                                        <JobHistory
+                                            view="active"
+                                            title="Queued and running"
+                                        />
+                                    </SectionContent>
+                                </div>
+                            </>
+                        ),
                     },
-                    { id: "schedules", label: "Schedules", content: <SchedulesPanel /> },
-                    { id: "history", label: "Job history", content: <JobHistory /> },
-                    { id: "mira-runs", label: "Mira runs", content: <MiraRunHistory /> },
+                    {
+                        id: "schedules",
+                        list: true,
+                        label: "Schedules",
+                        content: <SchedulesPanel />,
+                    },
+                    {
+                        id: "history",
+                        list: true,
+                        label: "Job history",
+                        content: (
+                            <JobHistory
+                                view={history ?? "recent"}
+                                onHistoryChange={(view) =>
+                                    void navigate({
+                                        to: "/jobs",
+                                        search:
+                                            view === "recent" ? {} : { history: view },
+                                        hash: "history",
+                                        hashScrollIntoView: false,
+                                        resetScroll: false,
+                                    })
+                                }
+                            />
+                        ),
+                    },
+                    {
+                        id: "mira-runs",
+                        list: true,
+                        label: "Agent runs",
+                        content: <MiraRunHistory />,
+                    },
                     {
                         id: "code-jobs",
+                        list: true,
                         label: "Code jobs",
                         content: <CodeJobs />,
                     },
                     {
                         id: "code-changes",
+                        list: true,
                         label: "Code changes",
                         content: <CodeLibrary />,
                     },
                 ]}
             />
-            {run && (
-                <RunDetailDialog
-                    id={run}
-                    onClose={() =>
-                        void navigate({
-                            to: "/jobs",
-                            search: {},
-                            hash: true,
-                            hashScrollIntoView: false,
-                            resetScroll: false,
-                            replace: true,
-                        })
-                    }
-                />
+            {agentRun ? (
+                <MiraRunDetails id={agentRun} onClose={closeRun} />
+            ) : (
+                run && <RunDetailDialog id={run} onClose={closeRun} />
             )}
-        </div>
+        </>
     );
 }

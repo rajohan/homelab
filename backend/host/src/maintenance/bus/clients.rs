@@ -72,7 +72,7 @@ impl Clients {
         for row in rows {
             let pid = row.pid.ok_or("unavailable")?;
             let unit = row.unit.as_deref().unwrap_or("");
-            if self.profile.clients().iter().any(|(u, _)| *u == unit) {
+            if self.profile.clients().any(|(u, _)| *u == unit) {
                 continue;
             }
             let name = row.name.as_str();

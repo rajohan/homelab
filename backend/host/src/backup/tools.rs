@@ -1,4 +1,4 @@
-use sha2::{Digest, Sha256};
+pub(super) use crate::digest::file_hash as sha256;
 use std::{
     fs,
     future::Future,
@@ -106,6 +106,48 @@ pub(super) async fn printed(mut command: Command) -> Step<String> {
         .to_owned())
 }
 
+/// The maximum compressed size both Sentinel receivers accept.
+pub(super) const MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Use each sender's own SSH identity and trust store. Bound the transfer
+/// independently of PVE's much longer host backup deadline.
+pub(super) async fn send(
+    mut ssh: Command,
+    archive: &Path,
+    account: &str,
+    checksum: &str,
+) -> Step<()> {
+    let input = fs::File::open(archive)?;
+    if input.metadata()?.len() > MAX_BYTES {
+        return Err(Stop::new("Archive exceeds Sentinel's 32 MiB limit."));
+    }
+    ssh.args([
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "HostKeyAlgorithms=ssh-ed25519",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+    ])
+    .arg(format!("{account}@10.77.10.12"))
+    .arg(format!("receive {checksum}"))
+    .stdin(Stdio::from(input));
+    match code(ssh, Some(Duration::from_secs(180))).await {
+        Ok(0) => Ok(()),
+        Ok(124) => Err(Stop::new("Recovery transfer timed out.")),
+        Ok(status) => Err(Stop::new(format!("SSH exited with status {status}."))),
+        Err(error) => Err(Stop::new(format!("SSH transfer failed: {}", error.message))),
+    }
+}
+
 /// Lists a compressed archive without extracting it.
 pub(super) fn listing(archive: &Path, path: Option<&str>, quiet: bool) -> Command {
     let mut command = tool("tar", &["-tzf"], path);
@@ -121,8 +163,12 @@ pub(super) fn lock(path: &Path) -> io::Result<Option<fs::File>> {
     let file = fs::OpenOptions::new()
         .append(true)
         .create(true)
-        .mode(0o666)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .mode(0o600)
         .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
         return Ok(Some(file));
     }
@@ -140,24 +186,6 @@ pub(super) fn root_directory(path: &Path) -> io::Result<()> {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))
 }
 
-pub(super) fn sha256(path: &Path) -> io::Result<String> {
-    let mut file = fs::File::open(path)?;
-    let mut hash = Sha256::new();
-    let mut buffer = vec![0; 128 * 1024];
-    loop {
-        let len = file.read(&mut buffer)?;
-        if len == 0 {
-            break;
-        }
-        hash.update(&buffer[..len]);
-    }
-    Ok(hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
-}
-
 /// Writes the file system that holds `path` to disk.
 pub(super) fn sync_filesystem(path: &Path) -> io::Result<()> {
     let file = fs::File::open(path)?;
@@ -165,11 +193,6 @@ pub(super) fn sync_filesystem(path: &Path) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
-}
-
-pub(super) fn short_hostname() -> io::Result<String> {
-    let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
-    Ok(name.trim().split('.').next().unwrap_or_default().to_owned())
 }
 
 /// Copies at most `limit` bytes of standard input into `file`. False when that took

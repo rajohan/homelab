@@ -2,8 +2,6 @@ import {
     IconButton,
     MarkdownComponentsContext,
     MarkdownEditorPluginContext,
-    type PageOutline,
-    PageOutlineContext,
     type PopoverControl,
     trackVisualViewport,
     usesNativeTouchScroll,
@@ -28,7 +26,6 @@ import { SkipToContent } from "./SkipToContent";
  * @returns The component's rendered content for its current state.
  */
 export function Shell() {
-    const [outline, setOutline] = useState<PageOutline | null>(null);
     const location = useLocation();
     useUnreadTitle();
     const chatWorkspace =
@@ -92,10 +89,9 @@ export function Shell() {
                 <aside
                     className={`fixed inset-y-0 left-0 hidden flex-col border-r border-primary-700 bg-primary-900 lg:flex ${compactNavigation ? "w-18" : "w-52"}`}
                 >
-                    <Sidebar compact={compactNavigation} outline={outline} />
+                    <Sidebar compact={compactNavigation} />
                 </aside>
                 <MobileNavigation
-                    outline={outline}
                     open={navigationPath === location.pathname}
                     onClose={() => setNavigationPath(undefined)}
                 />
@@ -162,20 +158,18 @@ export function Shell() {
                         id="main-content"
                         tabIndex={-1}
                     >
-                        <PageOutlineContext value={setOutline}>
-                            <MarkdownComponentsContext
-                                value={{
-                                    a: MarkdownDashboardLink,
-                                    div: MarkdownTaskScope,
-                                }}
+                        <MarkdownComponentsContext
+                            value={{
+                                a: MarkdownDashboardLink,
+                                div: MarkdownTaskScope,
+                            }}
+                        >
+                            <MarkdownEditorPluginContext
+                                value={<DashboardEditorReferences />}
                             >
-                                <MarkdownEditorPluginContext
-                                    value={<DashboardEditorReferences />}
-                                >
-                                    <Outlet />
-                                </MarkdownEditorPluginContext>
-                            </MarkdownComponentsContext>
-                        </PageOutlineContext>
+                                <Outlet />
+                            </MarkdownEditorPluginContext>
+                        </MarkdownComponentsContext>
                     </main>
                     {!chatWorkspace && (
                         <footer className="mx-auto w-full max-w-400 px-4 pt-2 pb-5 text-center text-xs text-primary-500 sm:px-5">

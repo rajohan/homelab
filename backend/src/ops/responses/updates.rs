@@ -135,6 +135,7 @@ pub(super) struct Report {
     covered_kinds: Vec<UpdateKind>,
     available: i64,
     security: i64,
+    unknown: i64,
     total: i64,
 }
 
@@ -162,14 +163,16 @@ pub(super) struct ListedUpdate {
 pub(super) struct Updates {
     items: Vec<ListedUpdate>,
     stale: bool,
-    next_sort_cursor: Option<super::TableCursor>,
-    next_cursor: Option<String>,
+    next_cursor: Option<super::TableCursor>,
 }
 
 /// What `homelab-host host-files` reports for one host. Anything else it prints is ignored.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::ops) struct HostFiles {
+    pub tool_version: Option<String>,
+    pub catalog: Option<String>,
+    pub managed_files: Option<u32>,
     /// Files that differ from the release and that an apply writes.
     #[serde(default)]
     pub changed: Vec<String>,
@@ -204,8 +207,14 @@ pub(in crate::ops) struct HostFiles {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::ops) struct HostConfiguration {
+    /// Compare with the dashboard release even when a stored observation predates it.
+    pub desired_version: &'static str,
+    /// Unknown when the host is absent from this release or no digest was reported.
+    pub catalog_match: Option<bool>,
     pub source: String,
     pub label: String,
+    /// The most recent check succeeded within the same window required for a change.
+    pub current: bool,
     /// When the host was last asked, whether or not it answered.
     pub checked_at: Option<chrono::DateTime<chrono::Utc>>,
     /// When the host last answered with `report`.

@@ -8,7 +8,7 @@ pub(super) mod plans;
 mod recipe;
 pub(in crate::ops) mod restart;
 pub(in crate::ops) mod worker;
-use super::{jobs::MESSAGE, object, sha256};
+use super::{jobs::MESSAGE, object, sha256, updates::config::Target};
 use crate::Error;
 use chrono::{DateTime, SecondsFormat};
 use serde::Deserialize;
@@ -82,11 +82,17 @@ pub(super) async fn read(
             AND n.severity='warning' AND n.destination='jobs' AND (n.recipient IS NULL OR n.recipient=$2))")
             .bind(id.to_string()).bind(actor).fetch_optional(&mut *tx).await?
     } else {
+        let linked = match id {
+            Some(parent) => super::activity::agent_jobs(&mut tx, actor, id)
+                .await?
+                .contains_key(&parent),
+            None => false,
+        };
         sqlx::query_scalar("SELECT value FROM operation_snapshots s WHERE starts_with(key,'maintenance.batch:')
             AND ($1::uuid IS NULL OR (key='maintenance.batch:'||$1::text AND (value->>'actor'=$2 OR
-            (value->>'actor'='system:updates' AND EXISTS(SELECT FROM job_runs WHERE id=(s.value->>'parent')::uuid AND requested_by=$2)))))
+            (value->>'actor'='system:updates' AND EXISTS(SELECT FROM job_runs WHERE id=(s.value->>'parent')::uuid AND (requested_by=$2 OR ($3 AND id=$1)))))))
             ORDER BY (value->>'phase'='running') DESC,(value->>'phase'='waiting') DESC,captured_at DESC,key DESC LIMIT 1")
-            .bind(id).bind(actor).fetch_optional(&mut *tx).await?
+            .bind(id).bind(actor).bind(linked).fetch_optional(&mut *tx).await?
     };
     let result = match snapshot {
         Some(batch) => progress(&mut tx, &batch, op != NOTIFIED && id.is_some()).await?,
@@ -314,48 +320,82 @@ pub(in crate::ops) enum Restart {
     External(String),
 }
 
-/// The restart plan of this unit on the host of `connection`, which may use another
-/// connection to that host.
-pub(in crate::ops) fn restart_plan(
-    connections: &[super::updates::config::Target],
-    connection: &str,
-    unit: &str,
-) -> Result<Option<Restart>, Error> {
-    let host = connections.iter().find(|t| t.id == connection);
-    Ok(recipe::load(connections)?
-        .into_iter()
-        .find(|r| {
-            r.kind == recipe::Kind::Service
-                && r.service.as_deref() == Some(unit)
-                && connections.iter().any(|t| {
-                    t.id == r.connection && host.is_some_and(|h| t.same_endpoint(h))
-                })
-        })
-        .map(|r| {
-            if r.worker_independent {
-                Restart::Worker
-            } else if r.proxmox.is_some() {
-                Restart::Proxmox
-            } else {
-                Restart::External(
-                    r.external_reason.unwrap_or_else(|| {
-                        "Restart this unit outside the dashboard.".into()
-                    }),
-                )
-            }
-        }))
+/// Resolve the policy once per configuration request, against that request's connections.
+pub(in crate::ops) struct RestartPlans<'a> {
+    connections: &'a [Target],
+    recipes: Vec<recipe::Recipe>,
 }
 
-/// The connections whose hosts must not be changed together with this one, as its
-/// host restart plan lists them.
-pub(in crate::ops) fn lock_peers(
-    connections: &[super::updates::config::Target],
-    connection: &str,
-) -> Result<Vec<String>, Error> {
-    Ok(recipe::load(connections)?
-        .into_iter()
-        .filter(|r| r.kind == recipe::Kind::Host && r.connection == connection)
-        .flat_map(|r| r.lock_connections.unwrap_or_default())
-        .filter(|id| id != connection)
-        .collect())
+impl<'a> RestartPlans<'a> {
+    pub fn load(connections: &'a [Target]) -> Result<Self, Error> {
+        Ok(Self {
+            connections,
+            recipes: recipe::load(connections)?,
+        })
+    }
+
+    /// Service plans can use a different connection to the same endpoint.
+    fn service(
+        &self,
+        host: &Target,
+        unit: &str,
+    ) -> Option<(&recipe::Recipe, &'a Target)> {
+        self.recipes.iter().find_map(|r| {
+            if r.kind != recipe::Kind::Service || r.service.as_deref() != Some(unit) {
+                return None;
+            }
+            self.connections
+                .iter()
+                .find(|t| t.id == r.connection && t.same_endpoint(host))
+                .map(|t| (r, t))
+        })
+    }
+
+    /// Prefer the exact host connection over an alias of the same endpoint.
+    fn owner(&self, host: &Target) -> Option<&recipe::Recipe> {
+        let mut hosts = self.recipes.iter().filter(|r| r.kind == recipe::Kind::Host);
+        hosts.clone().find(|r| r.connection == host.id).or_else(|| {
+            hosts.find(|r| {
+                self.connections
+                    .iter()
+                    .any(|t| t.id == r.connection && t.same_endpoint(host))
+            })
+        })
+    }
+
+    pub fn restart(&self, host: &Target, unit: &str) -> Option<Restart> {
+        let (r, _) = self.service(host, unit)?;
+        Some(if r.worker_independent {
+            Restart::Worker
+        } else if r.proxmox.is_some() {
+            Restart::Proxmox
+        } else {
+            Restart::External(
+                r.external_reason
+                    .clone()
+                    .unwrap_or_else(|| "Restart this unit outside the dashboard.".into()),
+            )
+        })
+    }
+
+    /// Keep the configured connection order and include each critical peer only once.
+    pub fn peers(&self, host: &Target) -> Vec<&'a Target> {
+        let ids =
+            self.recipes
+                .iter()
+                .filter(|r| {
+                    r.lock_connections.is_some()
+                        && (r.connection == host.id
+                            || r.kind == recipe::Kind::Host
+                                && self.connections.iter().any(|c| {
+                                    c.id == r.connection && c.same_endpoint(host)
+                                }))
+                })
+                .flat_map(|r| r.lock_connections.iter().flatten().map(String::as_str))
+                .collect::<Vec<_>>();
+        self.connections
+            .iter()
+            .filter(|t| ids.contains(&t.id.as_str()) && !t.same_endpoint(host))
+            .collect()
+    }
 }

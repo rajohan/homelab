@@ -1,16 +1,15 @@
 use super::*;
 use std::collections::BTreeSet;
 
-async fn node() -> Result<String> {
-    let name = std::fs::read_to_string("/proc/sys/kernel/hostname")?;
-    let node = name.trim().split('.').next().unwrap_or("");
+fn node() -> Result<String> {
+    let node = crate::short_hostname()?;
     if node.is_empty()
         || node.len() > 63
         || !node.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
     {
         return Err("invalid_node".into());
     }
-    Ok(node.to_owned())
+    Ok(node)
 }
 #[derive(Deserialize)]
 struct Resource {
@@ -77,7 +76,7 @@ async fn has_active_tasks(node: &str, kind: Option<&str>) -> Result<bool> {
 }
 pub(super) const SCHEDULER: &str = "pvescheduler.service";
 pub(super) async fn backup_active() -> Result<bool> {
-    has_active_tasks(&node().await?, Some("vzdump")).await
+    has_active_tasks(&node()?, Some("vzdump")).await
 }
 
 /// vzdump holds this flock for its entire backup. Keep it across the service restart
@@ -114,7 +113,7 @@ pub(super) async fn backup_guard() -> Result<Option<std::fs::File>> {
 }
 
 pub(super) async fn prepare() -> Result<BTreeSet<u32>> {
-    let n = node().await?;
+    let n = node()?;
     if Location::Local
         .run(&[SYSTEMCTL, "is-enabled", "pve-guests.service"], 8)
         .await?
@@ -150,7 +149,7 @@ pub(super) async fn prepare() -> Result<BTreeSet<u32>> {
 }
 pub(super) async fn recover(expected: &Value) -> Result<()> {
     services().await?;
-    let running: BTreeSet<_> = guests(&node().await?)
+    let running: BTreeSet<_> = guests(&node()?)
         .await?
         .into_iter()
         .filter(|(_, r)| r.status == "running")

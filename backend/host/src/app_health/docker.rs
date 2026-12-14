@@ -1,8 +1,7 @@
 mod health;
 mod namespace;
-mod pgadmin;
 
-use super::{Container, Metrics};
+use super::{Container, Metrics, native};
 use crate::{Result, command, files};
 use serde::Deserialize;
 use serde_json::Value;
@@ -18,11 +17,12 @@ const STATE: &str = concat!(
     r#","restart_count":{{json .RestartCount}},"started_at":{{json .State.StartedAt}}"#,
 );
 const RESOURCES: &str = concat!(
-    r#","memory_limit":{{json .HostConfig.Memory}},"network_mode":{{json .HostConfig.NetworkMode}}"#,
+    r#","memory_limit":{{json .HostConfig.Memory}}"#,
     r#","cpu_nano":{{json .HostConfig.NanoCpus}},"cpu_quota":{{json .HostConfig.CpuQuota}}"#,
     r#","cpu_period":{{json .HostConfig.CpuPeriod}},"cpu_set":{{json .HostConfig.CpusetCpus}}"#,
 );
 const PID: &str = r#","pid":{{json .State.Pid}}"#;
+const NETWORK: &str = r#","network_mode":{{json .HostConfig.NetworkMode}}"#;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -117,17 +117,20 @@ async fn run(path: &str, args: &[&str], deadline: Instant) -> Result<String> {
     Ok(text)
 }
 
-fn docker_id(id: &str) -> bool {
-    (12..=64).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+pub(super) fn docker_id(id: &str) -> bool {
+    (12..=64).contains(&id.len()) && crate::software::hex(id, id.len())
+}
+
+enum Details {
+    Health,
+    Namespace,
+    Resources,
 }
 
 async fn inspect(
     project: &str,
     service: Option<&str>,
-    pid: bool,
+    details: Details,
     deadline: Instant,
 ) -> Result<Vec<Value>> {
     let project_label = format!("label=com.docker.compose.project={project}");
@@ -146,7 +149,12 @@ async fn inspect(
     if ids.is_empty() || service.is_some() && ids.len() != 1 {
         return Ok(Vec::new());
     }
-    let format = [STATE, if pid { PID } else { "" }, RESOURCES, "}"].concat();
+    let [extra, network] = match details {
+        Details::Health => ["", ""],
+        Details::Namespace => [PID, NETWORK],
+        Details::Resources => [RESOURCES, NETWORK],
+    };
+    let format = [STATE, extra, network, "}"].concat();
     let mut args = vec!["inspect", "--format", &format];
     args.extend(ids);
     let output = run(DOCKER, &args, deadline).await?;
@@ -168,22 +176,33 @@ pub(super) async fn collect(
     let policy = Policy::read(config, host)?;
     for project in policy.projects {
         let deadline = Instant::now() + Duration::from_secs(20);
-        let rows = if let Some(probe) = &project.pgadmin {
-            if resources_only {
-                continue;
+        if let Some(probe) = &project.pgadmin {
+            if !resources_only {
+                let service = native::pgadmin(probe.address, now).await?;
+                metrics.emit(
+                    "homelab_app_inventory_unexpected",
+                    0,
+                    &[("project", &project.project)],
+                );
+                service.emit(metrics, &project.project, &project.services[0], None);
             }
-            pgadmin::rows(&project.services[0], probe.address, deadline).await?
+            continue;
+        }
+        let namespace = project.namespace.as_ref().filter(|_| !resources_only);
+        let details = if resources_only {
+            Details::Resources
+        } else if namespace.is_some() {
+            Details::Namespace
         } else {
-            let namespace = project.namespace.as_ref().filter(|_| !resources_only);
-            let mut rows =
-                inspect(&project.project, None, namespace.is_some(), deadline).await?;
-            if let Some(ns) = namespace {
-                namespace::observe(&project.project, &mut rows, ns, deadline).await;
-            }
-            rows
+            Details::Health
         };
+        let mut rows = inspect(&project.project, None, details, deadline).await?;
+        if let Some(ns) = namespace {
+            namespace::observe(&project.project, &mut rows, ns, deadline).await;
+        }
         if !resources_only {
             health::render(&project, &rows, now, metrics)?;
+            continue;
         }
         for row in rows {
             let fields = row.as_object().ok_or("invalid_app_health_container")?;

@@ -49,6 +49,7 @@ const miraViews: Readonly<Partial<Record<string, Stream>>> = {
     "file-text": "file",
     conversation: "conversation",
     conversations: "conversation",
+    proposals: "conversation",
     computers: "computer",
 };
 

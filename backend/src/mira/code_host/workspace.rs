@@ -162,12 +162,12 @@ impl HostState {
             return;
         }
         // A delegated run works in the workspace of the run its assignment came from.
-        if let Some(seat) = self.seats.get(&grant.host.unwrap_or(key.run)) {
+        if let Some(seat) = self.seats.get(&grant.workspace.run) {
             return seat.forward(request, Some(grant));
         }
         let refusal = if !matches!(&request.action, Action::Prepare) {
             BUSY.into()
-        } else if grant.host.is_some() {
+        } else if grant.workspace != key {
             busy(Reason::Unopened, vec![])
         } else {
             match self.admit(&grant).await {

@@ -117,13 +117,6 @@ jobs:
                   archive: false
                   retention-days: 90
                   if-no-files-found: error
-            - name: Retain code runtime manifest evidence for 1.0.1 readers
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  path: daytona-manifest-${{ github.run_attempt }}.json
-                  archive: false
-                  retention-days: 90
-                  if-no-files-found: error
 
     arm-host-binaries:
         name: Build the ARM64 host agent

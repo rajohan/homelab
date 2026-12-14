@@ -44,12 +44,6 @@ pub(crate) fn root() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
-/// The host name up to its first dot.
-pub(crate) fn host() -> Result<String, Fault> {
-    let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
-    Ok(name.trim().split('.').next().unwrap_or_default().to_owned())
-}
-
 pub(crate) fn gid(name: &str) -> Option<u32> {
     let name = std::ffi::CString::new(name).ok()?;
     // The entry is copied out before anything else can call into the group database:

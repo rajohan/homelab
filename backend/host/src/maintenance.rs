@@ -1,10 +1,14 @@
 //! The hypervisor takes instructions only for a recipe registered on that host.
 mod bus;
+pub(crate) mod check;
 mod ha;
+mod idle;
+pub(crate) use idle::idle_exporter;
 pub mod journal;
 mod physical;
 pub mod report;
 use crate::{Result, command, files};
+use homelab_versions::targets::{network_unit, valid_invocation as invocation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -16,7 +20,10 @@ use uuid::Uuid;
 
 const QM: &str = "/usr/sbin/qm";
 const SYSTEMCTL: &str = "/usr/bin/systemctl";
-const AUTHORITY: &str = "/etc/homelab-updates/maintenance-targets.json";
+pub(crate) const LOCAL_AUTHORITY: &str =
+    "/etc/homelab-updates/maintenance-local-targets.json";
+pub(crate) const HA_AUTHORITY: &str = "/etc/homelab-updates/maintenance-ha-targets.json";
+pub(crate) const AUTHORITY: &str = "/etc/homelab-updates/maintenance-targets.json";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -29,6 +36,8 @@ pub struct Intent {
     boot_id: Uuid,
     invocation_id: Option<String>,
     required_only: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    idle_only: Option<bool>,
     was_required: bool,
     expires: i64,
 }
@@ -69,32 +78,11 @@ pub struct StateRequest {
     unit: Option<String>,
 }
 
-fn network_unit(s: &str) -> bool {
-    matches!(
-        s,
-        "ssh.service"
-            | "sshd.service"
-            | "networking.service"
-            | "NetworkManager.service"
-            | "systemd-networkd.service"
-            | "systemd-resolved.service"
-            | "dhcpcd.service"
-            | "connman.service"
-            | "tailscaled.service"
-            | "systemd-manager"
-    )
-}
 fn unit_name(s: &str) -> bool {
     static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^(?:[A-Za-z0-9:_.@-]|\\x[0-9a-fA-F]{2})+\.service$").unwrap()
     });
     s.len() <= 255 && NAME.is_match(s)
-}
-fn invocation(s: &str) -> bool {
-    s.len() == 32
-        && s.bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        && s.bytes().any(|c| c != b'0')
 }
 fn fields(output: &str) -> BTreeMap<&str, &str> {
     output
@@ -315,6 +303,51 @@ pub async fn local_state(req: StateRequest) -> Result<Value> {
     )?)
 }
 
+fn local_recipes() -> Result<Vec<Recipe>> {
+    let path = Path::new(LOCAL_AUTHORITY);
+    files::trusted_ancestors(path)?;
+    Ok(serde_json::from_slice(&files::read(path, 512_000)?)?)
+}
+
+#[derive(PartialEq)]
+pub(crate) struct DnsActivation {
+    identity: Identity,
+    peer: Vec<String>,
+    pub health: Vec<String>,
+}
+
+/// Activation of a DNS binary has the same availability requirements as a restart.
+/// Use only the controller's own policy, never a command from the update request.
+pub(crate) async fn dns_preflight() -> Result<DnsActivation> {
+    let mut recipes = local_recipes()?
+        .into_iter()
+        .filter(|r| r.service.as_deref() == Some("AdGuardHome.service"));
+    let recipe = recipes.next().ok_or("dns_peer_unavailable")?;
+    if recipes.next().is_some()
+        || recipe.kind != "service"
+        || !recipe.worker_independent
+        || recipe.home_assistant
+        || recipe.proxmox.is_some()
+        || !recipe
+            .health
+            .first()
+            .is_some_and(|exe| Path::new(exe).is_absolute())
+    {
+        return Err("dns_peer_unavailable".into());
+    }
+    let peer = recipe.preflight.ok_or("dns_peer_unavailable")?;
+    Location::Local.check(&peer).await?;
+    let identity = Location::Local.identity(recipe.service.as_deref()).await?;
+    if identity.invocation_id.is_none() {
+        return Err("dns_peer_unavailable".into());
+    }
+    Ok(DnsActivation {
+        identity,
+        peer,
+        health: recipe.health,
+    })
+}
+
 struct Approved {
     recipe: Recipe,
     ha: Option<ha::Authority>,
@@ -323,6 +356,12 @@ struct Approved {
     configured_services: Vec<String>,
 }
 impl Intent {
+    fn check_deadline(&self) -> Result<()> {
+        if chrono::Utc::now().timestamp() >= self.expires {
+            return Err("confirmation_expired".into());
+        }
+        Ok(())
+    }
     fn resolve(&self) -> Result<Approved> {
         let local = matches!(self.scope, Some(Scope::Local));
         let mut ha = if matches!(self.scope, Some(Scope::HomeAssistant)) {
@@ -333,11 +372,7 @@ impl Intent {
         let policies: Vec<Value> = if let Some(policy) = &mut ha {
             std::mem::take(&mut policy.targets)
         } else {
-            let file = Path::new(if local {
-                "/etc/homelab-updates/maintenance-local-targets.json"
-            } else {
-                AUTHORITY
-            });
+            let file = Path::new(if local { LOCAL_AUTHORITY } else { AUTHORITY });
             files::trusted_ancestors(file)?;
             serde_json::from_slice(&files::read(file, 512_000)?)?
         };
@@ -383,9 +418,7 @@ impl Intent {
             (Some(u), None, "host")
                 if ha.is_some()
                     && recipe.restart_reported_services
-                    && (matches!(u.as_str(), "ha:core" | "ha:supervisor")
-                        || u.strip_prefix("ha:addon:")
-                            .is_some_and(crate::ha::valid_slug)) =>
+                    && homelab_versions::targets::ha::restartable(u) =>
             {
                 Some(u.clone())
             }
@@ -473,9 +506,6 @@ impl Approved {
         if loc.identity(self.unit.as_deref()).await? != request.expected() {
             return Err("maintenance_identity_changed".into());
         }
-        if let Some(argv) = &self.recipe.preflight {
-            loc.check(argv).await?;
-        }
         if let Some(unit) = self.unit.as_deref() {
             if unit != "systemd-manager" {
                 let text=loc.run(&[SYSTEMCTL,"show","--all","-p","Id,Names,ActiveState,SubState,CanStart,CanStop,RefuseManualStart,RefuseManualStop,Type,MainPID,InvocationID","--",unit],10).await?;
@@ -557,18 +587,24 @@ impl Approved {
         } else {
             Value::Null
         };
+        // Run the peer check after slow inspections such as listing every PVE guest.
+        if let Some(argv) = &self.recipe.preflight {
+            loc.check(argv).await?;
+        }
         if loc.identity(self.unit.as_deref()).await? != request.expected() {
             return Err("maintenance_identity_changed".into());
         }
         Ok(guests)
     }
-    async fn dispatch(&self, baseline: &Value) -> Result<()> {
+    async fn dispatch(&self, baseline: &Value, intent: &Intent) -> Result<()> {
         if self.system_bus() {
-            return bus::dispatch(&serde_json::from_value(baseline.clone())?).await;
+            return bus::dispatch(&serde_json::from_value(baseline.clone())?, intent)
+                .await;
         }
         if let Some(ha) = &self.ha {
-            return ha.dispatch(self.unit.as_deref()).await;
+            return ha.dispatch(self.unit.as_deref(), intent).await;
         }
+        intent.check_deadline()?;
         match (self.location, self.unit.as_deref()) {
             (loc, Some("systemd-manager")) => {
                 loc.run(&[SYSTEMCTL, "daemon-reexec"], 90).await?;

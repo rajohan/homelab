@@ -9,7 +9,10 @@ use chrono::Utc;
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 const SECOND: i64 = 1_000_000_000;
 /// Labels that identify a stream. Everything else Loki returns beside them is an
@@ -83,7 +86,7 @@ pub(super) struct Row {
     pub(super) id: String,
     pub(super) timestamp: String,
     pub(super) message: String,
-    pub(super) labels: BTreeMap<String, String>,
+    labels: Arc<BTreeMap<String, String>>,
 }
 impl Row {
     pub(super) fn level(&self) -> &str {
@@ -117,7 +120,7 @@ async fn ask(
 
 /// Read at most `limit` entries of one query. Structured metadata splits a stream into
 /// one result per distinct value, so the number of results is bounded by the entries.
-pub(super) async fn fetch(
+async fn fetch(
     endpoint: &http::Endpoint,
     query: &str,
     start: i64,
@@ -125,13 +128,18 @@ pub(super) async fn fetch(
     limit: usize,
 ) -> Result<Vec<Row>, Error> {
     let data = ask(endpoint, query, start, end, limit).await?;
+    entries(data, start, end, limit)
+}
+
+fn entries(data: Data, start: i64, end: i64, limit: usize) -> Result<Vec<Row>, Error> {
     if data.result_type != "streams" || data.result.len() > limit {
         return Err(http::failed());
     }
     let mut rows = vec![];
     let mut counts = HashMap::new();
     for stream in data.result {
-        let mut tags = stream.stream.iter().collect::<Vec<_>>();
+        let labels = Arc::new(stream.stream);
+        let mut tags = labels.iter().collect::<Vec<_>>();
         tags.sort_by_cached_key(|(k, _)| {
             (
                 k.to_ascii_lowercase(),
@@ -161,24 +169,24 @@ pub(super) async fn fetch(
                 id: format!("{digest}:{n}"),
                 timestamp: timestamp.to_owned(),
                 message: message.to_owned(),
-                labels: stream.stream.clone(),
+                labels: Arc::clone(&labels),
             });
             *n += 1;
         }
     }
+    rows.sort_unstable_by(|a, b| {
+        b.timestamp.cmp(&a.timestamp).then_with(|| a.id.cmp(&b.id))
+    });
     Ok(rows)
 }
 
 /// Newest entries first, 200 a page, with a cursor that never splits one timestamp.
-/// `read` returns every entry in `[start, end)` up to the limit it is given.
-pub(super) async fn page<F>(
+pub(super) async fn page(
+    endpoint: &http::Endpoint,
+    query: &str,
     range: &Period,
     cursor: Option<Cursor>,
-    read: impl Fn(i64, i64, usize) -> F,
-) -> Result<(Vec<Row>, Option<Cursor>), Error>
-where
-    F: Future<Output = Result<Vec<Row>, Error>>,
-{
+) -> Result<(Vec<Row>, Option<Cursor>), Error> {
     let now = Utc::now().timestamp_millis() * 1_000_000;
     let bad = || Error::bad("Log cursor is outside the allowed window.");
     let (start, end) = if let Some(c) = cursor {
@@ -196,12 +204,7 @@ where
     {
         return Err(bad());
     }
-    let sorted = |mut rows: Vec<Row>, limit: usize| {
-        rows.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| a.id.cmp(&b.id)));
-        rows.truncate(limit);
-        rows
-    };
-    let mut rows = sorted(read(start, end, 201).await?, 201);
+    let mut rows = fetch(endpoint, query, start, end, 201).await?;
     if rows.len() < 201 {
         return Ok((rows, None));
     }
@@ -209,7 +212,7 @@ where
         ns(&rows.last().expect("201 entries").timestamp).ok_or_else(http::failed)?;
     rows.retain(|r| ns(&r.timestamp).is_some_and(|t| t > boundary));
     let next = if rows.is_empty() {
-        rows = sorted(read(boundary, boundary + 1, 1001).await?, 1001);
+        rows = fetch(endpoint, query, boundary, boundary + 1, 1001).await?;
         if rows.len() > 1000 {
             return Err(Error::precondition(
                 "More than 1,000 log entries share a timestamp. Refine the log source.",
@@ -313,6 +316,13 @@ fn any(names: &[String]) -> Value {
             .join("|")
     )
 }
+pub(super) fn search_query(labels: &[String], search: &str) -> String {
+    let mut query = format!("{{{}}}", labels.join(","));
+    if !search.is_empty() {
+        query.push_str(&format!(" |= {}", json!(search)));
+    }
+    query
+}
 fn selector(input: &Input) -> Result<String, Error> {
     let bad = || Error::bad("Invalid log selection.");
     if input.hosts.len() > 20
@@ -349,10 +359,7 @@ fn selector(input: &Input) -> Result<String, Error> {
             .collect::<Vec<_>>();
         labels.push(format!("level=~{}", json!(levels.join("|"))));
     }
-    let mut query = format!("{{{}}}", labels.join(","));
-    if !input.search.is_empty() {
-        query.push_str(&format!(" |= {}", json!(input.search)));
-    }
+    let mut query = search_query(&labels, &input.search);
     if let Some(field) = &input.field {
         let name = match field.name {
             Identifier::RequestId => "request_id",
@@ -373,19 +380,16 @@ pub(super) async fn query(input: Value) -> Result<Value, Error> {
     let query = selector(&input)?;
     let endpoint = http::Endpoint::optional("LOGS")?
         .ok_or_else(|| Error::precondition("Logs have not been configured."))?;
-    let (rows, next_cursor) = page(&input.range, input.cursor, |start, end, limit| {
-        fetch(&endpoint, &query, start, end, limit)
-    })
-    .await?;
+    let (rows, next_cursor) = page(&endpoint, &query, &input.range, input.cursor).await?;
     let entries = rows
         .into_iter()
-        .map(|mut row| Entry {
+        .map(|row| Entry {
             level: row.level().to_owned(),
-            host: row.labels.remove("host").unwrap_or_default(),
-            service: row.labels.remove("service").unwrap_or_default(),
+            host: row.labels.get("host").cloned().unwrap_or_default(),
+            service: row.labels.get("service").cloned().unwrap_or_default(),
             fields: FIELDS
                 .iter()
-                .filter_map(|f| Some(((*f).to_owned(), row.labels.remove(*f)?)))
+                .filter_map(|f| Some(((*f).to_owned(), row.labels.get(*f)?.clone())))
                 .collect(),
             id: row.id,
             timestamp: row.timestamp,

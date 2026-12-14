@@ -85,14 +85,7 @@ async fn viewer_inner(
     }
     if req["kind"] == "foreground" {
         let reply = windows::foreground(pool, who, q.id, epoch, &r, req).await?;
-        if reply["status"] == "verify" {
-            return Ok((
-                StatusCode::ACCEPTED,
-                Json(checked::<wire::Verification>(reply)?),
-            )
-                .into_response());
-        }
-        return json_response::<wire::Window>(reply);
+        return Ok(Json(reply).into_response());
     }
     let reply = host_http::json_request(
         r.host,
@@ -114,9 +107,16 @@ async fn viewer_inner(
     if live::route(pool, &who.owner, &q).await? != r {
         return Err(Error::conflict("Browser control changed."));
     }
-    response(&req, &reply, r.input)
+    response(&req, reply, r.input)
 }
-fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
+pub(super) fn window(v: &Value) -> Result<Value, Error> {
+    let mut result = json!({"ok":v["ok"]});
+    if let Some(focused) = v.get("focused") {
+        result["focused"] = focused.clone();
+    }
+    checked::<wire::Window>(result)
+}
+fn response(req: &Value, v: Value, control: bool) -> Result<Response, Error> {
     let invalid = spec::invalid;
     match req["kind"].as_str() {
         Some("embed")
@@ -131,15 +131,7 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
                 json!({"presentation":v["presentation"],"ticket":v["ticket"],"tabId":v["tabId"],"documentId":v["documentId"]}),
             )
         }
-        Some("foreground" | "devtools")
-            if v["ok"] == true && v.get("focused").is_none_or(Value::is_boolean) =>
-        {
-            let mut j = json!({"ok":true});
-            if let Some(f) = v.get("focused") {
-                j["focused"] = f.clone();
-            }
-            json_response::<wire::Window>(j)
-        }
+        Some("devtools") => Ok(Json(window(&v)?).into_response()),
         Some("viewport") if v["ok"] == true && spec::viewport(&v["viewport"]) => {
             json_response::<wire::Size>(json!({"ok":true,"viewport":v["viewport"]}))
         }
@@ -147,12 +139,9 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
             Ok(Json(wire::ClipboardReply::checked(v).ok_or_else(invalid)?)
                 .into_response())
         }
-        Some("console") => json_response::<wire::Console>(v.clone()),
-        Some("context") if v.get("link").is_some_and(spec::link) => {
-            let image = v.get("image").filter(|i| spec::link(i));
-            json_response::<wire::Context>(json!({"link":v["link"],"image":image}))
-        }
-        Some("preview") => frame(v, &req["previousFrame"], control),
+        Some("console") => json_response::<wire::Console>(v),
+        Some("context") => json_response::<wire::Context>(v),
+        Some("preview") => frame(&v, &req["previousFrame"], control),
         Some("input") if v["effect"] == "unverified" => {
             if req["input"]["action"] == "move"
                 && let Some(cursor) = spec::cursor(&v["cursor"])

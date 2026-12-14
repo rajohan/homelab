@@ -169,14 +169,6 @@ struct Snapshot {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ActionRow {
-    #[serde(flatten)]
-    cursor: reviews::Cursor,
-    state: String,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum JobState {
     Draft,
@@ -312,7 +304,7 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         "mira_code_executions" => serialized_schema::<Page<JobSummary>>(),
         "mira_code_result" => serialized_schema::<JobResult>(),
         "mira_proposals_actions" => {
-            serialized_schema::<Page<ActionRow, reviews::Cursor>>()
+            serialized_schema::<Page<reviews::Cursor, reviews::Cursor>>()
         }
         "mira_proposals_action" => serialized_schema::<Action>(),
         "mira_code_edit" | "mira_code_check" | "mira_code_read_sources" => {

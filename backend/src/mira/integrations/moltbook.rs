@@ -4,7 +4,7 @@ use super::{
     identifier, owner_hash, read_permission,
 };
 use crate::{
-    Error,
+    Empty, Error,
     mira::{Operation, active_run, text_page::Page},
     ops::http,
 };
@@ -111,9 +111,6 @@ impl Provider {
         serde_json::from_value(obj).map_err(|_| invalid())
     }
 }
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Id {

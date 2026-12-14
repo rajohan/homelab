@@ -6,14 +6,16 @@ import { Badge } from "@homelab/ui";
  */
 export function ObservationBadge({
     configured,
+    unconfiguredLabel = "Not configured",
     available,
     stale,
 }: {
+    readonly unconfiguredLabel?: string;
     readonly configured: boolean;
     readonly available: boolean;
     readonly stale: boolean;
 }) {
-    if (!configured) return <Badge tone="neutral">Not configured</Badge>;
+    if (!configured) return <Badge tone="neutral">{unconfiguredLabel}</Badge>;
     if (!available) return <Badge tone="warning">Awaiting data</Badge>;
     if (stale) return <Badge tone="warning">Stale data</Badge>;
     return null;

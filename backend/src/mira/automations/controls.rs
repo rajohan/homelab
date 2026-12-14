@@ -91,7 +91,14 @@ async fn available(tx: &mut Tx<'_>, key: &str) -> Result<bool, Error> {
     if !key.starts_with("skill:") {
         return Ok(true);
     }
-    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready AND heartbeat_at>clock_timestamp()-interval '45 seconds' AND skill_catalog_worker_id=worker_id AND skill_catalog_hash=$1)").bind(skills::catalog_hash()?).fetch_one(&mut **tx).await?)
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready AND ",
+        fresh_heartbeat!("heartbeat_at"),
+        " AND skill_catalog_worker_id=worker_id AND skill_catalog_hash=$1)"
+    ))
+    .bind(skills::catalog_hash()?)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 /// The browser never supplies a binding. The independently configured receiver and worker must agree about the owner's target.
 async fn binding(
@@ -106,9 +113,9 @@ async fn binding(
         let Some(digest) = main_binding::hash(owner)? else {
             return Ok(None);
         };
-        return Ok(sqlx::query_scalar("SELECT binding_hash FROM mira_integration_receivers WHERE key='code:main' AND binding_hash=$1 AND heartbeat_at>clock_timestamp()-interval '45 seconds' FOR SHARE").bind(digest).fetch_optional(&mut **tx).await?);
+        return Ok(sqlx::query_scalar(concat!("SELECT binding_hash FROM mira_integration_receivers WHERE key='code:main' AND binding_hash=$1 AND ", fresh_heartbeat!("heartbeat_at"), " FOR SHARE")).bind(digest).fetch_optional(&mut **tx).await?);
     };
-    Ok(sqlx::query_scalar("SELECT receiver.binding_hash FROM mira_integration_receivers receiver JOIN mira_runtime_status r ON r.id=1 WHERE receiver.key=$2 AND length(receiver.binding_hash)=64 AND receiver.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',$2::text,'bindingHash',receiver.binding_hash) || CASE WHEN $2='github' THEN '{\"sendConfigured\":true}'::jsonb ELSE '{}'::jsonb END) FOR SHARE OF receiver").bind(owner).bind(integration).fetch_optional(&mut **tx).await?)
+    Ok(sqlx::query_scalar(concat!("SELECT receiver.binding_hash FROM mira_integration_receivers receiver JOIN mira_runtime_status r ON r.id=1 WHERE receiver.key=$2 AND length(receiver.binding_hash)=64 AND ", fresh_heartbeat!("receiver.heartbeat_at"), " AND ", fresh_heartbeat!("r.heartbeat_at"), " AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',$2::text,'bindingHash',receiver.binding_hash) || CASE WHEN $2='github' THEN '{\"sendConfigured\":true}'::jsonb ELSE '{}'::jsonb END) FOR SHARE OF receiver")).bind(owner).bind(integration).fetch_optional(&mut **tx).await?)
 }
 fn requires_binding(key: &str) -> bool {
     key.starts_with("integration:") || key == "code:main"
@@ -146,7 +153,10 @@ async fn set(pool: &PgPool, owner: &str, q: Change) -> Result<Value, Error> {
         return Err(Error::bad("Choose a future resume time."));
     }
     if let Some(id) = q.key.strip_prefix("automation:") {
-        let id = Uuid::parse_str(id).map_err(|_| Error::bad("Unknown control."))?;
+        let id = Uuid::parse_str(id)
+            .ok()
+            .filter(|parsed| parsed.to_string() == id)
+            .ok_or_else(|| Error::bad("Unknown control."))?;
         if !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_automations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL)").bind(owner).bind(id).fetch_one(&mut *tx).await?{return Err(Error::missing("Automation not found."))}
     } else if !known()?.contains(&q.key) {
         return Err(Error::bad("Unknown control."));
@@ -203,13 +213,7 @@ async fn window(
 pub(super) async fn resume(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
     let owners=sqlx::query_scalar::<_,String>("SELECT DISTINCT owner FROM mira_switches WHERE NOT enabled AND coalesce(skill_resume_at,until)<=$1 ORDER BY owner").bind(now).fetch_all(&mut **tx).await?;
     for owner in owners {
-        if !sqlx::query_scalar::<_, bool>(
-            "SELECT pg_try_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))",
-        )
-        .bind(&owner)
-        .fetch_one(&mut **tx)
-        .await?
-        {
+        if !super::try_controls(tx, &owner).await? {
             continue;
         }
         resume_owner_locked(tx, &owner, now).await?;

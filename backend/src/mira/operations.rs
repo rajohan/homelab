@@ -1,15 +1,9 @@
 //! Host administration is bound to the owner and the destinations mounted in the Mira executor.
 mod registered;
 mod restart;
-pub(super) use registered::{
-    Entry as RegisteredEntry, catalog as registered_catalog,
-    inventory as registered_inventory,
-};
-mod saved;
 use super::{Operation, authority::RunPrincipal};
-use crate::Error;
+use crate::{Empty, Error};
 pub(super) use restart::{PROPOSE, queue_restart, valid_restart};
-pub(super) use saved::{can_resume, reviewed_registration};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,9 +12,6 @@ use std::{collections::HashSet, path::Path, process::Stdio, time::Duration};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use uuid::Uuid;
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 #[derive(Deserialize, JsonSchema, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 enum Inspection {
@@ -43,7 +34,6 @@ struct Inspect {
 }
 const COLLECTION_TIMEOUT: Duration = Duration::from_secs(900);
 pub(super) const PUBLISH: &str = "mira_dashboard_publish_inventory";
-pub(super) const RESUME: &str = "mira_homelab_resume";
 pub(super) const DIAGNOSE: &str = "mira_homelab_diagnose";
 
 #[derive(Deserialize, JsonSchema)]
@@ -100,9 +90,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
         PUBLISH => serialized_schema::<Collection>(),
         "mira_homelab_targets" => serialized_schema::<Vec<HostSummary>>(),
-        "mira_homelab_inspect" | DIAGNOSE | RESUME => {
-            serialized_schema::<InspectionResult>()
-        }
+        "mira_homelab_inspect" | DIAGNOSE => serialized_schema::<InspectionResult>(),
         PROPOSE => serialized_schema::<restart::Awaiting>(),
         _ => return None,
     })
@@ -113,10 +101,6 @@ struct Publish {
     source: String,
 }
 pub(super) const OPS: &[Operation] = &[
-    Operation::operator::<super::Record>(
-        RESUME,
-        "Run one approved fixed host inspection from this chat using its request ID. A consumed approval cannot be replayed.",
-    ),
     Operation::operator::<restart::Request>(
         PROPOSE,
         "Request operator approval to restart one service from ops_maintenance_plans. Use its exact target and revision. Approval queues the existing maintenance recipe.",
@@ -313,17 +297,6 @@ pub(super) async fn call(
         return restart::propose(pool, who, receipt, input, bound).await;
     }
     let c = config(who.owner())?;
-    if op == RESUME {
-        return saved::resume(
-            pool,
-            who,
-            receipt,
-            c,
-            bound,
-            serde_json::from_value::<super::Record>(input)?.id,
-        )
-        .await;
-    }
     if op == "mira_homelab_targets" {
         let _: Empty = serde_json::from_value(input)?;
         return Ok(json!(
@@ -362,7 +335,6 @@ pub(super) async fn call(
             target,
             bound,
             registration: None,
-            approval: None,
         };
         call.reserve_collection(&command, before).await?;
         call.execute(&command, COLLECTION_TIMEOUT).await?;
@@ -412,7 +384,6 @@ pub(super) async fn call(
         target,
         bound,
         registration,
-        approval: None,
     }
     .execute(&command, Duration::from_secs(60))
     .await
@@ -435,7 +406,6 @@ struct HostCall<'a> {
     target: &'a Target,
     bound: Option<String>,
     registration: Option<&'a registered::Registration>,
-    approval: Option<(Uuid, Option<&'a str>)>,
 }
 impl HostCall<'_> {
     async fn check(&self) -> Result<(), Error> {
@@ -447,21 +417,6 @@ impl HostCall<'_> {
                 .is_some_and(|r| !config.inspections.contains(r))
         {
             return Err(unavailable());
-        }
-        if let Some((id, epoch)) = self.approval {
-            let live = sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
-                WHERE t.id=$1 AND t.state='approved' AND t.proposal IS NULL AND r.owner=$2 AND r.conversation_id=$3 AND r.manual
-                AND r.automation_id IS NULL AND NOT r.cancel_requested AND r.state IN ('running','completed') AND r.approval_revoked_at::text IS NOT DISTINCT FROM $4
-                AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at)))")
-                .bind(id)
-                .bind(self.who.owner())
-                .bind(self.who.chat())
-                .bind(epoch)
-                .fetch_one(self.pool)
-                .await?;
-            if !live {
-                return Err(unavailable());
-            }
         }
         Ok(())
     }
@@ -540,11 +495,6 @@ impl HostCall<'_> {
                     .bind(self.who.id())
                     .execute(self.pool)
                     .await?;
-                return Err(e);
-            }
-            Err(e) if self.op == RESUME => {
-                sqlx::query("UPDATE mira_tool_receipts SET state='unknown',message='The approved inspection did not confirm its result. Its approval has been consumed.',finished_at=clock_timestamp() WHERE id=$1 AND run_id=$2 AND state='running'")
-                    .bind(self.receipt).bind(self.who.id()).execute(self.pool).await?;
                 return Err(e);
             }
             Err(e) => return Err(e),

@@ -24,6 +24,10 @@ use sqlx::{PgPool, Postgres, Transaction, postgres::PgConnectOptions};
 use std::{env, error::Error as StdError};
 use uuid::Uuid;
 
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
 #[derive(Clone)]
 struct App {
     pool: PgPool,
@@ -336,7 +340,6 @@ impl App {
         {
             return mira::dashboard::call(&self.pool, run, op, input).await;
         }
-        let owner = caller.owner().to_owned();
         if let Caller::MiraRun(run) = &caller
             && mira::product::change(op)
         {
@@ -350,6 +353,7 @@ impl App {
         if let Caller::Browser(browser) = &caller {
             browser.authorize(op, &input).await?;
         }
+        let owner = caller.owner().to_owned();
         CALLER
             .scope(caller, async {
                 if op.starts_with("browser_") {
@@ -430,7 +434,8 @@ fn main() -> std::process::ExitCode {
 }
 
 fn start() -> Result<(), Box<dyn StdError>> {
-    if env::args().skip(1).eq(["transport-schemas"]) {
+    let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["transport-schemas"] {
         let mut transports = web::attachment_transports();
         transports.extend(events::transports());
         transports.extend(browser::transports());
@@ -440,7 +445,7 @@ fn start() -> Result<(), Box<dyn StdError>> {
         serde_json::to_writer(std::io::stdout().lock(), &transports)?;
         return Ok(());
     }
-    if env::args().skip(1).eq(["contract-schemas"]) {
+    if args == ["contract-schemas"] {
         let stdout = std::io::stdout().lock();
         serde_json::to_writer(
             stdout,
@@ -451,20 +456,19 @@ fn start() -> Result<(), Box<dyn StdError>> {
         )?;
         return Ok(());
     }
-    if env::args().skip(1).eq(["pdf-text"]) {
+    if args == ["pdf-text"] {
         return attachments::preview::extract();
     }
-    if let [command, kind] = env::args().skip(1).collect::<Vec<_>>().as_slice()
+    if let [command, kind] = args.as_slice()
         && command == "picture"
     {
         return attachments::picture::helper(kind);
     }
-    run()
+    run(args)
 }
 
 #[tokio::main]
-async fn run() -> Result<(), Box<dyn StdError>> {
-    let args: Vec<String> = env::args().skip(1).collect();
+async fn run(args: Vec<String>) -> Result<(), Box<dyn StdError>> {
     if let [command, connection] = args.as_slice()
         && matches!(
             command.as_str(),
@@ -521,8 +525,11 @@ async fn run() -> Result<(), Box<dyn StdError>> {
 /// Run the selected service until it stops.
 async fn service(args: Vec<String>) -> Result<(), Box<dyn StdError>> {
     events::check_configuration()?;
-    let configured = env::var("HOMELAB_DASHBOARD_DATABASE_URL").ok();
-    let options: PgConnectOptions = if configured.is_none() {
+    let options: PgConnectOptions = if let Ok(url) =
+        env::var("HOMELAB_DASHBOARD_DATABASE_URL")
+    {
+        url.parse()?
+    } else {
         let options: PgConnectOptions = env::var("DATABASE_URL")?.parse()?;
         if !matches!(options.get_host(), "localhost" | "127.0.0.1" | "::1")
             || options.get_database() != Some("homelab_dashboard_dev")
@@ -532,11 +539,6 @@ async fn service(args: Vec<String>) -> Result<(), Box<dyn StdError>> {
             );
         }
         options
-    } else {
-        configured
-            .as_deref()
-            .expect("configured dashboard database")
-            .parse()?
     };
     let pool = sqlx::postgres::PgPoolOptions::new()
         // Ten, so that eight concurrent Mira runs cannot starve the control loops. Behind

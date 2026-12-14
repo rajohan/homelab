@@ -17,24 +17,27 @@ mod wire;
 pub(crate) use host::serve;
 pub(crate) use relay::router;
 
+use crate::mcp::input_schema;
 use serde_json::{Value, json};
 
 pub(crate) const TARGETS: &str = "/api/terminal/targets";
 pub(crate) const END: &str = "/api/terminal/end";
 pub(crate) const SESSION: &str = "/api/terminal/session";
 
-fn input<T: schemars::JsonSchema>() -> Value {
-    let mut settings =
-        schemars::generate::SchemaSettings::draft2020_12().for_deserialize();
-    settings.inline_subschemas = true;
-    settings.meta_schema = None;
-    json!(settings.into_generator().into_root_schema_for::<T>())
+/// Only the deployment chooses the socket. The browser never supplies a path.
+fn socket() -> Option<std::path::PathBuf> {
+    if !cfg!(unix) {
+        return None;
+    }
+    std::env::var_os("HOMELAB_TERMINAL_SOCKET")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
 }
 
 pub(crate) fn transports() -> Vec<Value> {
     vec![
         json!({"name":"terminalTargets","method":"POST","path":TARGETS,"transport":"http","outputSchema":crate::mcp::serialized_schema::<wire::Catalog>()}),
-        json!({"name":"terminalEnd","method":"POST","path":END,"transport":"http","inputSchema":input::<wire::EndRequest>()}),
-        json!({"name":"terminalSession","method":"GET","path":SESSION,"transport":"websocket","subprotocol":wire::PROTOCOL,"payloadProtocol":"terminal","clientSchema":input::<wire::ClientMessage>(),"serverSchema":crate::mcp::serialized_schema::<wire::ServerMessage>()}),
+        json!({"name":"terminalEnd","method":"POST","path":END,"transport":"http","inputSchema":input_schema::<wire::EndRequest>()}),
+        json!({"name":"terminalSession","method":"GET","path":SESSION,"transport":"websocket","subprotocol":wire::PROTOCOL,"payloadProtocol":"terminal","clientSchema":input_schema::<wire::ClientMessage>(),"serverSchema":crate::mcp::serialized_schema::<wire::ServerMessage>()}),
     ]
 }

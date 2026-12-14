@@ -1,7 +1,10 @@
 import { Description, Field, Label } from "@headlessui/react";
 import { type ReactNode, useContext } from "react";
 
-import { FormFieldInvalidContext } from "../../lib/formFieldContext";
+import {
+    FormFieldInvalidContext,
+    FormFieldLabelContext,
+} from "../../lib/formFieldContext";
 import { fieldLabelStyles } from "./fieldLabelStyles";
 
 /**
@@ -28,7 +31,9 @@ export function FormField({
         <Field {...(disabled === undefined ? {} : { disabled })} className={className}>
             <Label className={fieldLabelStyles}>{label}</Label>
             <FormFieldInvalidContext value={error !== undefined || inheritedInvalid}>
-                {children}
+                <FormFieldLabelContext value={Boolean(label)}>
+                    {children}
+                </FormFieldLabelContext>
             </FormFieldInvalidContext>
             {description && (
                 <Description className="mt-1.5 text-xs leading-5 text-primary-400">

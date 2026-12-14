@@ -1,13 +1,6 @@
 use super::*;
 use chrono::Duration;
 
-pub(super) async fn lock_task(
-    tx: &mut Tx<'_>,
-    owner: &str,
-    id: Uuid,
-) -> Result<bool, Error> {
-    Ok(sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('mira:task:'||$1||':'||$2::text,0))").bind(owner).bind(id.to_string()).fetch_one(&mut **tx).await?)
-}
 pub(super) async fn observe(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
     let changes=sqlx::query_as::<_,(String,Uuid,String,String,DateTime<Utc>)>("WITH latest AS (
         SELECT DISTINCT ON (a.owner,a.target) a.id,a.owner,t.id AS task,a.action,a.created_at FROM mira_audit a JOIN mira_tasks t ON t.id::text=a.target AND t.owner=a.owner
@@ -18,7 +11,9 @@ pub(super) async fn observe(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), E
         SELECT owner,task,id::text,action,created_at FROM latest l WHERE created_at<=$1-interval '5 seconds' AND NOT EXISTS (SELECT 1 FROM mira_events e WHERE e.owner=l.owner AND e.kind='task_changed' AND e.source_key=l.id::text) ORDER BY created_at,id LIMIT 20")
         .bind(now).fetch_all(&mut **tx).await?;
     for (owner, task, key, action, at) in changes {
-        if super::try_controls(tx, &owner).await? && lock_task(tx, &owner, task).await? {
+        if super::try_controls(tx, &owner).await?
+            && crate::tasks::try_lock(tx, &owner, task).await?
+        {
             let reference = json!({"taskId":task,"change":action}).to_string();
             record(
                 tx,
@@ -40,7 +35,8 @@ pub(super) async fn observe(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), E
         ORDER BY t.due_at,t.id LIMIT 20")
         .bind(now).fetch_all(&mut **tx).await?;
     for (owner, task, observed) in due {
-        if !super::try_controls(tx, &owner).await? || !lock_task(tx, &owner, task).await?
+        if !super::try_controls(tx, &owner).await?
+            || !crate::tasks::try_lock(tx, &owner, task).await?
         {
             continue;
         }
@@ -107,7 +103,6 @@ const QUIET_CHATS: &str = "SELECT c.owner,c.id,last.id,prior.through,tried.made
             AND (prior.through IS NULL OR m.id>prior.through))>=$3
     ORDER BY last.created_at,c.id LIMIT 20";
 
-/// Records a `chat_idle` event for each conversation that is due a memory review.
 /// What a finished review's request is replaced with.
 const REVIEWED_NOTE: &str = "The reviewed messages were removed after the review ended.";
 
@@ -119,6 +114,7 @@ const FORGET_REVIEWED: &str = "UPDATE mira_messages m SET content=$1
     JOIN mira_events e ON e.id=d.event_id AND e.kind='chat_idle'
     WHERE m.id=r.user_message_id AND r.state NOT IN ('queued','running') AND m.content<>$1";
 
+/// Records a `chat_idle` event for each conversation that is due a memory review.
 async fn quiet_chats(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
     sqlx::query(FORGET_REVIEWED)
         .bind(REVIEWED_NOTE)
@@ -284,20 +280,23 @@ pub(in crate::mira) async fn current_task_event(
 
 /// Whether mail tools would accept a read for this owner now: the same receiver and
 /// account conditions as the read permission, as the executor last reported them.
-const MAIL_CURRENT: &str = "SELECT EXISTS(SELECT 1 FROM mira_switches s
-    JOIN mira_integration_receivers h ON h.key='agentmail' AND h.binding_hash=s.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds'
+const MAIL_CURRENT: &str = concat!("SELECT EXISTS(SELECT 1 FROM mira_switches s
+    JOIN mira_integration_receivers h ON h.key='agentmail' AND h.binding_hash=s.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), "
     JOIN mira_runtime_status r ON r.id=1
     WHERE s.owner=$1 AND s.key='integration:agentmail' AND s.enabled
-    AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key','agentmail','bindingHash',s.binding_hash)))";
+    AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key','agentmail','bindingHash',s.binding_hash)))");
 
 pub(super) async fn dispatch(
     tx: &mut Tx<'_>,
     now: DateTime<Utc>,
 ) -> Result<usize, Error> {
-    let pending=sqlx::query("SELECT e.id AS event,d.automation_id AS automation,e.owner,e.task_id,e.reference,e.kind AS trigger,e.created_at,a.title,a.prompt,a.kind,a.settings,a.budget_seconds FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id JOIN mira_automations a ON a.id=d.automation_id AND a.owner=e.owner
-        JOIN mira_runtime_status runtime ON runtime.id=1 AND runtime.ready AND runtime.heartbeat_at>now()-interval '45 seconds'
-        WHERE d.state='pending' AND d.next_attempt_at<=$1 AND EXISTS(SELECT 1 FROM jsonb_array_elements(runtime.models)m JOIN jsonb_array_elements(runtime.providers)p ON p->>'provider'=m->>'provider' AND p->>'state'='connected' WHERE m->>'model'=coalesce(a.settings->>'model',runtime.model))
-        ORDER BY d.next_attempt_at,e.id,d.automation_id LIMIT 20 FOR UPDATE OF d,a SKIP LOCKED").bind(now).fetch_all(&mut **tx).await?;
+    let pending=sqlx::query(concat!("SELECT e.id AS event,d.automation_id AS automation,e.owner,e.task_id,e.reference,e.kind AS trigger,e.created_at,a.title,a.prompt,a.kind,a.settings,a.budget_seconds FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id JOIN mira_automations a ON a.id=d.automation_id AND a.owner=e.owner
+        JOIN mira_runtime_status s ON s.id=1 AND s.ready AND ", fresh_heartbeat!("s.heartbeat_at"), "
+        LEFT JOIN mira_tasks t ON t.owner=e.owner AND t.id=e.task_id
+        LEFT JOIN mira_agents g ON g.owner=a.owner AND g.id::text=a.settings->>'agent'
+        WHERE d.state='pending' AND d.next_attempt_at<=$1 AND ",
+        automation_ready!("t.fallback_models"),
+        " ORDER BY d.next_attempt_at,e.id,d.automation_id LIMIT 20 FOR UPDATE OF d,a SKIP LOCKED")).bind(now).fetch_all(&mut **tx).await?;
     let mut count = 0;
     for p in pending {
         let event: Uuid = p.get("event");
@@ -308,7 +307,7 @@ pub(super) async fn dispatch(
             continue;
         }
         if let Some(t) = task
-            && !lock_task(tx, &owner, t).await?
+            && !crate::tasks::try_lock(tx, &owner, t).await?
         {
             continue;
         }

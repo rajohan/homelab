@@ -29,17 +29,6 @@ struct Start {
     #[serde(default)]
     #[schemars(length(max = 4000))]
     instructions: String,
-    // Keep historical request fingerprints stable across upgrades.
-    #[schemars(skip)]
-    reviewed_run_id: Option<Uuid>,
-}
-
-async fn lock(tx: &mut Tx<'_>, owner: &str, task: Uuid) -> Result<(), Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("mira:task:{owner}:{task}"))
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
 }
 
 pub(super) async fn resume_source(
@@ -50,7 +39,7 @@ pub(super) async fn resume_source(
     request_id: Uuid,
     selection: Uuid,
 ) -> Result<Value, Error> {
-    let input=Start{id,version,request_id,instructions:"Continue with the updated source versions I approved in the task description.".into(),reviewed_run_id:None};
+    let input=Start{id,version,request_id,instructions:"Continue with the updated source versions I approved in the task description.".into()};
     start(tx, owner, input, Some(selection)).await
 }
 
@@ -62,29 +51,11 @@ async fn start(
 ) -> Result<Value, Error> {
     q.instructions = bounded(&q.instructions, 0, 4000)?.to_owned();
     let hash = if let Some(key) = selection {
-        #[derive(Serialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Approved<'a> {
-            id: Uuid,
-            version: i32,
-            request_id: Uuid,
-            reviewed_run_id: Option<Uuid>,
-            instructions: &'a str,
-        }
-        turns::fingerprint(&(
-            Approved {
-                id: q.id,
-                version: q.version,
-                request_id: q.request_id,
-                reviewed_run_id: q.reviewed_run_id,
-                instructions: &q.instructions,
-            },
-            key,
-        ))?
+        turns::fingerprint(&(&q, key))?
     } else {
         turns::fingerprint(&q)?
     };
-    lock(&mut tx, owner, q.id).await?;
+    crate::tasks::lock(&mut tx, owner, q.id).await?;
     let existing=sqlx::query_as::<_,(Uuid,Option<Uuid>,Uuid,String)>("SELECT id,task_id,conversation_id,request_hash FROM mira_runs WHERE owner=$1 AND request_key=$2")
         .bind(owner).bind(format!("{owner}:{}",q.request_id)).fetch_optional(&mut *tx).await?;
     if let Some((id, task, chat, stored)) = existing {

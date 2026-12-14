@@ -4,7 +4,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use std::time::Duration;
-fn unavailable() -> Error {
+pub(crate) fn unavailable() -> Error {
     Error(
         axum::http::StatusCode::SERVICE_UNAVAILABLE,
         "Private browser host unavailable.".into(),

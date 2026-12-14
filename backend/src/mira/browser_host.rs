@@ -68,7 +68,7 @@ impl Cleanup {
             .bind(id).bind(host).bind(token).fetch_optional(&mut *tx).await?;
         let Some(row) = row else { return Ok(None) };
         let access: Uuid = row.try_get("access_id")?;
-        lease::stop(&mut tx, access).await?;
+        lease::stop(&mut tx, &owner, access).await?;
         let lease = Self {
             id,
             host,
@@ -141,8 +141,13 @@ impl Cleanup {
 pub(crate) async fn recover(pool: &PgPool) -> Result<(), Error> {
     let host = configuration()?;
     let engine = Engine::local(&host.socket_path).map_err(unavailable)?;
-    while let Some(lease) = Cleanup::claim(pool, host.host_id).await? {
-        lease.reconcile(pool, &engine).await?;
+    // One uncertain creation must not strand independent expired sessions.
+    let mut outcome = Ok(());
+    for _ in 0..homelab_browser::SESSIONS {
+        let Some(lease) = Cleanup::claim(pool, host.host_id).await? else {
+            break;
+        };
+        outcome = outcome.and(lease.reconcile(pool, &engine).await);
     }
-    Ok(())
+    outcome
 }

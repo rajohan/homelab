@@ -191,9 +191,7 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
             _ => return Err("invalid_metric_option".into()),
         }
     }
-    let host = read(Path::new("/proc/sys/kernel/hostname"))?;
-    let (apps, units) =
-        inventory(Path::new(config), host.split('.').next().unwrap_or(""))?;
+    let (apps, units) = inventory(Path::new(config), &crate::short_hostname()?)?;
     let args = std::iter::once("show")
         .chain(units.iter().map(String::as_str))
         .chain([PROPERTIES]);

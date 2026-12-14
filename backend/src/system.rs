@@ -14,7 +14,7 @@ pub(super) fn catalog() -> Vec<Tool> {
     [
         (
             "system_status",
-            "Read the dashboard version and configured capabilities.",
+            "Read the dashboard service identity and version. Check each operational source separately for health.",
         ),
         (
             "system_weather",
@@ -26,10 +26,7 @@ pub(super) fn catalog() -> Vec<Tool> {
         Tool::new(
             name,
             description,
-            json!({"type":"object","additionalProperties":false})
-                .as_object()
-                .unwrap()
-                .clone(),
+            crate::mcp::parameters(json!({"type":"object","additionalProperties":false})),
         )
     })
     .collect()
@@ -55,22 +52,23 @@ struct WeatherDay {
 }
 
 fn status() -> Value {
-    json!({"name":"Homelab","service":"dashboard","status":"ok","version":env!("CARGO_PKG_VERSION"),"phase":"operations","authenticationImplemented":true,"integrationsImplemented":true,"operationsConfigured":true,"auth":{"provider":"homelab"}})
+    json!({
+        "name":"Homelab", "service":"dashboard", "status":"ok",
+        "version":env!("CARGO_PKG_VERSION"),
+    })
 }
 
 pub(crate) fn output_schema(name: &str) -> Option<Value> {
     match name {
         "system_weather" => Some(crate::mcp::serialized_schema::<Weather>()),
         "system_status" => {
-            let mut properties = status().as_object()?.clone();
+            let Value::Object(mut properties) = status() else {
+                return None;
+            };
             let keys: Vec<_> = properties.keys().cloned().collect();
             for (key, value) in &mut properties {
                 *value = match key.as_str() {
                     "version" => json!({"type":"string"}),
-                    "operationsConfigured" => json!({"type":"boolean"}),
-                    "auth" => {
-                        json!({"type":"object","properties":{"provider":{"const":value["provider"]}},"required":["provider"],"additionalProperties":false})
-                    }
                     _ => json!({"const":value}),
                 };
             }

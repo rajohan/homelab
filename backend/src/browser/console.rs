@@ -263,12 +263,11 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
     let idle = c.try_get::<String, _>("state")? == "idle";
     let epoch: Uuid = c.try_get("epoch")?;
     let busy = !idle || model_busy(&mut tx, id).await?;
-    let policy: Option<Value> = a.try_get("policy")?;
-    let scope = policy
-        .as_ref()
-        .and_then(|p| p["origins"].as_array())
-        .filter(|s| s.len() == 1)
-        .and_then(|s| s[0].as_str());
+    let policy = a
+        .try_get::<Option<Value>, _>("policy")?
+        .ok_or_else(|| Error::precondition("Browser control is unavailable."))?;
+    let origins = policy["origins"].as_array();
+    let scope = origins.filter(|s| s.len() == 1).and_then(|s| s[0].as_str());
     let placement =
         serde_json::from_value(json!(a.try_get::<Option<&str>, _>("placement")?))?;
     let mut out = Console {
@@ -282,11 +281,8 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
         placement,
         verification: None,
     };
-    let policy = a
-        .try_get::<Option<Value>, _>("policy")?
-        .unwrap_or(Value::Null);
     let permitted = |url: &str| {
-        policy["origins"].as_array().is_some_and(|all| {
+        origins.is_some_and(|all| {
             all.iter()
                 .filter_map(Value::as_str)
                 .any(|o| reserve::checked_url(url, o).is_ok())
@@ -350,17 +346,12 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
     }
     Ok(out)
 }
-pub(super) use homelab_browser::wire::tabs::Tabs;
-use homelab_browser::wire::tabs::Viewport;
+pub(crate) use homelab_browser::wire::tabs::Tabs;
 
-#[cfg(unix)]
-pub(crate) fn scoped_tabs(v: Value, scope: &str) -> Option<Value> {
-    validated_tabs(v, scope).map(|t| json!(t))
-}
-
-fn validated_tabs(v: Value, scope: &str) -> Option<Tabs> {
+pub(crate) fn validated_tabs(v: Value, scope: &str) -> Option<Tabs> {
     let mut t: Tabs = serde_json::from_value(v).ok()?;
-    if t.items.is_empty()
+    if t.viewport.is_some_and(|v| !v.valid())
+        || t.items.is_empty()
         || t.items.len() > 8
         || !t.items.iter().any(|x| x.id == t.selected_id)
         || t.items.iter().any(|x| {
@@ -368,17 +359,6 @@ fn validated_tabs(v: Value, scope: &str) -> Option<Tabs> {
                 || x.url.as_deref().is_some_and(|u| u.len() > 2048)
         })
         || t.warning.as_ref().is_some_and(|s| s.len() > 256)
-    {
-        return None;
-    }
-    if let Some(
-        Viewport::Panel { width, height }
-        | Viewport::Desktop { width, height }
-        | Viewport::Mobile { width, height },
-    ) = t.viewport
-        && (!(240..=2560).contains(&width)
-            || !(200..=2160).contains(&height)
-            || width * height > 4_194_304)
     {
         return None;
     }

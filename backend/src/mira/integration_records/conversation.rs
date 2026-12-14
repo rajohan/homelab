@@ -56,11 +56,11 @@ pub(in crate::mira) async fn read(
             .ok_or_else(||Error::missing("Code job not found in this conversation."))?;
         let mut truncated = false;
         for key in ["stdout", "stderr", "output"] {
-            let text = result[key].as_str().unwrap_or_default();
-            let page =
-                crate::mira::text_page::Page::read(text, 0, 16_000).expect("offset zero");
-            truncated |= page.next.is_some();
-            result[key] = json!(page.text);
+            if let Value::String(text) = &mut result[key] {
+                let (prefix, cut) = crate::mira::text_page::Page::prefix(text, 16_000);
+                truncated |= cut;
+                text.truncate(prefix.len());
+            }
         }
         result["truncated"] = json!(truncated);
         result["trust"] = json!("untrusted_sandbox_output");

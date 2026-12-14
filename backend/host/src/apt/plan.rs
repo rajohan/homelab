@@ -110,37 +110,40 @@ fn changes(data: &str) -> Result<Vec<Change>> {
 }
 
 type Fields = BTreeMap<String, String>;
-fn candidate_fields(data: &str, change: &Change) -> Result<Fields> {
-    let mut matches = Vec::new();
-    for section in data.trim().split("\n\n") {
-        let mut fields = Fields::new();
-        let mut last = "";
-        for line in section.lines() {
-            if line.starts_with([' ', '\t']) {
-                if let Some(v) = fields.get_mut(last) {
-                    v.push(' ');
-                    v.push_str(line.trim());
-                }
-            } else if let Some((k, v)) = line.split_once(':') {
-                last = k;
-                if matches!(
-                    k,
-                    "Package"
-                        | "Version"
-                        | "Architecture"
-                        | "Source"
-                        | "Section"
-                        | "Priority"
-                        | "Essential"
-                        | "Protected"
-                        | "Depends"
-                        | "Pre-Depends"
-                        | "SHA256"
-                ) {
-                    fields.insert(k.to_owned(), v.trim().to_owned());
-                }
+fn package_fields(section: &str) -> Fields {
+    let mut fields = Fields::new();
+    let mut last = "";
+    for line in section.lines() {
+        if line.starts_with([' ', '\t']) {
+            if let Some(v) = fields.get_mut(last) {
+                v.push(' ');
+                v.push_str(line.trim());
+            }
+        } else if let Some((k, v)) = line.split_once(':') {
+            last = k;
+            if matches!(
+                k,
+                "Package"
+                    | "Version"
+                    | "Architecture"
+                    | "Source"
+                    | "Section"
+                    | "Priority"
+                    | "Essential"
+                    | "Protected"
+                    | "Depends"
+                    | "Pre-Depends"
+                    | "SHA256"
+            ) {
+                fields.insert(k.to_owned(), v.trim().to_owned());
             }
         }
+    }
+    fields
+}
+fn candidate_fields(records: &[Fields], change: &Change) -> Result<Fields> {
+    let mut matches = Vec::new();
+    for fields in records {
         if fields.get("Package") == Some(&change.name)
             && fields.get("Version") == Some(&change.candidate)
             && fields
@@ -159,7 +162,7 @@ fn candidate_fields(data: &str, change: &Change) -> Result<Fields> {
     if matches.iter().any(|f| f != &first) {
         return Err("Conflicting candidate metadata".into());
     }
-    Ok(first)
+    Ok(first.clone())
 }
 
 /// Match package index identities, not URLs guessed from a version or package name.
@@ -191,30 +194,6 @@ fn trusted_indexes(
             Some(format!("{site} {suite}/{component} {arch} Packages"))
         })
         .collect()
-}
-fn candidate_indexes(policy: &str, ver: &str) -> BTreeSet<String> {
-    let mut selected = false;
-    let mut indexes = BTreeSet::new();
-    for line in policy.lines() {
-        let trimmed = line.trim().strip_prefix("*** ").unwrap_or(line.trim());
-        let Some((first, rest)) = trimmed.split_once(char::is_whitespace) else {
-            continue;
-        };
-        let rest = rest.trim();
-        if rest
-            .split_whitespace()
-            .next()
-            .is_some_and(|p| p.parse::<i32>().is_ok())
-        {
-            selected = first == ver;
-        } else if selected
-            && first.parse::<i32>().is_ok()
-            && rest != "/var/lib/dpkg/status"
-        {
-            indexes.insert(rest.to_owned());
-        }
-    }
-    indexes
 }
 fn hard_dependencies(fields: &Fields) -> impl Iterator<Item = &str> {
     ["Depends", "Pre-Depends"]
@@ -346,17 +325,7 @@ pub(super) async fn resolve(req: &Request, automatic: bool) -> Result<Plan> {
     // An explicit version can bypass Ubuntu's phased rollout. Check the ordinary
     // resolver for this machine before approving an unattended transaction.
     if automatic {
-        let regular = command::run(
-            "/usr/bin/apt-get",
-            [
-                "--simulate",
-                "--no-remove",
-                "--no-install-recommends",
-                "--with-new-pkgs",
-                "upgrade",
-            ],
-        )
-        .await?;
+        let regular = super::upgrade().await?;
         let offered = changes_from_upgrade(&regular)?;
         if changes.iter().any(|c| {
             !offered.contains(&(c.name.as_str(), c.arch.as_str(), c.candidate.as_str()))
@@ -380,34 +349,60 @@ pub(super) async fn resolve(req: &Request, automatic: bool) -> Result<Plan> {
             let class = homelab_versions::change(
                 &serde_json::json!({"id":format!("apt:{}",c.name),"kind":"os","status":"available","installed":old,"available":c.candidate}),
             );
-            let (direction, _) = command::capture(
-                "/usr/bin/dpkg",
-                ["--compare-versions", &c.candidate, "gt", old],
-                false,
-            )
-            .await?;
-            if !direction.success() || automatic && !matches!(class, "minor" | "patch") {
+            if !super::newer(&c.candidate, old).await?
+                || automatic && !matches!(class, "minor" | "patch")
+            {
                 return Ok(Plan::review(changes, "apt_dependency_review"));
             }
         }
     }
     let mut metadata = Vec::with_capacity(changes.len());
     let mut origins = Vec::with_capacity(changes.len());
-    for c in &changes {
-        let name = format!("{}:{}", c.name, c.arch);
-        let policy = command::run("/usr/bin/apt-cache", ["policy", &name]).await?;
-        if !policy
-            .lines()
-            .any(|s| s.trim().strip_prefix("Candidate: ") == Some(&c.candidate))
-        {
-            return Ok(Plan::review(changes, "apt_candidate_changed"));
+    // Bound the size of apt-cache output. Match policy and metadata by package,
+    // architecture and version, regardless of the order returned by APT.
+    let native = super::native_arch().await?;
+    for batch in changes.chunks(20) {
+        let ids = batch
+            .iter()
+            .map(|c| format!("{}:{}", c.name, c.arch))
+            .collect::<Vec<_>>();
+        let policy = command::run(
+            "/usr/bin/apt-cache",
+            std::iter::once("policy").chain(ids.iter().map(String::as_str)),
+        )
+        .await?;
+        let mut parsed = super::read_policies(&policy, &Default::default(), &native)?;
+        for (id, c) in ids.iter().zip(batch) {
+            let policy = parsed.remove(id).or_else(|| {
+                if c.arch == "all" {
+                    parsed.remove(&format!("{}:{native}", c.name))
+                } else {
+                    None
+                }
+            });
+            let Some(p) = policy.filter(|p| p.candidate.as_ref() == Some(&c.candidate))
+            else {
+                return Ok(Plan::review(changes, "apt_candidate_changed"));
+            };
+            origins.push(p.indexes);
         }
-        origins.push(candidate_indexes(&policy, &c.candidate));
-        let exact = format!("{name}={}", c.candidate);
-        metadata.push(candidate_fields(
-            &command::run("/usr/bin/apt-cache", ["show", &exact]).await?,
-            c,
-        )?);
+        let exact = ids
+            .iter()
+            .zip(batch)
+            .map(|(id, c)| format!("{id}={}", c.candidate));
+        let data = command::run(
+            "/usr/bin/apt-cache",
+            std::iter::once("show".to_owned()).chain(exact),
+        )
+        .await?;
+        let records = data
+            .trim()
+            .split("\n\n")
+            .map(package_fields)
+            .collect::<Vec<_>>();
+        for c in batch {
+            metadata.push(candidate_fields(&records, c)?);
+        }
     }
     if automatic && changes.iter().any(|c| c.installed.is_none()) {
         let list = command::run("/usr/bin/apt-get", ["indextargets","--format","$(SITE)|$(RELEASE)|$(COMPONENT)|$(ARCHITECTURE)|$(IDENTIFIER)|$(TRUSTED)|$(ORIGIN)", "Identifier: Packages"]).await?;

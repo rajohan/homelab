@@ -36,27 +36,12 @@ struct LogSettings {
     service_prefix: String,
     service_value: Option<ServiceValue>,
     project_label: Option<String>,
-    legacy: Option<Legacy>,
 }
 #[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum ServiceValue {
     Service,
     Container,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Legacy {
-    until: DateTime<Utc>,
-    service_label: String,
-    services: Vec<Mapping>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Mapping {
-    project: String,
-    service: String,
-    value: String,
 }
 fn config_error() -> Error {
     Error::precondition("Check the managed application configuration.")
@@ -111,7 +96,7 @@ fn targets() -> Result<Vec<Target>, Error> {
             return Err(config_error());
         }
         if let Some(log) = &target.logs {
-            log.validate(&target.projects)?;
+            log.validate()?;
         }
         target.check_endpoint()?;
     }

@@ -1,8 +1,8 @@
 //! The receivers on Sentinel for the recovery archives of the Proxmox host and the backup
 //! server. Each runs as the forced command of its own account and never extracts an archive.
 use super::tools::{
-    Step, Stop, code, interruptible, listing, lock, receive, sha256, sync_filesystem,
-    umask_private,
+    MAX_BYTES, Step, Stop, code, interruptible, listing, lock, receive, sha256,
+    sync_filesystem, umask_private,
 };
 use std::{
     ffi::CString,
@@ -13,7 +13,6 @@ use std::{
 };
 
 const PATH: Option<&str> = Some("/usr/bin:/bin");
-const MAX_BYTES: u64 = 33_554_432;
 const KEEP: usize = 3;
 
 /// The checksum in `receive <sha256>`, which is the only transfer command.
@@ -31,27 +30,28 @@ fn generated(name: &str, prefix: &str, random: usize) -> bool {
     else {
         return false;
     };
-    let bytes = rest.as_bytes();
-    bytes.len() == 17 + random
-        && bytes[..8].iter().all(u8::is_ascii_digit)
-        && bytes[8] == b'T'
-        && bytes[9..15].iter().all(u8::is_ascii_digit)
-        && bytes[15] == b'Z'
-        && bytes[16] == b'-'
-        && bytes[17..].iter().all(u8::is_ascii_alphanumeric)
+    let Some((date, suffix)) = rest.split_once('-') else {
+        return false;
+    };
+    suffix.len() == random
+        && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+        && date.len() == 16
+        && chrono::NaiveDateTime::parse_from_str(date, "%Y%m%dT%H%M%SZ").is_ok()
 }
 
-/// The regular files in `storage` named `<prefix>*.tar.gz`, with their modification time.
-fn archives(storage: &Path, prefix: &str) -> std::io::Result<Vec<((i64, i64), String)>> {
+/// Only regular files with a receiver-generated name participate in retention.
+fn archives(
+    storage: &Path,
+    prefix: &str,
+    random: usize,
+) -> std::io::Result<Vec<((i64, i64), String)>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(storage)? {
         let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if entry.file_type()?.is_file()
-            && name.len() >= prefix.len() + 7
-            && name.starts_with(prefix)
-            && name.ends_with(".tar.gz")
-        {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if generated(&name, prefix, random) && entry.file_type()?.is_file() {
             let meta = entry.metadata()?;
             found.push(((meta.mtime(), meta.mtime_nsec()), name));
         }
@@ -65,73 +65,6 @@ fn stamp() -> String {
 
 fn request() -> String {
     std::env::var("SSH_ORIGINAL_COMMAND").unwrap_or_default()
-}
-
-pub(super) async fn pve() -> Step<()> {
-    umask_private();
-    let storage = Path::new("/var/lib/pve-recovery/archives");
-    let command = request();
-    if command == "check" {
-        println!("PVE recovery receiver ready");
-        return Ok(());
-    }
-    let Some(expected) = expected(&command) else {
-        return Err(Stop::new("Unsupported command"));
-    };
-    let Some(_lock) = lock(&storage.join(".receive.lock"))? else {
-        return Err(Stop::new("Another transfer is running"));
-    };
-    interruptible(async {
-        let incoming = tempfile::Builder::new()
-            .prefix(".incoming.")
-            .rand_bytes(6)
-            .tempfile_in(storage)?;
-        // Read at most 32 MiB plus one byte to detect oversized uploads.
-        let copy = incoming.as_file().try_clone()?;
-        if !receive(copy, MAX_BYTES + 1, Duration::from_secs(120)).await? {
-            return Err(Stop::silent(124));
-        }
-        let size = incoming.as_file().metadata()?.len();
-        if size == 0 || size > MAX_BYTES {
-            return Err(Stop::new("Invalid archive size"));
-        }
-        let actual = sha256(incoming.path())?;
-        if actual != expected {
-            return Err(Stop::new("Checksum mismatch"));
-        }
-        // Validate without extracting any files.
-        let listed = listing(incoming.path(), PATH, false);
-        match code(listed, Some(Duration::from_secs(30))).await? {
-            0 => {}
-            failed => return Err(Stop::silent(failed)),
-        }
-        let suffix = incoming.path().to_string_lossy().into_owned();
-        let suffix = suffix.rsplit('.').next().unwrap_or_default();
-        let name = format!("pve-{}-{suffix}.tar.gz", stamp());
-        let stored = storage.join(&name);
-        incoming
-            .persist(&stored)
-            .map_err(|failed| Stop::from(failed.error))?;
-        sync_filesystem(&stored)?;
-
-        // Remove older archives only after the new archive is validated and saved.
-        let mut names = archives(storage, "pve-")?
-            .into_iter()
-            .map(|(_, name)| name)
-            .collect::<Vec<_>>();
-        names.sort_unstable_by(|a, b| b.cmp(a));
-        for old in names.iter().skip(KEEP) {
-            fs::remove_file(storage.join(old))?;
-        }
-        println!("Recovery archive stored: {name}");
-        println!("SHA256: {actual}");
-        Ok(())
-    })
-    .await
-}
-
-fn fail(message: &str) -> Stop {
-    Stop::new(format!("PBS recovery receiver: {message}"))
 }
 
 /// The name of the local account this process runs as.
@@ -153,13 +86,19 @@ fn directory(path: &Path, owner: (u32, u32, u32)) -> Option<bool> {
     Some((meta.uid(), meta.gid(), meta.mode() & 0o7777) == owner)
 }
 
-pub(super) async fn pbs() -> Step<()> {
+/// Both receivers follow the same rules. Preserve the six-character PVE
+/// and eight-character PBS suffixes so retention recognizes existing archives.
+pub(super) async fn run(source: &str, random: usize) -> Step<()> {
     umask_private();
-    let home = Path::new("/var/lib/pbs-recovery");
+    let receiver = format!("{source}-recovery");
+    let label = source.to_ascii_uppercase();
+    let prefix = format!("{source}-");
+    let fail = |message: &str| Stop::new(format!("{label} recovery receiver: {message}"));
+    let home = &Path::new("/var/lib").join(&receiver);
     let storage = &home.join("archives");
     let command = request();
     let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
-    if uid == 0 || account(uid).as_deref() != Some("pbs-recovery") {
+    if uid == 0 || account(uid).as_deref() != Some(receiver.as_str()) {
         return Err(fail("the dedicated non-root account is required."));
     }
     match directory(home, (0, gid, 0o750)) {
@@ -186,7 +125,7 @@ pub(super) async fn pbs() -> Step<()> {
     // This check only reads. A real transfer is still required to test the storage.
     if command == "check" {
         println!(
-            "PBS recovery receiver ready; maximum {MAX_BYTES} bytes; retain {KEEP} archives."
+            "{label} recovery receiver ready; maximum {MAX_BYTES} bytes; retain {KEEP} archives."
         );
         return Ok(());
     }
@@ -207,7 +146,7 @@ pub(super) async fn pbs() -> Step<()> {
     interruptible(async {
         let incoming = tempfile::Builder::new()
             .prefix(".incoming.")
-            .rand_bytes(8)
+            .rand_bytes(random)
             .tempfile_in(storage)?;
         let copy = incoming.as_file().try_clone()?;
         let received = receive(copy, MAX_BYTES + 1, Duration::from_secs(120)).await;
@@ -232,8 +171,8 @@ pub(super) async fn pbs() -> Step<()> {
 
         let suffix = incoming.path().to_string_lossy().into_owned();
         let suffix = suffix.rsplit('.').next().unwrap_or_default();
-        let name = format!("pbs-{}-{suffix}.tar.gz", stamp());
-        if !generated(&name, "pbs-", 8) {
+        let name = format!("{prefix}{}-{suffix}.tar.gz", stamp());
+        if !generated(&name, &prefix, random) {
             return Err(fail("unexpected archive name."));
         }
         let stored = storage.join(&name);
@@ -249,13 +188,12 @@ pub(super) async fn pbs() -> Step<()> {
         // Keep this transfer and the two newest earlier archives this receiver named.
         // The modification time decides, because the random part of a name says nothing
         // about the order of transfers within one second. Symlinks are not followed.
-        let mut records = archives(storage, "pbs-")?;
+        let mut records = archives(storage, &prefix, random)?;
         records.sort_unstable_by(|a, b| b.cmp(a));
         let mut retained = 1;
         for (_, previous) in &records {
             let path = storage.join(previous);
             if *previous == name
-                || !generated(previous, "pbs-", 8)
                 || !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file())
             {
                 continue;
@@ -267,7 +205,7 @@ pub(super) async fn pbs() -> Step<()> {
             }
         }
         sync_filesystem(storage)?;
-        println!("PBS recovery archive stored: {name}");
+        println!("{label} recovery archive stored: {name}");
         println!("SHA256: {actual}");
         println!("Retained generated archives: {retained}");
         Ok(())

@@ -164,8 +164,7 @@ export function ReferenceSuggestions() {
     const search = numeric ? "" : settled;
     const matches = useQuery({
         queryKey: ["operations", "mira", "task-suggestions", search],
-        queryFn: ({ signal }) =>
-            api.mira.tasks.list.query({ search, archived: false }, { signal }),
+        queryFn: ({ signal }) => api.mira.tasks.list.query({ search }, { signal }),
         enabled: task && settled === term,
         staleTime: 15_000,
     });

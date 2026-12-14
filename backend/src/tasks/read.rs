@@ -5,6 +5,11 @@ use uuid::Uuid;
 macro_rules! task_fields {
     () => {
         r#"id, task_number AS number, title, description, status, assignee,
+ CASE WHEN assignee='mira' THEN (
+    SELECT a.name FROM mira_conversations c
+    JOIN mira_agents a ON a.owner=c.owner AND a.id::text=c.settings->>'agent'
+    WHERE c.id=mira_tasks.conversation_id AND c.owner=mira_tasks.owner AND c.deleted_at IS NULL
+ ) END AS "agentName",
  priority, labels, auto_start AS "autoStart", fallback_models AS "fallbackModels", due_at AS "dueAt",
  completion_criteria AS "completionCriteria", completed_at AS "completedAt",
  conversation_id AS "conversationId", version, created_at AS "createdAt",
@@ -45,15 +50,9 @@ pub(super) async fn read(pool: &PgPool, owner: &str, key: Lookup) -> Result<Task
 pub(super) async fn references(
     pool: &PgPool,
     owner: &str,
-    input: ReferenceInput,
+    input: References,
 ) -> Result<Vec<Number>, Error> {
-    let numbers = match input {
-        ReferenceInput::Numbers(numbers)
-        | ReferenceInput::Object(References { numbers }) => numbers,
-    }
-    .into_iter()
-    .map(|n| n.0)
-    .collect::<Vec<_>>();
+    let numbers = input.numbers.into_iter().map(|n| n.0).collect::<Vec<_>>();
     if !(1..=MAX_REFERENCES).contains(&numbers.len())
         || numbers.iter().any(|n| !(1..=MAX_REFERENCE).contains(n))
     {

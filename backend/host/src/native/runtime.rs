@@ -105,8 +105,11 @@ fn publish(staged: &Path, destination: &Path) -> Result<()> {
     let source = CString::new(staged.as_os_str().as_bytes())?;
     let target = CString::new(destination.as_os_str().as_bytes())?;
     // The stage and version directory share a filesystem. Preserve any concurrent installation.
+    // The static musl toolchain lacks the libc wrapper. Require the same atomic
+    // Linux operation on both architectures, including on a recovery image.
     if unsafe {
-        libc::renameat2(
+        libc::syscall(
+            libc::SYS_renameat2,
             libc::AT_FDCWD,
             source.as_ptr(),
             libc::AT_FDCWD,

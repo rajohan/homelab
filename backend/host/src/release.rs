@@ -124,11 +124,6 @@ impl<'a> Release<'a> {
         let mut images = BTreeMap::new();
         for im in value["images"].as_array().ok_or("release_invalid")? {
             let role = im["app"].as_str().ok_or("release_invalid")?;
-            let role = if role == homelab_versions::LEGACY_CODE_CHECK_ROLE {
-                "code-check"
-            } else {
-                role
-            };
             let reference = im["reference"].as_str().ok_or("release_invalid")?;
             if !matches!(
                 role,

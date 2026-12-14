@@ -341,7 +341,7 @@ async fn tools_environment() -> Outcome<Environment> {
 }
 
 fn ordinary_user() -> Outcome<()> {
-    if local::root() || local::host().ok().as_deref() != Some("main") {
+    if local::root() || crate::short_hostname().ok().as_deref() != Some("main") {
         return fail("Run as the ordinary Docker user on Main, not root");
     }
     Ok(())

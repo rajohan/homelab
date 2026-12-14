@@ -14,7 +14,7 @@ use crate::{
     Error,
     ops::{
         empty, lock_queue, object,
-        page::{self, Cursor, Sort},
+        page::{self, Cursor, Direction, Sort},
         registry,
     },
 };
@@ -39,12 +39,18 @@ async fn publisher_observation(
         .ok_or_else(|| {
             Error::missing("This source has no registered inventory publisher.")
         })?;
-    let captured: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
-        "SELECT captured_at FROM operation_snapshots WHERE key='updates:'||$1",
+    // Install receipts advance the row's write fence without collecting new inventory.
+    let captured = sqlx::query_scalar::<_, Value>(
+        "SELECT value->'capturedAt' FROM operation_snapshots WHERE key='updates:'||$1",
     )
     .bind(source)
     .fetch_optional(pool)
-    .await?;
+    .await?
+    .map(|stamp| {
+        report::time(&stamp)
+            .ok_or_else(|| Error::precondition("Invalid inventory capture time."))
+    })
+    .transpose()?;
     Ok(json!(crate::ops::responses::SourceCapture {
         publisher,
         captured_at: captured
@@ -58,6 +64,12 @@ macro_rules! regex {
     }};
 }
 pub(super) use regex;
+pub(super) fn is_hex_64(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
+
 const ORDER: &[&str] = &["name", "kind", "installed", "available", "status"];
 pub(in crate::ops) use homelab_versions::{APT_REVIEW, NEXTCLOUD_NOT_OFFERED};
 pub(in crate::ops) const REVIEW: &str = "Manual approval required. The automatic installation was cancelled before making changes.";
@@ -70,7 +82,6 @@ struct List {
     cursor: Option<Cursor>,
     search: Option<String>,
     state: Option<String>,
-    after: Option<String>,
     limit: Option<i32>,
 }
 async fn list(pool: &PgPool, conf: &Config, p: List) -> Result<Value, Error> {
@@ -85,9 +96,6 @@ async fn list(pool: &PgPool, conf: &Config, p: List) -> Result<Value, Error> {
     if !matches!(category, "all" | "toolchains" | "software")
         || !matches!(status, "attention" | "all")
         || search.encode_utf16().count() > 160
-        || p.after
-            .as_ref()
-            .is_some_and(|id| id.is_empty() || id.encode_utf16().count() > 200)
     {
         return Err(Error::bad("Invalid software inventory selection."));
     }
@@ -105,69 +113,29 @@ async fn list(pool: &PgPool, conf: &Config, p: List) -> Result<Value, Error> {
                 && r["name"]
                     .as_str()
                     .is_some_and(|n| n.to_lowercase().contains(&search))
-                && (p.sort.is_some()
-                    || p.after
-                        .as_ref()
-                        .is_none_or(|a| r["id"].as_str().is_some_and(|v| v > a.as_str())))
         })
         .collect();
-    let count = rows.len();
-    let mut cursor = Value::Null;
-    if let Some(sort) = p.sort {
-        if !ORDER.contains(&sort.id.as_str())
-            || p.cursor.as_ref().is_some_and(|c| {
-                c.sort != sort
-                    || c.id.is_empty()
-                    || c.id.encode_utf16().count() > 500
-                    || c.value.is_object()
-                    || c.value.is_array()
-                    || c.value
-                        .as_str()
-                        .is_some_and(|s| s.encode_utf16().count() > 500)
-            })
-        {
-            return Err(Error::bad("The sorting cursor does not match this table."));
-        }
-        fn cell<'a>(r: &'a Value, id: &str, stale: bool) -> &'a Value {
-            if stale && id == "status" {
-                &Value::Null
-            } else {
-                &r[id]
-            }
-        }
-        let cmp = |r: &Value, v: &Value, id: &str| {
-            page::compare_value(cell(r, &sort.id, stale), v, sort.direction)
-                .then_with(|| r["id"].as_str().unwrap_or("").cmp(id))
-        };
-        if let Some(c) = p.cursor {
-            rows.retain(|r| cmp(r, &c.value, &c.id).is_gt());
-        }
-        rows.sort_by(|a, b| {
-            cmp(a, cell(b, &sort.id, stale), b["id"].as_str().unwrap_or(""))
-        });
-        if rows.len() > limit {
-            let last = rows[limit - 1];
-            cursor =
-                json!({"sort":sort,"value":cell(last,&sort.id,stale),"id":last["id"]});
-        }
-    } else {
-        rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    }
-    rows.truncate(limit);
-    let next = if count > limit {
-        rows.last().map(|r| r["id"].clone())
-    } else {
-        None
-    };
+    let sort = p.sort.unwrap_or_else(|| Sort {
+        id: "name".into(),
+        direction: Direction::Ascending,
+    });
+    let key = ORDER
+        .iter()
+        .copied()
+        .find(|&key| key == sort.id)
+        .ok_or_else(|| Error::bad("Unknown software sort column."))?;
+    let next = page::inventory(
+        &mut rows,
+        key,
+        stale && key == "status",
+        sort,
+        p.cursor.as_ref(),
+        limit,
+    )?;
     let mut review = HashMap::new();
     let mut items = vec![];
     for r in rows {
-        let mut selected = conf
-            .targets
-            .iter()
-            .filter(|t| t.source == source && selection::owns(t, r));
-        let first = selected.next();
-        let t = first.filter(|_| selected.next().is_none());
+        let t = selection::owner(&conf.targets, source, r);
         let mut item = r.clone();
         if r["status"] == "available"
             && let Some(target) = t.filter(|t| matches!(t.driver, Driver::Apt))
@@ -196,7 +164,7 @@ async fn list(pool: &PgPool, conf: &Config, p: List) -> Result<Value, Error> {
                 .is_some_and(|k| failed.contains(k))
         );
     }
-    Ok(json!({"items":items,"nextCursor":next,"nextSortCursor":cursor,"stale":stale}))
+    Ok(json!({"items":items,"nextCursor":next,"stale":stale}))
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -288,8 +256,8 @@ pub(super) fn schema(op: &str) -> Value {
         | "ops_updates_policies"
         | "ops_updates_configuration" => object(json!({}), &[]),
         "ops_updates_configurationRequest" => object(
-            json!({"target":text(100),"action":{"enum":["apply","applyGuarded","restore","restart","retireAccount"]},"item":text(300),"requestId":request}),
-            &["target", "action", "requestId"],
+            json!({"target":text(100),"checkedAt":text(64),"action":{"enum":["apply","applyGuarded","restore","restart","retireAccount"]},"item":text(300),"requestId":request}),
+            &["target", "checkedAt", "action", "requestId"],
         ),
         "ops_updates_check" => object(json!({"requestId":request}), &["requestId"]),
         "ops_updates_prepare" => object(
@@ -304,7 +272,6 @@ pub(super) fn schema(op: &str) -> Value {
             let mut args = page::params(ORDER);
             for (k, v) in [
                 ("source", text(100)),
-                ("after", text(200)),
                 ("search", json!({"type":"string","maxLength":160})),
                 (
                     "state",

@@ -10,7 +10,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-uuid = { workspace = true, features = ["v4"] }
+uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 http-body-util.workspace = true

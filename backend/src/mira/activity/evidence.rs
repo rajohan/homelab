@@ -207,8 +207,11 @@ pub(in crate::mira) fn summarize(tool: &str, input: &Value, result: &Value) -> V
                 "backups",
                 "hostRestartChecks",
                 "installedHomelabContainers",
+                "incidents",
+                "jobs",
+                "snapshots",
             ] {
-                if let Some(v) = result.get(key) {
+                if let Some(v) = result.get(key).filter(|value| !value.is_array()) {
                     detail.lines.push(format!(
                         "{}:{}",
                         label(key),

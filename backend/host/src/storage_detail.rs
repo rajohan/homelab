@@ -451,7 +451,7 @@ pub(super) async fn run_verb(options: &[String]) -> Result<()> {
         _ => return Err("invalid_storage_detail_option".into()),
     };
     let config: Value = serde_json::from_slice(&std::fs::read(CONFIG)?)?;
-    if config["host"].as_str() != Some(&monitoring::short_hostname()?) {
+    if config["host"].as_str() != Some(&crate::short_hostname()?) {
         return Err("disk_inventory_for_another_host".into());
     }
     let output = collect(&config).await?;

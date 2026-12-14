@@ -38,7 +38,6 @@ export type ArrayOf_File = {
 }[];
 export type Nullable_Verification = {
     action:
-        | "foreground"
         | "open"
         | "navigate"
         | "close"
@@ -330,17 +329,7 @@ export type Nullable_Tabs = {
           }
         | {
               height: number;
-              mode: "panel";
-              width: number;
-          }
-        | {
-              height: number;
-              mode: "desktop";
-              width: number;
-          }
-        | {
-              height: number;
-              mode: "mobile";
+              mode: "mobile" | "desktop" | "panel";
               width: number;
           };
     warning?: string;
@@ -763,32 +752,26 @@ export type DecisionResult =
           state: "rejected";
       }
     | {
-          requestId: string;
-          state: "approved_inspection";
-      }
-    | {
           channel: "job" | "controller";
           jobId: string;
           state: "queued";
       };
+export type ArrayOf_InboxEntry = {
+    agent: string | null;
+    conversationId: string;
+    question: boolean;
+    title: string;
+}[];
 export type ArrayOf_Pending = {
     /**
-     * The specialist agent whose turn made the request, when its run was one's.
+     * Who requested this decision, as shown in the operator inbox.
      */
     agent?: string | null;
     createdAt: string;
     decision?:
         | (
               | {
-                    kind: "apply";
-                }
-              | {
                     kind: "queue_restart";
-                }
-              | {
-                    kind: "resume_inspection";
-                    recipeName?: string | null;
-                    recipeRevision?: string | null;
                 }
               | {
                     kind: "unavailable";
@@ -897,7 +880,15 @@ export type Nullable_Offer = {
     }[];
     version: number;
 } | null;
-export type Prepare = Pin | All;
+export type Prepare = SingleUpdate | All;
+/**
+ * The model the conversation's turns move to when their model cannot run them, as a
+ * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+ * An automation chooses its own beside its settings, not here.
+ *
+ * @maxItems 1
+ */
+export type Fallbacks8 = string[];
 export type Projected =
     | {
           items: unknown[];
@@ -1185,79 +1176,6 @@ export type Projected14 =
           fields: string[];
           message: string;
           nextOffset: number | null;
-      };
-export type JobHistory =
-    | {
-          nextCursor: null;
-          nextSortCursor: {
-              id: string;
-              sort: {
-                  direction: "ascending" | "descending";
-                  id: string;
-              };
-              value: (string | number | boolean) | null;
-              [k: string]: unknown;
-          } | null;
-          runs: {
-              action: string;
-              attempt: number;
-              attemptLimit: number;
-              cancelRequested: boolean;
-              createdAt: string;
-              finishedAt: string | null;
-              id: string;
-              label: string;
-              message: string | null;
-              requestedBy: string;
-              resourceClass:
-                  | "exclusive"
-                  | "host-heavy"
-                  | "interactive"
-                  | "light"
-                  | "network";
-              startedAt: string | null;
-              state:
-                  | "cancelled"
-                  | "failed"
-                  | "queued"
-                  | "running"
-                  | "succeeded"
-                  | "timed_out";
-              [k: string]: unknown;
-          }[];
-          [k: string]: unknown;
-      }
-    | {
-          nextCursor: string | null;
-          nextSortCursor: null;
-          runs: {
-              action: string;
-              attempt: number;
-              attemptLimit: number;
-              cancelRequested: boolean;
-              createdAt: string;
-              finishedAt: string | null;
-              id: string;
-              label: string;
-              message: string | null;
-              requestedBy: string;
-              resourceClass:
-                  | "exclusive"
-                  | "host-heavy"
-                  | "interactive"
-                  | "light"
-                  | "network";
-              startedAt: string | null;
-              state:
-                  | "cancelled"
-                  | "failed"
-                  | "queued"
-                  | "running"
-                  | "succeeded"
-                  | "timed_out";
-              [k: string]: unknown;
-          }[];
-          [k: string]: unknown;
       };
 export type Projected15 =
     | {
@@ -1620,6 +1538,10 @@ export type Projected27 =
       };
 export type ArrayOf_HostConfiguration = {
     /**
+     * Unknown when the host is absent from this release or no digest was reported.
+     */
+    catalogMatch: boolean | null;
+    /**
      * When the host was last asked, whether or not it answered.
      */
     checkedAt: string | null;
@@ -1628,6 +1550,14 @@ export type ArrayOf_HostConfiguration = {
      * before this host is changed.
      */
     critical: boolean;
+    /**
+     * The most recent check succeeded within the same window required for a change.
+     */
+    current: boolean;
+    /**
+     * Compare with the dashboard release even when a stored observation predates it.
+     */
+    desiredVersion: string;
     error: string | null;
     label: string;
     /**
@@ -1639,6 +1569,7 @@ export type ArrayOf_HostConfiguration = {
      * What `homelab-host host-files` reports for one host. Anything else it prints is ignored.
      */
     report: {
+        catalog: string | null;
         /**
          * Files that differ from the release and that an apply writes.
          */
@@ -1647,6 +1578,7 @@ export type ArrayOf_HostConfiguration = {
          * Guarded files that differ and need an operator's approval.
          */
         guarded: string[];
+        managedFiles: number | null;
         /**
          * Changed or guarded files that do not exist on the host yet.
          */
@@ -1671,6 +1603,7 @@ export type ArrayOf_HostConfiguration = {
          * Accounts no release uses any more.
          */
         retiredAccounts: string[];
+        toolVersion: string | null;
         [k: string]: unknown;
     } | null;
     /**
@@ -1712,6 +1645,7 @@ export type ArrayOf_UpdateSource = {
         repositoryMetadataAt: string | null;
         security: number;
         total: number;
+        unknown: number;
         [k: string]: unknown;
     } | null;
     restart: {
@@ -2358,10 +2292,6 @@ export interface ToolContracts {
         input: Inspect1;
         output: InspectionResult;
     };
-    mira_homelab_resume: {
-        input: Record;
-        output: InspectionResult;
-    };
     mira_homelab_targets: {
         input: Empty;
         output: ArrayOf_HostSummary;
@@ -2509,6 +2439,10 @@ export interface ToolContracts {
     mira_proposals_decide: {
         input: Decision;
         output: DecisionResult;
+    };
+    mira_proposals_inbox: {
+        input: Empty;
+        output: ArrayOf_InboxEntry;
     };
     mira_proposals_list: {
         input: Record;
@@ -2949,7 +2883,7 @@ export interface ToolContracts {
         output: Added;
     };
     tasks_create: {
-        input: Create4;
+        input: Edit2;
         output: Saved;
     };
     tasks_delete: {
@@ -3466,17 +3400,7 @@ export interface Console {
               }
             | {
                   height: number;
-                  mode: "panel";
-                  width: number;
-              }
-            | {
-                  height: number;
-                  mode: "desktop";
-                  width: number;
-              }
-            | {
-                  height: number;
-                  mode: "mobile";
+                  mode: "mobile" | "desktop" | "panel";
                   width: number;
               };
         warning?: string;
@@ -3706,6 +3630,10 @@ export interface Timeline1 {
         createdAt: string;
         filePath: string | null;
         id: string;
+        /**
+         * Status of the submitted job, independent of tool submission.
+         */
+        jobStatus?: "waiting" | "verified" | "review" | "stopped" | "unavailable";
         kind: "note" | "tool";
         maintenanceReceipt?: {
             channel: "job" | "controller";
@@ -4966,7 +4894,7 @@ export interface BrowsePage {
     rows: {
         attachmentIds: string[];
         /**
-         * The specialist agent that wrote it. Without one, a user message is the
+         * The specialist or helper that wrote it. Without one, a user message is the
          * operator's and an assistant message is Mira's; a user message from `Mira` is one
          * Mira wrote to an agent.
          */
@@ -5221,7 +5149,7 @@ export interface Transcript {
     };
     messages: {
         /**
-         * The specialist agent that wrote the reply, when its run was one's.
+         * The specialist or delegated helper that wrote the reply. Absent for Mira.
          */
         agent?: string | null;
         attachmentIds: string[];
@@ -5359,6 +5287,11 @@ export interface Transcript {
         createdAt: string;
         finishedAt: string | null;
         id: string;
+        /**
+         * Submission and execution have independent lifecycles. Only the latter
+         * may claim verification. The tool state remains the original submission.
+         */
+        jobStatus?: "waiting" | "verified" | "review" | "stopped" | "unavailable";
         message: string | null;
         state: string;
         tool: string;
@@ -5428,13 +5361,16 @@ export interface DashboardState {
     };
     hosts: Inventory1 | null;
     incidents: {
-        host: string | null;
-        name: string;
-        observed_at: string;
-        service: string | null;
-        severity: string;
-        state: string;
-    }[];
+        items: {
+            host: string | null;
+            name: string;
+            observed_at: string;
+            service: string | null;
+            severity: string;
+            state: string;
+        }[];
+        truncated: boolean;
+    };
     installedHomelabContainers: {
         items: {
             capturedAt: string | null;
@@ -5447,17 +5383,23 @@ export interface DashboardState {
         truncated: boolean;
     };
     jobs: {
-        created_at: string;
-        finished_at: string | null;
-        id: string;
-        label: string;
-        state: string;
-    }[];
+        items: {
+            created_at: string;
+            finished_at: string | null;
+            id: string;
+            label: string;
+            state: string;
+        }[];
+        truncated: boolean;
+    };
     observedAt: string;
     snapshots: {
-        captured_at: string;
-        key: string;
-    }[];
+        items: {
+            captured_at: string;
+            key: string;
+        }[];
+        truncated: boolean;
+    };
 }
 export interface Inventory {
     capturedAt: string;
@@ -5560,6 +5502,8 @@ export interface Filter2 {
     source?:
         | (
               | "recent"
+              | "shared"
+              | "work"
               | "uploads"
               | "mira"
               | "agent"
@@ -5594,8 +5538,10 @@ export interface Library {
             mira?: number | null;
             notInChat?: number | null;
             recent: number;
+            shared?: number | null;
             tasks?: number | null;
             uploads: number;
+            work?: number | null;
         };
         /**
          * Files per type, within the search and the chosen source.
@@ -5613,8 +5559,7 @@ export interface Library {
     nextCursor: string | null;
     rows: {
         /**
-         * The specialist agent that made it. None is Mira's work or the operator's upload,
-         * or a caller that may not read agents.
+         * The specialist's profile when it still exists and is visible to the caller.
          */
         agent: {
             id: string;
@@ -5650,7 +5595,7 @@ export interface Library {
         /**
          * How a file came into the library.
          */
-        origin: "upload" | "agent" | "unknown";
+        origin: "upload" | "agent" | "mira" | "helper" | "specialist" | "unknown";
     }[];
 }
 export interface Metadata {
@@ -6092,7 +6037,7 @@ export interface Read2 {
 }
 export interface Detail {
     /**
-     * The specialist agent that wrote it, as on conversation excerpts.
+     * The specialist or helper that wrote it, as on conversation excerpts.
      */
     author?: string | null;
     content: string;
@@ -6101,7 +6046,7 @@ export interface Detail {
      */
     context: {
         /**
-         * The specialist agent that wrote it, as on conversation excerpts.
+         * The specialist or helper that wrote it, as on conversation excerpts.
          */
         author?: string | null;
         createdAt: string;
@@ -6129,7 +6074,7 @@ export interface SearchPage {
      */
     rows: {
         /**
-         * The specialist agent that wrote it, as on conversation excerpts.
+         * The specialist or helper that wrote it, as on conversation excerpts.
          */
         author?: string | null;
         conversationId: string;
@@ -6220,8 +6165,11 @@ export interface Status2 {
             reason: string;
             [k: string]: unknown;
         } | null;
+        cpus: number;
         current: boolean;
         enabled: boolean;
+        memoryGib: number;
+        temporaryGib: number;
         version: number;
         [k: string]: unknown;
     };
@@ -6271,8 +6219,11 @@ export interface Permission {
         reason: string;
         [k: string]: unknown;
     } | null;
+    cpus: number;
     current: boolean;
     enabled: boolean;
+    memoryGib: number;
+    temporaryGib: number;
     version: number;
     [k: string]: unknown;
 }
@@ -6531,13 +6482,12 @@ export interface Outgoing1 {
 export interface Create2 {
     content: string;
     /**
-     * A standing preference to attach to every run. Leave out for ordinary memories.
+     * Prioritize this as a standing preference. Leave out for ordinary memories.
      */
     general?: boolean;
     title: string;
 }
 export interface List2 {
-    archived?: boolean;
     before?: string | null;
     /**
      * List the deleted memories that can still be restored instead.
@@ -6554,7 +6504,7 @@ export interface Page11 {
          */
         deletedAt: string | null;
         /**
-         * Attached to every run that uses saved memory, whether or not it matches.
+         * Prioritized within the shared character budget for standing preferences.
          */
         general: boolean;
         id: string;
@@ -6589,7 +6539,7 @@ export interface Found1 {
 export interface Update2 {
     content: string;
     /**
-     * Whether to attach it to every run. Leave out to keep the current choice.
+     * Whether to prioritize it as a standing preference. Omit to keep the current choice.
      */
     general?: boolean | null;
     id: string;
@@ -6844,21 +6794,17 @@ export interface Cursor2 {
     createdAt: string;
     id: string;
     kind: "code" | "job" | "mail" | "publication" | "social";
-    pending: boolean;
 }
 export interface Page14 {
     nextCursor: {
         createdAt: string;
         id: string;
         kind: "code" | "job" | "mail" | "publication" | "social";
-        pending: boolean;
     } | null;
     rows: {
         createdAt: string;
         id: string;
         kind: "code" | "job" | "mail" | "publication" | "social";
-        pending: boolean;
-        state: string;
     }[];
 }
 export interface Answer {
@@ -6872,7 +6818,6 @@ export interface Decision {
     approve: boolean;
     id: string;
     inputHash: string;
-    recipeRevision?: string | null;
 }
 export interface Approve3 {
     contentHash: string;
@@ -7043,20 +6988,22 @@ export interface Question {
     title: string;
 }
 export interface List4 {
-    archived?: boolean;
-    before?: string | null;
+    /**
+     * Filter before sorting and paging, so long-running turns stay visible.
+     */
+    activeOnly?: boolean;
+    cursor?: Cursor3 | null;
     search?: string;
     sort?: Sort | null;
-    sortCursor?: Cursor3 | null;
-}
-export interface Sort {
-    direction: "ascending" | "descending";
-    id: string;
 }
 export interface Cursor3 {
     id: string;
     sort: Sort;
-    value: unknown;
+    value: number | string | boolean | null;
+}
+export interface Sort {
+    direction: "ascending" | "descending";
+    id: string;
 }
 export interface Page16 {
     nextCursor: {
@@ -7065,9 +7012,10 @@ export interface Page16 {
             direction: "ascending" | "descending";
             id: string;
         };
-        value: string;
+        value: number | string | boolean | null;
     } | null;
     rows: {
+        agent: string | null;
         automationId: string | null;
         automationName: string | null;
         cancelRequested: boolean;
@@ -7095,6 +7043,11 @@ export interface Details {
         createdAt: string;
         finishedAt: string | null;
         id: string;
+        /**
+         * Submission and execution have independent lifecycles. Only the latter
+         * may claim verification. The tool state remains the original submission.
+         */
+        jobStatus?: "waiting" | "verified" | "review" | "stopped" | "unavailable";
         message: string | null;
         state: string;
         tool: string;
@@ -7115,6 +7068,7 @@ export interface Details {
             thinkingOffset?: number;
             tool: string | null;
         } | null;
+        agent: string | null;
         automationId: string | null;
         automationName: string | null;
         cancelRequested: boolean;
@@ -7489,16 +7443,40 @@ export interface Accept {
     requestId: string;
     version: number;
 }
-export interface Pin {
+export interface SingleUpdate {
     available: string;
     dependency: string;
     pinned: string;
+    settings?: Settings4 | null;
+}
+export interface Settings4 {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
+    /**
+     * The share of the model's context window, in percent, at which the conversation is
+     * compacted. Leave out for the default: each provider compacts at its own threshold.
+     */
+    contextLimit?: (25 | 40 | 60 | 80) | null;
+    effort: string | null;
+    fallbackModels?: Fallbacks8;
+    model: string | null;
+    serviceTier: string | null;
+    useHistory?: boolean | null;
+    useMemory?: boolean | null;
 }
 export interface All {
     /**
      * @minItems 1
      */
     all: [Pin, ...Pin[]];
+    settings?: Settings4 | null;
+}
+export interface Pin {
+    available: string;
+    dependency: string;
+    pinned: string;
 }
 export interface Saved {
     created: boolean;
@@ -7513,6 +7491,7 @@ export interface TaskHistory {
     conversationId: string | null;
     nextCursor: string | null;
     rows: {
+        agent: string | null;
         automationId: string | null;
         automationName: string | null;
         cancelRequested: boolean;
@@ -7640,15 +7619,11 @@ export interface Shown {
     requested: "browser" | "assignments";
 }
 export interface OpsAlertsListInput {
-    before?: {
-        id: string;
-        resolvedAt?: string;
-    };
     cursor?: {
         id: string;
         sort: {
             direction: "ascending" | "descending";
-            id: "name" | "host" | "state" | "time";
+            id: "name" | "host" | "state" | "time" | "priority";
         };
         value: number | string | boolean | null;
     };
@@ -7665,7 +7640,7 @@ export interface OpsAlertsListInput {
     };
     sort?: {
         direction: "ascending" | "descending";
-        id: "name" | "host" | "state" | "time";
+        id: "name" | "host" | "state" | "time" | "priority";
     };
     state?: "current" | "resolved";
 }
@@ -7690,17 +7665,11 @@ export interface Alerts {
     }[];
     nextCursor: {
         id: string;
-        resolvedAt?: string;
-        [k: string]: unknown;
-    } | null;
-    nextSortCursor: {
-        id: string;
         sort: {
             direction: "ascending" | "descending";
             id: string;
         };
-        value: (string | number | boolean) | null;
-        [k: string]: unknown;
+        value: number | string | boolean | null;
     } | null;
     stale: boolean;
     [k: string]: unknown;
@@ -7898,7 +7867,6 @@ export interface Snapshot3 {
     [k: string]: unknown;
 }
 export interface OpsBackupsSnapshotsInput {
-    before?: string;
     cursor?: {
         id: string;
         sort: {
@@ -7925,15 +7893,13 @@ export interface OpsBackupsSnapshotsInput {
     };
 }
 export interface SnapshotPage {
-    nextCursor: string | null;
-    nextSortCursor: {
+    nextCursor: {
         id: string;
         sort: {
             direction: "ascending" | "descending";
             id: string;
         };
-        value: (string | number | boolean) | null;
-        [k: string]: unknown;
+        value: number | string | boolean | null;
     } | null;
     snapshots: {
         createdAt: string;
@@ -8262,6 +8228,10 @@ export interface Activity {
         kind: "batch" | "controller";
         label: string;
         message: string | null;
+        /**
+         * Present only in the original operator's worker activity.
+         */
+        receiptId?: string | null;
         state: "cancelled" | "failed" | "queued" | "running" | "succeeded" | "timed_out";
         [k: string]: unknown;
     }[];
@@ -8272,9 +8242,14 @@ export interface Activity {
         cancelRequested: boolean;
         createdAt: string;
         finishedAt: string | null;
+        hasWarnings: boolean;
         id: string;
         label: string;
         message: string | null;
+        /**
+         * Present only in the original operator's worker activity.
+         */
+        receiptId?: string | null;
         requestedBy: string;
         resourceClass: "exclusive" | "host-heavy" | "interactive" | "light" | "network";
         startedAt: string | null;
@@ -8322,10 +8297,15 @@ export interface JobDetail {
         cancelRequested: boolean;
         createdAt: string;
         finishedAt: string | null;
+        hasWarnings: boolean;
         id: string;
         label: string;
         lastProgressAt: string | null;
         message: string | null;
+        /**
+         * Present only in the original operator's worker activity.
+         */
+        receiptId?: string | null;
         requestedBy: string;
         resourceClass: "exclusive" | "host-heavy" | "interactive" | "light" | "network";
         resourceKeys: string[];
@@ -8338,7 +8318,8 @@ export interface JobDetail {
                 | "host-restart"
                 | "restart-not-started"
                 | "service-restart"
-                | "update";
+                | "update"
+                | "version-check";
             rebootRequired: boolean | null;
             warnings: string[];
             [k: string]: unknown;
@@ -8353,7 +8334,6 @@ export interface JobDetail {
 }
 export interface OpsJobsListInput {
     action?: string;
-    before?: string;
     cursor?: {
         id: string;
         sort: {
@@ -8377,7 +8357,39 @@ export interface OpsJobsListInput {
         direction: "ascending" | "descending";
         id: "job" | "state" | "size" | "attempt" | "time" | "actor";
     };
-    view?: "active" | "recent" | "all";
+    view?: "active" | "recent" | "all" | "failures" | "failures24h";
+}
+export interface JobHistory {
+    nextCursor: {
+        id: string;
+        sort: {
+            direction: "ascending" | "descending";
+            id: string;
+        };
+        value: number | string | boolean | null;
+    } | null;
+    runs: {
+        action: string;
+        attempt: number;
+        attemptLimit: number;
+        cancelRequested: boolean;
+        createdAt: string;
+        finishedAt: string | null;
+        hasWarnings: boolean;
+        id: string;
+        label: string;
+        message: string | null;
+        /**
+         * Present only in the original operator's worker activity.
+         */
+        receiptId?: string | null;
+        requestedBy: string;
+        resourceClass: "exclusive" | "host-heavy" | "interactive" | "light" | "network";
+        startedAt: string | null;
+        state: "cancelled" | "failed" | "queued" | "running" | "succeeded" | "timed_out";
+        [k: string]: unknown;
+    }[];
+    [k: string]: unknown;
 }
 export interface OpsJobsRunInput {
     action: string;
@@ -8500,6 +8512,9 @@ export interface Acknowledged {
 }
 export interface OpsNotificationsListInput {
     before?: string;
+    /**
+     * Use 0 to return counts without notification content.
+     */
     limit?: number;
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
@@ -8517,6 +8532,7 @@ export interface OpsNotificationsListInput {
 export interface Inbox1 {
     nextCursor: string | null;
     notifications: {
+        agentRunId?: string;
         calendarEventId?: string;
         createdAt: string;
         destination:
@@ -8706,11 +8722,7 @@ export interface Releases {
             authSchema?: string;
             browser: {
                 images: {
-                    app:
-                        | "code-check"
-                        | "daytona-check"
-                        | "mira-browser"
-                        | "mira-browser-proxy";
+                    app: "code-check" | "mira-browser" | "mira-browser-proxy";
                     reference: string;
                     [k: string]: unknown;
                 }[];
@@ -8722,11 +8734,7 @@ export interface Releases {
             buildUrl: string | null;
             code: {
                 images: {
-                    app:
-                        | "code-check"
-                        | "daytona-check"
-                        | "mira-browser"
-                        | "mira-browser-proxy";
+                    app: "code-check" | "mira-browser" | "mira-browser-proxy";
                     reference: string;
                     [k: string]: unknown;
                 }[];
@@ -8918,12 +8926,12 @@ export interface OpsUpdatesCheckInput {
 }
 export interface OpsUpdatesConfigurationRequestInput {
     action: "apply" | "applyGuarded" | "restore" | "restart" | "retireAccount";
+    checkedAt: string;
     item?: string;
     requestId: string;
     target: string;
 }
 export interface OpsUpdatesListInput {
-    after?: string;
     category?: "all" | "software" | "toolchains";
     cursor?: {
         id: string;
@@ -9022,15 +9030,13 @@ export interface Updates {
         status: "available" | "current" | "unknown";
         [k: string]: unknown;
     }[];
-    nextCursor: string | null;
-    nextSortCursor: {
+    nextCursor: {
         id: string;
         sort: {
             direction: "ascending" | "descending";
             id: string;
         };
-        value: (string | number | boolean) | null;
-        [k: string]: unknown;
+        value: number | string | boolean | null;
     } | null;
     stale: boolean;
     [k: string]: unknown;
@@ -9123,6 +9129,7 @@ export interface UpdatePlan {
 export interface OpsUpdatesPolicyInput {
     allowDigest?: boolean;
     enabled: boolean;
+    revision: string;
     target: string;
     version: number;
 }
@@ -9247,6 +9254,7 @@ export interface Workers {
         state: string;
         [k: string]: unknown;
     }[];
+    failuresLastDay: number;
     oldestQueuedAt: string | null;
     workers: {
         active: number;
@@ -9267,14 +9275,7 @@ export interface OpsWorkerSetPausedInput {
     version: number;
 }
 export interface Result1 {
-    auth: {
-        provider: "homelab";
-    };
-    authenticationImplemented: true;
-    integrationsImplemented: true;
     name: "Homelab";
-    operationsConfigured: boolean;
-    phase: "operations";
     service: "dashboard";
     status: "ok";
     version: string;
@@ -9308,7 +9309,7 @@ export interface NewProgress {
 export interface Added {
     id: string;
 }
-export interface Create4 {
+export interface Edit2 {
     assignee: "operator" | "mira";
     autoStart?: boolean;
     completionCriteria: string;
@@ -9328,11 +9329,37 @@ export interface Create4 {
      */
     labels: string[];
     priority: "low" | "normal" | "high" | "urgent";
+    /**
+     * Operator-selected settings for a new task chat. Existing chats keep their settings.
+     */
+    startSettings?: {
+        /**
+         * The specialist agent this conversation runs as. Leave out for Mira herself.
+         */
+        agent?: string | null;
+        /**
+         * The share of the model's context window, in percent, at which the conversation is
+         * compacted. Leave out for the default: each provider compacts at its own threshold.
+         */
+        contextLimit?: (25 | 40 | 60 | 80) | null;
+        effort: string | null;
+        /**
+         * The model the conversation's turns move to when their model cannot run them, as a
+         * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+         * An automation chooses its own beside its settings, not here.
+         *
+         * @maxItems 1
+         */
+        fallbackModels?: string[];
+        model: string | null;
+        serviceTier: string | null;
+        useHistory?: boolean | null;
+        useMemory?: boolean | null;
+    } | null;
     status: "todo" | "in_progress" | "blocked" | "done";
     title: string;
 }
 export interface Filters {
-    archived?: boolean;
     assignee?: "operator" | "mira";
     before?:
         | string
@@ -9360,6 +9387,10 @@ export interface Page19 {
      * @maxItems 30
      */
     rows: {
+        /**
+         * The linked conversation's current specialist. Absent for Mira or an operator.
+         */
+        agentName?: string | null;
         assignee: "operator" | "mira";
         autoStart: boolean;
         completedAt: string | null;
@@ -9407,6 +9438,10 @@ export interface Page20 {
     }[];
 }
 export interface Task {
+    /**
+     * The linked conversation's current specialist. Absent for Mira or an operator.
+     */
+    agentName?: string | null;
     assignee: "operator" | "mira";
     autoStart: boolean;
     completedAt: string | null;
@@ -9464,6 +9499,33 @@ export interface Update3 {
      */
     labels: string[];
     priority: "low" | "normal" | "high" | "urgent";
+    /**
+     * Operator-selected settings for a new task chat. Existing chats keep their settings.
+     */
+    startSettings?: {
+        /**
+         * The specialist agent this conversation runs as. Leave out for Mira herself.
+         */
+        agent?: string | null;
+        /**
+         * The share of the model's context window, in percent, at which the conversation is
+         * compacted. Leave out for the default: each provider compacts at its own threshold.
+         */
+        contextLimit?: (25 | 40 | 60 | 80) | null;
+        effort: string | null;
+        /**
+         * The model the conversation's turns move to when their model cannot run them, as a
+         * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+         * An automation chooses its own beside its settings, not here.
+         *
+         * @maxItems 1
+         */
+        fallbackModels?: string[];
+        model: string | null;
+        serviceTier: string | null;
+        useHistory?: boolean | null;
+        useMemory?: boolean | null;
+    } | null;
     status: "todo" | "in_progress" | "blocked" | "done";
     title: string;
     version: number;
@@ -9498,6 +9560,38 @@ export const taskFields = {
         type: "array",
     },
     priority: { enum: ["low", "normal", "high", "urgent"], type: "string" },
+    startSettings: {
+        additionalProperties: false,
+        description:
+            "Operator-selected settings for a new task chat. Existing chats keep their settings.",
+        properties: {
+            agent: {
+                description:
+                    "The specialist agent this conversation runs as. Leave out for Mira herself.",
+                format: "uuid",
+                type: ["string", "null"],
+            },
+            contextLimit: {
+                anyOf: [{ enum: [25, 40, 60, 80], type: "integer" }, { type: "null" }],
+                description:
+                    "The share of the model's context window, in percent, at which the conversation is\ncompacted. Leave out for the default: each provider compacts at its own threshold.",
+            },
+            effort: { type: ["string", "null"] },
+            fallbackModels: {
+                description:
+                    "The model the conversation's turns move to when their model cannot run them, as a\nlist of one. Leave out or empty to use the agent's, else the one in Mira's settings.\nAn automation chooses its own beside its settings, not here.",
+                items: { type: "string" },
+                maxItems: 1,
+                type: "array",
+            },
+            model: { type: ["string", "null"] },
+            serviceTier: { type: ["string", "null"] },
+            useHistory: { type: ["boolean", "null"] },
+            useMemory: { type: ["boolean", "null"] },
+        },
+        required: ["model", "effort", "serviceTier"],
+        type: ["object", "null"],
+    },
     status: { enum: ["todo", "in_progress", "blocked", "done"], type: "string" },
     title: { maxLength: 160, minLength: 1, type: "string" },
 } as const;
@@ -9559,7 +9653,7 @@ export const historyRanges = ["1h", "6h", "24h", "7d"] as const;
 
 export const cronExpressionMaxLength = 200 as const;
 
-export const incidentSortColumns = ["name", "host", "state", "time"] as const;
+export const incidentSortColumns = ["name", "host", "state", "time", "priority"] as const;
 
 export const snapshotSortColumns = [
     "created",

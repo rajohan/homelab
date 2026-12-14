@@ -266,8 +266,9 @@ impl<'a> Reader<'a> {
             .filter(|s| digest(s))
             .map(str::to_owned);
         let more = response.headers().contains_key(header::LINK);
-        let body: Value = decode(response, 2_000_000).await?;
-        let size = serde_json::to_vec(&body)?.len();
+        let bytes = crate::ops::http::body(response, 2_000_000).await?;
+        let size = bytes.len();
+        let body: Value = serde_json::from_slice(&bytes).map_err(|_| failed())?;
         let r = Response {
             body: Arc::new(body),
             digest: checksum,

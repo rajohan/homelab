@@ -82,27 +82,35 @@ async fn wait_for_checkpoint(
     Ok(())
 }
 
-async fn import(rpc: &mut Connection, id: &str, items: Vec<Value>) -> Result<(), Error> {
+async fn inject(rpc: &mut Connection, id: &str, batch: Vec<Value>) -> Result<(), Error> {
+    let mut params = json!({"threadId":id});
+    params["items"] = Value::Array(batch);
+    rpc.request("thread/inject_items", params).await?;
+    Ok(())
+}
+
+async fn import(
+    rpc: &mut Connection,
+    id: &str,
+    items: Vec<(Value, usize)>,
+) -> Result<(), Error> {
     const FRAME: usize = 3 * 1024 * 1024;
     let mut batch = vec![];
     let mut size = 0;
-    for item in items {
-        let n = serde_json::to_vec(&item)?.len() + 1;
+    for (item, bytes) in items {
+        let n = bytes + 1;
         if n > FRAME {
             return Err(invalid());
         }
         if size + n > FRAME {
-            rpc.request("thread/inject_items", json!({"threadId":id,"items":batch}))
-                .await?;
-            batch.clear();
+            inject(rpc, id, std::mem::take(&mut batch)).await?;
             size = 0;
         }
         batch.push(item);
         size += n;
     }
     if !batch.is_empty() {
-        rpc.request("thread/inject_items", json!({"threadId":id,"items":batch}))
-            .await?;
+        inject(rpc, id, batch).await?;
     }
     Ok(())
 }

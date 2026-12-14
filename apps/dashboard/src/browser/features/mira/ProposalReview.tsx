@@ -5,39 +5,7 @@ import { Check, CircleX } from "lucide-react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 
-const actions: Record<string, string> = {
-    mira_calendar_create: "add a calendar event",
-    mira_calendar_update: "edit a calendar event",
-    mira_calendar_delete: "remove a calendar event",
-    mira_task_create: "create a task",
-    mira_task_update: "update a task",
-    mira_task_progress: "record task progress",
-    mira_memory_create: "save a memory",
-};
-
 const labels: Record<string, string> = {
-    id: "Reference",
-    notes: "Notes",
-    allDay: "All day",
-    startsAt: "Starts",
-    timeZone: "Event time zone",
-    operatorReminderAt: "Notify you",
-    miraReminderAt: "Wake Mira",
-    endsAt: "Ends (exclusive)",
-    location: "Location",
-    taskId: "Task reference",
-    title: "Title",
-    description: "Description",
-    status: "Status",
-    assignee: "Assigned to",
-    priority: "Priority",
-    labels: "Labels",
-    dueAt: "Due",
-    completionCriteria: "Completion criteria",
-    conversationId: "Linked conversation",
-    version: "Expected version",
-    text: "Progress",
-    content: "Memory",
     target: "Target",
     host: "Host",
     unit: "Service unit",
@@ -72,38 +40,23 @@ export function ProposalReview({
     readonly onClose: () => void;
 }) {
     const decision = proposal.decision;
-    const recipeRevision =
-        decision?.kind === "resume_inspection" ? decision.recipeRevision : undefined;
     const decide = useOperation((approve: boolean) =>
         api.mira.proposals.decide.mutate({
             id: proposal.id,
             inputHash: proposal.inputHash,
             approve,
-            ...(approve && recipeRevision ? { recipeRevision } : {}),
         })
     );
     const submit = async (approve: boolean) => {
         await decide.mutateAsync(approve);
         onClose();
     };
-    const action = actions[proposal.tool];
-    let approveLabel = "Approve change";
-    let description = action
-        ? `Mira proposes to ${action}. Approval covers the fields shown below.`
-        : "Ask Mira for a new proposal if this action is still needed.";
-    if (decision?.kind === "queue_restart") {
-        approveLabel = "Queue restart";
+    const canApprove = decision?.kind === "queue_restart";
+    let description = "Ask for a new request in Chat.";
+    if (canApprove)
         description =
             "Queue this service restart and follow its result in Worker activity.";
-    } else if (decision?.kind === "resume_inspection") {
-        approveLabel = "Approve inspection";
-        description = decision.recipeName
-            ? `Mira will run ${decision.recipeName} and report the result in the conversation.`
-            : "Mira will resume this inspection and report the result in the conversation.";
-    } else if (decision?.kind === "unavailable") {
-        description = decision.reason;
-    }
-    const canApprove = decision ? decision.kind !== "unavailable" : Boolean(action);
+    else if (decision?.kind === "unavailable") description = decision.reason;
     const fields = Object.entries(proposal.input).filter(
         ([key]) => key !== "permissionEpoch"
     );
@@ -144,7 +97,7 @@ export function ProposalReview({
                             disabled={decide.isPending}
                             onClick={() => void submit(true).catch(() => {})}
                         >
-                            {approveLabel}
+                            Queue restart
                         </Button>
                     )}
                 </ActionGroup>

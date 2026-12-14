@@ -133,28 +133,15 @@ impl Runtime {
             }
         };
         let workspace = &self.config.workspace;
-        let started = rpc
-            .request(
-                "thread/start",
-                json!({
-                    "model":model,"cwd":workspace,"sandbox":"read-only",
-                    "approvalPolicy":"untrusted","developerInstructions":INSTRUCTIONS,
-                    "config":{"web_search":"disabled","features.image_generation":true},
-                    "dynamicTools":[],"allowProviderModelFallback":false,"ephemeral":true,
-                }),
-            )
-            .await?;
-        let thread = threads::validate(&started, workspace, true)?;
-        let (started, mut early) = rpc
-            .start_turn(json!({
-                "threadId":thread,"summary":"auto",
-                "input":[{"type":"text","text":description}],
-                "environments":[{"environmentId":"local","cwd":workspace,
-                    "runtimeWorkspaceRoots":[workspace]}],
-                "approvalPolicy":"untrusted",
-                "sandboxPolicy":{"type":"readOnly","networkAccess":false},
-            }))
-            .await?;
+        let thread =
+            threads::ephemeral(rpc, workspace, &model, INSTRUCTIONS, true).await?;
+        let mut params = threads::turn(
+            workspace,
+            &thread,
+            json!([{"type":"text","text":description}]),
+        );
+        params["summary"] = json!("auto");
+        let (started, mut early) = rpc.start_turn(params).await?;
         let turn = started["turn"]["id"]
             .as_str()
             .filter(|id| !id.is_empty())

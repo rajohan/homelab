@@ -47,11 +47,10 @@ impl Command {
         let start = Instant::now();
         let mut tx = pool.begin().await?;
         // What a stopped run still had queued went with the browser's return.
-        if l.release(&mut tx).await? {
+        let Some(access) = l.command_authority(&mut tx).await? else {
             tx.commit().await?;
             return Ok(None);
-        }
-        let access = l.authority(&mut tx).await?;
+        };
         let paused = access.try_get::<String, _>("controller")? == "human";
         // The operator's tab commands, file transfers and reading of the page for its file
         // controls run beside Mira's work. Everything else of theirs waits for a handover.
@@ -115,11 +114,10 @@ impl Command {
         file: Option<PendingFile<'_>>,
     ) -> Result<bool, Error> {
         let mut tx = pool.begin().await?;
-        if l.release(&mut tx).await? {
+        let Some(row) = l.command_authority(&mut tx).await? else {
             tx.commit().await?;
             return Ok(false);
-        }
-        let row = l.authority(&mut tx).await?;
+        };
         let paused = row.try_get::<String, _>("controller")? == "human";
         if row.try_get::<Uuid, _>("epoch")? != self.epoch
             || paused != (self.human && !self.shared)
@@ -263,10 +261,10 @@ pub(super) async fn step(
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     strip = channel.workspace().await?.unwrap_or_default();
                 }
-                let strip = console::scoped_tabs(strip, &l.scope).ok_or_else(lost)?;
+                let strip = console::validated_tabs(strip, &l.scope).ok_or_else(lost)?;
                 tabs.checkpoint(pool, l, Some(&strip), Duration::ZERO)
                     .await?;
-                strip
+                json!(strip)
             }
             "observe" | "tabs" => {
                 let params =
@@ -284,8 +282,8 @@ pub(super) async fn step(
                         json!({"operator":c.human})
                     };
                 let result = channel.request(method, params).await?;
-                let (result, frame) = observation::validate(result, &l.scope)?;
-                tabs.checkpoint(pool, l, result.get("tabs"), Duration::ZERO)
+                let (result, frame, strip) = observation::validate(result, &l.scope)?;
+                tabs.checkpoint(pool, l, strip.as_ref(), Duration::ZERO)
                     .await?;
                 if c.shared {
                     files.requested(c.epoch, frame.clone(), started);
@@ -312,11 +310,10 @@ pub(super) async fn step(
             "act" if !c.human => {
                 // Spend the observation before dispatch, including when the host loses its reply.
                 let mut tx = pool.begin().await?;
-                if l.release(&mut tx).await? {
+                let Some(_) = l.command_authority(&mut tx).await? else {
                     tx.commit().await?;
                     return Ok(true);
-                }
-                l.authority(&mut tx).await?;
+                };
                 receipt(&mut tx, l, c.id, method).await?;
                 let frame: Option<Value> = sqlx::query_scalar(
                     "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL

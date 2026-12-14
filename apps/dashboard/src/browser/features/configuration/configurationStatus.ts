@@ -2,12 +2,20 @@ import type { HostConfiguration } from "./configurationQuery";
 
 /**
  * Name what one host's stored report asks an operator to decide, in the order the Configuration section shows it.
- * @param report - One host's last report, when it has one.
+ * @param host - One host's last report, when it has one.
  * @returns One status per kind of pending decision; empty when the report lists nothing or there is no report.
  */
-export function configurationIssues(report: HostConfiguration["report"]): string[] {
+export function configurationIssues(host: HostConfiguration): string[] {
+    const { report, desiredVersion } = host;
     if (!report) return [];
     return [
+        (!report.catalog || !report.toolVersion) && "Host tool unverified",
+        report.toolVersion && report.toolVersion !== desiredVersion
+            ? "Release differs"
+            : Boolean(report.catalog && host.catalogMatch !== true) &&
+              (host.catalogMatch === false
+                  ? "File catalog differs"
+                  : "File catalog unverified"),
         [report.changed, report.removed, report.notEnabled].some(
             (list) => list.length > 0
         ) && "Configuration outdated",
@@ -21,14 +29,25 @@ export function configurationIssues(report: HostConfiguration["report"]): string
 /**
  * Sort hosts by what their last configuration check says, as the Configuration section and Overview count them.
  * @param hosts - Every checked host's stored configuration report.
- * @returns Hosts whose current report lists a decision, hosts whose last check failed and hosts never checked.
+ * @returns Current reports split by pending work, plus expired, failed and missing checks.
  */
 export function configurationSummary(hosts: readonly HostConfiguration[]) {
-    return {
-        attention: hosts.filter(
-            (host) => !host.error && configurationIssues(host.report).length > 0
-        ),
-        failed: hosts.filter((host) => host.error),
-        unchecked: hosts.filter((host) => !host.error && !host.report),
+    const groups: Record<
+        "clear" | "attention" | "stale" | "failed" | "unchecked",
+        HostConfiguration[]
+    > = {
+        clear: [],
+        attention: [],
+        stale: [],
+        failed: [],
+        unchecked: [],
     };
+    for (const host of hosts) {
+        if (host.error !== null) groups.failed.push(host);
+        else if (!host.report) groups.unchecked.push(host);
+        else if (!host.current) groups.stale.push(host);
+        else if (configurationIssues(host).length > 0) groups.attention.push(host);
+        else groups.clear.push(host);
+    }
+    return groups;
 }

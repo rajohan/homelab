@@ -28,14 +28,22 @@ struct Selected {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct SingleUpdate {
+    #[serde(flatten)]
+    pin: Pin,
+    settings: Option<settings::Settings>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct All {
     #[schemars(length(min = 1))]
     all: Vec<Pin>,
+    settings: Option<settings::Settings>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
 enum Prepare {
-    One(Pin),
+    One(SingleUpdate),
     All(All),
 }
 #[derive(Deserialize, JsonSchema)]
@@ -182,9 +190,9 @@ async fn prepare(
         .filter(|s| s.fresh)
         .ok_or_else(changed)?;
     let mut offered: Vec<_> = current.value.items.iter().filter_map(available).collect();
-    let expected = match input {
-        Prepare::One(p) => vec![p],
-        Prepare::All(a) if a.all.len() == offered.len() => a.all,
+    let (expected, settings) = match input {
+        Prepare::One(p) => (vec![p.pin], p.settings),
+        Prepare::All(a) if a.all.len() == offered.len() => (a.all, a.settings),
         _ => return Err(changed()),
     };
     offered.retain(|v| expected.contains(&v.pin));
@@ -194,7 +202,7 @@ async fn prepare(
     offered.sort_by(|a, b| a.pin.dependency.cmp(&b.pin.dependency));
     let key = key(owner, repository, &offered)?;
     let mut description = format!(
-        "In an isolated checkout of {repository}, prepare these source dependency updates together:\n{}\nOpen the Main workspace and use its returned commit as the base for all edits. Verify each upstream release and update its pins. For NuGet and WebView2 Runtime, use mira_dependency_package to obtain the exact archive URL and SHA-256. For the runtime, update config.windows.browserRuntime.version, url and sha256 in package.json. Capture non-skill edits with mira_code_workspace_snapshot. For bundled skills, pass the selected versions, the same commit and the snapshot editsId (when present) to mira_skill_update_plan. Check the combined edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator. Record its URL on the task. Leave merge, release and deployment to the operator.",
+        "In an isolated checkout of {repository}, prepare these source dependency updates together:\n{}\nOpen the Main workspace and use its returned commit as the base for all edits. Verify each upstream release and update its pins. For NuGet and WebView2 Runtime, use mira_dependency_package to obtain the exact archive URL and SHA-256. For the runtime, update config.windows.browserRuntime.version, url and sha256 in package.json. Capture non-skill edits with mira_code_workspace_snapshot. For bundled skills, pass the selected versions, the same commit and the snapshot editsId (when present) to mira_skill_update_plan. Check the combined edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator with a scoped title such as chore(deps): update source dependencies. Record its URL on the task. Leave merge, release and deployment to the operator.",
         lines(&offered)
     );
     if offered
@@ -203,7 +211,7 @@ async fn prepare(
     {
         description.push_str("\nFor Bun Canary (lint), use mira_dependency_package to obtain the reviewed wrapper and platform npm records. Set devDependencies.bun-lint-runtime to npm:bun@ followed by that exact version. Update the corresponding bun.lock records with those registry versions, platform metadata and SHA-512 integrities. The Main code check verifies the plan with a frozen, scriptless install and bun run check.");
     }
-    crate::tasks::prepare_source(tx,owner,key,json!(offered),json!({"title":title(&offered),"description":description,"completionCriteria":"Record the open pull request URL, changed pins and verification results.","assignee":"mira","priority":"normal","status":"todo","autoStart":true,"labels":["dependencies"],"conversationId":null,"dueAt":null})).await
+    crate::tasks::prepare_source(tx,owner,key,json!(offered),json!({"title":title(&offered),"description":description,"completionCriteria":"Record the open pull request URL, changed pins and verification results.","assignee":"mira","priority":"normal","status":"todo","autoStart":true,"labels":["dependencies"],"conversationId":null,"startSettings":settings,"dueAt":null})).await
 }
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -224,10 +232,11 @@ async fn offer(
     let Some(previous_key) = row.get::<Option<Uuid>, _>("preparation_key") else {
         return Ok(None);
     };
-    let previous: Vec<Selected> = serde_json::from_value(
-        row.get::<Option<Value>, _>("preparation_updates")
-            .unwrap_or(json!([])),
-    )?;
+    let Some(sqlx::types::Json(previous)) = row
+        .try_get::<Option<sqlx::types::Json<Vec<Selected>>>, _>("preparation_updates")?
+    else {
+        return Ok(None);
+    };
     if previous.is_empty()
         || row.get::<&str, _>("assignee") != "mira"
         || row.get::<&str, _>("status") == "done"
@@ -284,10 +293,7 @@ async fn accept(
         return Err(Error::bad("Invalid task version."));
     }
     let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("mira:task:{owner}:{}", q.id))
-        .execute(&mut *tx)
-        .await?;
+    crate::tasks::lock(&mut tx, owner, q.id).await?;
     let retry = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND request_key=$2)",
     )
@@ -305,11 +311,8 @@ async fn accept(
                     "The task or available versions changed. Review the new selection.",
                 )
             })?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("mira:task:{owner}:{}", q.key))
-            .execute(&mut *tx)
-            .await?;
-        if let Some(number)=sqlx::query_scalar::<_,i32>("SELECT task_number FROM mira_tasks WHERE owner=$1 AND id<>$2 AND (preparation_key=$3 OR (preparation_key IS NULL AND id=$3)) AND deleted_at IS NULL LIMIT 1").bind(owner).bind(q.id).bind(q.key).fetch_optional(&mut *tx).await?{
+        crate::tasks::lock(&mut tx, owner, q.key).await?;
+        if let Some(number)=sqlx::query_scalar::<_,i32>("SELECT task_number FROM mira_tasks WHERE owner=$1 AND id<>$2 AND preparation_key=$3 AND deleted_at IS NULL LIMIT 1").bind(owner).bind(q.id).bind(q.key).fetch_optional(&mut *tx).await?{
             return Err(Error::conflict(&format!("Task #{number} already has these exact versions. Continue in that task.")))
         }
         sqlx::query("SELECT id FROM mira_conversations WHERE owner=$1 AND id=(SELECT conversation_id FROM mira_tasks WHERE id=$2 AND owner=$1) FOR UPDATE").bind(owner).bind(q.id).execute(&mut *tx).await?;

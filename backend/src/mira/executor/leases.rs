@@ -16,6 +16,8 @@ pub(in crate::mira) struct Claim {
     pub files: Vec<Uuid>,
     pub images: bool,
     pub model: String,
+    /// Account selected along with the model for this attempt.
+    pub provider: String,
     pub settings: Value,
     /// The share of the model's context window, in percent, the conversation may fill
     /// before it is compacted, when its settings chose one. Without one, a rebuilt thread
@@ -163,19 +165,15 @@ pub(super) async fn claim(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:claim',0))")
         .execute(&mut *tx)
         .await?;
-    let r=sqlx::query("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,f.fallbacks,
+    let r=sqlx::query(concat!("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,a.delivery,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,f.fallbacks,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
       COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,m.sender,
       CASE WHEN s.model=s.chosen_model THEN s.chosen_effort END AS default_effort FROM mira_runs r
-      LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL AND a.kind=r.automation_kind
       LEFT JOIN mira_calendar_events e ON e.mira_reminder_run_id=r.id AND e.owner=r.owner
       JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=r.conversation_id AND m.role='user'
       JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.archived_at IS NULL AND c.deleted_at IS NULL
-      JOIN mira_runtime_status s ON s.id=1 AND s.worker_id=$1 AND s.ready AND s.heartbeat_at>now()-interval '30 seconds'
-      LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
-      LEFT JOIN mira_agents g ON g.owner=r.owner AND g.id::text=r.settings->>'agent'
-      CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(a.fallback_models,'[]'),NULLIF(t.fallback_models,'[]'),
-        NULLIF(c.settings->'fallbackModels','[]'),NULLIF(g.fallback_models,'[]'),s.fallback_models) AS fallbacks) f
+      JOIN mira_runtime_status s ON s.id=1 AND s.worker_id=$1 AND s.ready AND ", recent_db_time!("s.heartbeat_at", "30 seconds"), "
+      ", run_model_sources!(), "
       WHERE r.state='queued' AND NOT r.cancel_requested
       AND ((a.id IS NOT NULL AND (r.task_id IS NULL OR (NOT r.manual AND a.schedule->>'event' IN ('task_changed','task_due'))))
         OR (r.automation_id IS NULL AND ((e.id IS NOT NULL AND NOT r.manual AND r.task_id IS NULL) OR (r.manual AND e.id IS NULL))))
@@ -185,23 +183,17 @@ pub(super) async fn claim(
       AND NOT EXISTS(SELECT 1 FROM release_deployments WHERE finished_at IS NULL)
       AND NOT EXISTS(SELECT 1 FROM operation_snapshots WHERE key='maintenance.proxmox.active')
       AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
-        WHERE p.id=c.parent_run_id AND p.owner=r.owner AND NOT p.cancel_requested AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+        WHERE p.id=c.parent_run_id AND p.owner=r.owner AND NOT p.cancel_requested AND p.approval_revoked_at IS NULL AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
         AND (p.state='running' OR (pc.depth=0 AND p.state IN ('completed','failed','needs_attention')))))
-      AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v JOIN jsonb_array_elements(s.providers) p ON p->>'provider'=v->>'provider' AND p->>'state'='connected' WHERE v->>'model'=COALESCE(r.settings->>'model',s.model) OR f.fallbacks?(v->>'model'))
+      AND ", connected_model!("COALESCE(r.settings->>'model',s.model)", "f.fallbacks"), "
       AND ((r.manual AND NOT r.task_resumed) OR ((a.id IS NULL OR EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='automation:'||a.id::text AND x.enabled))
       AND NOT EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='autonomy' AND NOT x.enabled)))
       AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='integration:agentmail' AND x.enabled))
-      ORDER BY r.priority DESC,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED")
+      ORDER BY r.priority DESC,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED"))
       .bind(worker).bind(lane).fetch_optional(&mut *tx).await?;
     let Some(r) = r else { return Ok(None) };
     let owner: String = r.get("owner");
-    if !sqlx::query_scalar::<_, bool>(
-        "SELECT pg_try_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))",
-    )
-    .bind(&owner)
-    .fetch_one(&mut *tx)
-    .await?
-    {
+    if !crate::mira::automations::try_controls(&mut tx, &owner).await? {
         return Ok(None);
     }
     // A concurrent pause, edit or access revocation may have committed before the controls lock.
@@ -209,6 +201,9 @@ pub(super) async fn claim(
     let task: Option<Uuid> = r.get("task_id");
     let kind: String = r.get("kind");
     let mut interrupted = None;
+    if r.get::<bool, _>("delegated") && !dispatch_allowed(&mut tx, id).await? {
+        interrupted = Some("The run that delegated this assignment stopped.");
+    }
     // Read before the claim is committed: a failure after it would leave a claimed run that
     // recovery returns to the queue, only to fail the same way again.
     let files: Vec<Uuid> = serde_json::from_value(r.get("attachment_ids"))
@@ -255,13 +250,7 @@ pub(super) async fn claim(
         }
     }
     if let Some(task) = task {
-        if !sqlx::query_scalar::<_, bool>(
-            "SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))",
-        )
-        .bind(format!("mira:task:{owner}:{task}"))
-        .fetch_one(&mut *tx)
-        .await?
-        {
+        if !crate::tasks::try_lock(&mut tx, &owner, task).await? {
             return Ok(None);
         }
         if r.get::<bool, _>("manual") {
@@ -297,10 +286,12 @@ pub(super) async fn claim(
     // The work's own model, or the default model. A run that falls back keeps it, so it
     // tries that model first again if it returns to the queue.
     let primary: Option<String> = r.get("model");
-    let evidence = if matches!(kind.as_str(), "reminder" | "chat" | "task") {
-        None
-    } else {
+    // Only the changes policy compares observations. Avoid reading inventories
+    // under the claim lock for conversations, silent checks and every-report delivery.
+    let evidence = if r.get::<Option<&str>, _>("delivery") == Some("changes") {
         Some(notifications::fingerprint(&mut tx, &owner, id).await?)
+    } else {
+        None
     };
     let mut settings: Value = r.get("settings");
     // Work that chose neither a model nor a thinking level runs on the operator's
@@ -319,10 +310,23 @@ pub(super) async fn claim(
     else {
         return Ok(None);
     };
+    let mut persona = crate::mira::agents::persona(&mut tx, &owner, &settings).await?;
+    // A profile removed before dispatch leaves this turn to Mira or a helper.
+    // Keep the conversation's delegation limits and earlier turns untouched.
+    if persona.is_none()
+        && let Some(fields) = settings.as_object_mut()
+    {
+        fields.remove("agent");
+    }
+    // Keep the primary model and inherited thinking level for a return to the queue.
+    // A fallback changes only the effective settings of the current attempt.
+    let mut requested = settings.clone();
+    if let Some(primary) = primary {
+        requested["model"] = Value::String(primary);
+    }
     settings["effort"] = json!(choice.effort);
     settings["serviceTier"] = json!(choice.tier);
     let model = choice.model;
-    let mut persona = crate::mira::agents::persona(&mut tx, &owner, &settings).await?;
     crate::mira::agents::ceiling(&mut tx, &owner, r.get("conversation_id"), &mut persona)
         .await?;
     let channel =
@@ -332,10 +336,8 @@ pub(super) async fn claim(
         settings["effort"].as_str(),
         settings["serviceTier"].as_str(),
     );
-    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=CASE WHEN $6::text IS NULL THEN settings ELSE jsonb_set(settings,'{model}',to_jsonb($6::text)) END || CASE WHEN $8::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('effort',$8::text) END,effective_settings=$7 WHERE id=$1")
-      // The inherited thinking level is stored with the resolved model, so a run that
-      // returns to the queue keeps both.
-      .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&primary).bind(effective).bind(inherited).execute(&mut *tx).await?;
+    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=$6,effective_settings=$7 WHERE id=$1")
+      .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(requested).bind(effective).execute(&mut *tx).await?;
     let assistant: Uuid = r.get("assistant_message_id");
     sqlx::query("UPDATE mira_messages SET state='streaming' WHERE id=$1")
         .bind(assistant)
@@ -363,6 +365,7 @@ pub(super) async fn claim(
         prompt: r.get("content"),
         files,
         images: choice.images,
+        provider: choice.provider,
         context_limit: crate::mira::settings::context_limit(&settings),
         settings,
         persona,
@@ -377,10 +380,13 @@ pub(in crate::mira) async fn dispatch_allowed(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<bool, Error> {
-    Ok(sqlx::query_scalar(include_str!("dispatch_allowed.sql"))
-        .bind(id)
-        .fetch_one(&mut **tx)
-        .await?)
+    Ok(sqlx::query_scalar(concat!(
+        delegation_chain!(),
+        include_str!("dispatch_allowed.sql")
+    ))
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 impl Claim {
     /// Return a run whose turn never started to the queue at once, instead of waiting for
@@ -444,12 +450,7 @@ impl Claim {
         suggestion: Option<String>,
     ) -> Result<(), Error> {
         let mut tx = pool.begin().await?;
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))",
-        )
-        .bind(&self.owner)
-        .execute(&mut *tx)
-        .await?;
+        crate::mira::automations::controls(&mut tx, &self.owner).await?;
         sqlx::query(
             "SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 FOR UPDATE",
         )

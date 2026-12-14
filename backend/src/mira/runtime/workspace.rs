@@ -223,6 +223,15 @@ pub(in crate::mira) fn is_tool(operation: &str) -> bool {
     TOOLS.contains(&operation)
 }
 impl Worktree {
+    fn current(p: &RunPrincipal) -> Result<Arc<Self>, Error> {
+        CURRENT
+            .try_with(Clone::clone)
+            .ok()
+            .flatten()
+            .filter(|workspace| workspace.run == p.id())
+            .ok_or_else(unavailable)
+    }
+
     /// The checkout `claim` may work in, if any.
     #[cfg(unix)]
     pub(in crate::mira) async fn for_run(
@@ -354,13 +363,7 @@ pub(in crate::mira) async fn open(
     input: Value,
 ) -> Result<Value, Error> {
     let _: Open = serde_json::from_value(input)?;
-    let route = CURRENT
-        .try_with(Clone::clone)
-        .ok()
-        .flatten()
-        .filter(|w| w.run == p.id())
-        .ok_or_else(unavailable)?;
-    route.prepare(p).await
+    Worktree::current(p)?.prepare(p).await
 }
 pub(in crate::mira) async fn capture(
     p: &RunPrincipal,
@@ -370,13 +373,7 @@ pub(in crate::mira) async fn capture(
     if !homelab_workspace::commit_id(&q.commit) {
         return Err(Error::bad("Choose the full base commit."));
     }
-    let route = CURRENT
-        .try_with(Clone::clone)
-        .ok()
-        .flatten()
-        .filter(|w| w.run == p.id())
-        .ok_or_else(unavailable)?;
-    let (bytes, paths) = route.snapshot(&q.commit).await?;
+    let (bytes, paths) = Worktree::current(p)?.snapshot(&q.commit).await?;
     Ok((bytes, paths, q.commit))
 }
 
@@ -394,11 +391,5 @@ pub(in crate::mira) async fn call(
         "mira_checkout_search" => tool::Request::Search(serde_json::from_value(input)?),
         _ => return Err(unavailable()),
     };
-    let route = CURRENT
-        .try_with(Clone::clone)
-        .ok()
-        .flatten()
-        .filter(|w| w.run == p.id())
-        .ok_or_else(unavailable)?;
-    route.tool(&request).await
+    Worktree::current(p)?.tool(&request).await
 }

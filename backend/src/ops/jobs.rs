@@ -5,13 +5,22 @@ use super::{
 use crate::Error;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, QueryBuilder, Row};
+use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
 pub(super) const MESSAGE: &str = include_str!("queue_message.sql");
 pub(super) const COLS: &str = r#"id, action,label,resource_class AS "resourceClass",state,attempt,attempt_limit AS "attemptLimit",
         requested_by AS "requestedBy",created_at::text AS "createdAt",started_at::text AS "startedAt",
-        finished_at::text AS "finishedAt",cancel_requested AS "cancelRequested""#;
+        finished_at::text AS "finishedAt",cancel_requested AS "cancelRequested",
+        job_runs.results @? '$[*].warnings[*]' AS "hasWarnings""#;
+/// Keep the worker summary and paginated history on the same completion window.
+pub(super) fn failures(q: &mut QueryBuilder<Postgres>, last_day: bool) {
+    q.push("state IN ('failed','timed_out')");
+    if last_day {
+        q.push(" AND finished_at >= now() - interval '24 hours'");
+    }
+}
+
 const FIELDS: &[&str] = &["job", "state", "size", "attempt", "time", "actor"];
 
 pub(super) fn schema(op: &str) -> Value {
@@ -20,9 +29,9 @@ pub(super) fn schema(op: &str) -> Value {
         "ops_jobs_activity" => object(json!({}), &[]),
         "ops_jobs_list" => {
             let mut args = page::params(FIELDS);
-            args["before"] = id;
             args["action"] = json!({"type":"string","minLength":1,"maxLength":80});
-            args["view"] = json!({"enum":["active","recent","all"]});
+            args["view"] =
+                json!({"enum":["active","recent","all","failures","failures24h"]});
             object(args, &[])
         }
         "ops_jobs_detail" => object(
@@ -62,7 +71,6 @@ fn field(key: &str) -> Result<Field, Error> {
 #[serde(deny_unknown_fields)]
 struct JobList {
     limit: Option<i32>,
-    before: Option<Uuid>,
     sort: Option<Sort>,
     cursor: Option<Cursor>,
     action: Option<String>,
@@ -71,15 +79,14 @@ struct JobList {
 
 async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
     let n = page::limit(req.limit)?;
-    let by = req.sort.as_ref().map(|sort| field(&sort.id)).transpose()?;
-    let mut q = QueryBuilder::<Postgres>::new(
-        "SELECT to_jsonb(r) - '__key' AS data, to_jsonb(r.__key) AS key FROM (SELECT ",
-    );
+    let sort = req.sort.unwrap_or_else(|| Sort::descending("time"));
+    let by = field(&sort.id)?;
+    let mut q = page::query();
     q.push(COLS)
         .push(",")
         .push(MESSAGE)
         .push(" AS message,")
-        .push(by.as_ref().map_or("id", |f| f.sql))
+        .push(by.sql)
         .push(" AS __key FROM job_runs WHERE true");
     if let Some(action) = req.action {
         if action.is_empty() || action.encode_utf16().count() > 80 {
@@ -94,44 +101,15 @@ async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
         "recent" => {
             q.push(" AND state NOT IN ('queued','running')");
         }
+        "failures" | "failures24h" => {
+            failures(q.push(" AND "), req.view.as_deref() == Some("failures24h"));
+        }
         "all" => {}
         _ => return Err(Error::bad("Invalid job history view.")),
     }
-    if let (Some(sort), Some(f)) = (&req.sort, &by) {
-        page::seek(&mut q, sort, req.cursor.as_ref(), f)?;
-        page::order(&mut q, sort, f);
-    } else {
-        if let Some(before) = req.before {
-            q.push(" AND id<").push_bind(before);
-        }
-        q.push(" ORDER BY id DESC");
-    }
-    let direction = req.sort.as_ref().map_or("DESC", |s| s.direction.sql());
-    q.push(" LIMIT ")
-        .push_bind(n + 1)
-        .push(") r ORDER BY r.__key ")
-        .push(direction)
-        .push(",r.id ")
-        .push(direction);
-    let rows = q.build().fetch_all(pool).await?;
-    let mut sort_cursor = Value::Null;
-    let mut next = Value::Null;
-    let mut runs = Vec::with_capacity(rows.len().min(n as usize));
-    for row in rows.iter().take(n as usize) {
-        let data: Value = row.try_get("data")?;
-        if runs.len() + 1 == n as usize {
-            if let Some(sort) = &req.sort {
-                if rows.len() > n as usize {
-                    let key: Value = row.try_get("key")?;
-                    sort_cursor = json!({"id":data["id"],"sort":sort,"value":key});
-                }
-            } else {
-                next = data["id"].clone();
-            }
-        }
-        runs.push(data);
-    }
-    Ok(json!({"runs":runs,"nextCursor":next,"nextSortCursor":sort_cursor}))
+    let (runs, next) =
+        page::fetch::<Value>(pool, q, by, sort, req.cursor.as_ref(), n).await?;
+    Ok(json!({"runs":runs,"nextCursor":next}))
 }
 
 #[derive(Deserialize)]
@@ -146,9 +124,18 @@ fn bounded(s: Option<&str>, max: usize) -> bool {
     s.is_some_and(|s| !s.is_empty() && s.encode_utf16().count() <= max)
 }
 
-fn public_results(values: &Value) -> bool {
+pub(super) const RESULT_LIMIT: i32 = 400;
+
+pub(super) fn version_warning(label: &str, reason: &str) -> Value {
+    json!({
+        "label": label, "operation": "version-check", "warnings": [reason],
+        "installed": null, "health": "not-checked", "rebootRequired": null,
+    })
+}
+
+pub(crate) fn public_results(values: &Value) -> bool {
     values.as_array().is_some_and(|rows| {
-        rows.len() <= 400
+        rows.len() <= RESULT_LIMIT as usize
             && rows.iter().all(|row| {
                 row.as_object().is_some_and(|obj| {
                     obj.len() == 6
@@ -167,6 +154,7 @@ fn public_results(values: &Value) -> bool {
                         row["operation"].as_str(),
                         Some(
                             "update"
+                                | "version-check"
                                 | "service-restart"
                                 | "host-restart"
                                 | "restart-not-started"
@@ -208,15 +196,14 @@ async fn detail(pool: &PgPool, req: Detail) -> Result<Value, Error> {
             "The stored job result is invalid.".into(),
         ));
     }
-    let events:Vec<Value>=sqlx::query_scalar(r#"SELECT to_jsonb(e) FROM (
+    let mut events:Vec<Value>=sqlx::query_scalar(r#"SELECT to_jsonb(e) FROM (
         SELECT id,actor,action,COALESCE(message,CASE WHEN $2 IN ('failed','timed_out','cancelled') AND id=(
             SELECT id FROM operation_audit WHERE target=$1 AND action='jobs.' || $2 ORDER BY created_at DESC,id DESC LIMIT 1) THEN $3::text END) AS message,
             created_at::text AS "createdAt" FROM operation_audit WHERE target=$1 AND ($4::uuid IS NULL OR id<$4) ORDER BY id DESC LIMIT $5
-        ) e ORDER BY e.id DESC"#).bind(req.id.to_string()).bind(run["state"].as_str()).bind(run["message"].as_str()).bind(req.before).bind(n).fetch_all(pool).await?;
-    let next = events
-        .last()
-        .filter(|_| events.len() == n as usize)
-        .map(|e| &e["id"]);
+        ) e ORDER BY e.id DESC"#).bind(req.id.to_string()).bind(run["state"].as_str()).bind(run["message"].as_str()).bind(req.before).bind(n + 1).fetch_all(pool).await?;
+    let more = events.len() > n as usize;
+    events.truncate(n as usize);
+    let next = events.last().filter(|_| more).map(|e| &e["id"]);
     Ok(json!({"run":run,"events":events,"nextCursor":next}))
 }
 

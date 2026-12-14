@@ -4,13 +4,13 @@ mod schema;
 mod write;
 
 use crate::Error;
-use model::{Create, Update};
+use model::Update;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 pub(crate) use schema::output_schema;
 pub use schema::schema;
-pub(crate) use write::prepare_source;
+pub(crate) use write::{lock, prepare_source, try_lock};
 
 /// Run a task operation for an authenticated owner. External callers have narrower write access.
 pub async fn call(
@@ -54,8 +54,8 @@ pub(crate) async fn write_in(
 ) -> Result<Value, Error> {
     Ok(match op {
         "tasks.create" => {
-            let request: Create = serde_json::from_value(input)?;
-            json!(write::save_in(tx, owner, request.edit, None, None).await?)
+            let edit = serde_json::from_value(input)?;
+            json!(write::save_in(tx, owner, edit, None, None).await?)
         }
         "tasks.update" => {
             let request: Update = serde_json::from_value(input)?;

@@ -23,12 +23,6 @@ fn digest(value: &impl Serialize) -> String {
 pub(super) fn batch_key(source: &str) -> String {
     format!("updates.batch.{}", &digest(&source)[..32])
 }
-fn revision(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
-}
 fn bounded(s: &str, max: usize) -> bool {
     !s.trim().is_empty() && s.encode_utf16().count() <= max
 }
@@ -64,7 +58,7 @@ pub(super) async fn request(
         return Err(Error::forbidden("This account cannot submit update jobs."));
     }
     let p: Request = serde_json::from_value(input)?;
-    if !revision(&p.revision)
+    if !super::is_hex_64(&p.revision)
         || !bounded(&p.item, 200)
         || !bounded(&p.target, 64)
         || p.install_latest == Some(false)
@@ -78,14 +72,12 @@ pub(super) async fn request(
         .ok_or_else(|| {
             Error::precondition("This update target is not configured for installation.")
         })?;
-    let label = if matches!(&target.driver, Driver::HomeAssistant{item,..} if item=="ha:os")
-    {
+    let label = if target.restarts_vm() {
         "A verified operator must confirm the Home Assistant VM restart."
     } else {
         "A verified operator must confirm Install latest."
     };
-    if (p.install_latest == Some(true)
-        || matches!(&target.driver, Driver::HomeAssistant{item,..} if item=="ha:os"))
+    if (p.install_latest == Some(true) || target.restarts_vm())
         && !actor.starts_with("human:")
     {
         return Err(Error::forbidden(label));
@@ -220,20 +212,28 @@ async fn plan(
                     "There are too many updates for one confirmation. Select an individual host.",
                 ));
             }
-            let mut matched = conf
-                .targets
-                .iter()
-                .filter(|t| t.source == s.id && selection::owns(t, i));
-            let t = matched.next().filter(|_| matched.next().is_none());
+            let t = selection::owner(&conf.targets, &s.id, i);
             let control = t.map_or(Value::Null, |t| selection::control(t, &r, i));
-            let reason=if !has_batch||t.is_none_or(|t|!registered.contains(&format!("updates.install.{}",t.id))){
-                Some("Update installation is not configured unambiguously for this software.")
-            }else if i["id"]=="ha:os"&&t.is_some_and(|t|matches!(&t.driver, Driver::HomeAssistant{..})){
+            let registered_target = t.is_some_and(|t| {
+                registered.contains(&format!("updates.install.{}", t.id))
+            });
+            let reason = if !has_batch {
+                Some("No worker is configured for batch updates on this host.")
+            } else if t.is_none() {
+                Some("No single installer matches this package.")
+            } else if !registered_target {
+                Some("No worker is configured to install this package.")
+            } else if t.is_some_and(|t|t.restarts_vm()) {
                 Some("Home Assistant OS restarts the VM and requires separate confirmation.")
-            }else if control["latestOnly"]==true{Some("Use Install latest to confirm this component individually.")}
-            else if control["change"]=="major"{Some("Major upgrades require separate confirmation.")}
-            else if i["kind"]=="runtime"{Some("Use the separate toolchain update controls.")}
-            else {control["reason"].as_str()}.map(str::to_owned);
+            } else if control["latestOnly"]==true {
+                Some("Use Install latest to confirm this component individually.")
+            } else if control["change"]=="major" {
+                Some("Major upgrades require separate confirmation.")
+            } else if i["kind"]=="runtime" {
+                Some("Use the separate toolchain update controls.")
+            } else {
+                control["reason"].as_str()
+            }.map(str::to_owned);
             if reason.is_none() {
                 *by_host.entry(&s.id).or_insert(0usize) += 1;
             }
@@ -321,7 +321,7 @@ pub(super) async fn batch(
         return Err(Error::forbidden("This account cannot submit update jobs."));
     }
     let p: BatchRequest = serde_json::from_value(input)?;
-    if !revision(&p.revision)
+    if !super::is_hex_64(&p.revision)
         || p.source.as_ref().is_some_and(|s| !bounded(s, 100))
         || p.items.as_ref().is_some_and(|i| {
             !(1..=5000).contains(&i.len())
@@ -451,7 +451,9 @@ async fn queue_batch(
     let mut descriptor: indexmap::IndexMap<String, Value> = serde_json::from_str(&raw)?;
     def.timeout_ms = ENTRY_BUDGET * payload.items.len() as i32 + OVERHEAD;
     descriptor.insert("timeoutMs".into(), json!(def.timeout_ms));
-    let label = format!("Update {source_label} · {} updates", payload.items.len());
+    let count = payload.items.len();
+    let unit = if count == 1 { "update" } else { "updates" };
+    let label = format!("Update {source_label} · {count} {unit}");
     registry::enqueue_integration(
         tx,
         &def,

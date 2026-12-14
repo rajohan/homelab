@@ -43,7 +43,7 @@ pub(super) async fn attach(
         .bind(input.file_id).bind(owner).fetch_optional(&mut *tx).await?;
     let (name, size, hash) = record
         .ok_or_else(|| Error::missing("The selected attachment is unavailable."))?;
-    if !(1..=25 * 1024 * 1024).contains(&size)
+    if !(1..=crate::attachments::LIMIT as i64).contains(&size)
         || name.trim().is_empty()
         || name == "."
         || name == ".."
@@ -96,30 +96,20 @@ pub(crate) async fn link(
     run: Option<Uuid>,
     file_id: Uuid,
 ) -> Result<(), Error> {
+    if let Some(run) = run {
+        return crate::attachments::link_reply(tx, owner, chat, run, file_id).await;
+    }
     let files = json!([file_id]);
-    if run.is_none() {
-        let active: Option<Uuid> = sqlx::query_scalar("SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
-            .bind(chat).bind(owner).fetch_optional(&mut **tx).await?;
-        if active.is_none() {
-            return Err(Error::missing("This conversation is unavailable."));
-        }
-        let changed=sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids)
-            SELECT $1,$2,'user','','completed',$3 WHERE NOT EXISTS(SELECT FROM mira_messages WHERE conversation_id=$2 AND attachment_ids @> $3)")
-            .bind(Uuid::now_v7()).bind(chat).bind(&files).execute(&mut **tx).await?.rows_affected();
-        if changed > 0 {
-            sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=now() WHERE id=$1").bind(chat).execute(&mut **tx).await?;
-        }
-    } else {
-        let linked=sqlx::query("UPDATE mira_messages m SET attachment_ids=CASE WHEN attachment_ids @> $1 THEN attachment_ids ELSE attachment_ids||$1 END
-            FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
-            WHERE r.id=$2 AND r.owner=$3 AND c.id=$4 AND c.deleted_at IS NULL AND m.id=r.assistant_message_id AND m.conversation_id=c.id
-            AND (jsonb_array_length(m.attachment_ids)<100 OR m.attachment_ids @> $1)")
-            .bind(&files).bind(run).bind(owner).bind(chat).execute(&mut **tx).await?;
-        if linked.rows_affected() != 1 {
-            return Err(Error::conflict(
-                "This response is unavailable or already contains 100 files.",
-            ));
-        }
+    let active: Option<Uuid> = sqlx::query_scalar("SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
+        .bind(chat).bind(owner).fetch_optional(&mut **tx).await?;
+    if active.is_none() {
+        return Err(Error::missing("This conversation is unavailable."));
+    }
+    let changed=sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids)
+        SELECT $1,$2,'user','','completed',$3 WHERE NOT EXISTS(SELECT FROM mira_messages WHERE conversation_id=$2 AND attachment_ids @> $3)")
+        .bind(Uuid::now_v7()).bind(chat).bind(&files).execute(&mut **tx).await?.rows_affected();
+    if changed > 0 {
+        sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=now() WHERE id=$1").bind(chat).execute(&mut **tx).await?;
     }
     Ok(())
 }

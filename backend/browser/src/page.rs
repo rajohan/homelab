@@ -4,8 +4,7 @@
 //! protocol, so what Mira does to a page and what is read out of one is written once, here.
 //! Each host supplies the connection and what only it can know: where a pointer is drawn
 //! and which page waits in a dialog.
-use crate::wire::viewer::Clipboard;
-use serde::Deserialize;
+use crate::wire::viewer::{Button, Clipboard, Context, Coord, Input, Modifier};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -60,59 +59,42 @@ pub const WATCH: &str = "(()=>{let f=false;const seen=new WeakSet();const look=(
 /// reveals, or moves to another field, is still on the page then.
 pub const SECRET: &str = "(h=>{const w=(...p)=>p.filter(Boolean).join(' ').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[^\\p{L}\\p{N}]+/gu,' ').toLowerCase();const s=e=>{const a=String(e.getAttribute('autocomplete')||'').toLowerCase();if(e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password|cc-number|cc-csc|cc-exp|cc-exp-month|cc-exp-year)(\\s|$)/.test(a))return true;if(e.tagName!=='INPUT'&&e.tagName!=='TEXTAREA'||!t(e))return false;let l='';try{for(const x of e.labels||[])l+=' '+String(x.textContent).slice(0,80)}catch(_){}return /(^| )(password|passcode|passord|passphrase|pin|otp|totp|one time|engangskode|verification code|security code|sikkerhetskode|recovery|secret|token|api key|cvv|cvc|csc|card number|kortnummer)( |$)/.test(w(e.name,e.id,e.getAttribute('aria-label'),e.getAttribute('placeholder'),l))};const t=e=>e.tagName==='TEXTAREA'||/^(|text|search|email|tel|url|number|password)$/.test(String(e.getAttribute('type')||'').toLowerCase());const filled=(r,n)=>{if(n>8)return true;for(const e of r.querySelectorAll('*')){if((e.tagName==='INPUT'||e.tagName==='TEXTAREA')&&(h?t(e):s(e))&&e.value!=='')return true;if(e.shadowRoot&&filled(e.shadowRoot,n+1))return true;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(e.contentDocument&&filled(e.contentDocument,n+1))return true}catch(_){}}}return false};if(h)return filled(document,0);if(filled(document,0))return 'filled';if(globalThis.miraForeign)return 'opaque';let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return 'opaque';d=e.contentDocument;continue}catch(_){return 'opaque'}}return s(e)}return 'opaque'})";
 
-fn once() -> u8 {
-    1
-}
-
-#[derive(Deserialize)]
-#[serde(
-    tag = "action",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-enum Action {
-    /// Without a button or a count it is one press of the left button.
-    ClickAt {
-        x: u16,
-        y: u16,
-        #[serde(default)]
-        button: Button,
-        #[serde(default = "once")]
-        count: u8,
-    },
-    Move {
-        x: u16,
-        y: u16,
-    },
-    Drag {
-        x: u16,
-        y: u16,
-        to_x: u16,
-        to_y: u16,
-    },
-    Scroll {
-        x: u16,
-        y: u16,
-        delta_x: i16,
-        delta_y: i16,
-    },
-    Key {
-        key: String,
-        #[serde(default)]
-        modifiers: Vec<String>,
-    },
-    TypeText {
-        text: String,
-    },
-}
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Button {
-    #[default]
-    Left,
-    Middle,
-    Right,
+/// Run a fixed function on the node at a point, in the caller's isolated world.
+/// The remote handle is released even if the function fails.
+fn at_point<E: Engine + ?Sized>(
+    engine: &mut E,
+    session: &str,
+    x: f64,
+    y: f64,
+    world: &str,
+    function: &str,
+    by_value: bool,
+) -> Option<Value> {
+    let mut call =
+        |method: &str, params: Value| engine.call(Some(session), method, params).ok();
+    let at = call(
+        "DOM.getNodeForLocation",
+        json!({"x":x as i64,"y":y as i64,"includeUserAgentShadowDOM":false}),
+    )?;
+    let world = call(
+        "Page.createIsolatedWorld",
+        json!({"frameId":at["frameId"],"worldName":world}),
+    )?;
+    let node = call(
+        "DOM.resolveNode",
+        json!({"backendNodeId":at["backendNodeId"],"executionContextId":world["executionContextId"]}),
+    )?;
+    let node = node["object"]["objectId"].as_str()?;
+    let found = call(
+        "Runtime.callFunctionOn",
+        json!({"objectId":node,"returnByValue":by_value,"functionDeclaration":function}),
+    );
+    engine.post(
+        Some(session),
+        "Runtime.releaseObject",
+        json!({"objectId":node}),
+    );
+    found
 }
 
 /// The closed single `<select>` at a point of the page, as an object of an isolated world.
@@ -122,32 +104,9 @@ pub fn closed_select<E: Engine + ?Sized>(
     x: f64,
     y: f64,
 ) -> Option<String> {
-    let mut call =
-        |method: &str, params: Value| engine.call(Some(session), method, params).ok();
-    let at = call(
-        "DOM.getNodeForLocation",
-        json!({"x":x as i64,"y":y as i64,"includeUserAgentShadowDOM":false}),
-    )?;
-    let world = call(
-        "Page.createIsolatedWorld",
-        json!({"frameId":at["frameId"],"worldName":"mira-input"}),
-    )?;
-    let node = call(
-        "DOM.resolveNode",
-        json!({"backendNodeId":at["backendNodeId"],"executionContextId":world["executionContextId"]}),
-    )?;
-    let node = node["object"]["objectId"].as_str()?;
-    let found = call(
-        "Runtime.callFunctionOn",
-        json!({"objectId":node,
-        "functionDeclaration":"function(){const e=this.nodeType===1?this:this.parentElement;const s=e&&e.closest('select');return s&&!s.multiple&&s.size<=1&&!s.disabled?s:null}"}),
-    );
-    engine.post(
-        Some(session),
-        "Runtime.releaseObject",
-        json!({"objectId":node}),
-    );
-    found?["result"]["objectId"].as_str().map(str::to_owned)
+    const SELECT: &str = "function(){const e=this.nodeType===1?this:this.parentElement;const s=e&&e.closest('select');return s&&!s.multiple&&s.size<=1&&!s.disabled?s:null}";
+    let found = at_point(engine, session, x, y, "mira-input", SELECT, false)?;
+    found["result"]["objectId"].as_str().map(str::to_owned)
 }
 
 /// The choices of the closed `<select>` that has the keyboard, for the model's outline.
@@ -248,25 +207,27 @@ fn key(name: &str, shift: bool) -> Option<(String, String, u16, Option<String>)>
 }
 
 /// One native action of the model, in the pixels of the picture it observed.
-pub fn gesture<E: Scene + ?Sized>(
+fn gesture<E: Scene + ?Sized>(
     engine: &mut E,
     session: &str,
     input: Value,
     width: u16,
     height: u16,
 ) -> io::Result<()> {
-    let action: Action = serde_json::from_value(input).map_err(|_| invalid())?;
-    let point = |x: u16, y: u16| -> io::Result<(f64, f64)> {
-        if x >= width || y >= height {
+    let action: Input = serde_json::from_value(input).map_err(|_| invalid())?;
+    let point = |x: Coord, y: Coord| -> io::Result<(f64, f64)> {
+        if x.0 >= i64::from(width) || y.0 >= i64::from(height) {
             return Err(invalid());
         }
-        Ok((f64::from(x), f64::from(y)))
+        Ok((x.0 as f64, y.0 as f64))
     };
     if let Some(dialog) = engine.dialog(session) {
         // Only an answer reaches a page that waits in a dialog.
         let accept = match &action {
-            Action::Key { key, modifiers } if modifiers.is_empty() => {
-                match key.as_str() {
+            Input::Key { key, modifiers }
+                if modifiers.as_ref().is_none_or(Vec::is_empty) =>
+            {
+                match key.0.as_str() {
                     "Return" => true,
                     "Escape" => false,
                     _ => return Err(invalid()),
@@ -282,27 +243,26 @@ pub fn gesture<E: Scene + ?Sized>(
         return Ok(());
     }
     let mouse = |engine: &mut E, kind: &str, x: f64, y: f64, extra: Value| {
-        let mut params = json!({"type":kind,"x":x,"y":y});
-        if let (Some(params), Some(extra)) = (params.as_object_mut(), extra.as_object()) {
-            params.extend(extra.clone());
-        }
+        let mut params = extra;
+        params["type"] = kind.into();
+        params["x"] = x.into();
+        params["y"] = y.into();
         engine.call(Some(session), "Input.dispatchMouseEvent", params)
     };
     match action {
-        Action::Move { x, y } => {
+        Input::Move { x, y } => {
             let (x, y) = point(x, y)?;
             engine.pointed(session, x, y);
             mouse(engine, "mouseMoved", x, y, json!({}))?;
         }
-        Action::ClickAt {
+        Input::ClickAt {
             x,
             y,
             button,
             count,
         } => {
-            if !(1..=2).contains(&count) {
-                return Err(invalid());
-            }
+            let count = count.map_or(1, |n| n.0);
+            let button = button.unwrap_or(Button::Left);
             let (x, y) = point(x, y)?;
             let (name, held) = match button {
                 Button::Left => ("left", 1),
@@ -358,16 +318,13 @@ pub fn gesture<E: Scene + ?Sized>(
                 )?;
             }
         }
-        Action::Scroll {
+        Input::Scroll {
             x,
             y,
             delta_x,
             delta_y,
         } => {
             let (x, y) = point(x, y)?;
-            if delta_x.unsigned_abs() > 2400 || delta_y.unsigned_abs() > 2400 {
-                return Err(invalid());
-            }
             engine.pointed(session, x, y);
             mouse(
                 engine,
@@ -377,7 +334,7 @@ pub fn gesture<E: Scene + ?Sized>(
                 json!({"deltaX":delta_x,"deltaY":delta_y}),
             )?;
         }
-        Action::Drag { x, y, to_x, to_y } => {
+        Input::Drag { x, y, to_x, to_y } => {
             let (from, to) = (point(x, y)?, point(to_x, to_y)?);
             let before = loader(engine, session);
             engine.pointed(session, from.0, from.1);
@@ -424,22 +381,18 @@ pub fn gesture<E: Scene + ?Sized>(
             moved?;
             released?;
         }
-        Action::Key {
+        Input::Key {
             key: name,
             modifiers,
         } => {
-            if modifiers.len() > 4 {
-                return Err(invalid());
-            }
             let mut mask = 0;
             let mut held = Vec::new();
-            for modifier in &modifiers {
-                let (bit, key, code, number) = match modifier.as_str() {
-                    "ctrl" => (CTRL, "Control", "ControlLeft", 17),
-                    "shift" => (SHIFT, "Shift", "ShiftLeft", 16),
-                    "alt" => (ALT, "Alt", "AltLeft", 18),
-                    "super" => (META, "Meta", "MetaLeft", 91),
-                    _ => return Err(invalid()),
+            for modifier in modifiers.into_iter().flatten() {
+                let (bit, key, code, number) = match modifier {
+                    Modifier::Ctrl => (CTRL, "Control", "ControlLeft", 17),
+                    Modifier::Shift => (SHIFT, "Shift", "ShiftLeft", 16),
+                    Modifier::Alt => (ALT, "Alt", "AltLeft", 18),
+                    Modifier::Super => (META, "Meta", "MetaLeft", 91),
                 };
                 if mask & bit != 0 {
                     return Err(invalid());
@@ -448,15 +401,11 @@ pub fn gesture<E: Scene + ?Sized>(
                 held.push((key, code, number, mask));
             }
             let (key, code, number, text) =
-                key(&name, mask & SHIFT != 0).ok_or_else(invalid)?;
+                key(&name.0, mask & SHIFT != 0).ok_or_else(invalid)?;
             let text = text.filter(|_| mask & (CTRL | ALT | META) == 0);
             let press = |engine: &mut E, kind: &str, params: Value| {
-                let mut event = json!({"type":kind});
-                if let (Some(event), Some(params)) =
-                    (event.as_object_mut(), params.as_object())
-                {
-                    event.extend(params.clone());
-                }
+                let mut event = params;
+                event["type"] = kind.into();
                 engine.call(Some(session), "Input.dispatchKeyEvent", event)
             };
             let before = loader(engine, session);
@@ -505,15 +454,14 @@ pub fn gesture<E: Scene + ?Sized>(
             }
             result?;
         }
-        Action::TypeText { text } => {
-            if text.is_empty()
-                || text.contains('\0')
-                || text.encode_utf16().count() > 4000
-            {
-                return Err(invalid());
-            }
+        Input::TypeText { text } => {
             engine.call(Some(session), "Input.insertText", json!({"text":text}))?;
         }
+        // Only a live operator can send a sequence of pointer events.
+        Input::PointerDown { .. }
+        | Input::PointerUp { .. }
+        | Input::PointerMove(_)
+        | Input::PointerCancel(_) => return Err(invalid()),
     }
     Ok(())
 }
@@ -638,7 +586,9 @@ pub fn clipboard<E: Engine + ?Sized>(
                 String::new()
             }
             Clipboard::Image { url } => {
-                return Ok(json!({"ok":true,"image":image(engine, session, &url)?}));
+                let mut reply = json!({"ok":true});
+                reply["image"] = Value::String(image(engine, session, &url)?);
+                return Ok(reply);
             }
         };
         Ok(json!({"ok":true,"text":text}))
@@ -718,28 +668,19 @@ fn image<E: Engine + ?Sized>(
         }
         pending.extend(node["childFrames"].as_array().into_iter().flatten());
     }
-    let read = engine.call(
+    let mut read = engine.call(
         Some(session),
         "Page.getResourceContent",
         json!({"frameId":holder.ok_or_else(invalid)?,"url":url}),
     )?;
-    read["content"]
-        .as_str()
-        .filter(|data| {
-            read["base64Encoded"] == true
-                && !data.is_empty()
-                && data.len() <= IMAGE.div_ceil(3) * 4
-        })
-        .map(str::to_owned)
-        .ok_or_else(invalid)
-}
-
-/// What a secondary click of the operator lands on.
-pub struct Target {
-    /// The address its link opens.
-    pub link: Option<String>,
-    /// The address of the image shown there.
-    pub image: Option<String>,
+    if read["base64Encoded"] == true
+        && let Value::String(data) = read["content"].take()
+        && !data.is_empty()
+        && data.len() <= crate::wire::viewer::IMAGE_TEXT
+    {
+        return Ok(data);
+    }
+    Err(invalid())
 }
 
 /// The link and the image around a node, looked for through the shadow trees it is in.
@@ -752,45 +693,16 @@ pub fn target_at<E: Engine + ?Sized>(
     session: &str,
     x: f64,
     y: f64,
-) -> Target {
-    let found = (|| {
-        let mut call =
-            |method: &str, params: Value| engine.call(Some(session), method, params).ok();
-        let at = call(
-            "DOM.getNodeForLocation",
-            json!({"x":x as i64,"y":y as i64,"includeUserAgentShadowDOM":false}),
-        )?;
-        let world = call(
-            "Page.createIsolatedWorld",
-            json!({"frameId":at["frameId"],"worldName":"mira-context"}),
-        )?;
-        let node = call(
-            "DOM.resolveNode",
-            json!({"backendNodeId":at["backendNodeId"],"executionContextId":world["executionContextId"]}),
-        )?;
-        let node = node["object"]["objectId"].as_str()?;
-        let found = call(
-            "Runtime.callFunctionOn",
-            json!({"objectId":node,"returnByValue":true,"functionDeclaration":TARGET}),
-        );
-        engine.post(
-            Some(session),
-            "Runtime.releaseObject",
-            json!({"objectId":node}),
-        );
-        Some(found?["result"]["value"].clone())
-    })();
+) -> Context {
+    let found = at_point(engine, session, x, y, "mira-context", TARGET, true);
     let address = |name: &str| {
-        found
-            .as_ref()?
+        found.as_ref()?["result"]["value"]
             .get(name)?
             .as_str()
-            .filter(|a| {
-                a.len() <= 2048 && (a.starts_with("https://") || a.starts_with("http://"))
-            })
+            .filter(|a| crate::web_address(a).is_some())
             .map(str::to_owned)
     };
-    Target {
+    Context {
         link: address("link"),
         image: address("image"),
     }
@@ -974,8 +886,6 @@ pub struct Observation {
     pub generation: u64,
 }
 
-/// Whether Mira is kept out of a tab: the operator typed there last and the focus is in a
-/// field for a secret.
 /// The element that has the focus, as deep as the page's own script can follow it.
 const FOCUSED: &str = "(()=>{let d=document,e=null;for(let i=0;i<16;i++){e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(e&&(e.tagName==='IFRAME'||e.tagName==='FRAME')){try{if(e.contentDocument){d=e.contentDocument;continue}}catch(_){}}break}return e})()";
 
@@ -1028,8 +938,13 @@ fn secret<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> io::Result<bool> {
             Some(&tab.session),
             "DOM.describeNode",
             json!({"objectId":object,"depth":0}),
-        )?;
-        if !node["node"]["shadowRoots"]
+        );
+        tabs.post(
+            Some(&tab.session),
+            "Runtime.releaseObject",
+            json!({"objectId":object}),
+        );
+        if !node?["node"]["shadowRoots"]
             .as_array()
             .is_some_and(|roots| roots.iter().any(|r| r["shadowRootType"] == "closed"))
         {
@@ -1042,6 +957,7 @@ fn secret<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Keep the model out while the operator may have secrets on the page.
 pub fn shielded<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> bool {
     // A page that waits in a dialog cannot say where its focus is. It stays closed to
     // Mira while the operator typed there last.
@@ -1242,6 +1158,7 @@ pub fn observe<W: Workspace + ?Sized>(
         let dialog = tabs.dialog_text(&tab.session);
         let hidden = !operator && shielded(tabs, &tab);
         let mut outline = match &dialog {
+            _ if hidden => Outline::default(),
             Some(dialog) => Outline {
                 text: format!(
                     "The page shows a {} dialog and waits for an answer: {}\nPress Return to accept it or Escape to dismiss it.",
@@ -1264,7 +1181,7 @@ pub fn observe<W: Workspace + ?Sized>(
             outline.text.push_str(&list);
         }
         let mut frame = if hidden {
-            blank()
+            Value::Null
         } else {
             tabs.snapshot(&tab.session)?
         };
@@ -1279,18 +1196,18 @@ pub fn observe<W: Workspace + ?Sized>(
         }
         let strip = tabs.listing(operator)?;
         let active = tabs.held(operator)?;
-        let end = document(tabs, &active.session)?;
+        let active_id = json!(active.id);
         let item = strip["items"]
             .as_array()
-            .and_then(|l| l.iter().find(|p| p["id"] == json!(active.id)))
+            .and_then(|l| l.iter().find(|p| p["id"] == active_id))
             .ok_or_else(invalid)?;
         // A page that waits in a dialog stays as it is until the dialog is answered.
         let stable = !hidden
             && tab.id == active.id
             && (dialog.is_some()
-                || (doc == end
+                || (doc == document(tabs, &active.session)?
                     && item["url"].as_str() == doc.as_ref().map(|d| d.url.as_str())));
-        if !stable && attempt == 0 {
+        if !stable && attempt == 0 && (!hidden || tab.id != active.id) {
             continue;
         }
         if !stable && !hidden {
@@ -1319,8 +1236,21 @@ pub fn observe<W: Workspace + ?Sized>(
             gesture: None,
             generation,
         });
-        let image = json!({"type":"image","mediaType":frame["mediaType"].take(),"data":frame["data"].take()});
-        let mut page = json!({"observationId":id,"url":item["url"],"title":item["title"],"outline":outline.text,"complete":false,"refs":outline.refs,"width":width,"height":height,"tabs":strip,"content":{"content":[image]}});
+        let mut page = json!({
+            "observationId": id,
+            "url": item["url"],
+            "title": item["title"],
+            "complete": false,
+            "width": width,
+            "height": height,
+            "content": {"content": [{"type":"image"}]}
+        });
+        page["outline"] = Value::String(outline.text);
+        page["refs"] = Value::Array(outline.refs);
+        page["tabs"] = strip;
+        let image = &mut page["content"]["content"][0];
+        image["mediaType"] = frame["mediaType"].take();
+        image["data"] = frame["data"].take();
         // The operator's own observations leave them for the model.
         if !operator && !hidden {
             // A page can write what its operator typed to the console. None of what it

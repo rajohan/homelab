@@ -85,12 +85,16 @@ impl Baseline {
         Err("clients".into())
     }
 }
-pub(in crate::maintenance) async fn dispatch(s: &Baseline) -> Result<()> {
+pub(in crate::maintenance) async fn dispatch(
+    s: &Baseline,
+    intent: &super::super::Intent,
+) -> Result<()> {
     require(
         id().await? == s.bus
             && properties(BUS, &["InvocationID"]).await?["InvocationID"] == s.invocation,
         "identity",
     )?;
+    intent.check_deadline()?;
     let _ = command::capture_with_timeout(
         SYSTEMCTL,
         ["try-restart", "--", BUS],

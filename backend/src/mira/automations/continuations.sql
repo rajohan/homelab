@@ -17,7 +17,7 @@ LEFT JOIN LATERAL (
 ) r ON true
 LEFT JOIN mira_conversations c ON c.id=t.conversation_id AND c.owner=t.owner
 WHERE ($2::uuid IS NULL OR a.id=$2) AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
-    AND (t.conversation_id IS NULL OR (c.id IS NOT NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL))
+    AND (t.conversation_id IS NULL OR (c.id IS NOT NULL AND c.parent_run_id IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL))
     AND ((a.action='task.auto_start_requested' AND t.auto_start
         AND (t.work_stopped_at IS NULL OR t.work_stopped_at<=a.created_at)
         AND NOT EXISTS (SELECT 1 FROM mira_audit requested WHERE requested.owner=t.owner AND requested.target=t.id::text
@@ -48,23 +48,42 @@ LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
 WHERE e.actor='mira:executor' AND ((e.action='run.check_pending' AND r.state='completed'
         -- Deliver all results from this turn once. A draft can be approved after the
         -- turn ends, and a fast check can finish before the turn records its reply.
-        AND EXISTS (
+        AND (EXISTS (
             SELECT 1 FROM mira_code_jobs j JOIN mira_tool_receipts receipt ON receipt.id=j.source_receipt_id AND receipt.run_id=r.id
             WHERE j.owner=r.owner AND j.conversation_id=r.conversation_id AND j.task_id=r.task_id
             HAVING bool_and(j.state IN ('completed','failed','cancelled','needs_attention'))
                 AND bool_or(j.state IN ('completed','failed','needs_attention'))
                 AND greatest(e.created_at,max(j.updated_at)) >= $1::timestamptz-interval '24 hours'
-        ))
+        ) OR (
+            EXISTS (SELECT FROM mira_progress p WHERE p.task_id=t.id AND p.actor='system:jobs:'||r.id::text
+                AND p.created_at >= $1::timestamptz-interval '24 hours')
+            AND NOT EXISTS (SELECT FROM mira_code_jobs j JOIN mira_tool_receipts receipt ON receipt.id=j.source_receipt_id
+                WHERE receipt.run_id=r.id AND j.state NOT IN ('completed','failed','cancelled','needs_attention'))
+        )))
         OR (e.action='run.recovery_requested' AND r.state='needs_attention')
         OR (e.action='run.recovery_exhausted' AND r.state='needs_attention' AND r.task_id IS NOT NULL
             AND NOT EXISTS (SELECT FROM mira_progress p WHERE p.id=e.id)
             AND NOT EXISTS (SELECT FROM edits a WHERE a.owner=r.owner AND a.target=t.id::text
                 AND a.created_at>=r.started_at AND (r.task_change_id IS NULL OR a.id>r.task_change_id))))
+    -- A pending approval or job already has an owner. Resume once all have settled.
+    AND NOT EXISTS (SELECT FROM mira_tool_receipts pending WHERE pending.run_id=r.id AND
+        (pending.proposal ? 'follow' OR (pending.tool='mira_service_restart_propose' AND pending.state='awaiting_approval')))
     AND ($2::uuid IS NULL OR e.id=$2)
     AND e.created_at<=$1::timestamptz
     AND (e.action='run.check_pending' OR e.created_at >= $1::timestamptz-interval '24 hours')
     AND r.manual AND r.automation_id IS NULL AND r.state IN ('completed','needs_attention') AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
-    AND c.archived_at IS NULL AND c.deleted_at IS NULL
+    -- Assignments have one turn. Their caller receives even an interrupted result.
+    AND c.parent_run_id IS NULL AND c.archived_at IS NULL AND c.deleted_at IS NULL
+    -- A later turn can be answering an assignment. Its limits must still be live,
+    -- including for recovery requests recorded before an archive and restore.
+    AND (r.ceiling_conversation_id IS NULL OR EXISTS (
+        SELECT FROM mira_conversations delegated
+        JOIN mira_runs parent ON parent.id=delegated.parent_run_id AND parent.owner=r.owner AND parent.conversation_id=c.id
+        JOIN mira_runs child ON child.conversation_id=delegated.id AND child.owner=r.owner
+        WHERE delegated.id=r.ceiling_conversation_id AND delegated.owner=r.owner
+            AND delegated.archived_at IS NULL AND delegated.deleted_at IS NULL
+            AND NOT parent.cancel_requested AND parent.approval_revoked_at IS NULL
+            AND NOT child.cancel_requested AND child.approval_revoked_at IS NULL))
     AND (r.task_id IS NULL OR (t.status='in_progress' AND t.assignee='mira' AND t.conversation_id=c.id AND t.deleted_at IS NULL
         AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
         AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at)))))

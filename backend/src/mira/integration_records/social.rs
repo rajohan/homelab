@@ -105,10 +105,10 @@ async fn stamp(
     owner: &str,
     hash: &str,
 ) -> Result<Option<String>, Error> {
-    Ok(sqlx::query_scalar("SELECT r.version::text || ':' || p.version::text FROM mira_switches r JOIN mira_switches p ON p.owner=r.owner AND p.key='integration:moltbook-publish'
-      JOIN mira_integration_receivers h ON h.key='moltbook' AND h.binding_hash=r.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds'
+    Ok(sqlx::query_scalar(concat!("SELECT r.version::text || ':' || p.version::text FROM mira_switches r JOIN mira_switches p ON p.owner=r.owner AND p.key='integration:moltbook-publish'
+      JOIN mira_integration_receivers h ON h.key='moltbook' AND h.binding_hash=r.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), "
       WHERE r.owner=$1 AND r.key='integration:moltbook' AND r.enabled AND p.enabled AND r.binding_hash=$2 AND p.binding_hash=$2 AND EXISTS
-      (SELECT FROM mira_runtime_status WHERE id=1 AND heartbeat_at>clock_timestamp()-interval '45 seconds' AND integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key','moltbook-publish','bindingHash',$2::text,'sendConfigured',true)))")
+      (SELECT FROM mira_runtime_status WHERE id=1 AND ", fresh_heartbeat!("heartbeat_at"), " AND integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key','moltbook-publish','bindingHash',$2::text,'sendConfigured',true)))"))
         .bind(owner).bind(hash).fetch_optional(&mut **tx).await?)
 }
 async fn save(
@@ -232,8 +232,8 @@ async fn verify(
     let stamp = stamp(tx, owner, hash).await?.ok_or_else(|| {
         Error::forbidden("Moltbook publishing is paused or unavailable.")
     })?;
-    let changed=sqlx::query("UPDATE mira_social_drafts SET state='queued_verification',answer=$6,approval_run_id=NULL,approved_by=$7,approved_version=version,approved_at=clock_timestamp(),version=version+1,updated_at=now()
-      WHERE id=$1 AND owner=$2 AND version=$3 AND binding_hash=$4 AND control_stamp=$5 AND state='verification_required' AND expires_at>clock_timestamp() AND approved_at>clock_timestamp()-interval '15 minutes'")
+    let changed=sqlx::query(concat!("UPDATE mira_social_drafts SET state='queued_verification',answer=$6,approval_run_id=NULL,approved_by=$7,approved_version=version,approved_at=clock_timestamp(),version=version+1,updated_at=now()
+      WHERE id=$1 AND owner=$2 AND version=$3 AND binding_hash=$4 AND control_stamp=$5 AND state='verification_required' AND expires_at>clock_timestamp() AND ", fresh_approval!("approved_at")))
         .bind(q.id).bind(owner).bind(q.version).bind(hash).bind(stamp).bind(q.answer).bind(crate::actor(owner)).execute(&mut **tx).await?.rows_affected();
     if changed != 1 {
         return Err(Error::conflict(

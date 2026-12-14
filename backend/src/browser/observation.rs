@@ -13,7 +13,7 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields)]
 struct Content<'a> {
     #[serde(borrow)]
-    content: [Image<'a>; 1],
+    content: [Image<&'a str>; 1],
 }
 #[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -46,14 +46,7 @@ struct Frame<'a> {
 }
 /// The host forwards the validated frame, preserving optional keys as received.
 pub(super) fn schema() -> Value {
-    let mut settings =
-        schemars::generate::SchemaSettings::draft2020_12().for_deserialize();
-    settings.inline_subschemas = true;
-    settings.meta_schema = None;
-    let mut shape = settings
-        .into_generator()
-        .into_root_schema_for::<Frame>()
-        .to_value();
+    let mut shape = crate::mcp::input_schema::<Frame>();
     // The host replaces a supplied tab strip with the serialized, scoped tabs.
     shape["properties"]["tabs"] =
         crate::mcp::serialized_schema::<Option<console::Tabs>>();
@@ -65,7 +58,10 @@ fn invalid() -> Error {
     Error::precondition("The browser returned an invalid observation.")
 }
 #[cfg(unix)]
-pub(crate) fn validate(mut result: Value, scope: &str) -> Result<(Value, Value), Error> {
+pub(crate) fn validate(
+    mut result: Value,
+    scope: &str,
+) -> Result<(Value, Value, Option<console::Tabs>), Error> {
     let frame = Frame::deserialize(&result)?;
     if frame.refs.len() > 300
         || frame.title.encode_utf16().count() > 2048
@@ -107,14 +103,13 @@ pub(crate) fn validate(mut result: Value, scope: &str) -> Result<(Value, Value),
     image.content[0].check(width, height)?;
     let tabs = frame
         .tabs
-        .map(|t| console::scoped_tabs(t, scope).ok_or_else(invalid))
+        .map(|t| console::validated_tabs(t, scope).ok_or_else(invalid))
         .transpose()?;
     if let Some(tabs) = &tabs
-        && !tabs["items"].as_array().is_some_and(|items| {
-            items
-                .iter()
-                .any(|t| t["id"] == tabs["selectedId"] && t["url"].as_str() == frame.url)
-        })
+        && !tabs
+            .items
+            .iter()
+            .any(|tab| tab.id == tabs.selected_id && tab.url.as_deref() == frame.url)
     {
         return Err(invalid());
     }
@@ -123,8 +118,8 @@ pub(crate) fn validate(mut result: Value, scope: &str) -> Result<(Value, Value),
     if frame.url.is_none() {
         result["title"] = json!("")
     }
-    if let Some(tabs) = tabs {
-        result["tabs"] = tabs
+    if let Some(tabs) = &tabs {
+        result["tabs"] = json!(tabs);
     }
-    Ok((result, saved))
+    Ok((result, saved, tabs))
 }

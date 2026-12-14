@@ -1,5 +1,10 @@
 {
     "labels": {
+        "ops_updates_check": "Check for updates",
+        "ops_updates_request": "Request update",
+        "ops_updates_batchRequest": "Request batch update",
+        "ops_applications_request": "Request application change",
+        "ops_jobs_run": "Queue job",
         "mira_calendar_get": "Read calendar event",
         "mira_calendar_list": "List calendar events",
         "mira_calendar_create": "Create calendar event",

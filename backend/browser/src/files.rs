@@ -287,31 +287,63 @@ impl Gestures {
             .filter(|(_, at)| (0..1800).contains(&(now - at)));
         let response = armed
             .download
-            .clone()
+            .as_ref()
             .filter(|(_, _, at)| (0..6000).contains(&(now - at)));
         let session = Some(tab.session.as_str());
         let inspect = (|| -> io::Result<Option<(Value, u64)>> {
             let chosen = if let Some((node, _)) = chooser {
-                tabs.call(session,"DOM.resolveNode",json!({"backendNodeId":node,"objectGroup":GROUP,"executionContextId":context})).ok()
+                tabs.call(
+                    session, "DOM.resolveNode",
+                    json!({"backendNodeId":node,"objectGroup":GROUP,"executionContextId":context})
+                ).ok()
                     .and_then(|r|r["object"]["objectId"].as_str().map(|id|json!({"objectId":id})))
             } else {
                 None
             };
-            let result=tabs.call(session,"Runtime.callFunctionOn",json!({"executionContextId":context,"objectGroup":GROUP,"functionDeclaration":crate::renderer::FILE_GESTURE,"arguments":[
-                {"value":epoch},{"value":tabs.uploads()},{"value":tabs.downloads() && tabs.offers()},{"value":response.as_ref().map(|r|&r.0)},{"value":response.as_ref().map(|r|&r.1)},{"value":response.as_ref().map(|r|r.2)},chosen.unwrap_or(json!({"value":null})),{"value":chooser.map(|v|v.1)}]}))?;
+            let result = tabs.call(
+                session,
+                "Runtime.callFunctionOn",
+                json!({
+                    "executionContextId":context,
+                    "objectGroup":GROUP,
+                    "functionDeclaration":crate::renderer::FILE_GESTURE,
+                    "arguments":[
+                        {"value":epoch},
+                        {"value":tabs.uploads()},
+                        {"value":tabs.downloads() && tabs.offers()},
+                        {"value":response.map(|r|&r.0)},
+                        {"value":response.map(|r|&r.1)},
+                        {"value":response.map(|r|r.2)},
+                        chosen.unwrap_or(json!({"value":null})),
+                        {"value":chooser.map(|v|v.1)}
+                    ]
+                }),
+            )?;
             let Some(id) = result["result"]["objectId"].as_str() else {
                 return Ok(None);
             };
-            let meta=tabs.call(session,"Runtime.callFunctionOn",json!({"objectId":id,"returnByValue":true,"functionDeclaration":"function(){return {kind:this.kind,href:this.href,name:this.name,label:this.label,native:this.native,destination:this.destination};}"}))?;
-            let element=tabs.call(session,"Runtime.callFunctionOn",json!({"objectId":id,"objectGroup":GROUP,"functionDeclaration":"function(){return this.element;}"}))?;
+            let mut meta = tabs.call(session, "Runtime.callFunctionOn", json!({
+                "objectId": id, "returnByValue": true,
+                "functionDeclaration": "function(){return {kind:this.kind,href:this.href,name:this.name,label:this.label,native:this.native,destination:this.destination};}"
+            }))?;
+            let element = tabs.call(
+                session,
+                "Runtime.callFunctionOn",
+                json!({
+                    "objectId": id, "objectGroup": GROUP,
+                    "functionDeclaration": "function(){return this.element;}"
+                }),
+            )?;
             let Some(element) = element["result"]["objectId"].as_str() else {
                 return Ok(None);
             };
             let described =
                 tabs.call(session, "DOM.describeNode", json!({"objectId":element}))?;
-            Ok(described["node"]["backendNodeId"]
-                .as_u64()
-                .map(|node| (meta["result"]["value"].clone(), node)))
+            let meta = meta
+                .get_mut("result")
+                .and_then(|r| r.get_mut("value"))
+                .map(Value::take);
+            Ok(meta.zip(described["node"]["backendNodeId"].as_u64()))
         })();
         let _ = tabs.call(
             session,
@@ -352,9 +384,7 @@ impl Gestures {
         if chat {
             self.picker = None;
         }
-        if let Some(armed) = self.armed.as_mut() {
-            armed.download = None;
-        }
+        armed.download = None;
         let raw = meta["name"]
             .as_str()
             .filter(|n| !n.is_empty())
@@ -451,11 +481,8 @@ pub struct Offset {
 
 /// Base64 as its encoder writes it, and nothing else that decodes to the same bytes.
 fn decode(data: &str) -> io::Result<Wiped> {
-    let bytes = Wiped(STANDARD.decode(data).map_err(|_| invalid())?);
-    if STANDARD.encode(&bytes.0) != data {
-        return Err(invalid());
-    }
-    Ok(bytes)
+    // STANDARD requires canonical padding and rejects non-zero trailing bits.
+    STANDARD.decode(data).map(Wiped).map_err(|_| invalid())
 }
 
 /// The bytes of a file, cleared when they are let go.

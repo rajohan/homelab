@@ -129,5 +129,5 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
         }
         _ => super::monitoring::sync(pool, claim, &source).await?,
     }
-    claim.progress(pool, end).await
+    claim.summary(end)
 }

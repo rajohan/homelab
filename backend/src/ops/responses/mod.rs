@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::page::Cursor as TableCursor;
 use crate::mcp::serialized_schema as shape;
 
 #[derive(Serialize, serde::Deserialize, JsonSchema)]
@@ -25,21 +26,6 @@ struct Snapshot<T> {
 struct StateCount {
     state: String,
     count: i64,
-}
-
-#[derive(Serialize, serde::Deserialize, JsonSchema)]
-#[serde(untagged)]
-enum SortValue {
-    Text(String),
-    Number(f64),
-    Boolean(bool),
-}
-
-#[derive(Serialize, serde::Deserialize, JsonSchema)]
-struct TableCursor {
-    id: String,
-    sort: super::page::Sort,
-    value: Option<SortValue>,
 }
 
 #[derive(Serialize, JsonSchema)]

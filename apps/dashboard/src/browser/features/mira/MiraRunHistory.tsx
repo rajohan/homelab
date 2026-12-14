@@ -1,47 +1,31 @@
-import type { TableCursor, TableSort } from "@homelab/contracts/tableSort";
-import { ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { History } from "lucide-react";
+import type { TableSort } from "@homelab/contracts/tableSort";
+import { EmptyState, ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
+import { Bot } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { sortedListQuery } from "../../api/sortedListQuery";
 import { useOperation } from "../operations/useOperation";
 import { MiraRunTable } from "./MiraRunTable";
+import { useAgentRuns } from "./useAgentRuns";
 
 /**
  * Reuse agent execution history in Jobs and Mira without copying run records.
  * @returns Bounded durable run outcomes, stop controls and conversation links.
  */
 export function MiraRunHistory({
-    title = "Mira runs",
+    title = "Agent runs",
 }: { readonly title?: string } = {}) {
     const [sort, setSort] = useState<TableSort | null>(null);
-    const query = useInfiniteQuery({
-        ...sortedListQuery(["operations", "mira", "runs"], sort),
-        initialPageParam: undefined as TableCursor | undefined,
-        queryFn: ({ pageParam }) =>
-            api.mira.runs.list.query({
-                search: "",
-                archived: false,
-                ...(sort ? { sort } : {}),
-                ...(pageParam ? { sortCursor: pageParam } : {}),
-            }),
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
-        refetchInterval: 5000,
-    });
+    const { query, rows, continuation } = useAgentRuns("history", sort);
     const stop = useOperation((id: string) => api.mira.runs.cancel.mutate({ id }));
-    const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
     return (
-        <SectionPanel
-            title={title}
-            icon={History}
-            description="Agent work and outcomes across chat and automations."
-        >
-            {query.isPending && <LoadingState label="Loading Mira runs…" />}
-            {(query.error || stop.error) && (
-                <ErrorNotice error={query.error ?? stop.error} />
+        <SectionPanel tableSort icon={Bot} title={title}>
+            {query.isSuccess && rows.length === 0 && !stop.error && (
+                <EmptyState message="No agent runs yet." />
             )}
+            {query.isPending && <LoadingState label="Loading agent runs…" />}
+            {rows.length === 0 && query.error && <ErrorNotice error={query.error} />}
+            {stop.error && <ErrorNotice error={stop.error} />}
             {rows.length > 0 && (
                 <MiraRunTable
                     rows={rows}
@@ -49,21 +33,8 @@ export function MiraRunHistory({
                     onSortChange={setSort}
                     onStop={(id) => stop.mutate(id)}
                     stoppingId={stop.isPending ? stop.variables : undefined}
-                    continuation={{
-                        hasMore: query.hasNextPage,
-                        loading: query.isFetchingNextPage,
-                        refreshing: query.isRefetching || query.isPlaceholderData,
-                        error: query.isError ? query.error : undefined,
-                        loadingLabel: "Loading more Mira runs…",
-                        onLoadMore: () =>
-                            void (query.isRefetchError
-                                ? query.refetch()
-                                : query.fetchNextPage()),
-                    }}
+                    continuation={continuation}
                 />
-            )}
-            {!query.isPending && !query.isError && rows.length === 0 && (
-                <p className="py-1 text-sm text-primary-400">No Mira runs yet.</p>
             )}
         </SectionPanel>
     );

@@ -55,12 +55,12 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                                 {shown ??
                                     (rows.length > 0
                                         ? `${healthy} / ${rows.length}`
-                                        : "—")}
+                                        : "No data")}
                             </span>
                         </span>
                         <span
                             aria-hidden="true"
-                            className="group/bar flex h-1.5 w-full gap-px rounded-xs bg-primary-700/50"
+                            className="group/bar flex h-1.5 w-full gap-px rounded-xs bg-primary-700/50 empty:hidden"
                             onMouseLeave={() => setPointed(undefined)}
                         >
                             {rows.length <= 96

@@ -184,16 +184,12 @@ impl Runtime {
         prepared
             .items
             .extend(super::native_skills::mentions(&claim.prompt, skills));
-        let mut input = json!(prepared.items);
+        let mut input = Value::Array(prepared.items);
         loop {
             // Codex keeps a turn's images to itself, so each turn has a budget of its own.
             continuation::dropped();
-            let mut params = json!({
-                "threadId":thread,"summary":"auto","input":input,
-                "environments":[{"environmentId":"local","cwd":workspace,"runtimeWorkspaceRoots":[workspace]}],
-                "approvalPolicy":"untrusted",
-                "sandboxPolicy":{"type":"readOnly","networkAccess":false},
-            });
+            let mut params = super::threads::turn(workspace, &thread, input);
+            params["summary"] = json!("auto");
             for key in ["effort", "serviceTier"] {
                 if let Some(value) = claim.settings[key].as_str() {
                     params[key] = json!(value);
@@ -370,7 +366,9 @@ impl ActiveTurn<'_> {
                                 (false, vec![json!({"type":"inputText","text":e.1})])
                             }
                         };
-                        json!({"id":id,"result":{"success":success,"contentItems":items}})
+                        let mut response = json!({"id":id,"result":{"success":success}});
+                        response["result"]["contentItems"] = Value::Array(items);
+                        response
                     }
                     _ => {
                         json!({"id":id,"error":{"code":-32601,"message":"This request is unavailable for this turn."}})

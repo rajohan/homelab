@@ -134,9 +134,7 @@ pub async fn run(raw: &str) -> Result<()> {
         let node_lock = fs::File::open(root)?;
         node_lock.try_lock().map_err(|_| "controller_busy")?;
         let a = intent.resolve()?;
-        if chrono::Utc::now().timestamp() >= intent.expires {
-            return Err("confirmation_expired".into());
-        }
+        intent.check_deadline()?;
         let guests = a
             .prepare(
                 &intent,
@@ -156,9 +154,7 @@ pub async fn run(raw: &str) -> Result<()> {
         } else {
             None
         };
-        if chrono::Utc::now().timestamp() >= intent.expires {
-            return Err("confirmation_expired".into());
-        }
+        intent.check_deadline()?;
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(Some((
             node_lock, a, guests, backup,
         )))
@@ -174,15 +170,41 @@ pub async fn run(raw: &str) -> Result<()> {
             return store(&dir, &r, Some(&bytes));
         }
     };
+    if intent.idle_only == Some(true) {
+        if let Err(reason) = idle::check(&approved, &intent).await {
+            r["state"] = "refused".into();
+            r["reason"] = reason.into();
+            return store(&dir, &r, Some(&bytes));
+        }
+        if approved
+            .location
+            .identity(approved.unit.as_deref())
+            .await
+            .ok()
+            != Some(intent.expected())
+            || intent.check_deadline().is_err()
+        {
+            r["state"] = "refused".into();
+            return store(&dir, &r, Some(&bytes));
+        }
+    }
     r["state"] = "verifying".into();
     r["guests"] = guests;
     store(&dir, &r, Some(&bytes))?;
     // Loss of the dispatch response is normal when SSH, the VM, or its host restarts.
     // Only a later measured identity, matching workloads, and passing health can settle this.
     let prior = serde_json::to_vec(&r)?;
-    if approved.dispatch(&r["guests"]).await.is_ok() && approved.system_bus() {
-        r["busProof"] = serde_json::to_value(bus::proof().await?)?;
-        store(&dir, &r, Some(&prior))?;
+    // Sync and the final bus or guest identity checks can outlive the approval.
+    match approved.dispatch(&r["guests"], &intent).await {
+        Err(e) if e.to_string() == "confirmation_expired" => {
+            r["state"] = "refused".into();
+            store(&dir, &r, Some(&prior))?;
+        }
+        Ok(()) if approved.system_bus() => {
+            r["busProof"] = serde_json::to_value(bus::proof().await?)?;
+            store(&dir, &r, Some(&prior))?;
+        }
+        _ => {}
     }
     Ok(())
 }

@@ -10,8 +10,6 @@ struct Decision {
     #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
     input_hash: String,
     approve: bool,
-    #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
-    recipe_revision: Option<String>,
 }
 
 pub(super) const OPS: &[Operation] = &[Operation::operator::<Decision>(
@@ -34,37 +32,24 @@ pub(super) fn valid_hash(value: &str) -> bool {
     deny_unknown_fields
 )]
 pub(super) enum Review {
-    Apply,
     QueueRestart,
-    ResumeInspection {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        recipe_name: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        recipe_revision: Option<String>,
-    },
-    Unavailable {
-        reason: String,
-    },
+    Unavailable { reason: String },
 }
 
-pub(super) fn review(
-    tool: &str,
-    payload: &Value,
-    hash: &str,
-    registered: Option<&operations::RegisteredEntry>,
-) -> Option<Review> {
+pub(super) fn review(tool: &str, payload: &Value, hash: &str) -> Option<Review> {
     let decision = match tool {
         "mira_request_user_input" => return None,
-        operations::PROPOSE if operations::valid_restart(payload, hash) => Review::QueueRestart,
-        "mira_homelab_command" if operations::can_resume(payload, hash) || registered.is_some() => {
-            Review::ResumeInspection {
-                recipe_name: registered.map(|recipe| recipe.name.clone()),
-                recipe_revision: registered.map(|recipe| recipe.revision.clone()),
-            }
+        operations::PROPOSE if operations::valid_restart(payload, hash) => {
+            Review::QueueRestart
         }
-        _ if product_operation(tool).is_some() => Review::Apply,
+        "mira_homelab_command" => Review::Unavailable {
+            reason:
+                "Saved inspections can no longer run. Request a new inspection in Chat."
+                    .into(),
+        },
         _ => Review::Unavailable {
-            reason: "This saved request has no matching executable operation. Choose a current dashboard operation.".into(),
+            reason: "This request is no longer available. Ask for a new one in Chat."
+                .into(),
         },
     };
     Some(decision)
@@ -94,11 +79,11 @@ pub(in crate::mira) struct MaintenanceReceipt {
 pub(super) enum DecisionResult {
     Approved,
     Rejected,
-    ApprovedInspection { request_id: Uuid },
     Queued(MaintenanceReceipt),
 }
 
-pub(super) async fn lock_owner(tx: &mut Tx<'_>, owner: &str) -> Result<(), Error> {
+/// Keep proposal publication, resolution and deletion in the same owner order.
+pub(crate) async fn lock_owner(tx: &mut Tx<'_>, owner: &str) -> Result<(), Error> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('mira:proposals:'||$1,0))",
     )
@@ -168,23 +153,13 @@ pub(super) async fn decide(
         let previous = match (decision.approve, tool.as_str()) {
             (false, _) => DecisionResult::Rejected,
             (true, operations::PROPOSE) => {
-                serde_json::from_value(payload.ok_or_else(changed)?)?
-            }
-            (true, "mira_homelab_command") => {
-                let continued: bool = sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_chat_inputs WHERE owner=$1 AND conversation_id=$2 AND request_key=$3
-                    UNION ALL SELECT FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND request_key=$3)")
-                    .bind(owner)
-                    .bind(chat)
-                    .bind(format!("{owner}:{}", decision.id))
-                    .fetch_one(&mut *tx)
-                    .await?;
-                if continued {
-                    DecisionResult::ApprovedInspection {
-                        request_id: decision.id,
-                    }
-                } else {
-                    DecisionResult::Approved
-                }
+                // A retry must return the original decision even while its job
+                // is being tracked or after the worker has verified the result.
+                let mut saved = payload.ok_or_else(changed)?;
+                let fields = saved.as_object_mut().ok_or_else(changed)?;
+                fields.remove("follow");
+                fields.remove("jobStatus");
+                serde_json::from_value(saved)?
             }
             _ => DecisionResult::Approved,
         };
@@ -206,28 +181,12 @@ pub(super) async fn decide(
             "The operator rejected this change.".to_owned(),
         )
     } else {
-        if matches!(tool.as_str(), operations::PROPOSE | "mira_homelab_command")
-            && !receipt.try_get::<bool, _>("allowed")?
-        {
+        if tool == operations::PROPOSE && !receipt.try_get::<bool, _>("allowed")? {
             return Err(Error::conflict(
                 "The original run or task no longer permits this operation.",
             ));
         }
-        let entries = if tool == "mira_homelab_command"
-            && !operations::can_resume(&payload, &hash)
-        {
-            operations::registered_catalog(&mut *tx, owner).await?
-        } else {
-            Vec::new()
-        };
-        let registered = operations::reviewed_registration(&payload, &hash, &entries);
-        if decision.recipe_revision.as_deref() != registered.map(|r| r.revision.as_str())
-        {
-            return Err(Error::conflict(
-                "The registered inspection has changed. Review its current recipe again.",
-            ));
-        }
-        match review(&tool, &payload, &hash, registered) {
+        match review(&tool, &payload, &hash) {
             Some(Review::QueueRestart) => {
                 let (job_id, controller) = operations::queue_restart(
                     &mut tx,
@@ -245,37 +204,14 @@ pub(super) async fn decide(
                         Channel::Job
                     },
                 });
-                retained = Some(json!(result));
+                let mut queued = json!(result);
+                queued["follow"] = json!({"ids":[job_id],"controller":controller});
+                retained = Some(queued);
                 (
                     result,
                     format!(
                         "The operator queued this service restart. Maintenance receipt {job_id}."
                     ),
-                )
-            }
-            Some(Review::ResumeInspection { .. }) => {
-                let request_id = decision.id;
-                let message = format!(
-                    "I approved the saved host inspection {request_id}. Continue using mira_homelab_resume with that request ID."
-                );
-                steering::send_response(&mut tx, owner, chat, request_id, message, None)
-                    .await?;
-                let mut reviewed = payload;
-                if let Some(r) = registered {
-                    reviewed["reviewedRegistration"] = json!(r);
-                }
-                retained = Some(reviewed);
-                (
-                    DecisionResult::ApprovedInspection { request_id },
-                    "The operator approved this inspection and queued its chat continuation.".into(),
-                )
-            }
-            Some(Review::Apply) => {
-                let op = product_operation(&tool).ok_or_else(changed)?;
-                product::apply(&mut tx, owner, op, payload).await?;
-                (
-                    DecisionResult::Approved,
-                    "The operator approved and applied this exact change.".into(),
                 )
             }
             Some(Review::Unavailable { reason }) => {
@@ -309,17 +245,4 @@ pub(super) async fn decide(
     .await?;
     tx.commit().await?;
     Ok(json!(result))
-}
-
-fn product_operation(tool: &str) -> Option<&'static str> {
-    Some(match tool {
-        "mira_task_create" => "tasks.create",
-        "mira_task_update" => "tasks.update",
-        "mira_task_progress" => "tasks.addProgress",
-        "mira_calendar_create" => "calendar.create",
-        "mira_calendar_update" => "calendar.update",
-        "mira_calendar_delete" => "calendar.delete",
-        "mira_memory_create" => "mira_memory_create",
-        _ => return None,
-    })
 }

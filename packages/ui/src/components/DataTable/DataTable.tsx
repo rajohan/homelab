@@ -1,11 +1,14 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
-import { useOverlayScrollbars } from "../../hooks/useOverlayScrollbars";
 import { cn } from "../../lib/classNames";
+import { scrollViewport } from "../../lib/scrollViewport";
+import { TableSortTarget } from "../../lib/tableSortTarget";
 import {
     type InfiniteScrollContinuation,
     InfiniteScrollTrigger,
 } from "../InfiniteScrollTrigger/InfiniteScrollTrigger";
+import { SortControl } from "../Inventory/SortControl";
 import { Virtualizer } from "../Virtualizer/Virtualizer";
 import { DataTableRow } from "./DataTableRow";
 import { TableSortButton } from "./TableSortButton";
@@ -65,9 +68,8 @@ export function DataTable<T>({
     readonly sort?: TableSort | null;
     readonly onSortChange?: (sort: TableSort | null) => void;
 }) {
-    const scrollRef = useRef<HTMLElement>(null);
-    const headingRef = useRef<HTMLTableSectionElement>(null);
-    useOverlayScrollbars(scrollRef, headingRef);
+    const target = useContext(TableSortTarget);
+    const listRef = useRef<HTMLTableSectionElement>(null);
     const [localSort, setLocalSort] = useState<TableSort | null>(null);
     const selectedSort = sort === undefined ? localSort : sort;
     const sortedColumn = columns.find((column) => column.id === selectedSort?.id);
@@ -83,23 +85,60 @@ export function DataTable<T>({
                       selectedSort.direction
                   )
               );
-    const selectSort = (id: string) => {
-        const next = nextTableSort(selectedSort, id);
+    const sortable = columns.filter(
+        (column) => column.sortValue && (!continuation || onSortChange)
+    );
+    const applySort = (next: TableSort | null) => {
         if (onSortChange) onSortChange(next);
         else setLocalSort(next);
-        scrollRef.current?.scrollTo({ top: 0 });
+        // When the sticky heading is pinned, reveal the new first row.
+        const table = listRef.current?.closest("table");
+        const viewport = table?.closest(scrollViewport);
+        if (
+            table &&
+            viewport &&
+            table.getBoundingClientRect().top < viewport.getBoundingClientRect().top
+        ) {
+            table.scrollIntoView({ block: "start" });
+        }
     };
+    function renderRow(
+        row: T,
+        index: number,
+        measureElement?: (element: Element | null) => void
+    ) {
+        return (
+            <DataTableRow
+                key={getKey(row)}
+                row={row}
+                index={index}
+                measureElement={measureElement}
+                columns={columns}
+                compact={compact}
+                {...(rowAction === undefined ? {} : { rowAction })}
+            />
+        );
+    }
     return (
-        <div className="@container relative scroll-anchor-boundary">
-            <section
-                ref={scrollRef}
-                tabIndex={0}
-                aria-label={label}
+        <div className="@container scroll-anchor-boundary">
+            {target &&
+                sortable.length > 0 &&
+                createPortal(
+                    <SortControl
+                        label={label}
+                        sort={selectedSort}
+                        options={sortable.map(({ id, label: name }) => ({
+                            value: id,
+                            label: name,
+                        }))}
+                        onChange={applySort}
+                        onReset={() => applySort(null)}
+                    />,
+                    target
+                )}
+            <div
                 className={cn(
-                    "isolate max-h-[min(32.5rem,60dvh)] scroll-frame bg-surface-card focus-visible:outline-2 focus-visible:outline-accent-500",
-                    continuation?.hasMore &&
-                        (continuation.loading || continuation.refreshing) &&
-                        "overscroll-y-contain",
+                    "isolate min-w-0 overflow-clip rounded-lg border border-primary-700 bg-surface-card",
                     className
                 )}
             >
@@ -107,10 +146,7 @@ export function DataTable<T>({
                     aria-label={label}
                     className="w-full table-fixed border-separate border-spacing-0 text-sm tabular-nums @max-3xl:block"
                 >
-                    <thead
-                        ref={headingRef}
-                        className="sticky top-0 z-10 bg-surface-heading text-left text-xs text-primary-400 @max-3xl:sr-only"
-                    >
+                    <thead className="sticky top-0 z-10 bg-surface-heading text-left text-xs text-primary-400 @max-3xl:sr-only">
                         <tr>
                             {columns.map((column) => (
                                 <th
@@ -126,17 +162,28 @@ export function DataTable<T>({
                                         column.width
                                     )}
                                 >
-                                    {column.sortValue &&
-                                    (!continuation || onSortChange) ? (
-                                        <TableSortButton
-                                            label={column.label}
-                                            direction={
-                                                selectedSort?.id === column.id
-                                                    ? selectedSort.direction
-                                                    : undefined
-                                            }
-                                            onClick={() => selectSort(column.id)}
-                                        />
+                                    {sortable.includes(column) ? (
+                                        <>
+                                            <span className="@3xl:hidden">
+                                                {column.label}
+                                            </span>
+                                            <TableSortButton
+                                                label={column.label}
+                                                direction={
+                                                    selectedSort?.id === column.id
+                                                        ? selectedSort.direction
+                                                        : undefined
+                                                }
+                                                onClick={() =>
+                                                    applySort(
+                                                        nextTableSort(
+                                                            selectedSort,
+                                                            column.id
+                                                        )
+                                                    )
+                                                }
+                                            />
+                                        </>
                                     ) : (
                                         <span
                                             className={
@@ -152,61 +199,53 @@ export function DataTable<T>({
                             ))}
                         </tr>
                     </thead>
-                    <Virtualizer
-                        count={displayedRows.length}
-                        scrollRef={scrollRef}
-                        getKey={(index) => {
-                            const row = displayedRows[index];
-                            return row === undefined ? String(index) : getKey(row);
-                        }}
-                    >
-                        {({ items, totalSize, measureElement }) => (
-                            <tbody className="[overflow-anchor:none] @max-3xl:block">
-                                <tr aria-hidden="true" className="@max-3xl:block">
-                                    <td
-                                        colSpan={columns.length}
-                                        style={{ height: items[0]?.start ?? 0 }}
-                                    />
-                                </tr>
-                                {items.map((item) => {
-                                    const row = displayedRows[item.index];
-                                    return row === undefined ? null : (
-                                        <DataTableRow
-                                            key={item.key}
-                                            row={row}
-                                            index={item.index}
-                                            measureElement={measureElement}
-                                            columns={columns}
-                                            compact={compact}
-                                            {...(rowAction === undefined
-                                                ? {}
-                                                : { rowAction })}
+                    {!continuation && displayedRows.length <= 20 ? (
+                        <tbody ref={listRef} className="@max-3xl:block">
+                            {displayedRows.map((row, index) => renderRow(row, index))}
+                        </tbody>
+                    ) : (
+                        <Virtualizer
+                            count={displayedRows.length}
+                            listRef={listRef}
+                            getKey={(index) => {
+                                const row = displayedRows[index];
+                                return row === undefined ? String(index) : getKey(row);
+                            }}
+                        >
+                            {({ items, before, after, measureElement }) => (
+                                <tbody
+                                    ref={listRef}
+                                    className="[overflow-anchor:none] @max-3xl:block"
+                                >
+                                    <tr aria-hidden="true" className="@max-3xl:block">
+                                        <td
+                                            colSpan={columns.length}
+                                            style={{ height: before }}
                                         />
-                                    );
-                                })}
-                                <tr aria-hidden="true" className="@max-3xl:block">
-                                    <td
-                                        colSpan={columns.length}
-                                        style={{
-                                            height: Math.max(
-                                                0,
-                                                totalSize - (items.at(-1)?.end ?? 0)
-                                            ),
-                                        }}
-                                    />
-                                </tr>
-                            </tbody>
-                        )}
-                    </Virtualizer>
+                                    </tr>
+                                    {items.map((item) => {
+                                        const row = displayedRows[item.index];
+                                        return row === undefined
+                                            ? null
+                                            : renderRow(row, item.index, measureElement);
+                                    })}
+                                    <tr aria-hidden="true" className="@max-3xl:block">
+                                        <td
+                                            colSpan={columns.length}
+                                            style={{
+                                                height: after,
+                                            }}
+                                        />
+                                    </tr>
+                                </tbody>
+                            )}
+                        </Virtualizer>
+                    )}
                 </table>
                 {continuation && (
-                    <InfiniteScrollTrigger
-                        rootRef={scrollRef}
-                        itemCount={rows.length}
-                        {...continuation}
-                    />
+                    <InfiniteScrollTrigger itemCount={rows.length} {...continuation} />
                 )}
-            </section>
+            </div>
         </div>
     );
 }

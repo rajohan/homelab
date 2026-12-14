@@ -47,19 +47,14 @@ impl Device {
             return (poll.session_id.is_some() || poll.reply.is_some())
                 .then(|| json!({"kind":"close"}));
         };
-        if !poll.ready
-            || poll.protocol != 7
-            || poll.session_id.is_some_and(|s| s != session.access)
-        {
+        if !poll.ready || poll.session_id.is_some_and(|s| s != session.access) {
             state.session = None;
             state.ready = false;
             return Some(json!({"kind":"close"}));
         }
         if let Some(reply) = poll.reply.take()
             && !(poll.session_id == Some(session.access)
-                && poll
-                    .poll_id
-                    .is_some_and(|id| session.last_receipt == Some((id, reply.id))))
+                && session.last_receipt == Some((poll.poll_id, reply.id)))
         {
             if !session
                 .pending
@@ -72,7 +67,7 @@ impl Device {
                 return Some(json!({"kind":"close"}));
             }
             let work = session.pending.take().expect("matched outstanding command");
-            session.last_receipt = poll.poll_id.map(|id| (id, reply.id));
+            session.last_receipt = Some((poll.poll_id, reply.id));
             // A matching negative reply settles this command. A stale viewer may refresh its
             // frame while the same authorized session continues serving other requests.
             let result = reply.ok.then(|| reply.result.unwrap_or(Value::Null));
@@ -85,13 +80,13 @@ impl Device {
         }
         let work = session.pending.as_mut()?;
         if !work.reply.is_closed()
-            && (work.delivered_to.is_none() || work.delivered_to == poll.poll_id)
+            && work.delivered_to.is_none_or(|id| id == poll.poll_id)
             && (poll.session_id == Some(session.access)
                 || work.body["method"] == "initialize")
         {
             // A transport retry receives the same dispatch only for the same poll.
             // A new poll must acknowledge the command before another can be issued.
-            work.delivered_to = Some(poll.poll_id.unwrap_or_else(Uuid::new_v4));
+            work.delivered_to = Some(poll.poll_id);
             state.seen = Instant::now();
             return Some(
                 json!({"kind":"work","id":work.id,"sessionId":session.access,"body":work.body}),
@@ -165,8 +160,7 @@ impl Devices {
                 return Err(lost());
             }
             state.seen = Instant::now();
-            state.ready = poll.protocol == 7
-                && poll.ready
+            state.ready = poll.ready
                 && poll.session_id.is_none_or(|id| {
                     state.session.as_ref().is_some_and(|s| s.access == id)
                 });

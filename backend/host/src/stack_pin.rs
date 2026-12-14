@@ -126,7 +126,6 @@ pub(crate) async fn publish() -> Result<()> {
     files.sort();
     let mut blocked = HashSet::new();
     let mut failure = false;
-    let mut identified = false;
     for path in files {
         let receipt = Receipt::read(&path)?;
         let key = (receipt.repository.clone(), receipt.service.clone());
@@ -150,10 +149,6 @@ pub(crate) async fn publish() -> Result<()> {
         }
         if blocked.contains(&key) {
             continue;
-        }
-        if !identified {
-            github::require_mira().await?;
-            identified = true;
         }
         if let Err(error) = github::publish(&receipt).await {
             tracing::warn!(
@@ -234,10 +229,8 @@ impl Reservation {
             .as_nanos();
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).map_err(|_| "pin_nonce_unavailable")?;
-        let file = Path::new(SPOOL).join(format!(
-            "{stamp:020}-{}.prepared",
-            crate::digest::hex(&random)
-        ));
+        let file = Path::new(SPOOL)
+            .join(format!("{stamp:020}-{}.prepared", hex::encode(random)));
         temp.persist_noclobber(&file)?;
         dir.sync_all()?;
         Ok(Some(Self { file, dir }))

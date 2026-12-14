@@ -1,22 +1,19 @@
 import type { MiraAutomation, MiraSwitch } from "@homelab/contracts/mira";
-import { describeSchedule } from "@homelab/contracts/operations";
 import {
     Badge,
     Button,
-    CatalogRow,
     ConfirmDialog,
-    DetailFacts,
     DropdownMenu,
+    EmptyState,
     ErrorNotice,
     formatDateTime,
     InfiniteScrollTrigger,
     LoadingState,
     PageHeader,
-    PageSections,
     SectionPanel,
+    SectionViews,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import {
     CalendarClock,
     CalendarPlus,
@@ -32,13 +29,16 @@ import { useState } from "react";
 
 import { api } from "../api/client";
 import { AutomationEditor } from "../features/mira/AutomationEditor";
+import { AutomationRow } from "../features/mira/AutomationRow";
 import { ImprovementPermission } from "../features/mira/ImprovementPermission";
 import { MiraBrowserControl } from "../features/mira/MiraBrowserControl";
 import { MiraDisableDialog } from "../features/mira/MiraDisableDialog";
 import { MiraIntegrations } from "../features/mira/MiraIntegrations";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
 import { MiraSkills } from "../features/mira/MiraSkills";
-import { RunAutomationButton } from "../features/mira/RunAutomationButton";
+import { workSummary } from "../features/mira/modelChoices";
+import { useAgents } from "../features/mira/useAgents";
+import { useChatModels } from "../features/mira/useChatModels";
 import { useOperation } from "../features/operations/useOperation";
 
 /**
@@ -46,7 +46,6 @@ import { useOperation } from "../features/operations/useOperation";
  * @returns Editable automation cards, global pause and durable execution history.
  */
 export function MiraAutomations() {
-    const navigate = useNavigate();
     const [editing, setEditing] = useState<MiraAutomation | "new">();
     const [paused, setPaused] = useState<{ control: MiraSwitch; title: string }>();
     const [deleting, setDeleting] = useState<MiraAutomation>();
@@ -59,6 +58,8 @@ export function MiraAutomations() {
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: 15_000,
     });
+    const agents = useAgents();
+    const models = useChatModels();
     const controls = useQuery({
         queryKey: ["operations", "mira", "controls"],
         queryFn: () => api.mira.controls.list.query(),
@@ -82,12 +83,13 @@ export function MiraAutomations() {
     );
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
     const global = controls.data?.find((control) => control.key === "autonomy");
-    const error = query.error ?? controls.error ?? enable.error ?? presets.error;
+
     return (
-        <div className="@container/automations space-y-4">
+        <div className="@container/automations flex min-h-0 flex-1 flex-col">
             <PageHeader
                 icon={Clock}
                 title="Automations"
+
                 accessory={
                     global &&
                     !global.enabled && <Badge tone="neutral">Automatic work paused</Badge>
@@ -106,6 +108,18 @@ export function MiraAutomations() {
                     global && (
                         <Button
                             variant="secondary"
+                            size="sm"
+                            icon={global.enabled ? Pause : Play}
+                            aria-label={
+                                global.enabled
+                                    ? "Pause automatic work"
+                                    : "Resume automatic work"
+                            }
+                            title={
+                                global.enabled
+                                    ? "Pause automatic work"
+                                    : "Resume automatic work"
+                            }
                             busy={
                                 enable.isPending && enable.variables?.key === "autonomy"
                             }
@@ -118,35 +132,51 @@ export function MiraAutomations() {
                                     : enable.mutate(global)
                             }
                         >
-                            {global.enabled ? (
-                                <Pause size={15} aria-hidden="true" />
-                            ) : (
-                                <Play size={15} aria-hidden="true" />
-                            )}
-                            {global.enabled
-                                ? "Pause automatic work"
-                                : "Resume automatic work"}
+                            <span className="hidden @min-[21rem]/automations:inline @min-[32rem]/automations:hidden">
+                                {global.enabled ? "Pause all" : "Resume all"}
+                            </span>
+                            <span className="hidden @min-[32rem]/automations:inline">
+                                {global.enabled
+                                    ? "Pause automatic work"
+                                    : "Resume automatic work"}
+                            </span>
                         </Button>
                     )
                 }
             />
-            {error && <ErrorNotice error={error} />}
-            <PageSections
-                deferBelowFold
+            <SectionViews
                 label="Automation sections"
+                notice={
+                    <>
+                        {controls.error && <ErrorNotice error={controls.error} />}
+                        {enable.variables?.key === "autonomy" && enable.error && (
+                            <ErrorNotice error={enable.error} />
+                        )}
+                    </>
+                }
                 sections={[
                     {
                         id: "schedules",
-                        width: rows.length === 0 ? "half" : "full",
+                        list: true,
                         label: "Schedules",
                         content: (
                             <SectionPanel
-                                title="Schedules"
                                 icon={CalendarClock}
+                                title="Schedules"
                                 actions={
-                                    <Button onClick={() => setEditing("new")}>
-                                        <Plus size={16} aria-hidden="true" />
-                                        New automation
+                                    <Button
+                                        size="sm"
+                                        aria-label="New automation"
+                                        onClick={() => setEditing("new")}
+                                        icon={Plus}
+                                    >
+                                        <span>
+                                            New
+                                            <span className="hidden @min-[21rem]/section-header:inline">
+                                                {" "}
+                                                automation
+                                            </span>
+                                        </span>
                                     </Button>
                                 }
                             >
@@ -154,27 +184,23 @@ export function MiraAutomations() {
                                     <LoadingState label="Loading automations…" />
                                 )}
                                 {query.isSuccess && rows.length === 0 && (
-                                    <div className="flex flex-wrap items-center justify-between gap-4 py-1">
-                                        <div className="max-w-xl min-w-0">
-                                            <h3 className="text-base font-semibold">
-                                                No schedules yet
-                                            </h3>
-                                            <p className="mt-1 text-sm leading-relaxed text-primary-400">
-                                                Start with a morning brief, evening
-                                                summary, dashboard improvement and
-                                                heartbeat. All four start paused.
-                                            </p>
-                                        </div>
-                                        <Button
-                                            icon={CalendarPlus}
-                                            variant="secondary"
-                                            busy={presets.isPending}
-                                            onClick={() => presets.mutate(undefined)}
-                                        >
-                                            Add Mira schedules
-                                        </Button>
-                                    </div>
+                                    <EmptyState
+                                        icon={CalendarClock}
+                                        title="No schedules yet"
+                                        description="Add daily summaries, dashboard improvement, heartbeat and memory routines. All start paused."
+                                        action={
+                                            <Button
+                                                icon={CalendarPlus}
+                                                variant="secondary"
+                                                busy={presets.isPending}
+                                                onClick={() => presets.mutate(undefined)}
+                                            >
+                                                Add Mira schedules
+                                            </Button>
+                                        }
+                                    />
                                 )}
+                                {presets.error && <ErrorNotice error={presets.error} />}
                                 {rows.length > 0 && (
                                     <ul className="divide-y divide-primary-700/70">
                                         {rows.map((automation) => {
@@ -183,160 +209,97 @@ export function MiraAutomations() {
                                                     item.key ===
                                                     `automation:${automation.id}`
                                             );
-                                            let cadence: string;
-                                            if (automation.schedule.kind === "once")
-                                                cadence = `Once · ${formatDateTime(automation.schedule.at)}`;
-                                            else if (automation.schedule.kind === "event")
-                                                cadence = `Event · ${automation.schedule.event.replaceAll("_", " ")}`;
-                                            else
-                                                cadence = describeSchedule(
-                                                    automation.schedule
-                                                );
                                             return (
-                                                <CatalogRow
+                                                <AutomationRow
                                                     key={automation.id}
-                                                    icon={Clock}
-                                                    title={automation.title}
-                                                    status={
-                                                        control && (
-                                                            <Badge
-                                                                tone={
-                                                                    control.enabled
-                                                                        ? "positive"
-                                                                        : "neutral"
-                                                                }
-                                                            >
-                                                                {control.enabled
-                                                                    ? "Enabled"
-                                                                    : "Paused"}
-                                                            </Badge>
-                                                        )
-                                                    }
-                                                    description={
-                                                        <span className="line-clamp-3">
-                                                            {automation.prompt}
-                                                        </span>
-                                                    }
-                                                    actions={
-                                                        <>
-                                                            <RunAutomationButton
-                                                                id={automation.id}
-                                                                onStarted={(
-                                                                    conversationId
-                                                                ) =>
-                                                                    void navigate({
-                                                                        to: "/mira/$conversationId",
-                                                                        params: {
-                                                                            conversationId,
-                                                                        },
-                                                                    })
-                                                                }
-                                                            />
-                                                            <DropdownMenu
-                                                                label={`Actions for ${automation.title}`}
-                                                                actions={[
-                                                                    {
-                                                                        id: "edit",
-                                                                        label: "Edit",
-                                                                        icon: Pencil,
-                                                                        onSelect: () =>
-                                                                            setEditing(
-                                                                                automation
-                                                                            ),
-                                                                    },
-                                                                    ...(automation.kind ===
-                                                                    "improvement"
-                                                                        ? [
-                                                                              {
-                                                                                  id: "coding",
-                                                                                  label: "Code permissions",
-                                                                                  icon: Code2,
-                                                                                  onSelect:
-                                                                                      () =>
-                                                                                          setCoding(
-                                                                                              automation
-                                                                                          ),
-                                                                              },
-                                                                          ]
-                                                                        : []),
-                                                                    ...(control
-                                                                        ? [
-                                                                              {
-                                                                                  id: "enabled",
-                                                                                  label: control.enabled
-                                                                                      ? "Pause"
-                                                                                      : "Enable",
-                                                                                  icon: control.enabled
-                                                                                      ? Pause
-                                                                                      : Play,
-                                                                                  disabled:
-                                                                                      enable.isPending,
-                                                                                  onSelect:
-                                                                                      () =>
-                                                                                          control.enabled
-                                                                                              ? setPaused(
-                                                                                                    {
-                                                                                                        control,
-                                                                                                        title: automation.title,
-                                                                                                    }
-                                                                                                )
-                                                                                              : enable.mutate(
-                                                                                                    control
-                                                                                                ),
-                                                                              },
-                                                                          ]
-                                                                        : []),
-                                                                    {
-                                                                        id: "delete",
-                                                                        label: "Delete",
-                                                                        icon: Trash2,
-                                                                        danger: true,
-                                                                        onSelect: () =>
-                                                                            setDeleting(
-                                                                                automation
-                                                                            ),
-                                                                    },
-                                                                ]}
-                                                            />
-                                                        </>
-                                                    }
-                                                >
-                                                    <DetailFacts
-                                                        inline
-                                                        items={[
-                                                            {
-                                                                label: "Schedule",
-                                                                value: cadence,
-                                                            },
-                                                            {
-                                                                label: "Next run",
-                                                                value:
-                                                                    control?.enabled &&
-                                                                    global?.enabled &&
-                                                                    automation.nextRunAt
-                                                                        ? formatDateTime(
-                                                                              automation.nextRunAt
-                                                                          )
-                                                                        : "Not scheduled",
-                                                            },
-                                                            {
-                                                                label: "Run limit",
-                                                                value: `${automation.budgetSeconds / 60} min`,
-                                                            },
-                                                        ]}
-                                                    />
-                                                    {control && !control.enabled && (
-                                                        <p className="text-xs text-primary-400">
-                                                            {[
-                                                                control.reason,
-                                                                control.until &&
-                                                                    `Resumes ${formatDateTime(control.until)}`,
-                                                            ]
-                                                                .filter(Boolean)
-                                                                .join(" · ")}
-                                                        </p>
+                                                    automation={automation}
+                                                    control={control}
+                                                    active={!!global?.enabled}
+                                                    agent={agents.data?.find(
+                                                        (agent) =>
+                                                            agent.id ===
+                                                            automation.settings.agent
                                                     )}
-                                                </CatalogRow>
+                                                    assignment={workSummary(
+                                                        automation.settings,
+                                                        agents.data,
+                                                        models.data
+                                                    )}
+                                                    enableError={
+                                                        enable.variables?.key ===
+                                                        control?.key
+                                                            ? enable.error
+                                                            : null
+                                                    }
+                                                    menu={
+                                                        <DropdownMenu
+                                                            label={`Actions for ${automation.title}`}
+                                                            actions={[
+                                                                {
+                                                                    id: "edit",
+                                                                    label: "Edit",
+                                                                    icon: Pencil,
+                                                                    onSelect: () =>
+                                                                        setEditing(
+                                                                            automation
+                                                                        ),
+                                                                },
+                                                                ...(automation.kind ===
+                                                                "improvement"
+                                                                    ? [
+                                                                          {
+                                                                              id: "coding",
+                                                                              label: "Code permissions",
+                                                                              icon: Code2,
+                                                                              onSelect:
+                                                                                  () =>
+                                                                                      setCoding(
+                                                                                          automation
+                                                                                      ),
+                                                                          },
+                                                                      ]
+                                                                    : []),
+                                                                ...(control
+                                                                    ? [
+                                                                          {
+                                                                              id: "enabled",
+                                                                              label: control.enabled
+                                                                                  ? "Pause"
+                                                                                  : "Enable",
+                                                                              icon: control.enabled
+                                                                                  ? Pause
+                                                                                  : Play,
+                                                                              disabled:
+                                                                                  enable.isPending,
+                                                                              onSelect:
+                                                                                  () =>
+                                                                                      control.enabled
+                                                                                          ? setPaused(
+                                                                                                {
+                                                                                                    control,
+                                                                                                    title: automation.title,
+                                                                                                }
+                                                                                            )
+                                                                                          : enable.mutate(
+                                                                                                control
+                                                                                            ),
+                                                                          },
+                                                                      ]
+                                                                    : []),
+                                                                {
+                                                                    id: "delete",
+                                                                    label: "Delete",
+                                                                    icon: Trash2,
+                                                                    danger: true,
+                                                                    onSelect: () =>
+                                                                        setDeleting(
+                                                                            automation
+                                                                        ),
+                                                                },
+                                                            ]}
+                                                        />
+                                                    }
+                                                />
                                             );
                                         })}
                                     </ul>
@@ -348,7 +311,7 @@ export function MiraAutomations() {
                                     refreshing={query.isRefetching}
                                     error={query.isError ? query.error : undefined}
                                     onLoadMore={() =>
-                                        void (query.isRefetchError
+                                        void (!query.data || query.isRefetchError
                                             ? query.refetch()
                                             : query.fetchNextPage())
                                     }
@@ -358,7 +321,7 @@ export function MiraAutomations() {
                     },
                     {
                         id: "automation-history",
-                        width: rows.length === 0 ? "half" : "full",
+                        list: true,
                         label: "Run history",
                         content: <MiraRunHistory title="Run history" />,
                     },

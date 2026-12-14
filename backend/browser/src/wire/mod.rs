@@ -13,7 +13,7 @@ pub(crate) fn defined<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(d).map(Some)
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct Integer<const MIN: i64, const MAX: i64>(pub i64);
 impl<'de, const MIN: i64, const MAX: i64> Deserialize<'de> for Integer<MIN, MAX> {
@@ -95,7 +95,7 @@ impl<const MIN: usize, const MAX: usize, const NO_NUL: bool> JsonSchema
 
 macro_rules! string_choices {
     ($name:ident { $($variant:ident: $wire:literal),+ $(,)? }) => {
-        #[derive(Clone, Copy, serde::Serialize, schemars::JsonSchema)]
+        #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
         pub enum $name { $(#[serde(rename=$wire)] $variant),+ }
         impl<'de> serde::Deserialize<'de> for $name {
             fn deserialize<D: serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{

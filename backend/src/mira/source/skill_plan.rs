@@ -94,46 +94,35 @@ impl Request {
             .await?
             .filter(|s| s.fresh)
             .ok_or_else(changed)?;
-        let offered: Vec<_> = fresh.value.items.iter().filter_map(available).collect();
+        let mut offered: Vec<_> =
+            fresh.value.items.iter().filter_map(available).collect();
         let task=sqlx::query_scalar::<_,Option<Uuid>>("SELECT task_id FROM mira_runs WHERE id=$1 AND owner=$2 AND conversation_id=$3 AND lease_token=$4 AND lease_expires_at>clock_timestamp() AND state='running' AND NOT cancel_requested")
             .bind(run.id()).bind(run.owner()).bind(run.chat()).bind(run.lease()).fetch_optional(&mut **tx).await?.ok_or_else(changed)?;
-        let mut allowed = offered.as_slice();
-        let scoped: Vec<Selected>;
         if let Some(task) = task {
-            let (stored,choices)=sqlx::query_as::<_,(Option<Uuid>,Option<Value>)>("SELECT preparation_key, preparation_updates FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR SHARE")
-                .bind(task).bind(run.owner()).fetch_optional(&mut **tx).await?.ok_or_else(changed)?;
-            if let Some(expected) =
-                stored.or_else(|| (task.get_version_num() == 8).then_some(task))
-            {
-                let selected: Vec<Selected> = choices
-                    .map(serde_json::from_value)
-                    .transpose()?
-                    .unwrap_or_default();
-                scoped = offered
-                    .iter()
-                    .filter(|r| {
-                        selected
-                            .iter()
-                            .any(|s| s.pin.dependency == r.pin.dependency)
-                    })
-                    .cloned()
-                    .collect();
-                if key(run.owner(), REPOSITORY, &scoped)? == expected {
-                    allowed = &scoped;
-                } else if key(run.owner(), REPOSITORY, &offered)? != expected {
-                    let one = offered
-                        .iter()
-                        .find(|r| {
-                            key(run.owner(), REPOSITORY, std::slice::from_ref(r)).ok()
-                                == Some(expected)
-                        })
-                        .ok_or_else(changed)?;
-                    allowed = std::slice::from_ref(one);
+            let (stored, choices) = sqlx::query_as::<
+                _,
+                (Option<Uuid>, Option<sqlx::types::Json<Vec<Selected>>>),
+            >(
+                "SELECT preparation_key, preparation_updates FROM mira_tasks
+                 WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR SHARE",
+            )
+            .bind(task)
+            .bind(run.owner())
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(changed)?;
+            if let Some(expected) = stored {
+                let selected = choices.ok_or_else(|| Error::conflict(
+                    "This task has no recorded package list. Review the updates in Source dependencies."
+                ))?;
+                offered.retain(|r| selected.iter().any(|s| s.pin == r.pin));
+                if key(run.owner(), REPOSITORY, &offered)? != expected {
+                    return Err(changed());
                 }
             }
         }
         if self.skills.iter().any(|c| {
-            !allowed.iter().any(|r| {
+            !offered.iter().any(|r| {
                 r.pin.dependency.strip_prefix("skills:") == Some(&c.skill)
                     && r.pin.pinned == c.pinned
                     && r.pin.available == c.version

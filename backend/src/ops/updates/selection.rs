@@ -2,9 +2,22 @@ use super::{
     config::{Driver, Target},
     regex, report,
 };
+use homelab_versions::targets::ha;
 use serde_json::{Value, json};
 
 pub(super) use homelab_versions::change;
+
+/// An ambiguous match must never select an installer by configuration order.
+pub(super) fn owner<'a>(
+    targets: &'a [Target],
+    source: &str,
+    item: &Value,
+) -> Option<&'a Target> {
+    let mut matches = targets
+        .iter()
+        .filter(|t| t.source == source && owns(t, item));
+    matches.next().filter(|_| matches.next().is_none())
+}
 
 pub(super) fn owns(target: &Target, item: &Value) -> bool {
     let id = item["id"].as_str().unwrap_or("");
@@ -26,11 +39,16 @@ pub(super) fn owns(target: &Target, item: &Value) -> bool {
                 }
         }
         Driver::HomeAssistant { item: s, .. } if s == "ha:addon:*" => {
-            item["kind"] == "application"
-                && regex!(r"^ha:addon:[a-z0-9][a-z0-9_-]{0,99}$").is_match(id)
+            item["kind"] == "application" && ha::addon_slug(id).is_some()
         }
         Driver::HomeAssistant { item: s, .. } => {
-            id == s && item["kind"] == if s == "ha:os" { "os" } else { "application" }
+            id == s
+                && item["kind"]
+                    == if target.restarts_vm() {
+                        "os"
+                    } else {
+                        "application"
+                    }
         }
     }
 }
@@ -67,7 +85,7 @@ pub(super) fn control(target: &Target, report: &Value, item: &Value) -> Value {
         || item["available"].as_str().is_none_or(str::is_empty)
     {
         Some("No verified update is available.")
-    } else if matches!(&target.driver,Driver::HomeAssistant{item:s,..} if s.starts_with("ha:card:") || s.starts_with("ha:program:") || s.starts_with("ha:app:"))
+    } else if target.home_assistant_update() == Some(ha::Update::Checksummed)
         && item["availableChecksum"].is_null()
     {
         Some("Refresh Home Assistant to verify the published checksum.")
@@ -79,7 +97,9 @@ pub(super) fn control(target: &Target, report: &Value, item: &Value) -> Value {
     } else {
         None
     };
-    let mut revision = vec![json!(target.revision()), report["capturedAt"].clone()];
+    let target_revision = Value::String(target.revision());
+    let mut revision = Vec::with_capacity(21);
+    revision.extend([&target_revision, &report["capturedAt"]]);
     revision.extend(
         [
             "id",
@@ -97,15 +117,16 @@ pub(super) fn control(target: &Target, report: &Value, item: &Value) -> Value {
             "release",
             "imageTag",
         ]
-        .map(|s| item[s].clone()),
+        .map(|s| &item[s]),
     );
-    revision
-        .extend(["os", "architecture", "variant"].map(|k| item["platform"][k].clone()));
+    revision.extend(["os", "architecture", "variant"].map(|k| &item["platform"][k]));
     if !item["availableChecksum"].is_null() {
-        revision.push(item["availableChecksum"].clone());
+        revision.push(&item["availableChecksum"]);
     }
+    let digest_only;
     if item["digestOnly"] == true {
-        revision.push(json!("digest-only"));
+        digest_only = Value::from("digest-only");
+        revision.push(&digest_only);
     }
     let mut result = json!({"target":target.id,"revision":crate::ops::sha256(&serde_json::to_vec(&revision).unwrap()),"change":change(item),"allowed":reason.is_none(),"reason":reason});
     if target.latest() {
@@ -114,14 +135,15 @@ pub(super) fn control(target: &Target, report: &Value, item: &Value) -> Value {
     result
 }
 pub(super) fn automatic_keys(t: &Target, item: &Value) -> (String, Vec<String>) {
+    let target_revision = Value::String(t.revision());
     let mut components = vec![
-        json!(t.revision()),
-        item["id"].clone(),
-        item["available"].clone(),
-        item["availableImage"].clone(),
+        &target_revision,
+        &item["id"],
+        &item["available"],
+        &item["availableImage"],
     ];
     if !item["availableChecksum"].is_null() {
-        components.push(item["availableChecksum"].clone());
+        components.push(&item["availableChecksum"]);
     }
     let original = format!(
         "automatic-update:{}:{}",

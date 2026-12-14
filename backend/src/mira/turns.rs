@@ -5,11 +5,7 @@ use sqlx::{Postgres, Transaction};
 pub(super) type Tx<'a> = Transaction<'a, Postgres>;
 
 pub(super) fn fingerprint(value: &impl Serialize) -> Result<String, Error> {
-    use sha2::{Digest, Sha256};
-    Ok(Sha256::digest(serde_json::to_vec(value)?)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(crate::ops::sha256(&serde_json::to_vec(value)?))
 }
 
 pub(super) async fn queue_space(
@@ -36,12 +32,19 @@ pub(super) async fn require_files(
     owner: &str,
     ids: &[Uuid],
 ) -> Result<(), Error> {
-    for id in ids {
-        let owns=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_attachments WHERE owner=$1 AND id=$2 AND deleted_at IS NULL AND ready_at IS NOT NULL FOR SHARE")
-            .bind(owner).bind(id).fetch_optional(&mut **tx).await?;
-        if owns.is_none() {
-            return Err(Error::missing("An attachment is no longer available."));
-        }
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let owned = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mira_attachments WHERE owner=$1 AND id=ANY($2)
+         AND deleted_at IS NULL AND ready_at IS NOT NULL ORDER BY id FOR SHARE",
+    )
+    .bind(owner)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    if ids.iter().any(|id| !owned.contains(id)) {
+        return Err(Error::missing("An attachment is no longer available."));
     }
     Ok(())
 }
@@ -73,13 +76,7 @@ pub(super) async fn linked_task(
             "The linked task was deleted.",
         )));
     }
-    if !sqlx::query_scalar::<_, bool>(
-        "SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))",
-    )
-    .bind(format!("mira:task:{owner}:{id}"))
-    .fetch_one(&mut **tx)
-    .await?
-    {
+    if !crate::tasks::try_lock(tx, owner, *id).await? {
         return Err(Error::conflict("Task admission is busy. Retry shortly."));
     }
     if matches!(status.as_str(), "done" | "blocked") {

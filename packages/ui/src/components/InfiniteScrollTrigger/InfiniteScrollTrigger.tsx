@@ -1,6 +1,7 @@
 import { RotateCw } from "lucide-react";
 import { type RefObject, useEffect, useEffectEvent, useRef } from "react";
 
+import { scrollViewport } from "../../lib/scrollViewport";
 import { ErrorNotice } from "../Alert/ErrorNotice";
 import { Button } from "../Button/Button";
 
@@ -47,16 +48,19 @@ export function InfiniteScrollTrigger({
                     load();
                 }
             },
-            { root: rootRef?.current ?? null, rootMargin: "200px 0px" }
+            {
+                root: rootRef?.current ?? sentinel.current.closest(scrollViewport),
+                rootMargin: "200px 0px",
+            }
         );
         observer.observe(sentinel.current);
         return () => observer.disconnect();
     }, [rootRef, hasMore, loading, refreshing, error, itemCount]);
     if (!hasMore && !error) return null;
     return (
-        <div ref={sentinel} className="space-y-2 px-3">
-            <output className="block text-sm leading-6 text-primary-400">
-                <span className={loading ? undefined : "invisible"}>{loadingLabel}</span>
+        <div ref={sentinel} className="min-h-px min-w-0 space-y-2">
+            <output className="block text-sm leading-6 wrap-anywhere text-primary-400 empty:hidden">
+                {loading ? loadingLabel : null}
             </output>
             {!loading && error !== undefined && (
                 <>

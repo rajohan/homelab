@@ -1,20 +1,17 @@
 WITH page AS MATERIALIZED (
-    SELECT p.* FROM mira_message_replies p
+    SELECT p.*,c.parent_run_id FROM mira_message_replies p
     JOIN mira_messages m ON m.id=p.message_id AND m.conversation_id=p.conversation_id
     JOIN mira_conversations c ON c.id=p.conversation_id
     WHERE c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL
         AND ($3::uuid IS NULL OR p.id<$3)
     ORDER BY p.id DESC LIMIT 50
 ), replies AS (
-    SELECT p.id,m.id AS message_id,
-        coalesce((SELECT part->>'role' FROM jsonb_array_elements(m.parts) part
-            WHERE part->>'id'=p.id::text AND part->>'role' IN ('user','assistant') LIMIT 1),m.role) AS role,
-        -- A question an answer quotes names the agent that asked it, none for Mira.
-        (SELECT part->>'agent' FROM jsonb_array_elements(m.parts) part
-            WHERE part->>'id'=p.id::text AND part->>'role'='assistant' LIMIT 1) AS asker,
+    SELECT p.id,m.id AS message_id,p.parent_run_id,
+        CASE WHEN part.value->>'role' IN ('user','assistant') THEN part.value->>'role' ELSE m.role END AS role,
+        -- A question quoted in an answer belongs to the original asker.
+        CASE WHEN m.role='user' THEN part.value->>'agent' END AS asker,
         CASE WHEN p.completed THEN 'completed'
-             WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(m.parts) part
-                 WHERE part->>'id'=p.id::text AND part->'completed'='false'::jsonb)
+             WHEN part.value->'completed'='false'::jsonb
                  THEN CASE WHEN m.state='completed' OR (p.end_offset IS NOT NULL AND m.state='streaming')
                      THEN 'interrupted' ELSE m.state END
              WHEN p.end_offset IS NOT NULL AND m.state IN ('streaming','completed') THEN 'completed'
@@ -25,33 +22,28 @@ WITH page AS MATERIALIZED (
         coalesce((SELECT jsonb_agg(a.value ORDER BY a.ordinality) FROM jsonb_array_elements_text(m.attachment_ids) WITH ORDINALITY a
             WHERE coalesce(m.attachment_replies->>a.value,m.id::text)=p.id::text),'[]'::jsonb) AS "attachmentIds"
     FROM page p JOIN mira_messages m ON m.id=p.message_id
+    LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(m.parts)
+        WHERE value->>'id'=p.id::text LIMIT 1) part ON true
 )
-SELECT (to_jsonb(replies)-'message_id'-'sender'-'suggestion'-'asker'-'final_part') || CASE WHEN replies.role='user' AND replies.sender IS NOT NULL
+SELECT (to_jsonb(replies)-'parent_run_id'-'message_id'-'sender'-'suggestion'-'asker'-'final_part') || CASE WHEN replies.role='user' AND replies.sender IS NOT NULL
     THEN jsonb_build_object('sender',replies.sender) ELSE '{}'::jsonb END
     || CASE WHEN replies.role='assistant' AND replies.state='completed' AND replies.suggestion IS NOT NULL
     THEN jsonb_build_object('suggestion',replies.suggestion) ELSE '{}'::jsonb END
-    || CASE WHEN answered.agent IS NOT NULL
-    THEN jsonb_build_object('agent',answered.agent) ELSE '{}'::jsonb END
-    || CASE WHEN replies.final_part AND fell.fallback IS NOT NULL
-    THEN jsonb_build_object('fallback',fell.fallback) ELSE '{}'::jsonb END
-FROM replies
-LEFT JOIN LATERAL (
-    SELECT a.name AS agent FROM mira_runs r
-    JOIN mira_agents a ON a.owner=r.owner AND a.id::text=r.settings->>'agent'
-    WHERE r.assistant_message_id=replies.message_id AND r.conversation_id=$2 AND r.owner=$1
-        AND replies.role='assistant'
-    UNION ALL
-    SELECT a.name FROM mira_agents a WHERE a.owner=$1 AND a.id::text=replies.asker
-) answered ON true
--- A reply that a fallback model wrote names it and the models that could not run the turn.
-LEFT JOIN LATERAL (
-    SELECT jsonb_build_object('model',r.effective_settings->>'model','name',r.effective_settings->>'name',
-        'unavailable',r.effective_settings->'unavailable') AS fallback
-    FROM mira_runs r
-    WHERE r.assistant_message_id=replies.message_id AND r.conversation_id=$2 AND r.owner=$1
-        AND replies.role='assistant'
+    || CASE WHEN replies.role<>'assistant' THEN '{}'::jsonb
+        WHEN coalesce(replies.asker,r.settings->>'agent') IS NOT NULL
+            THEN jsonb_build_object('agent',coalesce(a.name,'Former specialist'))
+        WHEN replies.parent_run_id IS NOT NULL THEN jsonb_build_object('agent','Helper')
+        ELSE '{}'::jsonb END
+    || CASE WHEN replies.final_part
         AND jsonb_array_length(coalesce(r.effective_settings->'unavailable','[]'::jsonb))>0
         AND NOT r.effective_settings->'unavailable'
             @> jsonb_build_array(jsonb_build_object('model',r.effective_settings->>'model'))
-) fell ON true
+        THEN jsonb_build_object('fallback',jsonb_build_object('model',r.effective_settings->>'model',
+            'name',r.effective_settings->>'name','unavailable',r.effective_settings->'unavailable'))
+        ELSE '{}'::jsonb END
+FROM replies
+-- Look up the actual turn once for both the author and any fallback model.
+LEFT JOIN mira_runs r ON r.assistant_message_id=replies.message_id AND r.conversation_id=$2
+    AND r.owner=$1 AND replies.role='assistant'
+LEFT JOIN mira_agents a ON a.owner=$1 AND a.id::text=coalesce(replies.asker,r.settings->>'agent')
 ORDER BY replies.id DESC

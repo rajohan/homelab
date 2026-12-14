@@ -26,20 +26,10 @@ pub(super) const OPS: &[Operation] = &[
     ),
 ];
 
-macro_rules! filter_enum {
-    ($name:ident { $($variant:ident => $str:literal),+ }) => {
-        #[derive(Deserialize,serde::Serialize,JsonSchema)]
-        #[serde(rename_all="snake_case")]
-        enum $name { $($variant),+ }
-        impl $name {
-            fn value(&self)-> &'static str { match self { $(Self::$variant => $str),+ } }
-        }
-    }
-}
-filter_enum!(Kind { Brief => "brief", Summary => "summary", Improvement => "improvement", Task => "task", Other => "other" });
-filter_enum!(Source { Manual => "manual", Chat => "chat", Automation => "automation" });
-filter_enum!(Outcome { Queued => "queued", Running => "running", Completed => "completed", Interrupted => "interrupted", Failed => "failed", NeedsAttention => "needs_attention" });
-filter_enum!(Action { Archive => "archive", Restore => "restore", Delete => "delete" });
+stored_enum!(Kind { Brief => "brief", Summary => "summary", Improvement => "improvement", Task => "task", Other => "other" });
+stored_enum!(Source { Manual => "manual", Chat => "chat", Automation => "automation" });
+stored_enum!(Outcome { Queued => "queued", Running => "running", Completed => "completed", Interrupted => "interrupted", Failed => "failed", NeedsAttention => "needs_attention" });
+stored_enum!(Action { Archive => "archive", Restore => "restore", Delete => "delete" });
 
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -133,7 +123,7 @@ pub(super) async fn call(
                 AND ($7::text IS NULL OR (CASE WHEN r.automation_id IS NOT NULL THEN 'automation' WHEN r.id IS NOT NULL THEN 'chat' ELSE 'manual' END)=$7)
                 AND ($8::timestamptz IS NULL OR p.created_at >= $8)
                 AND ($9::timestamptz IS NULL OR p.created_at < $9)
-                ORDER BY p.id DESC LIMIT 30"))
+                ORDER BY p.id DESC LIMIT 31"))
                 .bind(owner).bind(q.archived).bind(q.before).bind(bounded(&q.search,0,160)?)
                 .bind(q.kind.as_ref().map(Kind::value)).bind(q.outcome.as_ref().map(Outcome::value))
                 .bind(q.source.as_ref().map(Source::value)).bind(q.from).bind(q.until).fetch_all(pool).await?;

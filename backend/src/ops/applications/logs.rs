@@ -1,5 +1,5 @@
 use super::*;
-use crate::ops::logs::{Cursor, Period, Row, fetch, page};
+use crate::ops::logs::{Cursor, Period, page, search_query};
 use schemars::{JsonSchema, schema_for};
 
 fn label(s: &str) -> bool {
@@ -11,7 +11,7 @@ fn label_value(s: &str) -> bool {
     !s.is_empty() && s.encode_utf16().count() <= 160
 }
 impl LogSettings {
-    pub(super) fn validate(&self, projects: &[String]) -> Result<(), Error> {
+    pub(super) fn validate(&self) -> Result<(), Error> {
         let conflicting =
             |s: &str| !label(s) || self.labels.contains_key(s) || s == self.service_label;
         if !(1..=8).contains(&self.labels.len())
@@ -26,28 +26,9 @@ impl LogSettings {
         {
             return Err(config_error());
         }
-        if let Some(l) = &self.legacy {
-            let mut names = HashSet::new();
-            let mut values = HashSet::new();
-            if self.service_value == Some(ServiceValue::Service)
-                || conflicting(&l.service_label)
-                || self.project_label.as_ref() == Some(&l.service_label)
-                || l.until > Utc::now()
-                || !(1..=100).contains(&l.services.len())
-                || l.services.iter().any(|s| {
-                    !projects.contains(&s.project)
-                        || !project(&s.service)
-                        || !label_value(&s.value)
-                        || !names.insert((&s.project, &s.service))
-                        || !values.insert(&s.value)
-                })
-            {
-                return Err(config_error());
-            }
-        }
         Ok(())
     }
-    fn selectors(&self, app: &App) -> (Labels, Option<Historical>) {
+    fn selector(&self, app: &App, search: &str) -> String {
         let mut current = self.labels.clone();
         if let Some(k) = &self.project_label {
             current.insert(k.clone(), app.project.clone());
@@ -61,20 +42,11 @@ impl LogSettings {
             self.service_label.clone(),
             format!("{}{service}", self.service_prefix),
         );
-        let old = self.legacy.as_ref().and_then(|l| {
-            let mapping = l
-                .services
-                .iter()
-                .find(|m| m.project == app.project && m.service == app.name)?;
-            let mut labels = self.labels.clone();
-            labels.insert(self.service_label.clone(), String::new());
-            if let Some(k) = &self.project_label {
-                labels.insert(k.clone(), String::new());
-            }
-            labels.insert(l.service_label.clone(), mapping.value.clone());
-            Some((l.until.timestamp_millis().checked_mul(1_000_000)?, labels))
-        });
-        (current, old)
+        let labels = current
+            .iter()
+            .map(|(k, v)| format!("{k}={}", json!(v)))
+            .collect::<Vec<_>>();
+        search_query(&labels, search)
     }
 }
 
@@ -99,57 +71,6 @@ pub(in crate::ops) struct Entry {
     message: String,
     level: String,
 }
-type Labels = BTreeMap<String, String>;
-type Historical = (i64, Labels);
-
-struct Query {
-    endpoint: http::Endpoint,
-    labels: Labels,
-    old: Option<Historical>,
-    search: String,
-}
-impl Query {
-    async fn read(
-        &self,
-        labels: &Labels,
-        start: i64,
-        end: i64,
-        limit: usize,
-    ) -> Result<Vec<Row>, Error> {
-        let fields = labels
-            .iter()
-            .map(|(k, v)| format!("{k}={}", json!(v)))
-            .collect::<Vec<_>>()
-            .join(",");
-        let mut query = format!("{{{fields}}}");
-        if !self.search.is_empty() {
-            query.push_str(&format!(" |= {}", json!(self.search)));
-        }
-        fetch(&self.endpoint, &query, start, end, limit).await
-    }
-    async fn combined(
-        &self,
-        start: i64,
-        end: i64,
-        limit: usize,
-    ) -> Result<Vec<Row>, Error> {
-        let historical = async {
-            if let Some((until, labels)) = &self.old
-                && start < *until
-            {
-                self.read(labels, start, end.min(*until), limit).await
-            } else {
-                Ok(vec![])
-            }
-        };
-        let (mut rows, old) =
-            tokio::try_join!(self.read(&self.labels, start, end, limit), historical)?;
-        rows.extend(old);
-        rows.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| a.id.cmp(&b.id)));
-        rows.truncate(limit);
-        Ok(rows)
-    }
-}
 
 pub(in crate::ops) async fn list(pool: &PgPool, input: Value) -> Result<Value, Error> {
     let input: Input = serde_json::from_value(input)?;
@@ -167,9 +88,9 @@ pub(in crate::ops) async fn list(pool: &PgPool, input: Value) -> Result<Value, E
     let target = cfg.ok_or_else(unavailable)?;
     let logs = target.logs.as_ref().ok_or_else(unavailable)?;
     let endpoint = http::Endpoint::optional("LOGS")?.ok_or_else(unavailable)?;
-    let (mut inventory, _) = snapshot(&mut *pool.acquire().await?, &targets).await?;
+    let (inventory, _) = snapshot(&mut *pool.acquire().await?, &targets).await?;
     let app = inventory
-        .as_mut()
+        .as_ref()
         .and_then(|i| i.hosts.iter().find(|h| h.id == input.host))
         .and_then(|h| {
             h.applications
@@ -187,17 +108,8 @@ pub(in crate::ops) async fn list(pool: &PgPool, input: Value) -> Result<Value, E
             "Service logs cover multiple projects; configure a project log label.",
         ));
     }
-    let (labels, old) = logs.selectors(app);
-    let q = Query {
-        endpoint,
-        labels,
-        old,
-        search: input.search,
-    };
-    let (rows, next_cursor) = page(&input.range, input.cursor, |start, end, limit| {
-        q.combined(start, end, limit)
-    })
-    .await?;
+    let query = logs.selector(app, &input.search);
+    let (rows, next_cursor) = page(&endpoint, &query, &input.range, input.cursor).await?;
     let entries = rows
         .into_iter()
         .map(|row| Entry {

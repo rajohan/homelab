@@ -29,7 +29,8 @@ WITH owned AS MATERIALIZED (
     -- An operator's message makes a file an upload. A reply, or the code job or run whose
     -- work file it still is, makes it the work of that reply's or job's run. Without either
     -- the origin is unknown, as for an upload that was never sent.
-    SELECT f.id,s.reply,
+    SELECT f.id,s.reply,s.id IS NOT NULL AS shared,
+        s.id IS NULL AND (f.work_job_id IS NOT NULL OR f.work_run_id IS NOT NULL) AS work,
         CASE WHEN s.role='user' THEN 'upload'
             WHEN s.id IS NOT NULL OR j.id IS NOT NULL OR w.id IS NOT NULL THEN 'agent'
             ELSE 'unknown' END AS origin,
@@ -43,22 +44,29 @@ WITH owned AS MATERIALIZED (
     LEFT JOIN mira_tool_receipts t ON t.id=j.source_receipt_id
     LEFT JOIN mira_runs w ON s.id IS NULL AND j.id IS NULL AND w.id=f.work_run_id AND w.owner=$1
 ), files AS MATERIALIZED (
-    SELECT f.id,f.name,f.media_type,f.bytes,f.created_at,f.category,l.origin,
+    SELECT f.id,f.name,f.media_type,f.bytes,f.created_at,f.category,l.shared,l.work,
         f.created_at>now()-interval '7 days' AS recent,
-        c.id AS chat,c.title,CASE WHEN c.id IS NOT NULL THEN l.reply END AS reply,
+        CASE WHEN c.deleted_at IS NULL THEN c.id END AS chat,c.title,
+        CASE WHEN c.deleted_at IS NULL THEN l.reply END AS reply,
         g.id AS agent,g.name AS agent_name,
-        l.origin='agent' AND g.id IS NULL AS mira,
+        CASE WHEN NOT $15 OR r.id IS NULL THEN l.origin
+            WHEN r.settings->>'agent' IS NOT NULL THEN 'specialist'
+            WHEN c.parent_run_id IS NOT NULL THEN 'helper'
+            WHEN c.id IS NOT NULL THEN 'mira'
+            ELSE l.origin END AS origin,
         r.automation_id,au.title AS automation_title,r.task_id
     FROM owned f JOIN linked l ON l.id=f.id
-    LEFT JOIN mira_conversations c ON c.id=l.chat AND c.owner=$1 AND c.deleted_at IS NULL
-    LEFT JOIN mira_runs r ON r.id=l.run AND r.owner=$1
+    LEFT JOIN mira_conversations c ON c.id=l.chat AND c.owner=$1
+    LEFT JOIN mira_runs r ON r.id=l.run AND r.owner=$1 AND r.conversation_id=l.chat
     LEFT JOIN mira_agents g ON g.owner=$1 AND g.id::text=r.settings->>'agent'
     LEFT JOIN mira_automations au ON au.id=r.automation_id AND au.owner=$1
 ), scoped AS (
     SELECT * FROM files WHERE CASE $5::text
         WHEN 'recent' THEN recent
+        WHEN 'shared' THEN shared
+        WHEN 'work' THEN work
         WHEN 'uploads' THEN origin='upload'
-        WHEN 'mira' THEN mira
+        WHEN 'mira' THEN origin='mira'
         WHEN 'agent' THEN agent IS NOT DISTINCT FROM $6::uuid
         WHEN 'automations' THEN automation_id IS NOT NULL
         WHEN 'tasks' THEN task_id IS NOT NULL
@@ -82,8 +90,10 @@ SELECT coalesce((SELECT jsonb_agg(jsonb_build_object(
         'sources',jsonb_build_object(
             'all',count(*),
             'recent',count(*) FILTER (WHERE recent),
+            'shared',CASE WHEN $14 THEN count(*) FILTER (WHERE shared) END,
+            'work',CASE WHEN $14 THEN count(*) FILTER (WHERE work) END,
             'uploads',count(*) FILTER (WHERE origin='upload'),
-            'mira',CASE WHEN $15 THEN count(*) FILTER (WHERE mira) END,
+            'mira',CASE WHEN $15 THEN count(*) FILTER (WHERE origin='mira') END,
             'automations',CASE WHEN $16 THEN count(*) FILTER (WHERE automation_id IS NOT NULL) END,
             'tasks',CASE WHEN $17 THEN count(*) FILTER (WHERE task_id IS NOT NULL) END,
             'notInChat',CASE WHEN $14 THEN count(*) FILTER (WHERE chat IS NULL) END,

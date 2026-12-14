@@ -1,10 +1,6 @@
 import { Accessibility, PointerActivationConstraints } from "@dnd-kit/dom";
 import { DragDropProvider, DragOverlay, PointerSensor } from "@dnd-kit/react";
-import type {
-    MiraAgent,
-    MiraChannel,
-    MiraConversationSummary,
-} from "@homelab/contracts/mira";
+import type { MiraChannel, MiraConversationSummary } from "@homelab/contracts/mira";
 import {
     Badge,
     ChoiceBar,
@@ -22,16 +18,16 @@ import {
     Hash,
     PanelLeftClose,
     Pencil,
+    Settings,
     SquarePen,
     Trash2,
-    UserRoundPlus,
+    Undo2,
 } from "lucide-react";
 import { type ComponentProps, type Ref, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
-import { AgentEditor } from "./AgentEditor";
 import { AgentFaces } from "./AgentFaces";
 import { AgentPicture } from "./AgentPicture";
 import { ChannelForm } from "./ChannelForm";
@@ -133,8 +129,7 @@ export function ConversationList({
     const kept = sticky && !searching ? sticky.row : undefined;
     const [channel, setChannel] = useState<MiraChannel | "new">();
     const [removingChannel, setRemovingChannel] = useState<MiraChannel>();
-    const [editingAgent, setEditingAgent] = useState<MiraAgent | "new">();
-    const [removingAgent, setRemovingAgent] = useState<MiraAgent>();
+    const manageAgents = () => void navigate({ to: "/settings", hash: "agents" });
     const [removingChat, setRemovingChat] = useState<{
         chat: MiraConversationSummary;
         place: string;
@@ -210,14 +205,14 @@ export function ConversationList({
     const notify = (
         message: string,
         action?: ToastMessage["action"],
-        tone?: ToastMessage["tone"]
+        tone: ToastMessage["tone"] = "positive"
     ) => {
         toasts.current += 1;
         setToast({
             id: toasts.current,
             message,
             ...(action && { action }),
-            ...(tone && { tone }),
+            tone,
         });
     };
     const fail = (error: unknown) => notify(failure(error), undefined, "danger");
@@ -261,6 +256,7 @@ export function ConversationList({
             if (!dropped) focusIn(chat, groupOf(placement(moved)));
             notify(`Moved “${chat.title}” to ${nameOf(destination)}.`, {
                 label: "Undo",
+                icon: Undo2,
                 onSelect: () => void undo().catch(fail),
             });
         };
@@ -289,6 +285,7 @@ export function ConversationList({
         if (place) setFocusKey(`group:${place}`);
         notify(`Archived “${chat.title}”.`, {
             label: "Undo",
+            icon: Undo2,
             // Archiving raised the conversation's version by one.
             onSelect: () => void restore(chat, chat.version + 1).catch(fail),
         });
@@ -320,6 +317,7 @@ export function ConversationList({
         };
         notify(`Restored “${chat.title}” to ${nameOf(destination)}.`, {
             label: "Undo",
+            icon: Undo2,
             onSelect: () => void undo().catch(fail),
         });
     };
@@ -545,8 +543,9 @@ export function ConversationList({
                                     title="Agents"
                                     unread={agentsUnread}
                                     add={{
-                                        label: "New agent",
-                                        onSelect: () => setEditingAgent("new"),
+                                        label: "Manage agents",
+                                        icon: Settings,
+                                        onSelect: manageAgents,
                                     }}
                                 >
                                     {(!unreadOnly ||
@@ -601,23 +600,6 @@ export function ConversationList({
                                                 title: `New chat with ${agent.name}`,
                                                 search: { agent: agent.id },
                                             }}
-                                            actions={[
-                                                {
-                                                    id: "edit",
-                                                    label: "Edit agent",
-                                                    icon: Pencil,
-                                                    onSelect: () =>
-                                                        setEditingAgent(agent),
-                                                },
-                                                {
-                                                    id: "delete",
-                                                    label: "Delete agent",
-                                                    icon: Trash2,
-                                                    danger: true,
-                                                    onSelect: () =>
-                                                        setRemovingAgent(agent),
-                                                },
-                                            ]}
                                         />
                                     ))}
                                 </SidebarSection>
@@ -691,9 +673,9 @@ export function ConversationList({
                         },
                         {
                             id: "agent",
-                            label: "New agent",
-                            icon: UserRoundPlus,
-                            onSelect: () => setEditingAgent("new"),
+                            label: "Manage agents",
+                            icon: Settings,
+                            onSelect: manageAgents,
                         },
                     ]}
                 />
@@ -721,29 +703,6 @@ export function ConversationList({
                             )
                         );
                         setRemovingChannel(undefined);
-                    }}
-                />
-            )}
-            {editingAgent && (
-                <AgentEditor
-                    agent={editingAgent === "new" ? undefined : editingAgent}
-                    onClose={() => setEditingAgent(undefined)}
-                />
-            )}
-            {removingAgent && (
-                <ConfirmDialog
-                    title="Delete agent"
-                    description={`Delete ${removingAgent.name}. Conversations that run as this agent continue as Mira. Their messages remain.`}
-                    confirmLabel="Delete agent"
-                    onClose={() => setRemovingAgent(undefined)}
-                    onConfirm={async () => {
-                        await perform((signal) =>
-                            api.mira.agents.delete.mutate(
-                                { id: removingAgent.id, version: removingAgent.version },
-                                { signal }
-                            )
-                        );
-                        setRemovingAgent(undefined);
                     }}
                 />
             )}

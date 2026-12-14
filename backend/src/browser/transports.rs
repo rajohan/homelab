@@ -1,6 +1,5 @@
 use super::{download::Download, live::QueryParams, *};
 use homelab_browser::wire::viewer::{self, Clipboard, ClipboardReply};
-use schemars::generate::SchemaSettings;
 use serde_json::Value;
 
 pub(crate) const DISPLAY: &str = "/api/mira/browser/display";
@@ -8,13 +7,7 @@ pub(crate) const VIEWER: &str = "/api/mira/browser/viewer";
 pub(crate) const DOWNLOAD: &str = "/api/mira/browser/download";
 pub(crate) const CLIPBOARD: &str = "/api/mira/browser/clipboard";
 
-fn input<T: JsonSchema>() -> Value {
-    let mut settings = SchemaSettings::draft2020_12().for_deserialize();
-    settings.inline_subschemas = true;
-    settings.meta_schema = None;
-    json!(settings.into_generator().into_root_schema_for::<T>())
-}
-use crate::mcp::serialized_schema as output;
+use crate::mcp::{input_schema as input, serialized_schema as output};
 
 // Each action has the same protocol header. Close each complete object so TypeScript
 // and JSON Schema both retain its exact properties when narrowing by action.
@@ -65,12 +58,7 @@ pub(crate) fn transports() -> Vec<Value> {
         let (name, reply) = match kind {
             "preview" => ("browserViewerPreview", None),
             "viewport" => ("browserViewerViewport", Some(output::<viewer::Size>())),
-            "foreground" => (
-                "browserViewerForeground",
-                Some(
-                    json!({"anyOf":[output::<viewer::Window>(), output::<viewer::Verification>()]}),
-                ),
-            ),
+            "foreground" => ("browserViewerForeground", Some(output::<viewer::Window>())),
             "devtools" => ("browserViewerDevtools", Some(output::<viewer::Window>())),
             "embed" => ("browserViewerEmbed", Some(output::<viewer::Surface>())),
             "context" => ("browserViewerContext", Some(output::<viewer::Context>())),

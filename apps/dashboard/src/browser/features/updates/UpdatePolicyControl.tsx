@@ -7,9 +7,10 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 
 type PolicyInput = ToolContracts["ops_updates_policy"]["input"];
-type PolicyIntent = Omit<PolicyInput, "target">;
+type PolicyIntent = PolicyInput & { label: string };
 
-function confirmation(label: string, intent: PolicyIntent) {
+function confirmation(intent: PolicyIntent) {
+    const { label } = intent;
     if (intent.allowDigest === true)
         return {
             title: "Allow unversioned image updates?",
@@ -47,6 +48,13 @@ export function UpdatePolicyControl({
     const operation = useOperation((input: PolicyInput, signal) =>
         api.updates.policy.mutate(input, { signal })
     );
+    const { target, version, revision, label } = policy;
+    const snapshot = { target, version, revision, label };
+    const changed =
+        intent &&
+        (target !== intent.target ||
+            revision !== intent.revision ||
+            version !== intent.version);
     return (
         <div className="p-4">
             <Switch
@@ -58,7 +66,7 @@ export function UpdatePolicyControl({
                         ? "The update configuration changed. Review it before enabling automatic updates again."
                         : "Automatic patch and minor updates. Major upgrades and host restarts remain manual."
                 }
-                onChange={(enabled) => setIntent({ enabled, version: policy.version })}
+                onChange={(enabled) => setIntent({ ...snapshot, enabled })}
             />
             {policy.allowDigest !== undefined && (
                 <div className="mt-3 border-t border-primary-700 pt-3">
@@ -71,7 +79,7 @@ export function UpdatePolicyControl({
                             setIntent({
                                 enabled: true,
                                 allowDigest,
-                                version: policy.version,
+                                ...snapshot,
                             })
                         }
                     />
@@ -79,17 +87,18 @@ export function UpdatePolicyControl({
             )}
             {intent && (
                 <ConfirmDialog
-                    {...confirmation(policy.label, intent)}
+                    {...confirmation(intent)}
                     variant={
                         (intent.allowDigest ?? intent.enabled) ? "primary" : "danger"
                     }
                     onClose={() => setIntent(undefined)}
                     onConfirm={async () => {
-                        if (disabled || policy.version !== intent.version)
+                        if (disabled || changed)
                             throw new Error(
                                 "The update policy changed. Refresh and try again."
                             );
-                        await operation.mutateAsync({ target: policy.target, ...intent });
+                        const { label: _label, ...input } = intent;
+                        await operation.mutateAsync(input);
                         setIntent(undefined);
                     }}
                 />

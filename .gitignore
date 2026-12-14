@@ -8,6 +8,20 @@ coverage/
 !.env.example
 !.env.*.example
 .secrets/
+
+# Keep local SSH credentials separate from the reviewed public authorized_keys files.
+id_ed25519
+id_ed25519_*
+id_rsa
+id_rsa_*
+id_ecdsa
+id_ecdsa_*
+ssh_host_*_key
+*.ppk
+*.pfx
+*.p12
+*.key
+*.pem
 .cache/
 .DS_Store
 Thumbs.db

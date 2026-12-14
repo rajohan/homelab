@@ -2,7 +2,8 @@ use super::jobs::{COLS, MESSAGE};
 use crate::Error;
 use chrono::{DateTime, SecondsFormat};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, QueryBuilder};
+use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 fn state_message(phase: &str) -> Result<(&'static str, &'static str), Error> {
@@ -19,6 +20,31 @@ fn state_message(phase: &str) -> Result<(&'static str, &'static str), Error> {
     })
 }
 
+pub(super) struct AgentJob {
+    receipt: Uuid,
+    name: String,
+}
+
+/// Link jobs to the conversation owner without including unrelated machine activity.
+pub(super) async fn agent_jobs(
+    conn: &mut PgConnection,
+    actor: &str,
+    batch: Option<Uuid>,
+) -> Result<HashMap<Uuid, AgentJob>, Error> {
+    let Some(owner) = actor.strip_prefix("human:") else {
+        return Ok(HashMap::new());
+    };
+    let jobs: Vec<(Uuid, Uuid, String)> = sqlx::query_as(include_str!("agent_jobs.sql"))
+        .bind(owner)
+        .bind(batch)
+        .fetch_all(conn)
+        .await?;
+    Ok(jobs
+        .into_iter()
+        .map(|(id, receipt, name)| (id, AgentJob { receipt, name }))
+        .collect())
+}
+
 pub(super) async fn read(
     pool: &PgPool,
     actor: &str,
@@ -28,24 +54,27 @@ pub(super) async fn read(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
+    let agents = agent_jobs(&mut tx, actor, None).await?;
     let mut query = QueryBuilder::<Postgres>::new("WITH scope AS (SELECT ");
     query
         .push_bind(actor)
         .push("::text AS actor,")
         .push_bind(include_restarts)
-        .push("::boolean AS restarts),");
+        .push("::boolean AS restarts,")
+        .push_bind(agents.keys().copied().collect::<Vec<_>>())
+        .push("::uuid[] AS linked),");
     query.push(r#"batches AS MATERIALIZED (
           SELECT value,captured_at FROM operation_snapshots,scope WHERE scope.restarts AND key LIKE 'maintenance.batch:%'
           AND(value->>'phase' IN('waiting','running') OR captured_at>=now()-interval '15 minutes')
           AND(value->>'actor'=scope.actor OR(value->>'actor'='system:updates' AND EXISTS(
-              SELECT 1 FROM job_runs WHERE id=(value->>'parent')::uuid AND requested_by=scope.actor)))
+              SELECT 1 FROM job_runs WHERE id=(value->>'parent')::uuid AND (requested_by=scope.actor OR id=ANY(scope.linked)))))
         ),children AS MATERIALIZED (
           SELECT step->>'child' AS id,step->>'channel' AS channel FROM batches CROSS JOIN LATERAL jsonb_array_elements(value->'steps') step WHERE step ? 'child'
         ), entries AS (
           SELECT 'job' AS kind,to_jsonb(j) AS data,j.id::text AS id,j.state IN('queued','running') AS active,
               COALESCE(j."finishedAt",j."createdAt")::timestamptz AS changed FROM (SELECT "#);
     // Naming the finished states lets the finished_at index serve the recent runs.
-    query.push(COLS).push(",").push(MESSAGE).push(r#" AS message FROM job_runs,scope WHERE requested_by=scope.actor AND
+    query.push(COLS).push(",").push(MESSAGE).push(r#" AS message FROM job_runs,scope WHERE (requested_by=scope.actor OR id=ANY(scope.linked)) AND
               (state IN('queued','running') OR (state IN('succeeded','failed','timed_out','cancelled') AND finished_at>=now()-interval '15 minutes'))
               AND NOT EXISTS(SELECT 1 FROM children WHERE channel='job' AND id=job_runs.id::text)) j
           UNION ALL SELECT 'batch',value,value->>'id',value->>'phase' IN('waiting','running'),captured_at FROM batches
@@ -70,8 +99,19 @@ pub(super) async fn read(
     tx.commit().await?;
     let mut jobs = Vec::new();
     let mut restarts = Vec::new();
-    for (kind, r, changed) in rows {
+    for (kind, mut r, changed) in rows {
+        let agent = r["id"]
+            .as_str()
+            .and_then(|v| v.parse::<Uuid>().ok())
+            .and_then(|id| agents.get(&id));
         if kind == "job" {
+            if let Some(AgentJob { name, receipt }) = agent {
+                r["receiptId"] = json!(receipt);
+                r["label"] = json!(format!(
+                    "{name} · {}",
+                    r["label"].as_str().unwrap_or_default()
+                ));
+            }
             jobs.push(r);
             continue;
         }
@@ -105,7 +145,15 @@ pub(super) async fn read(
             let state = match phase {
                 "complete" => "succeeded",
                 "attention" => {
-                    lines.push("Review services that need attention.".into());
+                    if let Some(step) = steps.iter().find(|s| s["state"] == "failed") {
+                        lines.push(format!(
+                            "{} · {}",
+                            step["label"].as_str().unwrap_or("Service"),
+                            step["reason"]
+                                .as_str()
+                                .unwrap_or("Review the restart status.")
+                        ));
+                    }
                     "failed"
                 }
                 "waiting" => "queued",
@@ -120,14 +168,17 @@ pub(super) async fn read(
             (
                 state,
                 lines.join(" · "),
-                label.to_owned(),
+                agent.map_or_else(
+                    || label.to_owned(),
+                    |job| format!("{} · {label}", job.name),
+                ),
                 r["requested"].as_i64(),
             )
         };
         let created = at
             .and_then(DateTime::from_timestamp_millis)
             .ok_or_else(|| Error::conflict("Invalid restart timestamp."))?;
-        restarts.push(json!({"kind":kind,"id":r["id"],"state":state,"message":message,"label":label,
+        restarts.push(json!({"kind":kind,"id":r["id"],"receiptId":agent.map(|a| a.receipt),"state":state,"message":message,"label":label,
             "createdAt":created.to_rfc3339_opts(SecondsFormat::Millis,true),"finishedAt":if matches!(state,"running"|"queued"){None}else{Some(changed)}}));
     }
     Ok(json!({"runs":jobs,"restarts":restarts}))

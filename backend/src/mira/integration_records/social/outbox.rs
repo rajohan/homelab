@@ -49,10 +49,14 @@ async fn warn(
 
 // An operator-entered answer has its own approval. A chat submission also needs its
 // originating manual run, conversation and task to remain authorized.
-const LIVE:&str="SELECT EXISTS(SELECT FROM mira_social_drafts d WHERE d.id=$1 AND d.owner=$2 AND d.approved_at>clock_timestamp()-interval '15 minutes' AND (d.state IN ('queued','publishing') OR d.expires_at>clock_timestamp()) AND
-    (d.state='verification_required' OR d.approval_run_id IS NULL OR EXISTS(SELECT FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=d.approval_run_id AND r.owner=d.owner AND r.conversation_id=d.conversation_id
-        AND r.manual AND r.automation_id IS NULL AND NOT r.cancel_requested AND (r.approval_revoked_at IS NULL OR d.approved_at>r.approval_revoked_at) AND (r.state='completed' OR (r.state='running' AND r.lease_expires_at>clock_timestamp()))
-        AND c.archived_at IS NULL AND c.deleted_at IS NULL AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at)))))";
+const LIVE: &str = concat!(
+    "SELECT EXISTS(SELECT FROM mira_social_drafts d WHERE d.id=$1 AND d.owner=$2 AND ",
+    fresh_approval!("d.approved_at"),
+    " AND (d.state IN ('queued','publishing') OR d.expires_at>clock_timestamp()) AND
+    (d.state='verification_required' OR ",
+    approval_origin!(),
+    "))"
+);
 struct Ticket {
     id: Uuid,
     owner: String,
@@ -130,7 +134,7 @@ struct Attempt {
 }
 impl Attempt {
     async fn claim(pool: &PgPool, p: &Provider) -> Result<Option<Self>, Error> {
-        let candidate=sqlx::query("SELECT id,owner,version,state,binding_hash,control_stamp FROM mira_social_drafts WHERE owner=$1 AND binding_hash=$2 AND state IN ('queued','queued_verification') AND approved_at>clock_timestamp()-interval '15 minutes' AND (retry_after IS NULL OR retry_after<=clock_timestamp()) AND NOT EXISTS(SELECT FROM mira_social_drafts a WHERE a.owner=$1 AND a.state IN ('publishing','verifying')) AND NOT EXISTS(SELECT FROM mira_social_cooldowns WHERE owner=$1 AND until>clock_timestamp()) ORDER BY (state='queued_verification') DESC,approved_at,id LIMIT 1").bind(&p.owner).bind(p.hash).try_map(Ticket::from_row).fetch_optional(pool).await?;
+        let candidate=sqlx::query(concat!("SELECT id,owner,version,state,binding_hash,control_stamp FROM mira_social_drafts WHERE owner=$1 AND binding_hash=$2 AND state IN ('queued','queued_verification') AND ", fresh_approval!("approved_at"), " AND (retry_after IS NULL OR retry_after<=clock_timestamp()) AND NOT EXISTS(SELECT FROM mira_social_drafts a WHERE a.owner=$1 AND a.state IN ('publishing','verifying')) AND NOT EXISTS(SELECT FROM mira_social_cooldowns WHERE owner=$1 AND until>clock_timestamp()) ORDER BY (state='queued_verification') DESC,approved_at,id LIMIT 1")).bind(&p.owner).bind(p.hash).try_map(Ticket::from_row).fetch_optional(pool).await?;
         let Some(t) = candidate else { return Ok(None) };
         let mut tx = pool.begin().await?;
         let eligible = t.live(&mut tx, Some(p)).await?;

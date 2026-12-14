@@ -4,6 +4,8 @@
 #[cfg(unix)]
 mod bootstrap;
 mod needs;
+mod plan;
+pub(crate) use plan::plan;
 mod policy;
 mod table;
 #[cfg(unix)]
@@ -14,30 +16,9 @@ mod write;
 use crate::Result;
 use serde_json::Value;
 
-/// How a file reaches the host.
-pub(super) enum Rollout {
-    /// Written by every `--apply`.
-    Plain,
-    /// Written by every `--apply` once `check` accepts the new content (`{}` is its path).
-    /// `unit` is then reloaded or restarted if it is running.
-    Checked {
-        check: &'static [&'static str],
-        unit: &'static str,
-    },
-    /// Firewall, SSH, sudo and database access. Never written by `--apply`: an operator
-    /// applies one such file at a time, and the previous content is kept for `--restore`.
-    /// `check`, when not empty, has to accept the new content first.
-    Guarded { check: &'static [&'static str] },
-}
-
-pub(super) struct Entry {
-    path: &'static str,
-    mode: u32,
-    group: &'static str,
-    hosts: &'static [&'static str],
-    body: &'static [u8],
-    rollout: Rollout,
-}
+mod manifest;
+pub(crate) use manifest::catalog;
+use manifest::{Entry, Rollout};
 
 pub(crate) enum Action<'a> {
     Report,

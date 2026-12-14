@@ -108,7 +108,7 @@ enum Action {
 }
 impl Input {
     fn check(v: &Value) -> Result<Uuid, Error> {
-        let parsed: Self = serde_json::from_value(v.clone())?;
+        let parsed = Self::deserialize(v)?;
         let valid = match &parsed.operation {
             Action::Click { r#ref } => download::valid_reference(r#ref),
             Action::Type { r#ref, text, .. } => {
@@ -169,7 +169,7 @@ async fn current(
     let row = grants::query(tx, owner, None, None, Some(principal.id()))
         .await?
         .into_iter()
-        .find(|r| matches!(r.get::<String, _>("state").as_str(), "pending" | "active"))
+        .find(|r| matches!(r.get::<&str, _>("state"), "pending" | "active"))
         .ok_or_else(|| {
             Error::conflict(
                 "This run has no browser. Request the browser first: one the operator has open in this chat is then yours to use.",
@@ -177,7 +177,7 @@ async fn current(
         })?;
     if !row.try_get::<bool, _>("available")?
         || row.try_get::<Option<Uuid>, _>("run_lease")? != Some(principal.lease())
-        || row.try_get::<String, _>("controller")? != "mira"
+        || row.try_get::<&str, _>("controller")? != "mira"
     {
         return Err(expired());
     }
@@ -204,7 +204,7 @@ async fn enqueue(
         .and_then(|v| v[0].as_str())
         .ok_or_else(expired)?;
     let frame = async |tx: &mut PgConnection| -> Result<Value, Error> {
-        let frame=sqlx::query_scalar::<_,Option<Value>>("SELECT frame FROM mira_browser_consoles WHERE access_id=$1 AND controller='mira' AND frame_at>clock_timestamp()-interval '10 seconds' FOR UPDATE").bind(access).fetch_optional(tx).await?.flatten().ok_or_else(expired)?;
+        let frame=sqlx::query_scalar::<_,Option<Value>>("SELECT frame - 'content' FROM mira_browser_consoles WHERE access_id=$1 AND controller='mira' AND frame_at>clock_timestamp()-interval '10 seconds' FOR UPDATE").bind(access).fetch_optional(tx).await?.flatten().ok_or_else(expired)?;
         if own(frame["url"].as_str()) {
             return Err(closed());
         }
@@ -232,30 +232,29 @@ async fn enqueue(
             }
             json!({"method":"navigate","url":url.as_str()})
         }
-        "mira_browser_input" if row.try_get::<String, _>("mode")? == "control" => {
+        "mira_browser_input" if row.try_get::<&str, _>("mode")? == "control" => {
             confirm_input(&frame(&mut tx).await?, &input)?;
             json!({"method":"act","input":input})
         }
-        "mira_browser_download" if row.try_get::<String, _>("mode")? == "control" => {
+        "mira_browser_download" if row.try_get::<&str, _>("mode")? == "control" => {
             let d: Download = serde_json::from_value(input)?;
             if !download::valid_name(d.name.trim()) {
                 return Err(Error::bad("Choose a file name without a path."));
             }
-            let permission:Option<(String,Uuid)>=sqlx::query_as("SELECT download_origin,download_approval FROM mira_browser_access WHERE id=$1 AND download_origin IS NOT NULL AND download_approval IS NOT NULL").bind(access).fetch_optional(&mut *tx).await?;
+            let permission = row
+                .try_get::<Option<String>, _>("download_origin")?
+                .zip(row.try_get::<Option<Uuid>, _>("download_approval")?);
             let (origin, approval) = permission.ok_or_else(|| {
                 Error::forbidden(
                     "Allow this website to supply chat attachments in the browser menu.",
                 )
             })?;
-            let element = json!({"observationId":d.observation_id,"ref":d.reference});
+            let element = commands::Element {
+                observation_id: d.observation_id,
+                reference: d.reference,
+            };
             let seen = frame(&mut tx).await?;
-            commands::confirm_element(
-                &seen,
-                &policy,
-                &origin,
-                &serde_json::from_value(element.clone())?,
-                "download",
-            )?;
+            commands::confirm_element(&seen, &policy, &origin, &element, "download")?;
             json!({"method":"save_attachment","input":element,"name":d.name.trim(),"origin":origin,"approval":approval})
         }
         _ => return Err(expired()),
@@ -289,7 +288,7 @@ async fn consume(
         }
         let row=sqlx::query("SELECT c.state,c.result,EXISTS(SELECT FROM mira_browser_processes p WHERE p.id=c.process_id AND p.access_id=c.access_id AND p.lease_token=c.process_token AND p.state='active' AND p.lease_expires_at>clock_timestamp()) AS live FROM mira_browser_commands c WHERE c.id=$1 AND c.access_id=$2 AND c.run_id=$3 AND c.run_lease=$4 AND c.expires_at>clock_timestamp() FOR UPDATE")
             .bind(id).bind(access).bind(who.id()).bind(who.lease()).fetch_optional(&mut *tx).await?.ok_or_else(expired)?;
-        match row.try_get::<String, _>("state")?.as_str() {
+        match row.try_get::<&str, _>("state")? {
             "queued" => {}
             "claimed" if row.try_get::<bool, _>("live")? => {}
             "completed" if row.try_get::<bool, _>("live")? => {

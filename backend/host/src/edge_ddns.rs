@@ -461,9 +461,7 @@ struct Change {
 }
 
 async fn update(apply: bool) -> Checked<String> {
-    let host =
-        fs::read_to_string("/proc/sys/kernel/hostname").map_err(|_| "expected_edge")?;
-    if host.trim_end_matches('\n').split('.').next() != Some("edge") {
+    if crate::short_hostname().as_deref().ok() != Some("edge") {
         return Err("expected_edge");
     }
     let conf = read_config()?;

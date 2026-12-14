@@ -34,7 +34,7 @@ struct FileId {
 #[serde(deny_unknown_fields)]
 struct Selection {
     /// The files to delete together: all of them, or none when one cannot be deleted.
-    #[schemars(length(min = 1, max = 100))]
+    #[schemars(length(min = 1, max = attachments::DELETE_LIMIT))]
     ids: Vec<Uuid>,
 }
 
@@ -44,7 +44,8 @@ pub(crate) fn transports() -> Vec<serde_json::Value> {
     let item = schemars::schema_for!(FileId);
     vec![
         json!({"name":"attachmentUpload", "transport":"http", "method":Method::POST.as_str(), "path":COLLECTION,
-            "requestMediaType":"application/octet-stream", "maxBytes":attachments::LIMIT, "idHeader":FILE_ID, "nameHeader":FILE_NAME,
+            "requestMediaType":"application/octet-stream", "maxBytes":attachments::LIMIT,
+            "maxPerMessage": attachments::MAX_PER_MESSAGE, "idHeader":FILE_ID, "nameHeader":FILE_NAME,
             "responseStatus":StatusCode::CREATED.as_u16(), "outputSchema":serialized_schema::<attachments::Metadata>()}),
         json!({"name":"attachmentDownload", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
             "paramsSchema":item, "inlinePreview":INLINE_PREVIEW, "responseBody":"bytes"}),

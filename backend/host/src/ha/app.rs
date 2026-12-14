@@ -263,6 +263,7 @@ pub(super) async fn install(
             bytes_hash(body),
         ]);
     }
+    first.verify_guest().await?;
     first
         .guest(&args.iter().map(String::as_str).collect::<Vec<_>>())
         .await?;
@@ -281,7 +282,8 @@ pub(super) async fn install(
     while Instant::now() < deadline {
         sleep_until(deadline.min(Instant::now() + Duration::from_secs(6))).await;
         let Ok(check) = session() else { break };
-        if let Ok(now) = installed_app(&check).await
+        if check.verify_guest().await.is_ok()
+            && let Ok(now) = installed_app(&check).await
             && now.version == release.version
             && now.revision.as_deref() == Some(&release.revision)
             && now.image.is_some()

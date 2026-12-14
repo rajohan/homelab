@@ -18,7 +18,7 @@ mod bun_canary;
 mod webview2;
 
 pub(super) const DEFINITION: &str = concat!(
-    r#"{"key":"homelab.dependencies","label":"Check Homelab source dependencies","#,
+    r#"{"key":"homelab.dependencies","label":"Check source dependencies","#,
     r#""description":"Check bundled skills, Windows tools and runtime versions.","#,
     r#""capability":"updates:refresh","intervalSeconds":3600,"resourceClass":"network","resourceKeys":["snapshot:homelab.dependencies"],"#,
     r#""timeoutMs":30000,"attemptLimit":3,"retrySafe":true}"#
@@ -540,10 +540,21 @@ async fn latest(source: &Source) -> Result<String, Error> {
         .ok_or_else(failed)
 }
 
-pub(super) async fn collect() -> Result<Value, Error> {
+pub(super) async fn collect(
+    pool: &PgPool,
+    claim: &super::runtime::claims::Claim,
+) -> Result<Observation, Error> {
     let pins = pins()?;
     let mut tasks = JoinSet::new();
     let mut rows: Vec<_> = pins.entries.iter().map(Dependency::item).collect();
+    let total = rows.len();
+    let mut completed = 0;
+    claim
+        .progress(
+            pool,
+            &format!("Checking source dependencies · 0 of {total}."),
+        )
+        .await?;
     for (index, dep) in pins.entries.iter().enumerate() {
         tasks.spawn(async move {
             (
@@ -572,6 +583,53 @@ pub(super) async fn collect() -> Result<Value, Error> {
             .into();
             row.available = Some(version);
         }
+        completed += 1;
+        let row = &rows[index];
+        let status = match row.status.as_str() {
+            "available" => "update available",
+            "current" => "current",
+            _ => "check unavailable",
+        };
+        claim
+            .progress(
+                pool,
+                &format!("{completed} of {total} · {} · {status}", row.name),
+            )
+            .await?;
     }
-    Ok(json!({"fingerprint":pins.fingerprint,"items":rows}))
+    Ok(Observation {
+        fingerprint: pins.fingerprint.clone(),
+        items: rows,
+    })
+}
+
+impl Observation {
+    pub(super) fn report(
+        &self,
+        claim: &super::runtime::claims::Claim,
+    ) -> Result<(), Error> {
+        let total = self.items.len();
+        let updates = self
+            .items
+            .iter()
+            .filter(|row| row.status == "available")
+            .count();
+        let warnings: Vec<_> = self
+            .items
+            .iter()
+            .filter(|row| row.status == "unknown")
+            .map(|row| {
+                super::jobs::version_warning(
+                    &row.name,
+                    "The upstream version could not be checked.",
+                )
+            })
+            .collect();
+        let checked = total - warnings.len();
+        let summary = format!(
+            "Checked {checked} of {total} dependencies · {updates} {}",
+            if updates == 1 { "update" } else { "updates" }
+        );
+        claim.finish_report(&summary, Some(Value::Array(warnings)))
+    }
 }

@@ -59,12 +59,12 @@ pub(super) fn prepare(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn restore(root: &Path, records: Records) -> io::Result<()> {
+pub(super) fn restore(root: &Path, records: Restored) -> io::Result<()> {
     let directory = private_dir(root)?;
     let saved = pinned(&directory).join("saved");
     DirBuilder::new().mode(0o700).create(&saved)?;
     // This new, exclusive directory is populated completely before starting Chromium.
-    for record in records.0 {
+    for record in records {
         let dest = saved.join(&record.name);
         DirBuilder::new()
             .mode(0o700)
@@ -76,8 +76,7 @@ pub(super) fn restore(root: &Path, records: Records) -> io::Result<()> {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW)
             .open(dest)?;
-        let bytes = STANDARD.decode(record.data).map_err(|_| invalid())?;
-        file.write_all(&bytes)?;
+        file.write_all(&record.data)?;
     }
     Ok(())
 }

@@ -144,15 +144,8 @@ pub(in crate::mira) async fn link(
 ) -> Result<crate::attachments::Metadata, Error> {
     let actor = format!("mira:{}", run.id());
     let file = pending.accept(tx, &actor).await?;
-    let linked=sqlx::query("UPDATE mira_messages m SET attachment_ids=CASE WHEN m.attachment_ids @> jsonb_build_array($4::uuid::text) THEN m.attachment_ids ELSE m.attachment_ids || jsonb_build_array($4::uuid::text) END
-        FROM mira_runs r WHERE r.id=$1 AND r.owner=$2 AND r.conversation_id=$3 AND m.conversation_id=r.conversation_id AND m.id=r.assistant_message_id AND m.role='assistant'
-        AND (jsonb_array_length(m.attachment_ids)<100 OR m.attachment_ids @> jsonb_build_array($4::uuid::text))")
-        .bind(run.id()).bind(run.owner()).bind(run.chat()).bind(file.id).execute(&mut **tx).await?;
-    if linked.rows_affected() != 1 {
-        return Err(Error::conflict(
-            "This response is unavailable or already has 100 attached files.",
-        ));
-    }
+    crate::attachments::link_reply(tx, run.owner(), run.chat(), run.id(), file.id)
+        .await?;
     crate::event_as(tx, run.owner(), &actor, event, &file.id.to_string()).await?;
     Ok(file)
 }
@@ -162,7 +155,7 @@ pub(in crate::mira) async fn link(
 struct Attached {
     id: Uuid,
     #[serde(default)]
-    #[schemars(range(max = 26214400))]
+    #[schemars(range(max = crate::attachments::LIMIT))]
     offset: usize,
 }
 pub(in crate::mira) async fn attached_file(
@@ -194,24 +187,41 @@ pub(super) async fn read_attached(pool: &PgPool, input: Value) -> Result<Value, 
             message: output::IMAGE_NOTICE
         }));
     }
-    let document = if file.media_type == "application/pdf" {
-        Some(crate::attachments::preview::pdf(&bytes).await?)
-    } else {
-        None
-    };
-    let raw = match &document {
-        Some(pdf) => pdf.text.as_str(),
-        None => {
-            let text = std::str::from_utf8(&bytes)
-                .map_err(|_| Error::bad("Invalid text attachment."))?;
-            text.strip_prefix('\u{feff}').unwrap_or(text)
-        }
-    };
-    let page = super::text_page::Page::read(raw, q.offset, 48_000);
+    let page = attachment_page(&file.media_type, &bytes, q.offset).await?;
     Ok(json!(output::Attached::Text {
         name: &file.name,
-        text: page.as_ref().map_or("", |p| p.text),
-        next_offset: page.as_ref().and_then(|p| p.next),
-        extraction_truncated: document.as_ref().is_some_and(|d| d.truncated)
+        text: &page.text,
+        next_offset: page.next,
+        extraction_truncated: page.extraction_truncated,
     }))
+}
+
+/// The first provider excerpt and subsequent tool reads must address the same
+/// text, including JSON whitespace and UTF-16 offsets. Only Files formats JSON.
+pub(in crate::mira) struct AttachmentPage {
+    pub text: String,
+    pub next: Option<usize>,
+    pub extraction_truncated: bool,
+}
+
+pub(in crate::mira) async fn attachment_page(
+    media_type: &str,
+    bytes: &[u8],
+    offset: usize,
+) -> Result<AttachmentPage, Error> {
+    let document;
+    let (raw, extraction_truncated) = if media_type == "application/pdf" {
+        document = crate::attachments::preview::pdf(bytes).await?;
+        (document.text.as_str(), document.truncated)
+    } else {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| Error::bad("Invalid text attachment."))?;
+        (text.strip_prefix('\u{feff}').unwrap_or(text), false)
+    };
+    let page = super::TextPage::read(raw, offset, 48_000);
+    Ok(AttachmentPage {
+        text: page.as_ref().map_or("", |p| p.text).to_owned(),
+        next: page.and_then(|p| p.next),
+        extraction_truncated,
+    })
 }

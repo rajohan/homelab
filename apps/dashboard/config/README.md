@@ -6,8 +6,13 @@ fixed loader commands and secret-reference names are intentionally versioned wit
 the owner's approval. Do not add passwords, tokens, private keys, loader output,
 session data or user data.
 
-The dashboard build packages this directory into the dashboard/worker image; auth
-and browser bundles do not include it. Set
+Each target references a connection by ID. Keep the update source separate from
+the connection. Home Assistant uses PVE's SSH connection and its own guest, source
+and approvals. Check every referencing target when changing a connection. See the
+[2.0 conversion example](../../../docs/update-management.md#deployment-owned-targets).
+
+The dashboard/worker image includes the registry at `/app/config/update-targets.json`.
+Auth and browser bundles do not include it. Set
 `HOMELAB_DASHBOARD_UPDATE_TARGETS_FILE=/app/config/update-targets.json` explicitly
 in both dashboard and worker, with the legacy inline variable absent. Merely shipping
 the file grants no access and enables no automatic policies. Keys remain separately
@@ -45,7 +50,8 @@ change with every update and stay in `/etc/homelab-updates/inventory.json` on Ma
 `maintenance-targets.homelab.json` is the reviewed, nonsecret restart catalog. It
 references existing update connection IDs and pins service names, health checks,
 impact descriptions and prerequisite checks. It contains no SSH keys or new trust.
-Deploy its JSON as `HOMELAB_DASHBOARD_MAINTENANCE_TARGETS` identically in dashboard
-and worker after review and live read-only qualification. Merely packaging it does
-not activate restarts. DNS peers share update leases; worker/database dependencies
-are visible read-only entries. See [maintenance](../../../docs/maintenance.md).
+Main sets `HOMELAB_DASHBOARD_MAINTENANCE_PROFILE=homelab` and passes the
+same reviewed ID list to dashboard and worker through
+`HOMELAB_DASHBOARD_MAINTENANCE_TARGETS`. Check both against the generated host
+authorities before deployment. DNS peers share update leases. Worker and database
+restarts have separate controller rules. See [maintenance](../../../docs/maintenance.md).

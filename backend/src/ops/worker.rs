@@ -5,7 +5,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 pub(super) async fn overview(pool: &PgPool) -> Result<Value, Error> {
-    let result: Value = sqlx::query_scalar(r#"
+    let mut query = sqlx::QueryBuilder::new(
+        r#"
         SELECT jsonb_build_object(
             'workers', COALESCE((SELECT jsonb_agg(to_jsonb(w) ORDER BY w."heartbeatAt"::timestamptz DESC) FROM (
                 SELECT id, version, heartbeat_at::text AS "heartbeatAt", started_at::text AS "startedAt",
@@ -20,9 +21,13 @@ pub(super) async fn overview(pool: &PgPool) -> Result<Value, Error> {
             'control', COALESCE((SELECT jsonb_build_object('paused',paused,'version',version,
                 'updatedAt',updated_at::text,'updatedBy',updated_by) FROM worker_control WHERE id=1),
                 '{"paused":false,"version":1,"updatedAt":null,"updatedBy":null}'::jsonb),
+            'failuresLastDay', (SELECT count(*) FROM job_runs WHERE "#,
+    );
+    super::jobs::failures(&mut query, true);
+    query.push(r#"),
             'oldestQueuedAt', (SELECT min(created_at)::text FROM job_runs WHERE state='queued')
-        )"#).fetch_one(pool).await?;
-    Ok(result)
+        )"#);
+    Ok(query.build_query_scalar().fetch_one(pool).await?)
 }
 
 pub(super) async fn set_paused(

@@ -125,6 +125,10 @@ impl Category {
 enum Source {
     /// Added in the last seven days.
     Recent,
+    /// Attached to at least one message in a live conversation.
+    Shared,
+    /// Work files marked by a run or job and not attached to a live message.
+    Work,
     /// Sent by the operator in a chat.
     Uploads,
     /// Made by Mira herself.
@@ -142,6 +146,8 @@ impl Source {
     fn value(self) -> &'static str {
         match self {
             Self::Recent => "recent",
+            Self::Shared => "shared",
+            Self::Work => "work",
             Self::Uploads => "uploads",
             Self::Mira => "mira",
             Self::Agent => "agent",
@@ -176,8 +182,14 @@ pub(super) struct Filter {
 enum Origin {
     /// The operator sent it in a chat.
     Upload,
-    /// Mira or a specialist agent made, imported or downloaded it.
+    /// Agent work without a linked run or permission to identify its author.
     Agent,
+    /// A run by Mira herself.
+    Mira,
+    /// A delegated run without a specialist.
+    Helper,
+    /// A specialist's run, even if its profile was since removed.
+    Specialist,
     /// No chat message, run or job records where it came from, as for an upload that was
     /// never sent.
     Unknown,
@@ -210,8 +222,7 @@ pub(super) struct LibraryFile {
     created_at: String,
     category: Category,
     origin: Origin,
-    /// The specialist agent that made it. None is Mira's work or the operator's upload,
-    /// or a caller that may not read agents.
+    /// The specialist's profile when it still exists and is visible to the caller.
     agent: Option<Named>,
     /// The automation whose run made it, for a caller that may read automations.
     automation: Option<Named>,
@@ -243,6 +254,10 @@ struct SourceCounts {
     tasks: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     not_in_chat: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shared: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    work: Option<i64>,
     /// The specialist agents that made files, by name.
     #[serde(skip_serializing_if = "Option::is_none")]
     agents: Option<Vec<AgentCount>>,
@@ -299,7 +314,7 @@ pub(super) async fn list(
         Some(Source::Mira | Source::Agent) => agents,
         Some(Source::Automations) => automations,
         Some(Source::Tasks) => tasks,
-        Some(Source::NotInChat) => chats,
+        Some(Source::NotInChat | Source::Shared | Source::Work) => chats,
         Some(Source::Recent | Source::Uploads) | None => true,
     };
     if !readable {

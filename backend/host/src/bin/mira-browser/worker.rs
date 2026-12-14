@@ -76,7 +76,6 @@ struct Part {
     last: bool,
 }
 const PART: usize = 32 * 1024;
-const PROFILE_BYTES: usize = 25 * 1024 * 1024;
 
 struct State {
     browser: Option<Tabs>,
@@ -163,7 +162,7 @@ impl State {
                 let buf = self.restore.as_mut().ok_or_else(invalid)?;
                 if part.data.len() > PART
                     || (!part.last && part.data.is_empty())
-                    || buf.len() + part.data.len() > PROFILE_BYTES
+                    || buf.len() + part.data.len() > profile::ENCODED
                     || !part.data.bytes().all(|c| {
                         c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'=')
                     })
@@ -281,7 +280,9 @@ pub(super) fn run() -> io::Result<()> {
             let value = state.dispatch(req.body)?;
             super::owner::check()?;
             owner.replied();
-            write(&mut output, &json!({"id":req.id,"result":value}))?;
+            let mut reply = json!({"id":req.id});
+            reply["result"] = value;
+            write(&mut output, &reply)?;
         }
         Ok(())
     })();

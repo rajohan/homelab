@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error};
 use std::borrow::Cow;
 use uuid::Uuid;
 
-type Coord = Integer<0, 8191>;
+pub(crate) type Coord = Integer<0, 8191>;
 type Delta = Integer<-2400, 2400>;
 pub type ClipboardText = Text<0, 8192, false>;
 string_choices!(Button {
@@ -54,10 +54,7 @@ impl Clipboard {
     pub fn valid(&self) -> bool {
         match self {
             Self::Paste { text } => text.encode_utf16().count() <= 8192,
-            Self::Image { url } => {
-                url.len() <= 2048
-                    && (url.starts_with("https://") || url.starts_with("http://"))
-            }
+            Self::Image { url } => crate::web_address(url).is_some(),
             _ => true,
         }
     }
@@ -84,28 +81,36 @@ pub const IMAGE_TEXT: usize = crate::page::IMAGE.div_ceil(3) * 4;
 impl ClipboardReply {
     /// The most bytes of a reply, an image with what wraps it.
     pub const LIMIT: usize = IMAGE_TEXT + 1024;
-    /// A reply of a host, as far as this contract allows it.
-    pub fn checked(value: &serde_json::Value) -> Option<serde_json::Value> {
-        let text = |name: &str| value.get(name).and_then(serde_json::Value::as_str);
-        match (value["ok"].as_bool()?, text("text"), text("image")) {
-            (false, None, None) => Some(serde_json::json!({"ok":false})),
-            (true, Some(text), None) if text.encode_utf16().count() <= 8192 => {
-                Some(serde_json::json!({"ok":true,"text":text}))
-            }
-            (true, None, Some(image))
-                if (4..=IMAGE_TEXT).contains(&image.len())
-                    && image.bytes().all(|b| {
-                        b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
-                    }) =>
-            {
-                Some(serde_json::json!({"ok":true,"image":image}))
-            }
-            _ => None,
-        }
+    /// Validate the exact reply shape without copying the image or forwarding extra fields.
+    pub fn checked(value: serde_json::Value) -> Option<serde_json::Value> {
+        let fields = value.as_object()?;
+        let valid = match (fields.get("ok")?.as_bool()?, fields.len()) {
+            (false, 1) => true,
+            (true, 2) => match fields.get("text") {
+                Some(text) => text.as_str()?.encode_utf16().count() <= 8192,
+                None => valid_image(fields.get("image")?.as_str()?),
+            },
+            _ => false,
+        };
+        valid.then_some(value)
     }
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+/// A padded base64 payload that fits the clipboard after decoding.
+fn valid_image(image: &str) -> bool {
+    if !(4..=IMAGE_TEXT).contains(&image.len()) || !image.len().is_multiple_of(4) {
+        return false;
+    }
+    let data = image.trim_end_matches('=');
+    let padding = image.len() - data.len();
+    padding <= 2
+        && image.len() / 4 * 3 - padding <= crate::page::IMAGE
+        && data
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Viewport {
     Auto {
@@ -120,7 +125,36 @@ pub enum Viewport {
 }
 string_choices!(Auto { Auto: "auto" });
 pub const MAX_PIXELS: i64 = 4_194_304;
+impl Default for Viewport {
+    fn default() -> Self {
+        Self::Auto { mode: Auto::Auto }
+    }
+}
 impl Viewport {
+    /// Fit a native panel into the same bounds as the viewer's explicit sizes.
+    pub fn panel(width: i64, height: i64) -> Self {
+        let width = width.clamp(240, 2560);
+        Self::Sized {
+            mode: SizeMode::Panel,
+            width: Integer(width),
+            height: Integer(height.clamp(200, 2160.min(MAX_PIXELS / width))),
+        }
+    }
+    pub fn dimensions(&self) -> Option<(u32, u32)> {
+        match self {
+            Self::Auto { .. } => None,
+            Self::Sized { width, height, .. } => Some((width.0 as u32, height.0 as u32)),
+        }
+    }
+    pub fn mobile(&self) -> bool {
+        matches!(
+            self,
+            Self::Sized {
+                mode: SizeMode::Mobile,
+                ..
+            }
+        )
+    }
     pub fn valid(&self) -> bool {
         match self {
             Self::Auto { .. } => true,
@@ -159,7 +193,7 @@ const NAMED_KEYS: &[&str] = &[
 ];
 #[derive(Serialize)]
 #[serde(transparent)]
-pub struct Key(String);
+pub struct Key(pub(crate) String);
 impl<'de> Deserialize<'de> for Key {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
@@ -419,19 +453,29 @@ pub struct Size {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Context {
-    #[serde(deserialize_with = "Option::<String>::deserialize")]
+    #[serde(deserialize_with = "context_address")]
     #[schemars(schema_with = "nullable_link")]
     pub link: Option<String>,
-    /// The address of the image at the point. An older Windows app names none.
-    #[serde(default)]
+    /// The address of the image at the point, if any.
+    #[serde(deserialize_with = "context_address")]
     #[schemars(schema_with = "nullable_link")]
     pub image: Option<String>,
+}
+fn context_address<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let value = Option::<String>::deserialize(d)?;
+    if value
+        .as_deref()
+        .is_some_and(|s| crate::web_address(s).is_none())
+    {
+        return Err(D::Error::custom("Invalid browser address"));
+    }
+    Ok(value)
 }
 fn link(_: &mut SchemaGenerator) -> Schema {
     schemars::json_schema!({"type":"string","format":"http-url-no-credentials","maxLength":2048})
 }
-fn nullable_link(_: &mut SchemaGenerator) -> Schema {
-    schemars::json_schema!({"anyOf":[{"type":"string","format":"http-url-no-credentials","maxLength":2048},{"type":"null"}]})
+fn nullable_link(generator: &mut SchemaGenerator) -> Schema {
+    schemars::json_schema!({"anyOf":[link(generator),{"type":"null"}]})
 }
 /// The console lines of the tab on show. A viewer that last heard of another tab starts
 /// afresh.
@@ -454,11 +498,3 @@ pub struct Moved {
 string_choices!(Unverified {
     Unverified: "unverified"
 });
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Verification {
-    pub status: Verify,
-    pub challenge_id: Uuid,
-}
-string_choices!(Verify { Verify: "verify" });

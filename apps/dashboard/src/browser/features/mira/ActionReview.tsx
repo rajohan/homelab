@@ -27,7 +27,7 @@ export function ActionReview({
         queryKey: ["operations", "mira", "action", action.kind, action.id],
         queryFn: () =>
             api.mira.proposals.action.query({ kind: action.kind, id: action.id }),
-        refetchInterval: action.pending ? 5000 : false,
+        refetchInterval: 5000,
     });
     const details = current.data;
     if (!details)

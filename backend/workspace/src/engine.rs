@@ -4,8 +4,9 @@ pub mod display;
 pub mod guest;
 mod host;
 mod slot;
-use crate::check::Egress;
-use crate::check::{ARTIFACT_BYTES, Input, Outcome};
+use crate::check::{
+    ARTIFACT_BYTES, CHECK_MEMORY_GIB, CHECK_TMP_GIB, Egress, Input, Outcome, SANDBOX_CPUS,
+};
 pub use host::{Host, Network, Slot};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, StatusCode, body::Bytes, header};
@@ -124,7 +125,7 @@ impl Engine {
     /// Files in the container's tmpfs count against `memory_gib` together with its processes.
     fn isolated_config(slot: &Egress, tmp_gib: u8, memory_gib: u8) -> Value {
         let memory = u64::from(memory_gib) << 30;
-        json!({"AutoRemove":false,"Init":true,"NetworkMode":slot.network_id,"Dns":["127.0.0.1"],"ReadonlyRootfs":true,"CapDrop":["ALL"],"SecurityOpt":["no-new-privileges:true"],"Memory":memory,"MemorySwap":memory,"NanoCpus":4_000_000_000_u64,"PidsLimit":1024,"Tmpfs":{"/tmp":format!("rw,nosuid,nodev,exec,size={tmp_gib}g,mode=1777")},"LogConfig":{"Type":"none","Config":{}},"RestartPolicy":{"Name":"no","MaximumRetryCount":0},"Binds":[],"PortBindings":{}})
+        json!({"AutoRemove":false,"Init":true,"NetworkMode":slot.network_id,"Dns":["127.0.0.1"],"ReadonlyRootfs":true,"CapDrop":["ALL"],"SecurityOpt":["no-new-privileges:true"],"Memory":memory,"MemorySwap":memory,"NanoCpus":u64::from(SANDBOX_CPUS) * 1_000_000_000,"PidsLimit":1024,"Tmpfs":{"/tmp":format!("rw,nosuid,nodev,exec,size={tmp_gib}g,mode=1777")},"LogConfig":{"Type":"none","Config":{}},"RestartPolicy":{"Name":"no","MaximumRetryCount":0},"Binds":[],"PortBindings":{}})
     }
     pub async fn create_check(
         &self,
@@ -140,7 +141,7 @@ impl Engine {
         // 10 December and no longer fitted in 6 GiB a day later. The check gets 8 GiB for
         // its compilers and tools on top of the storage.
         let spec = json!({"Image":image,"User":"65534:65534","WorkingDir":"/tmp","Entrypoint":["/usr/bin/timeout"],"Cmd":["--signal=KILL","660s","/opt/homelab/check","--stdio"],"Labels":{"io.homelab.mira.code-owner":job},"OpenStdin":true,"StdinOnce":true,"Tty":false,"AttachStdin":true,"AttachStdout":true,"AttachStderr":false,"NetworkDisabled":false,"Env":["HOMELAB_MIRA_LOCAL_EGRESS=public","HOMELAB_MIRA_SANDBOX_PROFILE=homelab-check-v3"],
-        "HostConfig":Self::isolated_config(slot, 10, 18)});
+        "HostConfig":Self::isolated_config(slot, CHECK_TMP_GIB, CHECK_MEMORY_GIB)});
         self.create(&format!("mira-code-{job}"), spec).await
     }
     async fn create(&self, name: &str, spec: Value) -> io::Result<Creation> {

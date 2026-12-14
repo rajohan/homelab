@@ -105,7 +105,6 @@ fn release(v: &Value) -> bool {
                                     | "mira-browser"
                                     | "mira-browser-proxy"
                                     | "code-check"
-                                    | homelab_versions::LEGACY_CODE_CHECK_ROLE
                             )
                         )
                         && im["reference"]

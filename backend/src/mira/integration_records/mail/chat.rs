@@ -162,7 +162,7 @@ async fn download(
         .chars()
         .filter(|&c| c >= ' ' && c != '\x7f')
         .collect::<String>();
-    let safe = Page::read(safe.trim(), 0, 200).expect("offset zero").text;
+    let safe = Page::prefix(safe.trim(), 200).0;
     let hash = Sha256::digest(serde_json::to_vec(&(
         run.id(),
         &p.hash,
@@ -222,7 +222,7 @@ impl Prepared {
                     .filter(|s| !s.is_empty())
                     .collect::<Vec<_>>()
                     .join(" ");
-                let subject = Page::read(clean.trim(), 0, 200).expect("offset zero").text;
+                let subject = Page::prefix(clean.trim(), 200).0;
                 q.into_change(
                     if subject.is_empty() {
                         "(no subject)"

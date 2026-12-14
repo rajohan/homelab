@@ -10,7 +10,10 @@ use crate::{
     },
 };
 use chrono::{DateTime, Utc};
-use futures_util::{StreamExt, stream::FuturesUnordered};
+use futures_util::{
+    StreamExt,
+    stream::{self, FuturesUnordered},
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -211,25 +214,23 @@ pub(in crate::ops) async fn backfill(
     let work:Vec<(String,String,Option<i32>)>=sqlx::query_as(r#"WITH live AS (SELECT DISTINCT kind,resource FROM jsonb_to_recordset($1) AS i(kind text,resource text))
         SELECT live.kind,live.resource,c.next_day FROM live LEFT JOIN availability_backfill c USING(kind,resource)
         WHERE c.next_day IS NULL OR c.next_day<$2 ORDER BY CASE WHEN $3::int%5<>0 THEN coalesce(c.next_day,0) END,md5(live.kind||live.resource||$4) LIMIT 12"#)
-        .bind(json!(live)).bind(today as i32).bind(minute as i32).bind(minute.to_string()).fetch_all(pool).await?;
+        .bind(Value::Array(live)).bind(today as i32).bind(minute as i32).bind(minute.to_string()).fetch_all(pool).await?;
     let mut days = Vec::new();
     let mut failed = false;
-    for group in work.chunks(3) {
-        let mut reads = FuturesUnordered::new();
-        for (kind, id, next) in group {
-            let kind = serde_json::from_value(json!(kind))?;
-            reads.push(recover(endpoint, inventory, kind, id.clone(), *next, today));
-        }
-        while !reads.is_empty() {
-            match timeout_at(deadline, reads.next()).await {
-                Ok(Some(Ok(day))) => days.push(day),
-                Ok(Some(Err(_))) => failed = true,
-                Err(_) => return Ok((days, true)),
-                Ok(None) => break,
-            }
+    let mut reads = stream::iter(work)
+        .map(|(kind, id, next)| async move {
+            let kind = serde_json::from_value(Value::String(kind))?;
+            recover(endpoint, inventory, kind, id, next, today).await
+        })
+        .buffer_unordered(3);
+    loop {
+        match timeout_at(deadline, reads.next()).await {
+            Ok(Some(Ok(day))) => days.push(day),
+            Ok(Some(Err(_))) => failed = true,
+            Err(_) => return Ok((days, true)),
+            Ok(None) => return Ok((days, failed)),
         }
     }
-    Ok((days, failed))
 }
 pub(in crate::ops) async fn save_backfill(
     tx: &mut Transaction<'_, Postgres>,

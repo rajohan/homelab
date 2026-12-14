@@ -232,11 +232,9 @@ async fn collect(
             }
             _ => {}
         }
-    } else if archive.first.is_none() {
-        return Err(Error::precondition(
-            "Availability history has not been collected for this resource.",
-        ));
     }
+    // With no endpoint, an empty archive is an unobserved resource. A failed
+    // request to a configured endpoint still propagates its error above.
     archive.output(source.measure, true)
 }
 #[derive(Deserialize)]
@@ -257,7 +255,7 @@ pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
     history::check_id(&id)?;
     let inv = match inventory::read(pool).await {
         Ok(i) => i,
-        Err(_) => history::saved(pool).await?,
+        Err(_) => history::saved(pool).await?.map(Arc::new),
     }
     .ok_or_else(|| {
         Error::precondition("Monitoring has not collected a resource inventory yet.")

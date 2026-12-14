@@ -76,7 +76,7 @@ impl Claim {
         let lease = Uuid::now_v7();
         let row=sqlx::query("UPDATE release_deployments SET controller=$1,lease_token=$2,lease_expires_at=clock_timestamp()+interval '180 seconds'
             WHERE id=(SELECT id FROM release_deployments WHERE finished_at IS NULL AND (lease_expires_at IS NULL OR lease_expires_at<=clock_timestamp()) ORDER BY id LIMIT 1)
-            RETURNING id,target,configuration,plan,receipt,state,policy_version,window_ends_at,created_at<clock_timestamp()-interval '30 minutes' AS expired")
+            RETURNING id,target,configuration,plan,receipt,state,policy_version,window_ends_at,created_at NOT BETWEEN clock_timestamp()-interval '30 minutes' AND clock_timestamp()+interval '1 minute' AS expired")
             .bind(controller).bind(lease).fetch_optional(&mut *tx).await?;
         tx.commit().await?;
         let Some(r) = row else { return Ok(None) };
@@ -129,10 +129,15 @@ impl Claim {
                 );
             }
         }
+        let receipt = receipt.filter(|_| allowed);
         let evidence = receipt.unwrap_or(&self.receipt);
+        // Preflight can outlast the drain deadline. Refuse the first submission here,
+        // then let the next tick close the expired request. Paired work already
+        // submitted to Auth still needs its Main step and recovery journal.
         let row:Option<bool>=sqlx::query_scalar("WITH previous AS (
             SELECT id,(state,phase,message,coalesce(receipt,'null'::jsonb)) IS DISTINCT FROM ($3::text,$4::text,$5::text,$6::jsonb) AS changed
-            FROM release_deployments WHERE id=$1 AND lease_token=$2 AND lease_expires_at>clock_timestamp() AND finished_at IS NULL FOR UPDATE)
+            FROM release_deployments WHERE id=$1 AND lease_token=$2 AND lease_expires_at>clock_timestamp() AND finished_at IS NULL
+            AND ($3 <> 'submitting' OR state <> 'waiting' OR created_at BETWEEN clock_timestamp()-interval '30 minutes' AND clock_timestamp()+interval '1 minute') FOR UPDATE)
             UPDATE release_deployments d SET state=$3,phase=$4,message=$5,receipt=$6,updated_at=CASE WHEN p.changed OR $7 THEN now() ELSE d.updated_at END,
             finished_at=CASE WHEN $7 THEN now() END FROM previous p WHERE d.id=p.id RETURNING p.changed")
             .bind(self.id).bind(self.lease).bind(step.state).bind(step.phase).bind(step.message).bind(evidence).bind(step.finished).fetch_optional(&mut *tx).await?;

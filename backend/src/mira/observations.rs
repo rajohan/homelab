@@ -3,9 +3,6 @@ use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use sqlx::Row;
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 pub(super) const OPS: &[Operation] = &[Operation::new::<Empty>(
     "mira_dashboard_state",
     "Read recorded incidents, recent jobs, per-host restarts, installed Homelab container versions and the last successful backup per task. The results include timestamps and stale flags.",
@@ -123,9 +120,9 @@ struct Snapshot {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DashboardState {
     observed_at: String,
-    incidents: Vec<Incident>,
-    jobs: Vec<Job>,
-    snapshots: Vec<Snapshot>,
+    incidents: Limited<Incident>,
+    jobs: Limited<Job>,
+    snapshots: Limited<Snapshot>,
     #[schemars(schema_with = "hosts_schema")]
     hosts: Option<Inventory>,
     #[schemars(schema_with = "backups_schema")]
@@ -214,26 +211,31 @@ async fn restart_checks(pool: &PgPool) -> Result<Limited<RestartCheck>, Error> {
 }
 pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
     let _: Empty = serde_json::from_value(input)?;
-    let (hosts, backups, restarts, mut containers, incidents, jobs, snapshots) = tokio::try_join!(
+    let (hosts, backups, restarts, containers, incidents, jobs, snapshots) = tokio::try_join!(
         inventory(pool, "infrastructure.inventory", "hosts", HOST_FIELDS),
         inventory(pool, "backups", "backups", BACKUP_FIELDS),
         restart_checks(pool),
-        rows(pool, include_str!("observation_containers.sql")),
+        rows(pool, include_str!("observation_containers.sql"), 100),
         rows(
             pool,
-            "SELECT to_jsonb(i) FROM (SELECT name,host,service,severity,state,observed_at FROM operational_incidents WHERE state='active' ORDER BY observed_at DESC LIMIT 30) i"
+            concat!(
+                "SELECT to_jsonb(i) FROM (SELECT name,host,service,severity,state,observed_at FROM operational_incidents WHERE state='active' ORDER BY ",
+                include_str!("../ops/incident_priority.sql"),
+                " DESC,id DESC LIMIT $1) i"
+            ),
+            30
         ),
         rows(
             pool,
-            "SELECT to_jsonb(j) FROM (SELECT id,label,state,created_at,finished_at FROM job_runs ORDER BY id DESC LIMIT 30) j"
+            "SELECT to_jsonb(j) FROM (SELECT id,label,state,created_at,finished_at FROM job_runs ORDER BY id DESC LIMIT $1) j",
+            30
         ),
         rows(
             pool,
-            "SELECT to_jsonb(s) FROM (SELECT key,captured_at FROM operation_snapshots ORDER BY key LIMIT 50) s"
+            "SELECT to_jsonb(s) FROM (SELECT key,captured_at FROM operation_snapshots ORDER BY key LIMIT $1) s",
+            50
         )
     )?;
-    let cut = containers.len() > 100;
-    containers.truncate(100);
     Ok(json!(DashboardState {
         observed_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
         incidents,
@@ -242,17 +244,21 @@ pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
         hosts,
         backups,
         host_restart_checks: restarts,
-        installed_homelab_containers: Limited {
-            items: containers,
-            truncated: cut
-        },
+        installed_homelab_containers: containers,
     }))
 }
 async fn rows<T: serde::de::DeserializeOwned + Unpin + Send + 'static>(
     pool: &PgPool,
     query: &'static str,
-) -> Result<Vec<T>, Error> {
-    let records: Vec<sqlx::types::Json<T>> =
-        sqlx::query_scalar(query).fetch_all(pool).await?;
-    Ok(records.into_iter().map(|row| row.0).collect())
+    limit: u32,
+) -> Result<Limited<T>, Error> {
+    let records: Vec<sqlx::types::Json<T>> = sqlx::query_scalar(query)
+        .bind(i64::from(limit) + 1)
+        .fetch_all(pool)
+        .await?;
+    let limit = limit as usize;
+    Ok(Limited {
+        truncated: records.len() > limit,
+        items: records.into_iter().take(limit).map(|row| row.0).collect(),
+    })
 }

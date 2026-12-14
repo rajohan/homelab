@@ -71,23 +71,13 @@ pub(super) struct RuleInventory {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct OccurrenceCursor {
-    id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "String")]
-    resolved_at: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
 pub(super) struct Alerts {
     configured: bool,
     captured_at: Option<String>,
     stale: bool,
     counts: Vec<super::StateCount>,
     incidents: Vec<Incident>,
-    next_sort_cursor: Option<super::TableCursor>,
-    next_cursor: Option<OccurrenceCursor>,
+    next_cursor: Option<super::TableCursor>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -132,9 +122,8 @@ pub(super) struct BackupSnapshot {
 #[serde(rename_all = "camelCase")]
 pub(super) struct SnapshotPage {
     snapshots: Vec<BackupSnapshot>,
-    next_sort_cursor: Option<super::TableCursor>,
     stale: bool,
-    next_cursor: Option<String>,
+    next_cursor: Option<super::TableCursor>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -1,4 +1,5 @@
 use crate::{Result, command};
+use homelab_versions::targets::ha;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashSet, time::Duration};
@@ -12,7 +13,7 @@ pub mod update;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Guest {
-    vmid: u32,
+    vmid: u16,
     guest: String,
 }
 
@@ -23,7 +24,7 @@ pub struct Session {
 }
 impl Session {
     pub fn new(request: Guest, duration: Duration) -> Result<Self> {
-        if request.vmid != 105 || request.guest != "homeassistant" {
+        if !ha::registered_guest(request.vmid, &request.guest) {
             return Err("Unregistered HA guest".into());
         }
         Ok(Self {
@@ -125,24 +126,6 @@ impl Session {
         self.guest(&argv).await
     }
 }
-pub(crate) fn valid_hostname(s: &str) -> bool {
-    s.len() <= 253
-        && s.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && label.as_bytes()[0].is_ascii_alphanumeric()
-                && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-}
-pub(crate) fn valid_slug(s: &str) -> bool {
-    (1..=100).contains(&s.len())
-        && s.as_bytes()[0].is_ascii_alphanumeric()
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
-}
 fn valid_version(s: &str) -> bool {
     (1..=100).contains(&s.len())
         && s.as_bytes()[0].is_ascii_alphanumeric()
@@ -195,16 +178,48 @@ async fn inventory(session: &Session) -> Result<Value> {
     Ok(data)
 }
 
+struct Addon<'a> {
+    slug: &'a str,
+    name: &'a str,
+    info: &'a Value,
+}
+
+/// Supervisor reports the same identities for inventory and maintenance. Only
+/// maintenance needs state, and local apps have their own update provider.
+fn addons(response: &Value) -> Result<Vec<Addon<'_>>> {
+    let rows = response["addons"]
+        .as_array()
+        .filter(|rows| rows.len() <= ha::MAX_ADDONS)
+        .ok_or("incomplete_ha_components")?;
+    let mut slugs = HashSet::new();
+    let mut addons = Vec::with_capacity(rows.len());
+    for info in rows {
+        let slug = info["slug"]
+            .as_str()
+            .filter(|s| ha::valid_slug(s))
+            .ok_or("invalid_ha_addon")?;
+        let name = info["name"]
+            .as_str()
+            .filter(|n| {
+                !n.trim().is_empty()
+                    && n.chars().count() <= 160
+                    && !n.chars().any(char::is_control)
+            })
+            .ok_or("invalid_ha_addon")?;
+        if !slugs.insert(slug) {
+            return Err("duplicate_ha_addon".into());
+        }
+        addons.push(Addon { slug, name, info });
+    }
+    Ok(addons)
+}
+
 async fn supervisor_inventory(session: &Session) -> Result<Value> {
     session.verify_guest().await?;
     let core = session.cli(&["core", "info"]).await?;
     let os = session.cli(&["os", "info"]).await?;
     let supervisor = session.cli(&["supervisor", "info"]).await?;
     let response = session.cli(&["apps", "list"]).await?;
-    let addons = response["addons"]
-        .as_array()
-        .filter(|a| a.len() <= 512)
-        .ok_or("Invalid add-on inventory")?;
     let mut items = vec![
         item("ha:core", "Home Assistant Core", "application", &core)?,
         item("ha:os", "Home Assistant OS", "os", &os)?,
@@ -215,28 +230,15 @@ async fn supervisor_inventory(session: &Session) -> Result<Value> {
             &supervisor,
         )?,
     ];
-    let mut slugs = HashSet::new();
-    for addon in addons.iter().filter(|a| !app::local(a)) {
-        let slug = addon["slug"]
-            .as_str()
-            .filter(|s| valid_slug(s))
-            .ok_or("Invalid add-on identity")?;
-        if !slugs.insert(slug) {
-            return Err("Duplicate add-on".into());
-        }
-        let name = addon["name"]
-            .as_str()
-            .filter(|n| {
-                !n.trim().is_empty()
-                    && n.chars().count() <= 160
-                    && !n.chars().any(char::is_control)
-            })
-            .ok_or("Invalid add-on name")?;
+    for addon in addons(&response)?
+        .into_iter()
+        .filter(|a| !app::local(a.info))
+    {
         items.push(item(
-            &format!("ha:addon:{slug}"),
-            name,
+            &format!("ha:addon:{}", addon.slug),
+            addon.name,
             "application",
-            addon,
+            addon.info,
         )?);
     }
     let complete =

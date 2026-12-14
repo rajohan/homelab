@@ -132,7 +132,7 @@ impl RunPrincipal {
                             && m.has_grant("jobs:run")
                     })
             }
-            super::operations::RESUME | super::operations::DIAGNOSE => {
+            super::operations::DIAGNOSE => {
                 self.manual && super::operations::for_owner(&self.owner)
             }
             super::operations::PUBLISH => {
@@ -173,7 +173,6 @@ impl RunPrincipal {
                 self.memory && (self.manual || self.memory_upkeep)
             }
             "mira_improvement_status" | "mira_improvement_submit" => false,
-            op if super::product::change(op) => self.manual,
             op if super::integration_records::conversation::handles(op) => {
                 self.contextual
             }
@@ -195,6 +194,7 @@ impl RunPrincipal {
             "mira_agents_delegate" => self.manual && !self.bounded,
             "mira_wait" => self.manual,
             "mira_agents_pass" => self.passes,
+            op if super::product::change(op) => self.manual,
             super::reactions::TOOL => self.reacts,
             "mira_images_generate" => self.manual && super::codex::images::available(),
             "browser_request" | "browser_stop" => self.browser,
@@ -214,6 +214,12 @@ impl RunPrincipal {
             // Publishing the produced report is a service action, not a grant to edit arbitrary reports.
             _ => false,
         }
+    }
+    /// Record only the IDs of the account and credential that can inspect a submitted job.
+    pub(super) fn job_reader(&self) -> Option<(Uuid, Uuid)> {
+        let account = self.dashboard.as_ref()?;
+        (self.manual && self.allows("ops_jobs_detail"))
+            .then_some((account.id, account.credential))
     }
     pub(super) fn endpoint(&self) -> Result<&homelab_mcp_client::Dashboard, Error> {
         self.endpoint
@@ -301,17 +307,7 @@ impl RunPrincipal {
         // operator's still working, so revoking the top ends every level at once. A run
         // that continues from an assignment's answer is bounded by that assignment's
         // conversations as well, and ends when any of them is archived or deleted.
-        let row=sqlx::query("WITH RECURSIVE chain AS (
-                SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level,true AS standing FROM mira_runs r
-                JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=$1
-                UNION ALL
-                SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1,
-                    NOT p.cancel_requested AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
-                    AND (p.state='running' OR (pc.depth=0 AND p.state IN ('completed','failed','needs_attention')))
-                FROM chain
-                JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
-                JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
-                WHERE chain.level<3),
+        let row=sqlx::query(concat!(delegation_chain!(),",
             ceiling AS (
                 SELECT c.owner,c.parent_run_id,c.settings,0 AS level,
                     c.deleted_at IS NULL AND c.archived_at IS NULL AS standing FROM mira_runs r
@@ -354,7 +350,7 @@ impl RunPrincipal {
                 AND NOT EXISTS(SELECT 1 FROM ceiling WHERE NOT ceiling.standing)))
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
-              AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))")
+              AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))"))
             .bind(id).bind(lease).fetch_optional(pool).await?.ok_or_else(||Error::forbidden("This Mira run no longer has an active lease or permission."))?;
         let owner: String = row.get("owner");
         let automated = row.get::<Option<Uuid>, _>("automation_id").is_some();
@@ -467,7 +463,7 @@ pub(in crate::mira) fn delegated_read(op: &str) -> bool {
         return true;
     }
     if crate::ops::grant(op).is_some() {
-        return crate::ops::read_only(op);
+        return super::dashboard::report(op);
     }
     if let Some(grant) = super::grant(op) {
         return grant.ends_with(":read");

@@ -20,14 +20,3 @@ pub(crate) fn valid(v: &Value) -> bool {
 pub(super) fn cursor(v: &Value) -> Option<&str> {
     v.as_str().map(homelab_browser::cursor_keyword)
 }
-pub(super) fn link(v: &Value) -> bool {
-    v.is_null()
-        || v.as_str().is_some_and(|s| {
-            s.len() <= 2048
-                && url::Url::parse(s).is_ok_and(|u| {
-                    matches!(u.scheme(), "http" | "https")
-                        && u.username().is_empty()
-                        && u.password().is_none()
-                })
-        })
-}

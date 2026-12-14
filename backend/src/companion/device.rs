@@ -5,7 +5,6 @@ use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
 use std::sync::LazyLock;
 use uuid::Uuid;
@@ -14,8 +13,7 @@ pub(super) fn refused() -> Error {
     Error::forbidden("Computer request was refused.")
 }
 pub(super) fn digest(token: &str) -> String {
-    let hash = Sha256::digest(token.as_bytes());
-    hash.iter().map(|b| format!("{b:02x}")).collect()
+    crate::ops::sha256(token.as_bytes())
 }
 pub(super) fn issue(purpose: &str, id: Uuid) -> Result<String, Error> {
     let mut random = [0u8; 32];
@@ -48,13 +46,7 @@ fn selector(token: &str, purpose: &str) -> Result<Uuid, Error> {
     }
     Ok(uuid)
 }
-pub(super) async fn lock_owner(db: &mut PgConnection, owner: &str) -> Result<(), Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("mira:controls:{owner}"))
-        .execute(db)
-        .await?;
-    Ok(())
-}
+pub(super) use crate::mira::lock_controls as lock_owner;
 pub(super) async fn require(
     db: &mut PgConnection,
     token: &str,

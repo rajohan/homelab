@@ -1,10 +1,10 @@
 mod input;
 mod output;
 
+use crate::mcp::input_schema;
 use chrono::{DateTime, Duration, Utc};
 use input::{Appointment, Cursor, Range, Reference, Revision, Update, zone};
 use output::{Event, PAGE, Page, item};
-use schemars::{JsonSchema, generate::SchemaSettings};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
@@ -19,11 +19,11 @@ const WAKE_RESTRICTED: &str =
 /// Describe one externally callable calendar operation for MCP discovery.
 pub fn schema(op: &str) -> Value {
     match op {
-        "calendar.list" => shape::<Range>(),
-        "calendar.get" => shape::<Reference>(),
-        "calendar.create" => shape::<Appointment>(),
-        "calendar.update" => shape::<Update>(),
-        "calendar.delete" => shape::<Revision>(),
+        "calendar.list" => input_schema::<Range>(),
+        "calendar.get" => input_schema::<Reference>(),
+        "calendar.create" => input_schema::<Appointment>(),
+        "calendar.update" => input_schema::<Update>(),
+        "calendar.delete" => input_schema::<Revision>(),
         _ => Value::Null,
     }
 }
@@ -37,16 +37,6 @@ pub(crate) fn output_schema(op: &str) -> Value {
         "calendar.delete" => serialized_schema::<()>(),
         _ => Value::Null,
     }
-}
-
-fn shape<T: JsonSchema>() -> Value {
-    let mut settings = SchemaSettings::draft2020_12();
-    settings.inline_subschemas = true;
-    settings.meta_schema = None;
-    settings
-        .into_generator()
-        .into_root_schema_for::<T>()
-        .to_value()
 }
 
 /// Execute an owner-scoped calendar operation for the dashboard or MCP transport.
@@ -275,10 +265,7 @@ async fn delete(
     owner: &str,
     reference: Revision,
 ) -> Result<(), Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("mira:proposals:{owner}"))
-        .execute(&mut **tx)
-        .await?;
+    crate::mira::lock_proposals(tx, owner).await?;
     let id = reference.id;
     let row = lock_event(tx, owner, id, reference.version).await?;
     sqlx::query("DELETE FROM mira_calendar_events WHERE owner=$1 AND id=$2")

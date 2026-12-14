@@ -1,4 +1,4 @@
-//! Classic system bus recovery for the three qualified headless host profiles.
+//! Classic system bus recovery for qualified headless host profiles.
 mod clients;
 mod profile;
 mod recovery;
@@ -42,7 +42,7 @@ impl Profile {
     /// The recipe for the host this runs on. The release carries it, so a new
     /// recipe needs no change to the operator's own files on the host.
     pub(super) fn local() -> Result<Self> {
-        Ok(match crate::software::host()?.as_str() {
+        Ok(match crate::short_hostname()?.as_str() {
             "main" => Self::Main,
             "sentinel" => Self::Sentinel,
             "db" | "monitor" | "nextcloud" => Self::Networkd,
@@ -395,11 +395,7 @@ pub(super) async fn proof() -> Result<[String; 2]> {
     Ok([first, invocation_id])
 }
 pub(super) fn registered_profile() -> Result<Profile> {
-    let file =
-        std::path::Path::new("/etc/homelab-updates/maintenance-local-targets.json");
-    crate::files::trusted_ancestors(file)?;
-    let recipes: Vec<super::Recipe> =
-        serde_json::from_slice(&crate::files::read(file, 512_000)?)?;
+    let recipes = super::local_recipes()?;
     require(
         recipes.iter().any(|r| {
             r.kind == "host" && r.restart_reported_services && !r.home_assistant

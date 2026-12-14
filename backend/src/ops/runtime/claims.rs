@@ -13,13 +13,14 @@ pub(in crate::ops) struct Claim {
     pub action: String,
     pub payload: Value,
     pub timeout_ms: i32,
+    summary: std::sync::OnceLock<(String, Option<Value>)>,
 }
 
 pub(in crate::ops) async fn notify(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<(), Error> {
-    let row=sqlx::query("SELECT left(label,120) AS label,state,requested_by, (action='updates.releases' AND payload->>'purpose'='prepare') IS TRUE AS preparation FROM job_runs WHERE id=$1")
+    let row=sqlx::query("SELECT left(label,120) AS label,state,action,requested_by,results @? '$[*].warnings[*]' AS warnings, (action='updates.releases' AND payload->>'purpose'='prepare') IS TRUE AS preparation FROM job_runs WHERE id=$1")
         .bind(id).fetch_optional(&mut **tx).await?;
     let Some(r) = row else { return Ok(()) };
     let state: &str = r.try_get("state")?;
@@ -33,7 +34,16 @@ pub(in crate::ops) async fn notify(
     {
         return Ok(());
     }
-    let outcome = if state == "timed_out" {
+    let warnings = state == "succeeded" && r.try_get::<bool, _>("warnings")?;
+    let outcome = if warnings
+        && matches!(
+            r.try_get::<&str, _>("action")?,
+            "updates.releases" | "homelab.dependencies"
+        ) {
+        "incomplete"
+    } else if warnings {
+        "warnings"
+    } else if state == "timed_out" {
         "timed out"
     } else {
         state
@@ -43,11 +53,15 @@ pub(in crate::ops) async fn notify(
         title: format!("{}: {outcome}", r.try_get::<&str, _>("label")?),
         message: if failed {
             "The job did not complete successfully. Open Jobs to inspect its status and recorded events.".into()
+        } else if warnings {
+            "Open the recorded results in Jobs to see what needs attention.".into()
         } else {
             format!("The job {outcome}. Open Jobs to inspect its recorded events.")
         },
         severity: if failed {
             "error"
+        } else if warnings {
+            "warning"
         } else if state == "succeeded" {
             "success"
         } else {
@@ -113,7 +127,6 @@ pub(super) async fn claim(
     pool: &PgPool,
     worker: Uuid,
     keys: &[String],
-    control_only: bool,
 ) -> Result<Option<Claim>, Error> {
     let mut tx = pool.begin().await?;
     lock_queue(&mut tx).await?;
@@ -127,30 +140,26 @@ pub(super) async fn claim(
     let row=sqlx::query(r#"WITH occupancy AS (
             SELECT count(*) AS busy,count(*) FILTER(WHERE NOT(resource_class IN('light','network') AND timeout_ms<=60000)) AS general
             FROM job_runs WHERE state='running' AND worker_id=$1)
-        SELECT id,action,payload,timeout_ms,resource_keys,resource_class IN('light','network') AND timeout_ms<=60000 AS reserved
+        SELECT id,action,payload,timeout_ms,resource_keys
         FROM job_runs,occupancy WHERE state='queued' AND available_at<=now() AND action=ANY($2)
           AND busy<$3 AND ((resource_class IN('light','network') AND timeout_ms<=60000) OR general<$4)
-          AND (NOT $5 OR (resource_class IN('light','network') AND timeout_ms<=60000) OR busy<$4)
           AND NOT EXISTS(SELECT 1 FROM resource_leases WHERE key=ANY(job_runs.resource_keys))
           AND NOT EXISTS(SELECT 1 FROM job_runs active WHERE active.state='running' AND(active.resource_class='exclusive'
              OR job_runs.resource_class='exclusive' OR(active.resource_class='host-heavy' AND job_runs.resource_class='host-heavy')))
         ORDER BY priority DESC, CASE WHEN available_at<=now()-interval '2 minutes' THEN 2 WHEN starts_with(requested_by,'human:')
              OR(requested_by='system:updates' AND resource_class='interactive' AND starts_with(action,'maintenance.')) THEN 1 ELSE 0 END DESC,id
-        LIMIT 1 FOR UPDATE OF job_runs SKIP LOCKED"#).bind(worker).bind(keys).bind(capacity).bind(general).bind(control_only).fetch_optional(&mut *tx).await?;
+        LIMIT 1 FOR UPDATE OF job_runs SKIP LOCKED"#).bind(worker).bind(keys).bind(capacity).bind(general).fetch_optional(&mut *tx).await?;
     let Some(row) = row else {
         tx.commit().await?;
         return Ok(None);
     };
-    if control_only && !row.try_get::<bool, _>("reserved")? {
-        tx.commit().await?;
-        return Ok(None);
-    }
     let claim = Claim {
         id: row.try_get("id")?,
         token: Uuid::now_v7(),
         action: row.try_get("action")?,
         payload: row.try_get("payload")?,
         timeout_ms: row.try_get("timeout_ms")?,
+        summary: Default::default(),
     };
     sqlx::query("UPDATE job_runs SET state='running',attempt=attempt+1,started_at=NULL,worker_id=$2,lease_token=$3,lease_expires_at=now()+interval '30 seconds',message=NULL WHERE id=$1")
         .bind(claim.id).bind(worker).bind(claim.token).execute(&mut *tx).await?;
@@ -232,6 +241,51 @@ impl Claim {
         }
         Ok(tx)
     }
+    /// Keep one request in flight. A slow or failed status write must never
+    /// cancel, repeat or delay handling an operation already sent to the host.
+    pub async fn wait_for_host<T>(
+        &self,
+        pool: &PgPool,
+        message: &str,
+        request: impl Future<Output = T>,
+    ) -> T {
+        let start = tokio::time::Instant::now();
+        let updates = async {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                let elapsed = start.elapsed().as_secs();
+                if self
+                    .progress(pool, &format!("{message} · Waiting for {elapsed} s."))
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(job=%self.id, "Could not publish host wait time");
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            result = request => result,
+            () = updates => unreachable!(),
+        }
+    }
+
+    /// Keep the final report on success. Intermediate messages only belong in history.
+    pub fn summary(&self, message: &str) -> Result<(), Error> {
+        self.finish_report(message, None)
+    }
+
+    /// Save final receipts with the successful settlement, never on a retry or lost lease.
+    pub fn finish_report(
+        &self,
+        message: &str,
+        receipts: Option<Value>,
+    ) -> Result<(), Error> {
+        self.summary
+            .set((message.to_owned(), receipts))
+            .map_err(|_| Error::conflict("The job already has a final report."))
+    }
+
     pub async fn progress(&self, pool: &PgPool, message: &str) -> Result<(), Error> {
         let mut tx = self.transaction(pool).await?;
         let changed = sqlx::query(
@@ -283,7 +337,9 @@ impl Claim {
                 "failed"
             };
             let message = match outcome {
-                Completion::Succeeded => None,
+                Completion::Succeeded => {
+                    self.summary.get().map(|(text, _)| text.as_str())
+                }
                 Completion::ManualReview => Some(crate::ops::updates::REVIEW),
                 Completion::TimedOut => Some("Execution exceeded its time limit."),
                 Completion::Interrupted => Some("Execution was interrupted."),
@@ -293,9 +349,10 @@ impl Claim {
                 ),
             };
             let attempt: i32 = r.try_get("attempt")?;
+            let receipts = self.summary.get().and_then(|(_, rows)| rows.as_ref());
             let backoff = (1i32 << attempt.clamp(0, 6)).min(60);
-            sqlx::query("UPDATE job_runs SET state=$2,lease_token=NULL,lease_expires_at=NULL,worker_id=NULL,finished_at=CASE WHEN $2='queued' THEN NULL ELSE now() END,available_at=now()+$3*interval '1 second',message=$4 WHERE id=$1")
-                .bind(self.id).bind(state).bind(f64::from(backoff)).bind(message).execute(&mut *tx).await?;
+            sqlx::query("UPDATE job_runs SET state=$2,lease_token=NULL,lease_expires_at=NULL,worker_id=NULL,finished_at=CASE WHEN $2='queued' THEN NULL ELSE now() END,available_at=now()+$3*interval '1 second',message=$4,results=CASE WHEN $2='succeeded' THEN COALESCE($5,results) ELSE results END WHERE id=$1")
+                .bind(self.id).bind(state).bind(f64::from(backoff)).bind(message).bind(receipts).execute(&mut *tx).await?;
             sqlx::query("DELETE FROM resource_leases WHERE run_id=$1 AND lease_token=$2")
                 .bind(self.id)
                 .bind(self.token)

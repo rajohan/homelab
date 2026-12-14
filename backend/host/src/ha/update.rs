@@ -1,8 +1,6 @@
-use super::{
-    Guest, Session, maintenance, nonempty, supervisor_inventory, valid_hostname,
-    valid_slug, valid_version,
-};
+use super::{Guest, Session, maintenance, nonempty, supervisor_inventory, valid_version};
 use crate::Result;
+use homelab_versions::targets::ha::{addon_slug, valid_hostname};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -39,10 +37,7 @@ impl<'a> Component<'a> {
             "ha:core" => "core",
             "ha:supervisor" => "supervisor",
             _ => {
-                let slug = id
-                    .strip_prefix("ha:addon:")
-                    .filter(|s| valid_slug(s))
-                    .ok_or("unknown_ha_component")?;
+                let slug = addon_slug(id).ok_or("unknown_ha_component")?;
                 return Ok(Self {
                     section: "apps",
                     addon: Some(slug),

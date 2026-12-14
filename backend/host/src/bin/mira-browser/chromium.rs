@@ -2,15 +2,12 @@
 use std::{
     fs::{self, DirBuilder, OpenOptions},
     io::{self, Write},
-    os::unix::{
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
-        process::CommandExt,
-    },
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
 const EXECUTABLE: &str = "/usr/lib/chromium/chromium";
-const SAVED: &str = "/var/lib/mira-browser-profile/saved";
+pub(super) const SAVED: &str = "/var/lib/mira-browser-profile/saved";
 fn invalid() -> io::Error {
     io::Error::other("Invalid private browser launch configuration.")
 }
@@ -36,19 +33,6 @@ fn profile(path: &Path) -> io::Result<PathBuf> {
     }
     Ok(path.to_owned())
 }
-pub(super) fn start(scope: &str, flags: &[String]) -> io::Result<()> {
-    let [a, b] = flags else { return Err(invalid()) };
-    let arg = if a == "--remote-debugging-pipe" {
-        b
-    } else if b == "--remote-debugging-pipe" {
-        a
-    } else {
-        return Err(invalid());
-    };
-    let path = Path::new(arg.strip_prefix("--user-data-dir=").ok_or_else(invalid)?);
-    Err(command(scope, path)?.exec())
-}
-
 pub(super) fn command(scope: &str, path: &Path) -> io::Result<Command> {
     let network = std::env::var("MIRA_BROWSER_NETWORK").map_err(|_| invalid())?;
     if !matches!(scope, "public" | "connected" | "internet")

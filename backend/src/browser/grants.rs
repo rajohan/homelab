@@ -4,13 +4,7 @@ pub(crate) fn connected(owner: &str) -> bool {
     !owner.is_empty()
         && std::env::var("HOMELAB_MIRA_BROWSER_NETWORK_OWNER").is_ok_and(|s| s == owner)
 }
-pub(crate) async fn lock(db: &mut PgConnection, owner: &str) -> Result<(), Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("mira:controls:{owner}"))
-        .execute(db)
-        .await?;
-    Ok(())
-}
+pub(crate) use crate::mira::lock_controls as lock;
 pub(super) async fn query(
     db: &mut PgConnection,
     owner: &str,
@@ -41,8 +35,7 @@ pub(super) fn summary<V>(
     row: &PgRow,
     verification: V,
 ) -> Result<output::Grant<V>, Error> {
-    let state: String = row.try_get("state")?;
-    let state = match state.as_str() {
+    let state = match row.try_get::<&str, _>("state")? {
         "pending" | "active" if !row.try_get::<bool, _>("available")? => "unavailable",
         "active" if row.try_get::<bool, _>("retained")? => "held",
         s => s,
@@ -76,10 +69,18 @@ pub(crate) async fn hand_back(
          AND NOT g.retained AND g.policy ? 'operators' RETURNING g.id").bind(owner).bind(run).fetch_all(&mut **tx).await?;
     for id in kept {
         // Nothing Mira saw or asked for holds in the operator's period of control.
-        sqlx::query("UPDATE mira_browser_consoles SET controller='human',epoch=$1,attempts='[]',frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL WHERE access_id=$2")
+        sqlx::query("UPDATE mira_browser_consoles SET controller='human',epoch=$1,attempts='[]' WHERE access_id=$2")
             .bind(Uuid::now_v7()).bind(id).execute(&mut **tx).await?;
         scrub_commands(tx, owner, id).await?;
-        crate::event(tx, owner, "browser.returned_to_operator", &id.to_string()).await?;
+        // Both the host and executor return sessions outside a dashboard request.
+        crate::event_as(
+            tx,
+            owner,
+            &format!("mira:{run}"),
+            "browser.returned_to_operator",
+            &id.to_string(),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -98,12 +99,14 @@ pub(super) async fn stop(
     Ok(true)
 }
 
-async fn scrub_commands(
+/// Drop transient page data and refuse unclaimed commands. Dispatched commands
+/// without a consumed result stay uncertain. The caller holds the account lock.
+pub(crate) async fn scrub_commands(
     db: &mut PgConnection,
     owner: &str,
     id: Uuid,
 ) -> Result<(), Error> {
-    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL WHERE access_id=$1 AND EXISTS(SELECT FROM mira_browser_access WHERE id=$1 AND owner=$2)").bind(id).bind(owner).execute(&mut *db).await?;
+    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL WHERE access_id=$1 AND EXISTS(SELECT FROM mira_browser_access WHERE id=$1 AND owner=$2)").bind(id).bind(owner).execute(&mut *db).await?;
     sqlx::query("UPDATE mira_browser_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
         WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')").bind(owner).bind(id).execute(db).await?;
     Ok(())
@@ -112,9 +115,11 @@ async fn scrub_commands(
 pub(crate) async fn cleanup(pool: &PgPool) -> Result<(), Error> {
     sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL WHERE frame_at<=clock_timestamp()-interval '60 seconds'")
         .execute(pool).await?;
+    sqlx::query("UPDATE mira_browser_consoles SET file_frame=NULL,file_frame_at=NULL WHERE file_frame_at<=clock_timestamp()-interval '60 seconds'")
+        .execute(pool).await?;
     let candidates: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id,owner FROM mira_browser_access WHERE state IN ('pending','active')
-         UNION SELECT c.access_id,g.owner FROM mira_browser_consoles c JOIN mira_browser_access g ON g.id=c.access_id WHERE c.state<>'idle' OR c.frame IS NOT NULL
+         UNION SELECT c.access_id,g.owner FROM mira_browser_consoles c JOIN mira_browser_access g ON g.id=c.access_id WHERE c.state<>'idle' OR c.frame IS NOT NULL OR c.file_frame IS NOT NULL
          UNION SELECT access_id,owner FROM mira_browser_commands WHERE state IN ('queued','claimed','completed')",
     ).fetch_all(pool).await?;
     for (id, owner) in candidates {
@@ -156,8 +161,8 @@ pub(super) async fn uploads(
         .await?
         .ok_or_else(|| Error::missing("Browser session unavailable."))?;
     let valid = a.try_get::<bool, _>("available")?
-        && a.try_get::<String, _>("state")? == "active"
-        && a.try_get::<String, _>("mode")? == "control"
+        && a.try_get::<&str, _>("state")? == "active"
+        && a.try_get::<&str, _>("mode")? == "control"
         && a.try_get::<Option<Value>, _>("policy")?
             .is_some_and(|p| p["origins"].as_array().is_some_and(|v| v.len() == 1));
     if !valid {
@@ -174,10 +179,10 @@ pub(crate) async fn choices(
     conversation: Uuid,
 ) -> Result<Vec<Value>, Error> {
     let files: Vec<sqlx::types::Json<commands::File>> = sqlx::query_scalar("SELECT jsonb_build_object('id',f.id,'name',f.name,'size',f.bytes,'sha256',f.sha256)
-         FROM mira_attachments f WHERE f.owner=$1 AND f.ready_at IS NOT NULL AND f.deleted_at IS NULL AND f.bytes BETWEEN 1 AND 26214400
+         FROM mira_attachments f WHERE f.owner=$1 AND f.ready_at IS NOT NULL AND f.deleted_at IS NULL AND f.bytes BETWEEN 1 AND $3
          AND octet_length(f.name) BETWEEN 1 AND 200 AND btrim(f.name)<>'' AND f.name NOT IN ('.','..')
          AND f.name !~ '[[:cntrl:]/]' AND strpos(f.name,chr(92))=0 AND f.sha256 ~ '^[a-f0-9]{64}$'
          AND EXISTS (SELECT 1 FROM mira_messages m WHERE m.conversation_id=$2 AND m.attachment_ids @> jsonb_build_array(f.id::text))
-         ORDER BY f.created_at DESC,f.id DESC LIMIT 100").bind(owner).bind(conversation).fetch_all(db).await?;
+         ORDER BY f.created_at DESC,f.id DESC LIMIT 100").bind(owner).bind(conversation).bind(crate::attachments::LIMIT as i64).fetch_all(db).await?;
     Ok(files.into_iter().map(|f| json!(f.0)).collect())
 }

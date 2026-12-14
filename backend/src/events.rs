@@ -331,7 +331,7 @@ struct Page {
     truncated: bool,
 }
 
-/// Snapshot both the watermark and rows in one transaction. A retained-history gap
+/// Snapshot both the watermark and rows in one statement. A retained-history gap
 /// advances to the first available position and is signalled before delivering new rows.
 async fn page(
     pool: &PgPool,
@@ -341,45 +341,55 @@ async fn page(
     limit: u32,
     age_ms: Option<u64>,
 ) -> Result<Page, ErrorData> {
-    let limit = i64::from(limit);
-    let age = age_ms.map(|ms| ms.min(31_536_000_000) as i64);
-    let mut tx = pool.begin().await.map_err(database)?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *tx)
-        .await
-        .map_err(database)?;
-    let head:i64=sqlx::query_scalar("SELECT COALESCE((SELECT position FROM homelab_event_heads WHERE owner=$1 AND stream=$2),0)::bigint")
-      .bind(owner).bind(name).fetch_one(&mut *tx).await.map_err(database)?;
-    let after = match from {
-        None => head,
-        Some(text) => {
-            let prefix = format!("{name}/{owner}/");
-            let pos = text
-                .strip_prefix(&prefix)
+    let after = from
+        .map(|text| {
+            text.strip_prefix(&format!("{name}/{owner}/"))
                 .and_then(|n| n.parse::<i64>().ok())
-                .ok_or_else(invalid)?;
-            if pos < 0 || pos > head || text != cursor(name, owner, pos) {
-                return Err(invalid());
-            }
-            pos
-        }
-    };
-    let rows=sqlx::query("SELECT position,id,occurred_at,kind,subject FROM homelab_domain_events
-         WHERE owner=$1 AND stream=$2 AND position>$3
-           AND ($4::bigint IS NULL OR occurred_at >= now()-$4::double precision*interval '1 millisecond')
-         ORDER BY position LIMIT $5")
-        .bind(owner).bind(name).bind(after).bind(age).bind(limit+1).fetch_all(&mut *tx).await.map_err(database)?;
-    tx.commit().await.map_err(database)?;
-    let first = rows.first().map(|r| r.get::<i64, _>("position"));
-    let truncated = first.map_or(after < head, |pos| pos > after + 1);
-    let more = rows.len() > limit as usize;
-    let mut events = Vec::new();
+                .filter(|&pos| pos >= 0 && text == cursor(name, owner, pos))
+                .ok_or_else(invalid)
+        })
+        .transpose()?;
+    let age = age_ms.map(|ms| ms.min(31_536_000_000) as i64);
+    // A missing cursor starts at the head. The NULL comparison then selects no history.
+    let rows = sqlx::query(
+        "SELECT h.position AS head, e.*
+         FROM homelab_event_heads h
+         LEFT JOIN (
+             SELECT position, id, occurred_at, kind, subject
+             FROM homelab_domain_events
+             WHERE owner=$1 AND stream=$2 AND position>$3
+               AND ($4::bigint IS NULL OR occurred_at >= now()-$4::double precision*interval '1 millisecond')
+             ORDER BY position LIMIT $5
+         ) e ON true
+         WHERE h.owner=$1 AND h.stream=$2 ORDER BY e.position",
+    )
+    .bind(owner)
+    .bind(name)
+    .bind(after)
+    .bind(age)
+    .bind(i64::from(limit))
+    .fetch_all(pool)
+    .await
+    .map_err(database)?;
+    let head: i64 = rows.first().map_or(0, |row| row.get("head"));
+    let after = after.unwrap_or(head);
+    if after > head {
+        return Err(invalid());
+    }
+    let mut start = head;
     let mut next = head;
-    for row in rows.iter().take(limit as usize) {
-        let pos = row.get::<i64, _>("position");
-        if more {
-            next = pos;
+    let mut events = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(pos) = row.get::<Option<i64>, _>("position") else {
+            break;
+        };
+        if events.is_empty() {
+            start = pos - 1;
+        } else if pos != next + 1 {
+            // Let the next page report this gap before returning later events.
+            break;
         }
+        next = pos;
         events.push(Event {
             event_id: row.get("id"),
             name: name.into(),
@@ -392,11 +402,11 @@ async fn page(
         });
     }
     Ok(Page {
-        start: first.map_or(head, |pos| pos - 1),
+        start,
         next,
-        more,
+        more: next < head,
         events,
-        truncated,
+        truncated: start > after,
     })
 }
 

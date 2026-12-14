@@ -1,16 +1,29 @@
-import type { MiraModel } from "@homelab/contracts/mira";
+import type { MiraAgent, MiraChatSettings, MiraModel } from "@homelab/contracts/mira";
 
 /**
- * Name a thinking level as the pickers show it.
+ * Name a Thinking choice as the pickers show it.
  * @param level The level as the provider names it.
- * @returns The level with a capital first letter.
+ * @returns A readable label without changing the provider's saved identifier.
  */
 export function thinkingName(level: string): string {
+    if (level === "xhigh") return "Extra high";
     return level.charAt(0).toUpperCase() + level.slice(1);
 }
 
 /**
- * Name the thinking level a model uses when none is chosen.
+ * List the Thinking choices in the provider's order.
+ * @param model The model whose advertised choices to show.
+ * @returns Only the Thinking options supplied by the provider.
+ */
+export function thinkingOptions(model: MiraModel) {
+    return model.supportedReasoningEfforts.map(({ reasoningEffort: value }) => ({
+        value,
+        label: thinkingName(value),
+    }));
+}
+
+/**
+ * Name the Thinking choice a model uses when none is chosen.
  * @param model The model, when known.
  * @returns The level, or "Model's own" when the provider does not say which it is.
  */
@@ -198,4 +211,42 @@ export function clearedModel<
             ? tier
             : null;
     return { settings: { ...settings, model: null, effort, serviceTier }, inherited };
+}
+
+/** Leave untouched task defaults implicit so no empty conversation is created.
+ * @param settings - Only the agent and model fields offered for a new task.
+ * @returns Whether the operator chose a specific execution setting.
+ */
+export function hasWorkChoices(settings: MiraChatSettings) {
+    return Boolean(
+        settings.agent ||
+        settings.model ||
+        settings.effort ||
+        settings.serviceTier ||
+        settings.contextLimit
+    );
+}
+
+/** Describe the next run without copying inherited settings into the work.
+ * @param settings The work's saved choices.
+ * @param agents The available profiles for this operator.
+ * @param catalog The live model catalog, if connected.
+ * @returns Agent, model and thinking level for a compact assignment summary.
+ */
+export function workSummary(
+    settings: MiraChatSettings,
+    agents: readonly MiraAgent[] | undefined,
+    catalog: ModelDefaults | undefined
+): string {
+    const agent = agents?.find((entry) => entry.id === settings.agent);
+    const effective = shownChoice(settings, agent, catalog);
+    const model = catalog?.models.find((entry) => entry.model === effective.model);
+    const effort = effective.effort ?? model?.defaultReasoningEffort;
+    return [
+        settings.agent ? (agent?.name ?? "Agent unavailable") : "Mira",
+        model?.displayName || effective.model || "Default model",
+        effort && thinkingName(effort),
+    ]
+        .filter(Boolean)
+        .join(" · ");
 }

@@ -309,7 +309,7 @@ impl Runtime {
         models
             .iter()
             .map(|model| {
-                super::settings::provider_model(json!({
+                super::settings::provider_model(&ACCOUNT, json!({
                     "model": model.id, "isDefault": false, "displayName": model.name,
                     "description": "Claude, through the operator's Claude subscription.",
                     "defaultReasoningEffort": null,
@@ -319,7 +319,7 @@ impl Runtime {
                             "reasoningEffort": level, "description": what,
                         })).collect::<Vec<_>>(),
                     "defaultServiceTier": null, "serviceTiers": [],
-                    "inputModalities": ["text", "image"], "provider": "claude",
+                    "inputModalities": ["text", "image"],
                 }))
             })
             .collect()
@@ -530,8 +530,7 @@ impl Runtime {
         prepared
             .items
             .extend(skills::mentions(&claim.prompt, &packages).map(Item::Text));
-        let prompt =
-            message(&prepared.items, &claim.files, &mut reply.unavailable).await?;
+        let mut prompt = message(&prepared.items, &mut reply.unavailable).await?;
         let instructions = instructions(
             &self.home,
             claim,
@@ -547,7 +546,6 @@ impl Runtime {
         // receipt is checked against. A run that goes on in a new process keeps it.
         let turn = Uuid::new_v4().to_string();
         claim.started(pool, &turn).await?;
-        let mut prompt = prompt;
         // Every process of the run compacts at the share of the window the conversation chose.
         let compact_at = input::context_limit(pool, claim).await?;
         let mut flush = tokio::time::interval(Duration::from_millis(400));
@@ -598,6 +596,8 @@ impl Runtime {
             // of exiting. It is stopped once the run has its outcome.
             let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
             write(&mut stdin, &prompt).await?;
+            // Release the base64 images while the run is working.
+            drop(prompt);
             let mut output = Output::new(child.stdout.take().ok_or_else(unavailable)?);
             let mut steering: Option<Steer> = None;
             let mut stream = Stream {
@@ -782,7 +782,7 @@ impl Runtime {
                 continuation::handoff(pool, claim, &written).await?,
             ));
             items.push(Item::Text(continuation::Next::Visual.text().to_owned()));
-            prompt = message(&items, &claim.files, &mut reply.unavailable).await?;
+            prompt = message(&items, &mut reply.unavailable).await?;
             progress.stage("working", None);
         };
         Ok(match outcome {
@@ -791,6 +791,7 @@ impl Runtime {
         })
     }
 }
+
 impl runtime::Runtime for Runtime {
     fn configured_model(&self) -> Option<&str> {
         None
@@ -945,7 +946,6 @@ struct Turn<'a> {
     compact_at: Option<u64>,
 }
 
-/// The permission rules that let the process call the run's tools without asking.
 /// A tool as Claude accepts it. Claude Code drops the whole tool list when one input is
 /// not declared as an object, and the model takes no alternatives at the top of an
 /// input. Alternatives are therefore merged into one object: every field of every
@@ -1039,6 +1039,7 @@ fn fitted(mut tool: rmcp::model::Tool) -> rmcp::model::Tool {
     tool
 }
 
+/// The permission rules that let the process call the run's tools without asking.
 fn allowed(tools: &[rmcp::model::Tool], search: bool) -> String {
     tools
         .iter()
@@ -1155,13 +1156,11 @@ fn models(rows: &Value, only: Option<&[String]>) -> Vec<Model> {
 }
 
 /// The run's request as the one user message the process reads: its text parts and the
-/// attached images, in order. `attached` names the files of this request. An image the
-/// model cannot take stops the run when it is one of those, and is left out with a note
-/// when it was restored from an earlier message, which the operator cannot replace. One
-/// of those sets `refused`, so the run can move to a fallback model that reads it.
+/// attached images, in order. An unsupported image in this request sets `refused`
+/// so the run can use a fallback. For an older image the operator cannot replace,
+/// send a note in its place.
 async fn message(
     items: &[Item],
-    attached: &[Uuid],
     refused: &mut Option<Unavailable>,
 ) -> Result<String, Error> {
     use base64::Engine;
@@ -1170,19 +1169,13 @@ async fn message(
     for item in items {
         content.push(match item {
             Item::Text(text) => json!({"type":"text","text":text}),
-            Item::Image(path) => {
-                // The file is named after its attachment.
-                let current = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .and_then(|name| Uuid::parse_str(name).ok())
-                    .is_none_or(|id| attached.contains(&id));
+            Item::Image { path, current, .. } => {
                 let size = tokio::fs::metadata(path)
                     .await
                     .map_err(|_| unavailable())?
                     .len();
                 if size > IMAGE {
-                    if !current {
+                    if !*current {
                         content.push(json!({"type":"text","text":LEFT_OUT}));
                         continue;
                     }
@@ -1199,7 +1192,7 @@ async fn message(
                     [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => {
                         "image/webp"
                     }
-                    _ if !current => {
+                    _ if !*current => {
                         content.push(json!({"type":"text","text":LEFT_OUT}));
                         continue;
                     }
@@ -1217,9 +1210,9 @@ async fn message(
             }
         });
     }
-    let mut line = serde_json::to_string(
-        &json!({"type":"user","message":{"role":"user","content":content}}),
-    )?;
+    let mut request = json!({"type":"user","message":{"role":"user"}});
+    request["message"]["content"] = Value::Array(content);
+    let mut line = serde_json::to_string(&request)?;
     line.push(char::from(10));
     Ok(line)
 }

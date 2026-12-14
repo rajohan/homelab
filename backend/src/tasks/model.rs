@@ -62,14 +62,6 @@ pub(super) struct References {
     pub numbers: Vec<Number>,
 }
 
-// The dashboard also sends the array directly. MCP tool arguments are objects.
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(super) enum ReferenceInput {
-    Numbers(Vec<Number>),
-    Object(References),
-}
-
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum Cursor {
@@ -99,9 +91,6 @@ pub(super) struct Filters {
     pub before: Option<Cursor>,
     #[serde(default)]
     pub due: bool,
-    // Deleted tasks are excluded for both values, as on the shared Mira page.
-    #[serde(default, rename = "archived")]
-    _archived: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
@@ -158,6 +147,9 @@ pub(super) struct Edit {
     #[schemars(length(max = MAX_CRITERIA))]
     pub completion_criteria: String,
     pub conversation_id: Option<Uuid>,
+    /// Operator-selected settings for a new task chat. Existing chats keep their settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_settings: Option<crate::mira::WorkSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub auto_start: Option<bool>,
@@ -167,20 +159,6 @@ pub(super) struct Edit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Fallbacks")]
     pub fallback_models: Option<Fallbacks>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Create {
-    #[serde(flatten)]
-    pub edit: Edit,
-    // Older direct callers could send null for either absent revision field.
-    #[serde(default, rename = "id")]
-    #[schemars(skip)]
-    _id: (),
-    #[serde(default, rename = "version")]
-    #[schemars(skip)]
-    _version: (),
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -207,6 +185,9 @@ pub(super) struct Task {
     description: String,
     status: Status,
     assignee: Assignee,
+    /// The linked conversation's current specialist. Absent for Mira or an operator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_name: Option<String>,
     priority: Priority,
     labels: Vec<Label>,
     auto_start: bool,

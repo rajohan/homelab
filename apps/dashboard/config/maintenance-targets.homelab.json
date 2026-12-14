@@ -18,16 +18,24 @@
             "/dev/null",
             "http://10.77.20.2:3110/health/ready"
         ],
-        "proxmox": { "connection": "pve-apt", "vmid": 101 },
+        "proxmox": {
+            "connection": "pve-apt",
+            "vmid": 101
+        },
         "workerIndependent": false,
         "externalReason": "Restart from Proxmox or an independent SSH session after draining the worker. This host runs the dashboard and its worker."
     },
     {
         "id": "pve-host",
         "physicalNode": true,
+        "preflight": [
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "dns-reserve"
+        ],
         "connection": "pve-apt",
         "label": "PVE",
-        "impact": "All hosted virtual machines and containers will be unavailable, including Main, the database, Auth, monitoring and application hosts.",
+        "impact": "All hosted virtual machines and containers will be unavailable, including Main, the database, Auth, monitoring and application hosts. Sentinel must answer DNS before restart.",
         "kind": "host",
         "restartReportedServices": true,
         "health": ["/usr/bin/systemctl", "is-active", "pve-cluster.service"],
@@ -43,7 +51,10 @@
         "kind": "host",
         "restartReportedServices": true,
         "health": ["/usr/bin/pg_isready", "-h", "127.0.0.1", "-p", "5432"],
-        "proxmox": { "connection": "pve-apt", "vmid": 106 },
+        "proxmox": {
+            "connection": "pve-apt",
+            "vmid": 106
+        },
         "workerIndependent": false,
         "externalReason": "Pause dashboard jobs and restart from an independent SSH session. The worker cannot retain job ownership while its database is offline."
     },
@@ -54,16 +65,12 @@
         "impact": "The primary DNS node and configuration sync will be unavailable. Sentinel must answer DNS before this restart; DNS maintenance is serialized across both nodes.",
         "kind": "host",
         "restartReportedServices": true,
-        "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('127.0.0.1',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
-        ],
+        "health": ["/usr/local/libexec/homelab-host", "maintenance-check", "dns-local"],
         "workerIndependent": true,
         "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('10.77.10.12',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "dns-reserve"
         ],
         "lockConnections": ["sentinel-apt", "adguard-apt"]
     },
@@ -75,16 +82,12 @@
         "impact": "Backup DNS, UPS status and Sentinel remote access will be unavailable. Adguard must answer DNS and the UPS must be on mains power before restart.",
         "kind": "host",
         "restartReportedServices": true,
-        "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('127.0.0.1',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
-        ],
+        "health": ["/usr/local/libexec/homelab-host", "maintenance-check", "dns-local"],
         "workerIndependent": true,
         "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('10.77.10.13',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close(); import subprocess; assert 'OL' in subprocess.check_output(['/usr/bin/upsc','apc@localhost','ups.status'],stderr=subprocess.DEVNULL,timeout=3).decode().split()"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "sentinel-reboot"
         ],
         "lockConnections": ["sentinel-apt", "adguard-apt"]
     },
@@ -109,11 +112,7 @@
             "https://pbs.home.rajohan.no:8007/"
         ],
         "workerIndependent": true,
-        "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import json,subprocess; tasks=json.loads(subprocess.check_output(['/usr/sbin/proxmox-backup-manager','task','list','--output-format','json'],timeout=5)); assert not tasks, 'Backup tasks are active'"
-        ]
+        "preflight": ["/usr/local/libexec/homelab-host", "maintenance-check", "pbs-idle"]
     },
     {
         "id": "mesh-host",
@@ -134,11 +133,7 @@
         "impact": "Metrics, logs, Grafana and alert delivery will be unavailable. Dashboard monitoring panels may show temporary collection failures.",
         "kind": "host",
         "restartReportedServices": true,
-        "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import urllib.request; urls=['http://127.0.0.1:8428/health','http://127.0.0.1:9093/-/ready','http://127.0.0.1:3000/api/health','http://127.0.0.1:3100/ready']; [urllib.request.urlopen(u,timeout=2).close() for u in urls]"
-        ],
+        "health": ["/usr/local/libexec/homelab-host", "maintenance-check", "monitor"],
         "workerIndependent": true
     },
     {
@@ -149,11 +144,7 @@
         "impact": "Auth, public application routing and new sign-ins will be unavailable until Edge returns. The worker and database remain running.",
         "kind": "host",
         "restartReportedServices": true,
-        "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import urllib.request; urls=['http://127.0.0.1:3111/health/ready','http://127.0.0.1:8082/ping']; [urllib.request.urlopen(u,timeout=2).close() for u in urls]"
-        ],
+        "health": ["/usr/local/libexec/homelab-host", "maintenance-check", "edge"],
         "workerIndependent": true
     },
     {
@@ -175,9 +166,9 @@
         "kind": "host",
         "restartReportedServices": true,
         "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import json,urllib.request; r=urllib.request.Request('http://127.0.0.1/status.php',headers={'Host':'nextcloud.home.rajohan.no'}); s=json.load(urllib.request.urlopen(r,timeout=10)); assert s.get('installed') is True and s.get('maintenance') is False and s.get('needsDbUpgrade') is False"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "nextcloud-web"
         ],
         "workerIndependent": true
     },
@@ -187,17 +178,13 @@
         "label": "AdGuard Home",
         "impact": "DNS on Adguard will pause briefly. The other DNS node must be healthy; both DNS hosts are locked against simultaneous maintenance.",
         "kind": "service",
-        "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('127.0.0.1',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
-        ],
+        "health": ["/usr/local/libexec/homelab-host", "maintenance-check", "dns-local"],
         "workerIndependent": true,
         "service": "AdGuardHome.service",
         "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('10.77.10.12',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "dns-reserve"
         ],
         "lockConnections": ["sentinel-apt", "adguard-apt"]
     },
@@ -797,17 +784,13 @@
         "label": "AdGuard Home on Sentinel",
         "impact": "DNS on Sentinel will pause briefly. The other DNS node must be healthy; both DNS hosts are locked against simultaneous maintenance.",
         "kind": "service",
-        "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('127.0.0.1',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
-        ],
+        "health": ["/usr/local/libexec/homelab-host", "maintenance-check", "dns-local"],
         "workerIndependent": true,
         "service": "AdGuardHome.service",
         "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('10.77.10.13',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "dns-primary"
         ],
         "lockConnections": ["sentinel-apt", "adguard-apt"]
     },
@@ -982,9 +965,9 @@
         "impact": "Nextcloud requests, uploads and sync pause briefly while the web server restarts.",
         "kind": "service",
         "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import json,urllib.request; r=urllib.request.Request('http://127.0.0.1/status.php',headers={'Host':'nextcloud.home.rajohan.no'}); s=json.load(urllib.request.urlopen(r,timeout=10)); assert s.get('installed') is True and s.get('maintenance') is False and s.get('needsDbUpgrade') is False"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "nextcloud-web"
         ],
         "workerIndependent": true,
         "service": "nginx.service"
@@ -996,9 +979,9 @@
         "impact": "Active Nextcloud requests may be interrupted while PHP restarts.",
         "kind": "service",
         "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import json,urllib.request; r=urllib.request.Request('http://127.0.0.1/status.php',headers={'Host':'nextcloud.home.rajohan.no'}); s=json.load(urllib.request.urlopen(r,timeout=10)); assert s.get('installed') is True and s.get('maintenance') is False and s.get('needsDbUpgrade') is False"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "nextcloud-web"
         ],
         "workerIndependent": true,
         "service": "php8.4-fpm.service"
@@ -1044,11 +1027,7 @@
         ],
         "workerIndependent": true,
         "service": "proxmox-backup.service",
-        "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import json,subprocess; tasks=json.loads(subprocess.check_output(['/usr/sbin/proxmox-backup-manager','task','list','--output-format','json'],timeout=5)); assert not tasks, 'Backup tasks are active'"
-        ]
+        "preflight": ["/usr/local/libexec/homelab-host", "maintenance-check", "pbs-idle"]
     },
     {
         "id": "pbs-proxy",
@@ -1071,11 +1050,7 @@
         ],
         "workerIndependent": true,
         "service": "proxmox-backup-proxy.service",
-        "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import json,subprocess; tasks=json.loads(subprocess.check_output(['/usr/sbin/proxmox-backup-manager','task','list','--output-format','json'],timeout=5)); assert not tasks, 'Backup tasks are active'"
-        ]
+        "preflight": ["/usr/local/libexec/homelab-host", "maintenance-check", "pbs-idle"]
     },
     {
         "id": "adguard-keepalived",
@@ -1083,17 +1058,13 @@
         "label": "DNS failover on Adguard",
         "impact": "DNS virtual IP ownership may move to the other node briefly. The peer must be healthy and simultaneous DNS maintenance is blocked.",
         "kind": "service",
-        "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import subprocess; subprocess.run(['/usr/bin/systemctl','is-active','keepalived.service'],check=True); import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('127.0.0.1',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
-        ],
+        "health": ["/usr/local/libexec/homelab-host", "maintenance-check", "keepalived"],
         "workerIndependent": true,
         "service": "keepalived.service",
         "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('10.77.10.12',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "dns-reserve"
         ],
         "lockConnections": ["sentinel-apt", "adguard-apt"]
     },
@@ -1103,17 +1074,13 @@
         "label": "DNS failover on Sentinel",
         "impact": "DNS virtual IP ownership may move to the other node briefly. The peer must be healthy and simultaneous DNS maintenance is blocked.",
         "kind": "service",
-        "health": [
-            "/usr/bin/python3",
-            "-c",
-            "import subprocess; subprocess.run(['/usr/bin/systemctl','is-active','keepalived.service'],check=True); import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('127.0.0.1',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
-        ],
+        "health": ["/usr/local/libexec/homelab-host", "maintenance-check", "keepalived"],
         "workerIndependent": true,
         "service": "keepalived.service",
         "preflight": [
-            "/usr/bin/python3",
-            "-c",
-            "import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); q=struct.pack('!6H',12345,256,1,0,0,0)+b''.join(bytes([len(x)])+x.encode() for x in 'db.home.rajohan.no'.split('.'))+b'\\0\\0\\1\\0\\1'; s.sendto(q,('10.77.10.13',53)); r=s.recv(4096); h=struct.unpack('!6H',r[:12]); assert h[0]==12345 and h[1]&32768 and h[1]&15==0 and h[3]>0; s.close()"
+            "/usr/local/libexec/homelab-host",
+            "maintenance-check",
+            "dns-primary"
         ],
         "lockConnections": ["sentinel-apt", "adguard-apt"]
     },
@@ -1121,7 +1088,7 @@
         "id": "main-worker",
         "connection": "main-apt",
         "label": "Dashboard worker",
-        "impact": "The dashboard worker will be unavailable until its health check passes.",
+        "impact": "Pause and drain jobs, then restart through an independent SSH session. The worker cannot verify its own restart.",
         "kind": "service",
         "health": [
             "/usr/bin/curl",
@@ -1134,7 +1101,10 @@
             "/dev/null",
             "http://10.77.20.2:3112/health/ready"
         ],
-        "proxmox": { "connection": "pve-apt", "vmid": 101 },
+        "proxmox": {
+            "connection": "pve-apt",
+            "vmid": 101
+        },
         "workerIndependent": false,
         "service": "homelab-dashboard-worker.service",
         "externalReason": "Pause and drain jobs, then restart through an independent SSH session. The worker cannot verify its own restart."
@@ -1143,7 +1113,7 @@
         "id": "main-docker",
         "connection": "main-apt",
         "label": "Main Docker engine",
-        "impact": "Applications using Docker on Main may briefly lose their runtime.",
+        "impact": "Use independent host maintenance after draining jobs. Restarting Docker can stop the dashboard and worker.",
         "kind": "service",
         "health": [
             "/usr/bin/curl",
@@ -1156,7 +1126,10 @@
             "/dev/null",
             "http://10.77.20.2:3110/health/ready"
         ],
-        "proxmox": { "connection": "pve-apt", "vmid": 101 },
+        "proxmox": {
+            "connection": "pve-apt",
+            "vmid": 101
+        },
         "workerIndependent": false,
         "service": "docker.service",
         "externalReason": "Use independent host maintenance after draining jobs. Restarting Docker can stop the dashboard and worker."
@@ -1165,7 +1138,7 @@
         "id": "main-containerd",
         "connection": "main-apt",
         "label": "Main container runtime",
-        "impact": "Containers on Main may briefly lose their runtime.",
+        "impact": "Use independent host maintenance after draining jobs. The worker depends on this container runtime.",
         "kind": "service",
         "health": [
             "/usr/bin/curl",
@@ -1178,7 +1151,10 @@
             "/dev/null",
             "http://10.77.20.2:3110/health/ready"
         ],
-        "proxmox": { "connection": "pve-apt", "vmid": 101 },
+        "proxmox": {
+            "connection": "pve-apt",
+            "vmid": 101
+        },
         "workerIndependent": false,
         "service": "containerd.service",
         "externalReason": "Use independent host maintenance after draining jobs. The worker depends on this container runtime."
@@ -1187,10 +1163,13 @@
         "id": "db-postgresql",
         "connection": "db-apt",
         "label": "PostgreSQL",
-        "impact": "Database connections for the dashboard, Auth and other applications will be interrupted.",
+        "impact": "Pause jobs and restart from an independent session. Dashboard and Auth depend on this database.",
         "kind": "service",
         "health": ["/usr/bin/pg_isready", "-h", "127.0.0.1", "-p", "5432"],
-        "proxmox": { "connection": "pve-apt", "vmid": 106 },
+        "proxmox": {
+            "connection": "pve-apt",
+            "vmid": 106
+        },
         "workerIndependent": false,
         "service": "postgresql@19-main.service",
         "externalReason": "Pause jobs and restart from an independent session. Dashboard and Auth depend on this database."
@@ -1199,10 +1178,13 @@
         "id": "db-pgbouncer",
         "connection": "db-apt",
         "label": "Database connection pool",
-        "impact": "Clients using the database connection pool will briefly disconnect.",
+        "impact": "Pause jobs and restart from an independent session. Losing this connection pool prevents reliable job verification.",
         "kind": "service",
         "health": ["/usr/bin/pg_isready", "-h", "10.77.60.2", "-p", "6432"],
-        "proxmox": { "connection": "pve-apt", "vmid": 106 },
+        "proxmox": {
+            "connection": "pve-apt",
+            "vmid": 106
+        },
         "workerIndependent": false,
         "service": "homelab-pgbouncer.service",
         "externalReason": "Pause jobs and restart from an independent session. Losing this connection pool prevents reliable job verification."
@@ -1233,8 +1215,8 @@
     {
         "id": "main-mira-browser-host",
         "connection": "main-apt",
-        "label": "Mira browser service",
-        "impact": "Active Mira browser sessions stop and are cleaned up. Start a new browser session after recovery.",
+        "label": "Mira browser and code service",
+        "impact": "Active browser sessions and Main code jobs stop and are cleaned up. Review interrupted work after recovery.",
         "kind": "service",
         "service": "homelab-mira-browser-host.service",
         "health": [
@@ -1360,6 +1342,21 @@
             "--output",
             "/dev/null",
             "http://127.0.0.1:3115/ready"
+        ],
+        "workerIndependent": true
+    },
+    {
+        "id": "main-mira-code-proxy",
+        "connection": "main-apt",
+        "label": "Main code network",
+        "impact": "Active Main code jobs lose network access and enter cleanup. Review an interrupted job before starting another attempt.",
+        "kind": "service",
+        "service": "homelab-mira-code-proxy.service",
+        "health": [
+            "/usr/bin/docker",
+            "exec",
+            "homelab-dashboard-mira-code-proxy-1",
+            "/usr/local/bin/mira-egress-health"
         ],
         "workerIndependent": true
     },

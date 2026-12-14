@@ -30,11 +30,7 @@ struct Selected {
     fresh: bool,
 }
 async fn eligible(db: &mut PgConnection, owner: &str, id: Uuid) -> Result<bool, Error> {
-    let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_code_publications p WHERE p.id=$1 AND p.owner=$2 AND (p.approval_run_id IS NULL OR EXISTS(
-        SELECT FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=p.approval_run_id AND r.owner=p.owner
-        AND r.conversation_id=p.conversation_id AND r.manual AND r.automation_id IS NULL AND NOT r.cancel_requested
-        AND (r.approval_revoked_at IS NULL OR p.approved_at>r.approval_revoked_at) AND (r.state='completed' OR (r.state='running' AND r.lease_expires_at>clock_timestamp()))
-        AND c.deleted_at IS NULL AND c.archived_at IS NULL AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at)))))")
+    let live:bool=sqlx::query_scalar(concat!("SELECT EXISTS(SELECT FROM mira_code_publications d WHERE d.id=$1 AND d.owner=$2 AND ", approval_origin!(), ")"))
         .bind(id).bind(owner).fetch_one(&mut *db).await?;
     Ok(live && improvements::code_action_allowed(db, owner, id, true).await?)
 }
@@ -52,8 +48,8 @@ async fn selected(
     token: Option<Uuid>,
     hash: &str,
 ) -> Result<Option<Selected>, Error> {
-    let row=sqlx::query("SELECT conversation_id,check_id,content,content_hash,control_version,coalesce(approved_at>clock_timestamp()-interval '15 minutes',false) AS fresh
-        FROM mira_code_publications WHERE id=$1 AND owner=$2 AND state=$3 AND binding_hash=$5 AND attempt_token IS NOT DISTINCT FROM $4 FOR UPDATE")
+    let row=sqlx::query(concat!("SELECT conversation_id,check_id,content,content_hash,control_version,", fresh_approval!("approved_at"), " AS fresh
+        FROM mira_code_publications WHERE id=$1 AND owner=$2 AND state=$3 AND binding_hash=$5 AND attempt_token IS NOT DISTINCT FROM $4 FOR UPDATE"))
         .bind(id).bind(owner).bind(state).bind(token).bind(hash).fetch_optional(&mut **tx).await?;
     row.map(|r| {
         Ok(Selected {
@@ -203,7 +199,7 @@ pub(in crate::mira) async fn reconcile(
     for (id, owner) in candidates {
         let mut tx = pool.begin().await?;
         automations::controls(&mut tx, &owner).await?;
-        let row=sqlx::query_as::<_,(String,Option<i32>,bool)>("SELECT binding_hash,control_version,coalesce(approved_at>clock_timestamp()-interval '15 minutes',false) FROM mira_code_publications WHERE owner=$1 AND id=$2 AND state='queued' FOR UPDATE")
+        let row=sqlx::query_as::<_,(String,Option<i32>,bool)>(concat!("SELECT binding_hash,control_version,", fresh_approval!("approved_at"), " FROM mira_code_publications WHERE owner=$1 AND id=$2 AND state='queued' FOR UPDATE"))
             .bind(&owner).bind(id).fetch_optional(&mut *tx).await?;
         if let Some((hash, version, fresh)) = row {
             let grant = if p.is_some_and(|p| p.owner == owner && p.binding == hash) {
@@ -243,7 +239,7 @@ impl Provider {
         else {
             return Ok(None);
         };
-        let id=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_code_publications WHERE owner=$1 AND binding_hash=$2 AND state='queued' AND control_version=$3 AND approved_at>clock_timestamp()-interval '15 minutes' AND NOT EXISTS(SELECT FROM mira_code_publications WHERE state='publishing') ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
+        let id=sqlx::query_scalar::<_,Uuid>(concat!("SELECT id FROM mira_code_publications WHERE owner=$1 AND binding_hash=$2 AND state='queued' AND control_version=$3 AND ", fresh_approval!("approved_at"), " AND NOT EXISTS(SELECT FROM mira_code_publications WHERE state='publishing') ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED"))
             .bind(&self.owner).bind(self.binding).bind(version).fetch_optional(&mut *tx).await?;
         let Some(id) = id else {
             return Ok(None);
@@ -266,9 +262,9 @@ impl Provider {
             }
         };
         let token = Uuid::now_v7();
-        let (authored,draft):(chrono::DateTime<chrono::Utc>,bool)=sqlx::query_as("UPDATE mira_code_publications SET state='publishing',attempt_token=$2,started_at=clock_timestamp(),
+        let (authored,draft):(chrono::DateTime<chrono::Utc>,bool)=sqlx::query_as(concat!("UPDATE mira_code_publications SET state='publishing',attempt_token=$2,started_at=clock_timestamp(),
             authored_at=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),phase=NULL,message=NULL,version=version+1,updated_at=now()
-            WHERE id=$1 AND approved_at>clock_timestamp()-interval '15 minutes' RETURNING authored_at::timestamptz,EXISTS(SELECT FROM mira_improvements WHERE id=$1 AND owner=$3)")
+            WHERE id=$1 AND ", fresh_approval!("approved_at"), " RETURNING authored_at::timestamptz,EXISTS(SELECT FROM mira_improvements WHERE id=$1 AND owner=$3)"))
             .bind(id).bind(token).bind(&self.owner).fetch_one(&mut *tx).await?;
         tx.commit().await?;
         Ok(Some((

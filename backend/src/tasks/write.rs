@@ -1,8 +1,8 @@
 use super::{
     Error, bounded_text,
     model::{
-        Added, Create, Edit, MAX_CRITERIA, MAX_DESCRIPTION, MAX_LABEL, MAX_LABELS,
-        MAX_PROGRESS, MAX_TITLE, NewProgress, Revision, Saved,
+        Added, Edit, MAX_CRITERIA, MAX_DESCRIPTION, MAX_LABEL, MAX_LABELS, MAX_PROGRESS,
+        MAX_TITLE, NewProgress, Revision, Saved,
     },
 };
 use crate::mira::Fallbacks;
@@ -27,6 +27,15 @@ impl Edit {
         for label in &mut self.labels {
             label.0 = bounded_text(&label.0, 1, MAX_LABEL)?.to_owned();
         }
+        if self.start_settings.is_some()
+            && (crate::is_external()
+                || self.conversation_id.is_some()
+                || self.assignee.as_str() != "mira")
+        {
+            return Err(Error::forbidden(
+                "Only the operator can choose settings for a new agent task chat.",
+            ));
+        }
         if crate::is_machine()
             && (self.assignee.as_str() != "operator"
                 || self.auto_start == Some(true)
@@ -48,22 +57,30 @@ fn external_work() -> Error {
 
 // The task row is locked by the caller. Chat admission takes a share lock on the
 // same row, so feedback is either accepted before closure or rejected at send.
-async fn require_consumed_feedback(
+async fn require_task_outcome(
     tx: &mut Tx<'_>,
     owner: &str,
     task: Uuid,
+    status: &str,
 ) -> Result<(), Error> {
-    let pending = sqlx::query_scalar::<_, bool>("SELECT EXISTS (
-        SELECT FROM mira_runs r WHERE r.owner=$1 AND r.task_id=$2
-        AND r.manual AND r.automation_id IS NULL AND r.state IN ('queued','running')
-        AND EXISTS (SELECT FROM mira_audit a WHERE a.owner=r.owner AND a.target=r.task_id::text
-            AND a.actor='human:'||r.owner AND a.action IN ('task.updated','task.progress_added')
-            AND (r.task_change_id IS NULL OR a.id>r.task_change_id)))
-        OR EXISTS (SELECT FROM mira_chat_inputs i JOIN mira_runs r ON r.id=i.run_id
-            WHERE r.owner=$1 AND r.task_id=$2 AND i.owner=r.owner
-            AND i.conversation_id=r.conversation_id AND i.state IN ('pending','sending'))")
-        .bind(owner).bind(task).fetch_one(&mut **tx).await?;
-    if pending {
+    let (job, answers, feedback) =
+        sqlx::query_as::<_, (bool, bool, bool)>(include_str!("outstanding.sql"))
+            .bind(owner)
+            .bind(task)
+            .bind(status == "done")
+            .fetch_one(&mut **tx)
+            .await?;
+    if job {
+        return Err(Error::conflict(
+            "A job or restart decision is pending. Leave the task in progress and check the result before marking it done.",
+        ));
+    }
+    if answers {
+        return Err(Error::conflict(
+            "Collect outstanding assignments with mira_wait and let queued recipients answer before closing the task.",
+        ));
+    }
+    if feedback {
         return Err(Error::conflict(
             "Process the operator's pending task or chat feedback before closing the task.",
         ));
@@ -71,13 +88,37 @@ async fn require_consumed_feedback(
     Ok(())
 }
 
-async fn require_task_lock(tx: &mut Tx<'_>, owner: &str, id: Uuid) -> Result<(), Error> {
-    let acquired: bool =
+// The key may name the task itself or a source update selection being
+// reserved for that task. Keep both forms in the same lock namespace.
+fn admission_key(owner: &str, id: Uuid) -> String {
+    format!("mira:task:{owner}:{id}")
+}
+
+/// Serialize explicit starts and source update reservations for one task.
+pub(crate) async fn lock(tx: &mut Tx<'_>, owner: &str, id: Uuid) -> Result<(), Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(admission_key(owner, id))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Pollers and callers already holding row locks must defer or report a conflict.
+pub(crate) async fn try_lock(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: Uuid,
+) -> Result<bool, Error> {
+    Ok(
         sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("mira:task:{owner}:{id}"))
+            .bind(admission_key(owner, id))
             .fetch_one(&mut **tx)
-            .await?;
-    if !acquired {
+            .await?,
+    )
+}
+
+async fn require_task_lock(tx: &mut Tx<'_>, owner: &str, id: Uuid) -> Result<(), Error> {
+    if !try_lock(tx, owner, id).await? {
         return Err(Error::conflict(
             "Task admission is busy. Retry after the current task action finishes.",
         ));
@@ -113,10 +154,15 @@ async fn link_conversation(
     id: Uuid,
     conversation: Uuid,
 ) -> Result<(), Error> {
-    let row = sqlx::query("SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
-        .bind(conversation).bind(owner).fetch_optional(&mut **tx).await?;
-    if row.is_none() {
-        return Err(Error::missing("Conversation not found."));
+    let assignment = sqlx::query_scalar::<_,bool>(
+        "SELECT parent_run_id IS NOT NULL AND NOT EXISTS(
+            SELECT FROM mira_tasks WHERE id=$3 AND owner=$2 AND conversation_id=$1)
+         FROM mira_conversations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
+        .bind(conversation).bind(owner).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(|| Error::missing("Conversation not found."))?;
+    if assignment {
+        return Err(Error::conflict(
+            "Link the task to the conversation that requested the assignment.",
+        ));
     }
     let conflict: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.owner=$1 AND t.id<>$2
@@ -213,7 +259,7 @@ pub(crate) async fn prepare_source(
     let result = save_in(
         &mut tx,
         owner,
-        serde_json::from_value::<Create>(input)?.edit,
+        serde_json::from_value(input)?,
         None,
         Some((key, updates)),
     )
@@ -235,27 +281,47 @@ pub(super) async fn save_in(
         ));
     }
     edit.validate()?;
-    let mut id = revision.map(|r| r.id).unwrap_or_else(Uuid::now_v7);
     if let Some((key, _)) = &selection {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("mira:task:{owner}:{key}"))
-            .execute(&mut **tx)
-            .await?;
-        let previous=sqlx::query_as::<_,(Uuid,i32,bool)>("SELECT id,task_number,deleted_at IS NULL AND coalesce(preparation_key,id)=$2 AS matches FROM mira_tasks WHERE owner=$1 AND (id=$2 OR (preparation_key=$2 AND deleted_at IS NULL)) ORDER BY matches DESC LIMIT 1 FOR SHARE")
-            .bind(owner).bind(key).fetch_optional(&mut **tx).await?;
-        match previous {
-            Some((id, number, true)) => {
-                return Ok(Saved {
-                    id,
-                    number,
-                    created: false,
-                });
-            }
-            None => id = *key,
-            _ => {}
+        lock(tx, owner, *key).await?;
+        if let Some((id, number)) = sqlx::query_as::<_, (Uuid, i32)>(
+            "SELECT id, task_number FROM mira_tasks
+             WHERE owner=$1 AND preparation_key=$2 AND deleted_at IS NULL FOR SHARE",
+        )
+        .bind(owner)
+        .bind(key)
+        .fetch_optional(&mut **tx)
+        .await?
+        {
+            return Ok(Saved {
+                id,
+                number,
+                created: false,
+            });
         }
     }
+    let id = revision.map(|r| r.id).unwrap_or_else(Uuid::now_v7);
     require_task_lock(tx, owner, id).await?;
+    // Create the chat only after the preparation key has been checked. Retrying an
+    // existing request must not create an empty chat or reassign another agent's work.
+    if let Some(settings) = edit.start_settings.take() {
+        if revision.is_some() && sqlx::query_scalar::<_,bool>(
+            "SELECT EXISTS(SELECT FROM mira_tasks WHERE owner=$1 AND id=$2 AND conversation_id IS NOT NULL)"
+        ).bind(owner).bind(id).fetch_one(&mut **tx).await? {
+            return Err(Error::conflict("Change the agent or model in the linked conversation."));
+        }
+        let settings = settings.for_work(tx, owner).await?;
+        let chat = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO mira_conversations(id,owner,title,settings) VALUES($1,$2,$3,$4)",
+        )
+        .bind(chat)
+        .bind(owner)
+        .bind(&edit.title)
+        .bind(settings)
+        .execute(&mut **tx)
+        .await?;
+        edit.conversation_id = Some(chat);
+    }
     if let Some(conversation) = edit.conversation_id {
         link_conversation(tx, owner, id, conversation).await?;
     }
@@ -266,7 +332,7 @@ pub(super) async fn save_in(
             && matches!(edit.status.as_str(), "blocked" | "done")
             && crate::CALLER.with(|caller| matches!(caller, crate::Caller::MiraRun(_)))
         {
-            require_consumed_feedback(tx, owner, id).await?;
+            require_task_outcome(tx, owner, id, edit.status.as_str()).await?;
         }
         Some(old)
     } else {
@@ -386,7 +452,7 @@ pub(super) async fn add_progress(
                 )
             })?;
         if work.status.as_str() != "in_progress" {
-            require_consumed_feedback(tx, owner, input.task_id).await?;
+            require_task_outcome(tx, owner, input.task_id, work.status.as_str()).await?;
         }
         let updated = sqlx::query("UPDATE mira_tasks t SET status=$4,
             version=version+CASE WHEN status<>$4 THEN 1 ELSE 0 END,updated_at=clock_timestamp()

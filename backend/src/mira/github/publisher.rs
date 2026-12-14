@@ -92,7 +92,7 @@ impl Provider {
                 .as_array()
                 .ok_or_else(invalid)?
                 .iter()
-                .any(|r| r["author"] == "mira-2026")
+                .any(|r| r["author"] == homelab_versions::github::LOGIN)
             {
                 return Err(Error::precondition("Another Mira pull request is open."));
             }

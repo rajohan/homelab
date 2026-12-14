@@ -1,7 +1,7 @@
 //! Brings a rebuilt host from "operating system plus host tool" to the state the files
 //! of the release expect: accounts, directories and diversions first, then the files.
-//! Nothing that exists is changed; what differs or is still missing is reported.
-use super::{Entry, Rollout, needs, table, write};
+//! Preserve existing accounts and directories. Managed files follow the normal apply policy.
+use super::{needs, plan, table, write};
 use crate::{Result, command, software};
 use serde_json::{Value, json};
 use std::{
@@ -50,27 +50,20 @@ fn groups() -> Result<Vec<(String, u32, Vec<String>)>> {
         .collect())
 }
 
-fn uid(name: &str) -> Result<Option<u32>> {
-    Ok(accounts()?.iter().find(|a| a.name == name).map(|a| a.uid))
+/// Read once per file or directory pass, after any account creation.
+pub(super) fn group_ids() -> Result<std::collections::BTreeMap<String, u32>> {
+    let mut ids = std::collections::BTreeMap::new();
+    for (name, gid, _) in groups()? {
+        ids.entry(name).or_insert(gid);
+    }
+    if ids.get("root") != Some(&0) {
+        return Err("host_file_group_missing".into());
+    }
+    Ok(ids)
 }
 
 fn gid(name: &str) -> Result<Option<u32>> {
     Ok(groups()?.iter().find(|g| g.0 == name).map(|g| g.1))
-}
-
-/// Why `--apply` could not write this file yet on a host that is still being built.
-pub(super) fn deferred(entry: &Entry) -> Result<Option<(&'static str, &'static str)>> {
-    if gid(entry.group)?.is_none() {
-        return Ok(Some(("group", entry.group)));
-    }
-    // A guarded file is not written here, so its validator can wait.
-    if let Rollout::Checked { check, .. } = entry.rollout
-        && let Some(program) = check.first()
-        && !Path::new(program).try_exists()?
-    {
-        return Ok(Some(("program", program)));
-    }
-    Ok(None)
 }
 
 async fn create_accounts(
@@ -157,12 +150,18 @@ fn create_directories(
     differs: &mut Vec<String>,
     waiting: &mut Vec<Value>,
 ) -> Result<()> {
+    let owners = accounts()?;
+    let groups = group_ids()?;
     for wanted in needs::DIRECTORIES
         .iter()
         .filter(|d| d.hosts.contains(&host))
     {
-        let (Some(owner), Some(group)) = (uid(wanted.owner)?, gid(wanted.group)?) else {
-            let needs = match uid(wanted.owner)? {
+        let uid = owners
+            .iter()
+            .find(|a| a.name == wanted.owner)
+            .map(|a| a.uid);
+        let (Some(owner), Some(&group)) = (uid, groups.get(wanted.group)) else {
+            let needs = match uid {
                 None => format!("account {}", wanted.owner),
                 Some(_) => format!("group {}", wanted.group),
             };
@@ -203,6 +202,7 @@ async fn divert(
     host: &str,
     done: &mut Vec<String>,
     differs: &mut Vec<String>,
+    waiting: &mut Vec<Value>,
 ) -> Result<()> {
     for wanted in needs::DIVERSIONS.iter().filter(|d| d.hosts.contains(&host)) {
         // Prints where the package's file is kept: the path itself when nothing diverts it.
@@ -218,9 +218,13 @@ async fn divert(
             differs.push(format!("diversion {}", wanted.path));
             continue;
         }
+        // A wrapper without its package script cannot run at shutdown.
+        // Install the package first, then retry without changing its target.
+        if (kept == wanted.path || kept == wanted.aside) && !executable(kept) {
+            waiting.push(json!({"path":wanted.path,"needs":format!("program {kept}")}));
+            continue;
+        }
         if kept == wanted.path {
-            // With `--rename`, a file the package already installed moves aside now;
-            // one it installs later goes there directly.
             software::run(
                 "/usr/bin/dpkg-divert",
                 &[
@@ -272,57 +276,57 @@ fn link(
     Ok(())
 }
 
-/// The programs this host's units and validators start that are not installed.
-fn programs(host: &str) -> Result<Vec<String>> {
+fn executable(path: &str) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
+}
+
+fn missing(paths: Vec<String>) -> Result<Vec<String>> {
     let mut missing = Vec::new();
-    let mut note = |program: &str| -> Result<()> {
-        if program.starts_with('/')
-            && !Path::new(program).try_exists()?
-            && !missing.iter().any(|known| known == program)
-        {
-            missing.push(program.to_owned());
-        }
-        Ok(())
-    };
-    for (program, hosts) in needs::PROGRAMS {
-        if hosts.contains(&host) {
-            note(program)?;
+    for path in paths {
+        if !Path::new(&path).try_exists()? {
+            missing.push(path);
         }
     }
-    for entry in table::FILES.iter().filter(|e| e.hosts.contains(&host)) {
-        if let Rollout::Checked { check, .. } | Rollout::Guarded { check } = entry.rollout
-            && let Some(program) = check.first()
-        {
-            note(program)?;
-        }
-        if !entry.path.starts_with("/etc/systemd/system/") {
-            continue;
-        }
-        for line in String::from_utf8_lossy(entry.body).lines() {
-            let Some(command) = line
-                .strip_prefix("ExecStart=")
-                .or_else(|| line.strip_prefix("ExecStartPre="))
-            else {
-                continue;
-            };
-            let program = command
-                .trim_start_matches(['-', '@', '+', '!', ':'])
-                .split_whitespace()
-                .next()
-                .unwrap_or_default();
-            note(program)?;
-        }
-    }
-    missing.sort();
     Ok(missing)
 }
 
+/// Stop before the first write when the operating system is not ready.
+async fn preflight(host: &str) -> Result<()> {
+    let (tools, groups) = plan::prerequisites(host);
+    let mut missing = Vec::new();
+    for tool in tools {
+        if !executable(tool) {
+            missing.push(tool.to_owned());
+        }
+    }
+    for group in groups {
+        if gid(group)?.is_none() {
+            missing.push(format!("group {group}"));
+        }
+    }
+    if !missing.is_empty() {
+        return Err(format!("host_bootstrap_missing: {}", missing.join(", ")).into());
+    }
+    let manager = software::run(
+        "/usr/bin/systemctl",
+        &["show", "--property=Version", "--value"],
+        10,
+    )
+    .await;
+    if !manager.is_ok_and(|version| !version.is_empty()) {
+        return Err("host_bootstrap_requires_running_systemd".into());
+    }
+    Ok(())
+}
+
 pub(super) async fn run() -> Result<Value> {
-    let host = write::host()?;
+    let host = crate::short_hostname()?;
     let host = host.as_str();
     if !table::FILES.iter().any(|e| e.hosts.contains(&host)) {
         return Err("host_files_unknown_host".into());
     }
+    let programs = plan::programs(host, &software::registered()?);
+    preflight(host).await?;
     let mut done = Vec::new();
     let mut differs = Vec::new();
     let mut waiting = Vec::new();
@@ -330,22 +334,11 @@ pub(super) async fn run() -> Result<Value> {
     create_directories(host, &mut done, &mut differs, &mut waiting)?;
     let files = write::sync(true, true).await?;
     // After the files: the links point at scripts that are host files.
-    divert(host, &mut done, &mut differs).await?;
+    divert(host, &mut done, &mut differs, &mut waiting).await?;
     for (path, target, hosts) in needs::LINKS {
         if hosts.contains(&host) {
             link(path, target, &mut done, &mut differs)?;
         }
-    }
-    let mut secrets = Vec::new();
-    for (path, hosts) in needs::SECRETS {
-        if hosts.contains(&host) && !Path::new(path).try_exists()? {
-            secrets.push((*path).to_owned());
-        }
-    }
-    // The host's update inventory is published with a token named after the host.
-    let publisher = crate::publish::token(host);
-    if !Path::new(&publisher).try_exists()? {
-        secrets.push(publisher);
     }
     Ok(json!({
         "host": host,
@@ -353,7 +346,7 @@ pub(super) async fn run() -> Result<Value> {
         "differs": differs,
         "waiting": waiting,
         "files": files,
-        "missingPrograms": programs(host)?,
-        "missingSecrets": secrets,
+        "missingPrograms": programs.into_iter().filter(|p| !executable(p)).collect::<Vec<_>>(),
+        "missingSecrets": missing(plan::external_paths(host))?,
     }))
 }

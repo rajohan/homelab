@@ -165,6 +165,17 @@
     }
 }
 
+/* The visible list outline stays in place when its rows scroll. */
+.section-frame > [data-ui="section-body"] > [data-ui="card"] {
+    border: 0;
+    border-radius: 0;
+}
+
+.section-frame > .os-scrollbar-vertical {
+    inset-block: calc(2 * var(--spacing));
+    inset-inline-end: calc(0.5 * var(--spacing));
+}
+
 /* Keep anchors inside a nested scrollport local to that scrollport. A change to
    an offscreen row must not also move the document that contains it. */
 @utility scroll-anchor-boundary {
@@ -209,4 +220,16 @@
     --chart-border: theme("colors.primary.700");
     --chart-text: theme("colors.primary.400");
     --chart-accent: theme("colors.accent.400");
+}
+
+/* The trigger retains its accessible name when only its leading icon fits. */
+@utility select-icon-only {
+    width: var(--spacing-form-control);
+    padding-inline: 0;
+    justify-content: center;
+
+    & > span,
+    & > svg:last-child {
+        display: none;
+    }
 }

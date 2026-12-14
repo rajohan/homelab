@@ -3,6 +3,9 @@ SELECT EXISTS (
     FROM mira_runs r
     JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
     WHERE r.id=$1 AND c.archived_at IS NULL AND c.deleted_at IS NULL AND NOT r.cancel_requested
+    AND (c.parent_run_id IS NULL OR (
+        EXISTS(SELECT FROM chain WHERE parent_run_id IS NULL)
+        AND NOT EXISTS(SELECT FROM chain WHERE NOT standing)))
     AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS (
         SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled
     ))

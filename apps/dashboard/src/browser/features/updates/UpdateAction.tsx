@@ -1,4 +1,4 @@
-import type { UpdateControl, UpdateItem } from "@homelab/contracts/updates";
+import type { UpdateRow } from "@homelab/contracts/updates";
 import { Button } from "@homelab/ui";
 import { ArrowUpCircle } from "lucide-react";
 import { useState } from "react";
@@ -12,14 +12,14 @@ import { UpdateDialog } from "./UpdateDialog";
  */
 export function UpdateAction({
     item,
-    control,
     disabled,
 }: {
-    readonly item: UpdateItem;
-    readonly control: UpdateControl;
+    readonly item: UpdateRow;
     readonly disabled: boolean;
 }) {
     const [open, setOpen] = useState(false);
+    const { control } = item;
+    if (!control) return null;
     return (
         <>
             <Button

@@ -1,6 +1,53 @@
 //! The update targets of the dashboard, shared with the host tool: the worker sends the
 //! hash of a target and the host looks the same target up in its own copy of the registry.
+pub mod ha;
+mod registry;
+pub use registry::parse_registry;
 use serde::{Deserialize, Serialize};
+
+/// Network and manager units that need the controller when one is configured.
+/// The system bus instead uses the host's local recovery procedure.
+pub fn network_unit(s: &str) -> bool {
+    matches!(
+        s,
+        "ssh.service"
+            | "sshd.service"
+            | "networking.service"
+            | "NetworkManager.service"
+            | "systemd-networkd.service"
+            | "systemd-resolved.service"
+            | "dhcpcd.service"
+            | "connman.service"
+            | "tailscaled.service"
+            | "systemd-manager"
+    )
+}
+
+/// Systemd uses 128-bit, lower-case invocation IDs. All-zero means no instance.
+pub fn valid_invocation(s: &str) -> bool {
+    s.len() == 32
+        && s.bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        && s.bytes().any(|c| c != b'0')
+}
+
+/// Both sides of an idle restart require the reviewed service and the complete
+/// health probe. A different command mentioning the same URL is not equivalent.
+pub fn monitored_exporter(unit: Option<&str>, health: &[String]) -> bool {
+    unit == Some("node-exporter.service")
+        && health
+            == [
+                "/usr/bin/curl",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--max-time",
+                "5",
+                "--output",
+                "/dev/null",
+                "http://127.0.0.1:9100/metrics",
+            ]
+}
 
 fn port() -> u16 {
     22
@@ -131,6 +178,15 @@ pub enum Recipe {
     },
 }
 impl Target {
+    pub fn home_assistant_update(&self) -> Option<ha::Update> {
+        let Driver::HomeAssistant { item, .. } = &self.driver else {
+            return None;
+        };
+        ha::Update::configured(item)
+    }
+    pub fn restarts_vm(&self) -> bool {
+        self.home_assistant_update() == Some(ha::Update::OperatingSystem)
+    }
     pub fn revision(&self) -> String {
         sha256(&serde_json::to_vec(self).expect("target serialization"))
     }
@@ -175,15 +231,16 @@ impl Target {
     /// and what Homelab itself publishes with a checksum: its cards, programs and app.
     /// Supervisor picks the release of the others when it installs.
     pub fn policy(&self) -> bool {
-        !matches!(&self.driver, Driver::HomeAssistant { item, .. } if item != "ha:core"
-            && !item.starts_with("ha:card:")
-            && !item.starts_with("ha:program:")
-            && !item.starts_with("ha:app:"))
+        !matches!(self.driver, Driver::HomeAssistant { .. })
+            || matches!(
+                self.home_assistant_update(),
+                Some(ha::Update::Core | ha::Update::Checksummed)
+            )
     }
     pub fn digest_policy(&self) -> bool {
         matches!(&self.driver,Driver::Docker{tracking_tag,..} if tracking_tag.as_deref().unwrap_or("latest")=="latest")
     }
     pub fn latest(&self) -> bool {
-        matches!(&self.driver,Driver::HomeAssistant{item,..} if matches!(item.as_str(),"ha:addon:*"|"ha:supervisor"))
+        self.home_assistant_update() == Some(ha::Update::Latest)
     }
 }

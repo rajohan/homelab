@@ -40,12 +40,15 @@ pub(super) struct Site<F> {
     visibility: Visibility,
     files: Vec<F>,
 }
+fn version_id(s: &str) -> bool {
+    (1..=128).contains(&s.encode_utf16().count()) && !s.chars().any(char::is_control)
+}
 impl<F> Site<F> {
     fn validate(&mut self) -> Result<(), Error> {
         self.title = bounded(&self.title, 1, 80)?.to_owned();
         if let Some(t) = &self.target
             && (!integrations::herenow::valid_slug(&t.slug)
-                || !(1..=128).contains(&t.base_version_id.encode_utf16().count()))
+                || !version_id(&t.base_version_id))
         {
             return Err(Error::bad("Invalid publication destination."));
         }

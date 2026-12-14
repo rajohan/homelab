@@ -32,4 +32,4 @@ SELECT g.id,g.owner,g.computer_id AS "computerId",g.run_id AS "runId",r.conversa
         LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=g.owner
         LEFT JOIN mira_switches s ON s.owner=g.owner AND s.key='automation:'||a.id::text
         LEFT JOIN mira_switches i ON i.owner=g.owner AND i.key='integration:agentmail'
-        WHERE g.id=$1 AND g.owner=$2
+        WHERE g.owner=$1

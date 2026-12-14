@@ -7,7 +7,7 @@ import {
     ErrorNotice,
     LoadingState,
     PageHeader,
-    PageSections,
+    SectionViews,
 } from "../../../index";
 import type { IdentityClient } from "../api/IdentityClient";
 import { IdentityError } from "../api/IdentityError";
@@ -30,10 +30,12 @@ import { SessionsPanel } from "./panels/SessionsPanel";
 export function AccountSettings({
     client,
     signInPath = "/login",
+    extraSections = [],
     children,
 }: {
     client: IdentityClient;
     signInPath?: string;
+    extraSections?: readonly { id: string; label: string; content: ReactNode }[];
     children?: ReactNode;
 }) {
     const state = useAccountSettings(client),
@@ -64,22 +66,17 @@ export function AccountSettings({
             </Card>
         );
     return (
-        <div className="w-full space-y-4">
-            {account.isError && <ErrorNotice error={account.error} />}
-            <PageHeader
-                icon={Settings}
-                title="Account settings"
-                description="Manage your sign-in details, two-factor authentication and active sessions."
-            />
-            <PageSections
+        <div className="flex min-h-0 w-full flex-1 flex-col">
+            <PageHeader icon={Settings} title="Settings" />
+            <SectionViews
                 label="Settings sections"
+                notice={account.isError && <ErrorNotice error={account.error} />}
                 sections={[
                     {
                         id: "profile",
                         label: "Account",
-
                         content: (
-                            <div className="grid min-w-0 gap-4">
+                            <>
                                 <AccountIdentityPanel
                                     data={account.data}
                                     onAction={state.setAction}
@@ -93,15 +90,14 @@ export function AccountSettings({
                                             : undefined
                                     }
                                 />
-                            </div>
+                            </>
                         ),
                     },
                     {
                         id: "sign-in",
                         label: "Sign-in & recovery",
-
                         content: (
-                            <div className="grid min-w-0 gap-4">
+                            <>
                                 <PasswordPanel
                                     data={account.data}
                                     onAction={state.setAction}
@@ -140,15 +136,14 @@ export function AccountSettings({
                                             : undefined
                                     }
                                 />
-                            </div>
+                            </>
                         ),
                     },
                     {
                         id: "access",
                         label: "Sessions & access",
-
                         content: (
-                            <div className="grid min-w-0 gap-4">
+                            <>
                                 <SessionsPanel
                                     data={account.data}
                                     onAction={state.setAction}
@@ -167,29 +162,28 @@ export function AccountSettings({
                                             : undefined
                                     }
                                 />
-                            </div>
+                            </>
                         ),
                     },
+                    ...extraSections,
                     ...(children
                         ? [
                               {
                                   id: "connections",
-                                  label: "Computers & automation",
-                                  content: <div className="space-y-4">{children}</div>,
+                                  label: "Connections",
+                                  content: children,
                               },
                           ]
                         : []),
                     {
                         id: "activity",
+                        list: true,
                         label: "Security activity",
-
                         content: (
-                            <div className="grid min-w-0 gap-4">
-                                <ActivityPanel
-                                    client={client}
-                                    accountId={account.data.user.id}
-                                />
-                            </div>
+                            <ActivityPanel
+                                client={client}
+                                accountId={account.data.user.id}
+                            />
                         ),
                     },
                 ]}

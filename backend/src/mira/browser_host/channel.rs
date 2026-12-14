@@ -353,6 +353,7 @@ async fn validate_profile(data: &str) -> io::Result<()> {
     }
     let mut child = Command::new("/usr/local/bin/mira-browser")
         .args(["profile", "validate"])
+        .env_clear()
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

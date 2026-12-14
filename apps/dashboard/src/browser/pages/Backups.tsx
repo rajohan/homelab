@@ -1,4 +1,4 @@
-import { PageHeader, PageSections } from "@homelab/ui";
+import { PageHeader, SectionViews } from "@homelab/ui";
 import { Archive } from "lucide-react";
 
 import { BackupsPanel } from "../features/backups/BackupsPanel";
@@ -11,22 +11,19 @@ import { SnapshotsPanel } from "../features/backups/SnapshotsPanel";
 export function Backups() {
     return (
         <>
-            <PageHeader
-                icon={Archive}
-                title="Backups"
-                description="Protection status across backup tasks and verification jobs."
-            />
-            <PageSections
+            <PageHeader icon={Archive} title="Backups" />
+            <SectionViews
                 label="Backups sections"
                 sections={[
                     {
                         id: "protection",
-                        label: "Protection tasks",
+                        label: "Protection",
                         content: <BackupsPanel />,
                     },
                     {
                         id: "snapshots",
-                        label: "Backup snapshots",
+                        list: true,
+                        label: "Snapshots",
                         content: <SnapshotsPanel />,
                     },
                 ]}

@@ -1,5 +1,6 @@
 use super::regex;
 use crate::Error;
+use homelab_versions::targets::ha;
 pub(in crate::ops) use homelab_versions::targets::{Driver, Recipe, Target};
 use serde::Deserialize;
 use serde_json::json;
@@ -42,6 +43,11 @@ fn command(args: &[String]) -> bool {
         && args
             .iter()
             .all(|s| bound(s, 500) && !s.chars().any(char::is_control))
+}
+fn environment_variable(s: &str) -> bool {
+    regex!(r"^[A-Z_][A-Z0-9_]{0,99}$").is_match(s)
+        && !regex!(r"^(?:COMPOSE_|DOCKER_|LD_|DYLD_|PYTHON|BASH|SHELL)").is_match(s)
+        && !matches!(s, "PATH" | "HOME" | "ENV" | "IFS" | "LC_ALL" | "LANG")
 }
 fn unique(values: &[String]) -> bool {
     values.iter().collect::<HashSet<_>>().len() == values.len()
@@ -172,29 +178,13 @@ fn valid(t: &Target) -> bool {
                 vmid,
                 guest,
                 tls_server_name,
-                item,
+                ..
             } => {
-                *vmid == 105
-                    && guest == "homeassistant"
-                    && matches!(
-                        item.as_str(),
-                        "ha:core"
-                            | "ha:os"
-                            | "ha:supervisor"
-                            | "ha:addon:*"
-                            | "ha:card:bubble-card"
-                            | "ha:program:certificate-receive"
-                            | "ha:program:core-restart"
-                            | "ha:app:homelab-alloy"
-                    )
-                    && tls_server_name.as_ref().is_none_or(|s| {
-                        s.len() <= 253
-                            && s.split('.').count() >= 2
-                            && s.split('.').all(|l| {
-                                regex!(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
-                                    .is_match(l)
-                            })
-                    })
+                ha::registered_guest(*vmid, guest)
+                    && t.home_assistant_update().is_some()
+                    && tls_server_name
+                        .as_ref()
+                        .is_none_or(|s| s.contains('.') && ha::valid_hostname(s))
             }
             Driver::Docker {
                 name,
@@ -209,8 +199,28 @@ fn valid(t: &Target) -> bool {
                 environment,
             } => {
                 let root = format!("{directory}/");
-                regex!(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$").is_match(name)&&id(project)&&id(service)&&path(directory)&&[file,image_file].into_iter().all(|s|path(s)&&s.starts_with(&root))&&tracking_tag.as_ref().is_none_or(|s|regex!(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$").is_match(s))&&
-                namespace_dependents.as_ref().is_none_or(|l|l.len()<=30&&unique(l)&&l.iter().all(|s|id(s)))&&health_checks.as_ref().is_none_or(|l|l.len()<=10&&l.iter().all(|c|command(c)))&&environment.as_ref().is_none_or(|e|command(&e.command)&&(1..=100).contains(&e.variables.len())&&unique(&e.variables)&&e.variables.iter().all(|s|regex!(r"^[A-Z_][A-Z0-9_]{0,99}$").is_match(s)&&!regex!(r"^(?:COMPOSE_|DOCKER_|LD_|DYLD_|PYTHON|BASH|SHELL)").is_match(s)&&!matches!(s.as_str(),"PATH"|"HOME"|"ENV"|"IFS"|"LC_ALL"|"LANG")))
+                regex!(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$").is_match(name)
+                    && id(project)
+                    && id(service)
+                    && path(directory)
+                    && [file, image_file]
+                        .into_iter()
+                        .all(|s| path(s) && s.starts_with(&root))
+                    && tracking_tag.as_ref().is_none_or(|s| {
+                        regex!(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$").is_match(s)
+                    })
+                    && namespace_dependents.as_ref().is_none_or(|l| {
+                        l.len() <= 30 && unique(l) && l.iter().all(|s| id(s))
+                    })
+                    && health_checks
+                        .as_ref()
+                        .is_none_or(|l| l.len() <= 10 && l.iter().all(|c| command(c)))
+                    && environment.as_ref().is_none_or(|e| {
+                        command(&e.command)
+                            && (1..=100).contains(&e.variables.len())
+                            && unique(&e.variables)
+                            && e.variables.iter().all(|s| environment_variable(s))
+                    })
             }
             Driver::Native {
                 item,
@@ -274,7 +284,7 @@ fn input_targets() -> Result<Vec<Target>, Error> {
             s
         }
     };
-    serde_json::from_str(&raw).map_err(|_| invalid())
+    homelab_versions::targets::parse_registry(&raw).map_err(|_| invalid())
 }
 pub(in crate::ops) struct Config {
     pub(in crate::ops) targets: Vec<Target>,
@@ -292,7 +302,7 @@ pub(in crate::ops) fn load() -> Result<Config, Error> {
         &env::var("HOMELAB_DASHBOARD_UPDATE_SOURCES").unwrap_or("[]".into()),
     )
     .map_err(|_| invalid())?;
-    if publishers.len() > 100 || targets.len() > 100 {
+    if publishers.len() > 100 {
         return Err(invalid());
     }
     let mut ids = HashSet::new();
@@ -314,9 +324,8 @@ pub(in crate::ops) fn load() -> Result<Config, Error> {
     }
     let mut owner = None;
     let mut keys = HashSet::new();
-    let mut target_ids = HashSet::new();
     for t in &targets {
-        if !valid(t) || !target_ids.insert(&t.id) {
+        if !valid(t) {
             return Err(invalid());
         }
         let (kind, software) = match &t.driver {

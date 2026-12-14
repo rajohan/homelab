@@ -19,15 +19,15 @@ pub(in crate::mira) struct Guidance {
 }
 
 impl Guidance {
-    /// The next update the run has not been given, held for it. A change to the run's
-    /// task comes before a chat message. Only a run still working on `turn` gets one.
+    /// The next update the run has not been given, held for it. Merge task edits while respecting
+    /// the order of chat messages. Only a run still working on `turn` gets one.
     pub(in crate::mira) async fn next(
         pool: &PgPool,
         claim: &Claim,
         turn: &str,
     ) -> Result<Option<Self>, Error> {
         if claim.task.is_some()
-            && let Some((id, note)) = claim.next_edit(pool).await?
+            && let Some((id, note)) = claim.next_edit(pool, turn).await?
         {
             let mut text = "The operator updated your task. Read its current details and progress for all changes before continuing.".to_owned();
             if let Some(note) = note {
@@ -64,7 +64,7 @@ impl Guidance {
     ) -> Result<(), Error> {
         match self.message {
             Some(_) => claim.ack_message(pool, turn, self.id).await,
-            None => claim.ack_edit(pool, self.id).await,
+            None => claim.ack_edit(pool, turn, self.id).await,
         }
     }
 }

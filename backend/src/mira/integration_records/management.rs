@@ -51,9 +51,7 @@ pub(in crate::mira) async fn call(
             WHERE owner=$1 AND id=$2 AND version=$3 AND state IN ('draft','queued','verification_required','queued_verification')","This draft changed or a provider request already started."),
         "mira_code_inspect"=>("code.inspection_requested","UPDATE mira_code_publications SET inspection_requested=true,version=version+1,updated_at=now()
             WHERE owner=$1 AND id=$2 AND version=$3 AND state IN ('published','needs_attention') AND NOT inspection_requested","This proposal changed or inspection is already pending."),
-        "mira_code_jobs_cancel"=>("code_jobs.cancel_requested","UPDATE mira_code_jobs SET cancel_requested=true,outcome='cancelled',
-            state=CASE WHEN cleanup='not_needed' THEN 'cancelled' ELSE state END,phase=CASE WHEN cleanup='not_needed' THEN 'closed' ELSE phase END,
-            version=version+1,updated_at=now() WHERE owner=$1 AND id=$2 AND version=$3 AND cleanup IN ('not_needed','pending') AND state IN ('draft','queued','running','needs_attention')","The job changed. Refresh before cancelling."),
+        "mira_code_jobs_cancel"=>("code_jobs.cancel_requested",crate::mira::code_job::cancel_job!(" AND version=$3"),"The job changed. Refresh before cancelling."),
         _=>return Err(Error::missing("Unknown integration action.")),
     };
     let mut tx = pool.begin().await?;

@@ -41,6 +41,7 @@ export const miraActions = {
         actions: query("mira_proposals_actions"),
         action: query("mira_proposals_action"),
         answer: mutation("mira_proposals_answer"),
+        inbox: query("mira_proposals_inbox"),
         list: query("mira_proposals_list"),
         decide: mutation("mira_proposals_decide"),
     },

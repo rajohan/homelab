@@ -114,7 +114,7 @@ impl Browser {
             "tasks.list" | "tasks.read" | "tasks.delete" | "tasks.references"
             | "tasks.progress" | "calendar.list" | "calendar.get" | "calendar.create"
             | "calendar.update" | "calendar.delete" => false,
-            _ if op.starts_with("ops_") => crate::ops::requires_fresh(op, input),
+            _ if op.starts_with("ops_") => crate::ops::requires_fresh(op),
             _ if op.starts_with("mira_") => crate::mira::requires_fresh(op, input),
             _ => true,
         };

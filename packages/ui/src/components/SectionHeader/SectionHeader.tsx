@@ -13,6 +13,7 @@ export function SectionHeader({
     description,
     icon: Icon,
     actions,
+    order,
     badge,
     compactActions = false,
     centerWhenStacked = false,
@@ -21,18 +22,32 @@ export function SectionHeader({
     readonly description?: string;
     readonly icon?: LucideIcon;
     readonly actions?: ReactNode;
+    /** Sorting stays beside the title, even when filters need their own row. */
+    readonly order?: ReactNode;
     readonly badge?: ReactNode;
     readonly compactActions?: boolean;
     readonly centerWhenStacked?: boolean;
 }) {
-    // Actions start at the title's line, also when the description wraps below it.
+    // Center a single row. Keep actions at the title when supporting text wraps.
     const layout = compactActions
-        ? "flex-row flex-wrap items-start justify-between"
-        : "flex-col @min-[34rem]/section-header:flex-row @min-[34rem]/section-header:items-start @min-[34rem]/section-header:justify-between";
-    // A compact header fits a 10rem title, a 20rem action group and the gap on one row.
+        ? cn(
+              "flex-row flex-wrap justify-between",
+              description ? "items-start" : "items-center"
+          )
+        : cn(
+              "flex-col @min-[34rem]/section-header:flex-row @min-[34rem]/section-header:justify-between",
+              description
+                  ? "@min-[34rem]/section-header:items-start"
+                  : "@min-[34rem]/section-header:items-center"
+          );
+    // A 20rem group leaves room for 10rem of title, or 18rem with status.
+    // Allow the group to use its own responsive layout on a separate line.
+    const compactGroupLayout = badge
+        ? "@min-[39rem]/section-header:has-[[data-ui=action-group]]:w-80"
+        : "@min-[31rem]/section-header:has-[[data-ui=action-group]]:w-80 @max-[31rem]/section-header:[&_[data-ui=action-group]]:grid @max-[31rem]/section-header:[&_[data-ui=action-group]]:grid-cols-1";
     const actionGroupLayout = compactActions
-        ? "has-[[data-ui=action-group]]:w-full @min-[31rem]/section-header:has-[[data-ui=action-group]]:w-80 @max-[31rem]/section-header:[&_[data-ui=action-group]]:grid @max-[31rem]/section-header:[&_[data-ui=action-group]]:grid-cols-1"
-        : "has-[[data-ui=action-group]]:w-full @min-[34rem]/section-header:has-[[data-ui=action-group]]:w-80";
+        ? compactGroupLayout
+        : "@min-[34rem]/section-header:has-[[data-ui=action-group]]:w-80";
     return (
         <div className="@container/section-header min-w-0">
             <div
@@ -46,17 +61,38 @@ export function SectionHeader({
                 <div
                     className={cn(
                         "min-w-0 flex-1",
+                        order &&
+                            actions &&
+                            (badge
+                                ? "@max-3xl/section-header:basis-full"
+                                : "@max-[35rem]/section-header:basis-full"),
                         compactActions &&
                             actions &&
                             !centerWhenStacked &&
-                            "min-w-[min(100%,10rem)]"
+                            (badge
+                                ? "min-w-[min(100%,14rem)]"
+                                : "min-w-[min(100%,10rem)]")
                     )}
                 >
-                    <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="min-w-0 text-xl leading-snug font-semibold tracking-tight text-primary-50">
-                            <HeadingLabel icon={Icon}>{title}</HeadingLabel>
-                        </h2>
-                        {badge}
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                        <div
+                            className={cn(
+                                "flex min-w-0 flex-wrap items-center gap-2",
+                                Icon && badge && "ps-8"
+                            )}
+                        >
+                            <h2
+                                className={cn(
+                                    "min-w-0 text-xl leading-snug font-semibold tracking-tight text-primary-50",
+                                    Icon && badge && "-ms-8",
+                                    badge && "@max-[17rem]/section-header:text-lg"
+                                )}
+                            >
+                                <HeadingLabel icon={Icon}>{title}</HeadingLabel>
+                            </h2>
+                            {badge}
+                        </div>
+                        {order}
                     </div>
                     {description && (
                         <p
@@ -72,7 +108,9 @@ export function SectionHeader({
                 {actions && (
                     <div
                         className={cn(
+                            "has-[[data-ui=action-group]]:w-full",
                             actionGroupLayout,
+                            order && !badge && "@max-[35rem]/section-header:w-full",
                             compactActions
                                 ? "max-w-full min-w-0"
                                 : "min-w-0 @min-[34rem]/section-header:shrink-0 [&>a]:w-full @min-[34rem]/section-header:[&>a]:w-auto [&>button]:w-full @min-[34rem]/section-header:[&>button]:w-auto"

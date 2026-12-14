@@ -20,6 +20,8 @@ use std::{
 const SERVER: &str = "dns.home.rajohan.no";
 const INTERNAL: &str = "pve.home.rajohan.no";
 const INTERNAL_ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 77, 10, 10);
+pub(crate) const PRIMARY: Ipv4Addr = Ipv4Addr::new(10, 77, 10, 13);
+pub(crate) const RESERVE: Ipv4Addr = Ipv4Addr::new(10, 77, 10, 12);
 const MEDIA: &str = "application/dns-message";
 const MAX_DNS: usize = 65535;
 const A: u16 = 1;
@@ -246,15 +248,30 @@ async fn resolve(client: &Client, domain: &str) -> Result<HashSet<Ipv4Addr>> {
     answers(&body, &labels, 0)
 }
 
-/// Ordinary DNS on this node, asked once with one second to answer.
-fn local_dns() -> Result<HashSet<Ipv4Addr>> {
+/// Use the node's own address, never the floating address used by clients.
+pub(crate) fn check_database(resolver: Ipv4Addr) -> Result<()> {
+    let found = udp(resolver, "db.home.rajohan.no", 2)?;
+    if found != HashSet::from([Ipv4Addr::new(10, 77, 60, 2)]) {
+        return Err("dns_answer_unexpected".into());
+    }
+    Ok(())
+}
+
+fn udp(resolver: Ipv4Addr, domain: &str, seconds: u64) -> Result<HashSet<Ipv4Addr>> {
     let mut id = [0; 2];
     getrandom::fill(&mut id).map_err(|_| "random_unavailable")?;
     let id = u16::from_be_bytes(id);
-    let (labels, query) = question(INTERNAL, id)?;
-    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
-    socket.connect((Ipv4Addr::LOCALHOST, 53))?;
-    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
+    let (labels, query) = question(domain, id)?;
+    let socket = UdpSocket::bind((
+        if resolver.is_loopback() {
+            Ipv4Addr::LOCALHOST
+        } else {
+            Ipv4Addr::UNSPECIFIED
+        },
+        0,
+    ))?;
+    socket.connect((resolver, 53))?;
+    socket.set_read_timeout(Some(Duration::from_secs(seconds)))?;
     socket.send(&query)?;
     let mut reply = [0; 4096];
     let size = socket.recv(&mut reply)?;
@@ -264,7 +281,7 @@ fn local_dns() -> Result<HashSet<Ipv4Addr>> {
 /// The keepalived health check: ordinary DNS and DoH on this node, never the shared
 /// address, both have to answer the internal name. Success is silent.
 pub(crate) async fn check_local() -> Result<()> {
-    if !local_dns()?.contains(&INTERNAL_ADDRESS) {
+    if !udp(Ipv4Addr::LOCALHOST, INTERNAL, 1)?.contains(&INTERNAL_ADDRESS) {
         return Err("dns_answer_unexpected".into());
     }
     let client = client(Ipv4Addr::LOCALHOST.into())?;
@@ -302,9 +319,9 @@ pub(crate) async fn publish_metrics() -> Result<()> {
     let endpoints = [
         ("vip4", IpAddr::from([10, 77, 10, 14])),
         ("vip6", v6(0x14)),
-        ("primary", IpAddr::from([10, 77, 10, 13])),
+        ("primary", IpAddr::from(PRIMARY)),
         ("primary6", v6(0x13)),
-        ("reserve", IpAddr::from([10, 77, 10, 12])),
+        ("reserve", IpAddr::from(RESERVE)),
         ("reserve6", v6(0x12)),
     ];
     let mut cases = Vec::new();

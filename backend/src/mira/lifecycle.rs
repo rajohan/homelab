@@ -29,19 +29,9 @@ pub(super) async fn change(
 ) -> Result<Value, Error> {
     let q: Change = serde_json::from_value(input)?;
     let mut tx = pool.begin().await?;
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:' || $1,0))",
-    )
-    .bind(owner)
-    .execute(&mut *tx)
-    .await?;
+    lock_controls(&mut tx, owner).await?;
     if matches!(q.action, Action::Delete) {
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('mira:proposals:' || $1,0))",
-        )
-        .bind(owner)
-        .execute(&mut *tx)
-        .await?;
+        lock_proposals(&mut tx, owner).await?;
     }
     let conversation=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE")
         .bind(q.id).bind(owner).bind(q.version).fetch_optional(&mut *tx).await?;
@@ -118,6 +108,7 @@ async fn apply(
         scrub(tx, owner, actor, id).await?;
     }
     sqlx::query("UPDATE mira_conversations SET archived_at=CASE WHEN $3 THEN now() END,deleted_at=CASE WHEN $4 THEN now() END,
+        reported_at=CASE WHEN ($3 OR $4) AND parent_run_id IS NOT NULL THEN coalesce(reported_at,now()) ELSE reported_at END,
         title=CASE WHEN $4 THEN 'Deleted conversation' ELSE title END,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
         .bind(owner).bind(id).bind(archive).bind(delete).execute(&mut **tx).await?;
     crate::event_as(tx, owner, actor, event, &id.to_string()).await
@@ -129,7 +120,7 @@ async fn retire(
     id: Uuid,
 ) -> Result<(), Error> {
     for statement in [
-        "UPDATE mira_runs SET approval_revoked_at=clock_timestamp() WHERE owner=$1 AND conversation_id=$2 AND approval_revoked_at IS NULL",
+        "UPDATE mira_runs SET approval_revoked_at=clock_timestamp() WHERE owner=$1 AND (conversation_id=$2 OR ceiling_conversation_id=$2) AND approval_revoked_at IS NULL",
         "UPDATE mira_chat_inputs SET state='stopped',lease_token=NULL WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','sending')",
         "UPDATE mira_addressees SET state='stopped' WHERE owner=$1 AND conversation_id=$2 AND state='pending'",
         // An answer of this conversation's assignment, waiting in the conversation that
@@ -190,7 +181,7 @@ async fn scrub(
         "UPDATE mira_runs SET activity=NULL WHERE owner=$1 AND conversation_id=$2 AND activity IS NOT NULL",
         "DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "DELETE FROM mira_message_reactions WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
-        "UPDATE mira_messages SET content='',parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
+        "UPDATE mira_messages SET content='',sender=NULL,suggestion=NULL,parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
         "UPDATE mira_conversations SET summary=NULL,summary_through=NULL WHERE owner=$1 AND id=$2",
         "UPDATE mira_tasks SET conversation_id=NULL,version=version+1,updated_at=now() WHERE owner=$1 AND conversation_id=$2",
     ] {

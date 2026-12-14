@@ -1,3 +1,14 @@
+// Before the conversation exists, mirror agents::defaults at enqueue.
+// A model or effort on the automation keeps its own pair.
+macro_rules! automation_ready {
+    ($task:literal) => {
+        connected_model!(
+            "COALESCE(a.settings->>'model', CASE WHEN a.settings->>'effort' IS NULL THEN g.model END, s.model)",
+            fallback_models!($task, "a.settings->'fallbackModels'")
+        )
+    };
+}
+
 mod continuations;
 pub(in crate::mira) use continuations::request_continuation;
 pub(super) mod controls;
@@ -14,9 +25,6 @@ use sqlx::Row;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Empty {}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 struct List {
     before: Option<Uuid>,
 }
@@ -27,16 +35,8 @@ struct Run {
     request_id: Uuid,
 }
 
-macro_rules! values {
-    ($name:ident { $($v:ident => $value:literal),+ }) => {
-        #[derive(Serialize,Deserialize,JsonSchema)]
-        #[serde(rename_all="snake_case")]
-        enum $name{$($v),+}
-        impl $name { fn value(&self)->&'static str{match self{$(Self::$v=>$value),+}} }
-    }
-}
-values!(Kind{Brief=>"brief",Summary=>"summary",Improvement=>"improvement",Memory=>"memory",Custom=>"custom"});
-values!(Delivery{Reports=>"reports",Changes=>"changes",Silent=>"silent"});
+stored_enum!(Kind{Brief=>"brief",Summary=>"summary",Improvement=>"improvement",Memory=>"memory",Custom=>"custom"});
+stored_enum!(Delivery{Reports=>"reports",Changes=>"changes",Silent=>"silent"});
 fn changes() -> Delivery {
     Delivery::Changes
 }
@@ -112,7 +112,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Empty>(
         "mira_automations_presets",
-        "Install the five default automations in an empty collection, initially paused.",
+        "Install default automations in an empty collection, initially paused.",
     ),
 ];
 /// Pollers can defer unclaimed work until their next tick while a control change is in progress.
@@ -127,13 +127,7 @@ pub(in crate::mira) async fn try_controls(
     .fetch_one(&mut **tx)
     .await?)
 }
-pub(in crate::mira) async fn controls(tx: &mut Tx<'_>, owner: &str) -> Result<(), Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))")
-        .bind(owner)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
+pub(in crate::mira) use super::lock_controls as controls;
 async fn has_improvement(tx: &mut Tx<'_>, owner: &str, id: Uuid) -> Result<(), Error> {
     let active=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_improvements WHERE owner=$1 AND automation_id=$2 AND state IN ('queued','checking','publishing','needs_attention'))")
       .bind(owner).bind(id).fetch_one(&mut **tx).await?;
@@ -179,13 +173,7 @@ async fn save(
         return Err(Error::bad("Choose a future time for this automation."));
     }
     let settings = if let Some(s) = &d.settings {
-        // The automation keeps its fallback model beside its settings.
-        if !s.fallbacks().is_empty() {
-            return Err(Error::bad(
-                "Choose an automation's fallback model in fallbackModels.",
-            ));
-        }
-        Some(settings::validate(&mut tx, s, false).await?)
+        Some(s.for_work(&mut tx, owner).await?)
     } else {
         None
     };
@@ -310,7 +298,7 @@ pub(super) async fn call(
     match op {
         "mira_automations_list" => {
             let q: List = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,sqlx::types::Json<Automation>>(r#"SELECT to_jsonb(a) FROM (SELECT id,title,prompt,kind,delivery,schedule,settings,fallback_models AS "fallbackModels",budget_seconds AS "budgetSeconds",version,next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT 30) a"#).bind(owner).bind(q.before).fetch_all(pool).await?;
+            let rows=sqlx::query_scalar::<_,sqlx::types::Json<Automation>>(r#"SELECT to_jsonb(a) FROM (SELECT id,title,prompt,kind,delivery,schedule,settings,fallback_models AS "fallbackModels",budget_seconds AS "budgetSeconds",version,next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT 31) a"#).bind(owner).bind(q.before).fetch_all(pool).await?;
             Ok(output::Page::from_rows(rows, 30, |item| item.id))
         }
         "mira_automations_create" => {
@@ -370,7 +358,7 @@ pub(super) async fn call(
                     d,
                     d.schedule.next(now, now)?,
                     defaults(),
-                    "Awaiting migration review and integration qualification.",
+                    "Review the schedule and integrations before enabling.",
                 )
                 .await?;
             }

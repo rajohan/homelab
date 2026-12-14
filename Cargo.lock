@@ -2061,7 +2061,6 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
- "sha1 0.11.0",
  "sha2 0.11.3",
  "sqlx",
  "standardwebhooks",
@@ -2203,6 +2202,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.11.3",
 ]
 
@@ -2263,6 +2263,7 @@ dependencies = [
  "roxmltree",
  "rustls",
  "serde",
+ "serde-saphyr",
  "serde_json",
  "sha2 0.11.3",
  "sqlx",

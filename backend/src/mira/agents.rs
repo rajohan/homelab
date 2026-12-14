@@ -1,3 +1,5 @@
+mod starters;
+
 use super::*;
 use sqlx::PgConnection;
 
@@ -67,21 +69,21 @@ const PASSES: i64 = 8;
 
 /// Give the next turn in the run's conversation to another agent.
 ///
-/// @param pool Database the conversation lives in.
+/// @param tx The product transaction holding the conversation, run and receipt.
 /// @param who The running turn that passes the conversation on.
 /// @param input The agent and what is asked of it.
 pub(super) async fn pass(
-    pool: &PgPool,
+    tx: &mut turns::Tx<'_>,
     who: &authority::RunPrincipal,
     input: Value,
 ) -> Result<Value, Error> {
     let q: Pass = serde_json::from_value(input)?;
     let message = bounded(&q.message, 1, 16000)?;
     let owner = who.owner();
-    let mut tx = pool.begin().await?;
     // The run's own agent, and the agent the conversation gives a message without a name.
     let (current, default) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-        "SELECT (SELECT a.name FROM mira_agents a WHERE a.owner=r.owner AND a.id::text=r.settings->>'agent'),
+        "SELECT CASE WHEN r.settings->>'agent' IS NOT NULL THEN coalesce(
+                    (SELECT a.name FROM mira_agents a WHERE a.owner=r.owner AND a.id::text=r.settings->>'agent'),'Former specialist') END,
                 (SELECT a.name FROM mira_agents a WHERE a.owner=c.owner AND a.id::text=c.settings->>'agent')
          FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
          WHERE r.owner=$1 AND r.id=$2 AND r.lease_token=$3 AND r.state='running'
@@ -92,7 +94,7 @@ pub(super) async fn pass(
     .bind(owner)
     .bind(who.id())
     .bind(who.lease())
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(|| Error::forbidden("This run can no longer pass its conversation on."))?;
     let sender = current.unwrap_or_else(|| "Mira".into());
@@ -111,7 +113,7 @@ pub(super) async fn pass(
         )
         .bind(owner)
         .bind(wanted)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(|| {
             Error::missing("No agent has this name. Read mira_agents_list.")
@@ -125,10 +127,13 @@ pub(super) async fn pass(
     }
     // Several agents answer only in a channel's thread, and there only its leader and
     // members.
-    let voices = voices(&mut tx, owner, who.chat()).await?.ok_or_else(|| {
-        Error::forbidden("Only a channel's thread can be passed to another agent.")
-    })?;
-    if !voices.contains(&id) {
+    let voices = voices(tx, owner, who.chat()).await?;
+    if voices.is_empty() {
+        return Err(Error::forbidden(
+            "Only a channel's thread can be passed to another agent.",
+        ));
+    }
+    if !voices.iter().any(|(_, voice)| voice.agent == id) {
         return Err(Error::precondition(&format!(
             "{agent} is not a member of this channel. Pass to its leader or a member."
         )));
@@ -142,7 +147,7 @@ pub(super) async fn pass(
     .bind(owner)
     .bind(who.chat())
     .bind(id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if due {
         return Err(Error::conflict(&format!(
@@ -159,7 +164,7 @@ pub(super) async fn pass(
         "SELECT EXISTS(SELECT 1 FROM mira_chat_inputs WHERE run_id=$1 AND handoff AND state IN ('pending','sending'))",
     )
     .bind(who.id())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if waiting {
         return Err(Error::conflict(
@@ -174,15 +179,14 @@ pub(super) async fn pass(
                      AND o.state<>'queued' ORDER BY o.id DESC LIMIT 1),'00000000-0000-0000-0000-000000000000'::uuid)",
     )
     .bind(who.chat())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if passed >= PASSES {
         return Err(Error::precondition(
             "The agents have passed this request on as often as one request allows. Give the operator your answer now.",
         ));
     }
-    steering::pass(&mut tx, owner, who.chat(), who.id(), &text, &sender, None).await?;
-    tx.commit().await?;
+    steering::pass(tx, owner, who.chat(), who.id(), &text, &sender, None).await?;
     Ok(json!(Passed {
         agent,
         remaining: PASSES - passed - 1,
@@ -343,25 +347,32 @@ const HELPER: &str = "Helper";
 
 /// Stops the assignments whose asking run can no longer take their answers: the operator
 /// stopped it, its conversation was archived or deleted, or it worked on an assignment
-/// itself and ended. Their own assignments stop in turn at the next pass. An answer no one
-/// can take any more counts as reported.
+/// itself and ended. Follow their assignments in the same pass, including queued
+/// descendants. An answer no one can take any more counts as reported.
 ///
 /// @param pool Database the runs are recorded in.
 pub(super) async fn recall(pool: &PgPool) -> Result<(), Error> {
     // The executor claims an assignment, and a run keeps its permissions, on the same
     // condition about the run that asked.
     sqlx::query(
-        "WITH gone AS (
-            SELECT r.id FROM mira_runs r
+        concat!("WITH RECURSIVE stopped AS (
+            SELECT r.id,r.owner FROM mira_runs r
             JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE c.parent_run_id IS NOT NULL AND r.state IN ('queued','running')
                 AND NOT r.cancel_requested
                 AND NOT EXISTS(SELECT 1 FROM mira_runs p
                     JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
-                    WHERE p.id=c.parent_run_id AND p.owner=r.owner AND NOT p.cancel_requested
-                        AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+                    WHERE p.id=c.parent_run_id AND p.owner=r.owner AND ", live_parent!(), " AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
                         AND (p.state='running' OR (pc.depth=0
                             AND p.state IN ('completed','failed','needs_attention'))))
+            UNION
+            SELECT r.id,r.owner FROM stopped p
+            JOIN mira_conversations c ON c.parent_run_id=p.id AND c.owner=p.owner
+            JOIN mira_runs r ON r.conversation_id=c.id AND r.owner=c.owner
+            WHERE r.state IN ('queued','running') AND NOT r.cancel_requested),
+         gone AS (
+            SELECT r.id FROM mira_runs r JOIN stopped s ON s.id=r.id AND s.owner=r.owner
+            WHERE r.state IN ('queued','running') AND NOT r.cancel_requested
             FOR UPDATE OF r SKIP LOCKED),
          ended AS (
             UPDATE mira_runs r SET cancel_requested=true,
@@ -372,18 +383,18 @@ pub(super) async fn recall(pool: &PgPool) -> Result<(), Error> {
             FROM gone g WHERE r.id=g.id
             RETURNING r.assistant_message_id,r.state)
          UPDATE mira_messages m SET state='interrupted' FROM ended e
-         WHERE m.id=e.assistant_message_id AND e.state='interrupted'",
+         WHERE m.id=e.assistant_message_id AND e.state='interrupted'"),
     )
     .execute(pool)
     .await?;
     sqlx::query(
-        "UPDATE mira_conversations c SET reported_at=clock_timestamp()
+        concat!("UPDATE mira_conversations c SET reported_at=clock_timestamp()
          FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
          WHERE p.id=c.parent_run_id AND p.owner=c.owner AND c.reported_at IS NULL
-             AND (p.cancel_requested OR p.state='interrupted' OR pc.deleted_at IS NOT NULL
+             AND (NOT ", live_parent!(), " OR p.state='interrupted' OR pc.deleted_at IS NOT NULL
                  OR (pc.depth>0 AND p.state<>'running'))
              AND NOT EXISTS(SELECT 1 FROM mira_runs x WHERE x.conversation_id=c.id
-                 AND x.owner=c.owner AND x.state IN ('queued','running'))",
+                 AND x.owner=c.owner AND x.state IN ('queued','running'))"),
     )
     .execute(pool)
     .await?;
@@ -455,15 +466,17 @@ async fn collect(
         String,
     );
     let rows = sqlx::query_as::<_, Row>(
-        "WITH done AS (
-            SELECT c.id,c.parent_run_id,c.settings FROM mira_conversations c
+        concat!("WITH done AS (
+            SELECT c.id,c.parent_run_id FROM mira_conversations c
             JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
             WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
-                AND c.deleted_at IS NULL
+                AND c.deleted_at IS NULL AND c.archived_at IS NULL
+                AND ", live_parent!(), "
+                AND p.state IN ('running','completed','failed','needs_attention')
                 AND NOT EXISTS(SELECT 1 FROM mira_runs x WHERE x.conversation_id=c.id
                     AND x.owner=c.owner AND x.state IN ('queued','running'))
             ORDER BY c.id LIMIT $3 FOR UPDATE OF c SKIP LOCKED)
-         SELECT t.id,coalesce(a.name,CASE WHEN t.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Agent' END),
+         SELECT t.id,coalesce(a.name,CASE WHEN r.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Former specialist' END),
              t.parent_run_id,
              coalesce((SELECT g.name FROM mira_agents g WHERE g.owner=p.owner
                  AND g.id::text=p.settings->>'agent'),'Mira'),
@@ -474,8 +487,8 @@ async fn collect(
              ORDER BY r.id DESC LIMIT 1) r ON true
          JOIN mira_messages u ON u.id=r.user_message_id
          JOIN mira_messages m ON m.id=r.assistant_message_id
-         LEFT JOIN mira_agents a ON a.owner=$1 AND a.id::text=t.settings->>'agent'
-         ORDER BY t.id",
+         LEFT JOIN mira_agents a ON a.owner=$1 AND a.id::text=r.settings->>'agent'
+         ORDER BY t.id"),
     )
     .bind(owner)
     .bind(chat)
@@ -529,15 +542,16 @@ async fn working(
     chat: Uuid,
 ) -> Result<Vec<Working>, Error> {
     let rows = sqlx::query_as::<_, (Uuid, String, String)>(
-        "SELECT c.id,coalesce(a.name,CASE WHEN c.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Agent' END),r.state
+        concat!("SELECT c.id,coalesce(a.name,CASE WHEN r.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Former specialist' END),r.state
          FROM mira_conversations c
          JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
          JOIN mira_runs r ON r.conversation_id=c.id AND r.owner=c.owner
              AND r.state IN ('queued','running')
-         LEFT JOIN mira_agents a ON a.owner=c.owner AND a.id::text=c.settings->>'agent'
+         LEFT JOIN mira_agents a ON a.owner=c.owner AND a.id::text=r.settings->>'agent'
          WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
-             AND c.deleted_at IS NULL
-         ORDER BY c.id",
+             AND ", live_parent!(), "
+             AND c.archived_at IS NULL AND c.deleted_at IS NULL
+         ORDER BY c.id"),
     )
     .bind(owner)
     .bind(chat)
@@ -556,12 +570,12 @@ async fn working(
 /// Starts one assignment, for an agent or a helper, in a conversation of its own. It runs
 /// on its own, and its answer goes to the conversation that gave it.
 ///
-/// @param pool Database the runs are recorded in.
+/// @param tx The product transaction holding the conversation, run and receipt.
 /// @param who The run that delegates.
 /// @param input Who works on the assignment, and the assignment.
 /// @returns Who works on it and where.
 pub(super) async fn delegate(
-    pool: &PgPool,
+    tx: &mut turns::Tx<'_>,
     who: &authority::RunPrincipal,
     input: Value,
 ) -> Result<Value, Error> {
@@ -571,13 +585,6 @@ pub(super) async fn delegate(
         return Err(Error::bad("Choose a model with the thinking level."));
     }
     let owner = who.owner();
-    let mut tx = pool.begin().await?;
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('mira:delegate:' || $1,0))",
-    )
-    .bind(who.id().to_string())
-    .execute(&mut *tx)
-    .await?;
     let (agent, name, own_model) = match q.agent.as_deref().map(str::trim) {
         Some(wanted) => {
             if q.model.is_some() {
@@ -590,7 +597,7 @@ pub(super) async fn delegate(
             )
             .bind(owner)
             .bind(wanted)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?
             .ok_or_else(|| {
                 Error::missing("No agent has this name. Read mira_agents_list.")
@@ -604,7 +611,7 @@ pub(super) async fn delegate(
     )
     .bind(owner)
     .bind(who.id())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if given >= ASSIGNMENTS {
         return Err(Error::precondition(
@@ -633,7 +640,7 @@ pub(super) async fn delegate(
         )
     .bind(owner)
     .bind(who.id())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if depth >= DEPTH {
         return Err(Error::precondition(
@@ -644,7 +651,7 @@ pub(super) async fn delegate(
         json!({"model":null,"effort":null,"serviceTier":null,"agent":agent});
     if q.model.is_some() {
         let pair = json!({"model":q.model,"effort":q.effort,"serviceTier":null});
-        settings::validate(&mut tx, &serde_json::from_value(pair)?, true).await?;
+        settings::validate(tx, &serde_json::from_value(pair)?, true).await?;
         settings["model"] = json!(q.model);
         settings["effort"] = json!(q.effort);
     } else if own_model.is_none() {
@@ -673,12 +680,12 @@ pub(super) async fn delegate(
     .bind(settings)
     .bind(who.id())
     .bind(depth + 1)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     let request = Uuid::now_v7();
     let hash = turns::fingerprint(&(chat, request, assignment))?;
     turns::enqueue(
-        &mut tx,
+        tx,
         owner,
         &format!("mira:{}", who.id()),
         turns::Turn {
@@ -696,17 +703,19 @@ pub(super) async fn delegate(
         },
     )
     .await?;
-    let outstanding = sqlx::query_scalar::<_, i64>(
+    let outstanding = sqlx::query_scalar::<_, i64>(concat!(
         "SELECT count(*) FROM mira_conversations c
          JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
          WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
-             AND c.deleted_at IS NULL",
-    )
+             AND ",
+        live_parent!(),
+        "
+             AND c.archived_at IS NULL AND c.deleted_at IS NULL"
+    ))
     .bind(owner)
     .bind(who.chat())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(json!(Delegated {
         agent: name,
         conversation_id: chat,
@@ -753,13 +762,6 @@ pub(super) async fn wait(
         .bind(since)
         .fetch_one(&mut *tx)
         .await?;
-        tx.commit().await?;
-        // The activity row names what the wait is for from the start.
-        if title.is_none() {
-            let named = wait_title(&working, q.seconds.map(|_| limit));
-            show_wait(pool, who, &named, "").await?;
-            title = Some(named);
-        }
         let woke = if !finished.is_empty() {
             Some(Woke::Finished)
         } else if wrote {
@@ -771,9 +773,17 @@ pub(super) async fn wait(
         } else {
             None
         };
+        if title.is_none() || woke.is_some() {
+            let named = title
+                .get_or_insert_with(|| wait_title(&working, q.seconds.map(|_| limit)));
+            let outcome = woke
+                .as_ref()
+                .map(|why| wait_outcome(why, &finished, &working, limit))
+                .unwrap_or_default();
+            show_wait(&mut tx, who, named, &outcome, !finished.is_empty()).await?;
+        }
+        tx.commit().await?;
         if let Some(woke) = woke {
-            let outcome = wait_outcome(&woke, &finished, &working, limit);
-            show_wait(pool, who, title.as_deref().unwrap_or("Wait"), &outcome).await?;
             return Ok(json!(Waited {
                 woke,
                 finished,
@@ -836,34 +846,33 @@ fn wait_outcome(
     lines.join("\n")
 }
 
-/// Shows a wait in its activity row while it lasts, and how it ended.
-///
-/// @param pool Database the receipt is recorded in.
-/// @param who The run that waits.
-/// @param title What the wait is for.
-/// @param outcome How it ended. Empty while it lasts.
-/// @returns Nothing; a run without visible activity shows none.
+/// Keep the activity row and any consumed answers in the same transaction.
+/// A wait is read-only until it actually takes an answer.
 async fn show_wait(
-    pool: &PgPool,
+    db: &mut PgConnection,
     who: &authority::RunPrincipal,
     title: &str,
     outcome: &str,
+    took_answers: bool,
 ) -> Result<(), Error> {
-    let Ok(receipt) = crate::mira::RECEIPT.try_with(|id| *id) else {
-        return Ok(());
-    };
-    if !who.manual_activity() {
-        return Ok(());
-    }
     let record = crate::mira::activity::record::tool("tool", title, "", outcome, false);
-    sqlx::query(
-        "UPDATE mira_tool_receipts SET command_record=$3 WHERE id=$1 AND run_id=$2 AND state='running'",
+    let saved = sqlx::query(
+        "UPDATE mira_tool_receipts t SET command_record=$4,read_only=t.read_only AND NOT $5
+         FROM mira_runs r WHERE t.id=$1 AND t.tool='mira_wait' AND t.state='running'
+             AND r.id=$2 AND t.run_id=r.id AND r.lease_token=$3
+             AND r.state='running' AND NOT r.cancel_requested
+             AND r.lease_expires_at>clock_timestamp()",
     )
-    .bind(receipt)
+    .bind(super::active_receipt()?)
     .bind(who.id())
+    .bind(who.lease())
     .bind(record)
-    .execute(pool)
+    .bind(took_answers)
+    .execute(db)
     .await?;
+    if saved.rows_affected() != 1 {
+        return Err(Error::conflict("This wait no longer owns its receipt."));
+    }
     Ok(())
 }
 
@@ -891,6 +900,20 @@ fn spoken_list(names: &[&str]) -> String {
     }
 }
 
+// Filter busy conversations before taking a batch and recheck under the
+// conversation lock in case another turn or operator message arrived.
+macro_rules! idle {
+    () => {
+        "pc.depth=0 AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+         AND NOT EXISTS(SELECT 1 FROM mira_runs WHERE owner=pc.owner AND conversation_id=pc.id
+             AND state IN ('queued','running'))
+         AND NOT EXISTS(SELECT 1 FROM mira_chat_inputs WHERE owner=pc.owner AND conversation_id=pc.id
+             AND state IN ('pending','sending'))
+         AND NOT EXISTS(SELECT 1 FROM mira_addressees WHERE owner=pc.owner AND conversation_id=pc.id
+             AND state='pending')"
+    };
+}
+
 /// Gives a conversation that is not working the answer of one assignment it gave, as a
 /// message from whoever worked on it to whoever asked. The message becomes the next turn.
 /// A conversation that is working takes its answers with mira_wait, or here once it stops.
@@ -898,41 +921,35 @@ fn spoken_list(names: &[&str]) -> String {
 /// @param pool Database the runs are recorded in.
 pub(super) async fn report(pool: &PgPool) -> Result<(), Error> {
     let due = sqlx::query_as::<_, (String, Uuid)>(
-        "SELECT DISTINCT pc.owner,pc.id FROM mira_conversations c
+        concat!("SELECT DISTINCT pc.owner,pc.id FROM mira_conversations c
          JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
          JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
          WHERE c.parent_run_id IS NOT NULL AND c.reported_at IS NULL AND c.deleted_at IS NULL
-             AND pc.depth=0 AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
-             AND NOT p.cancel_requested AND p.state IN ('completed','failed','needs_attention')
+             AND c.archived_at IS NULL AND ",idle!(),"
+             AND ", live_parent!(), " AND p.state IN ('completed','failed','needs_attention')
              AND NOT EXISTS(SELECT 1 FROM mira_runs x WHERE x.conversation_id=c.id
                  AND x.owner=c.owner AND x.state IN ('queued','running'))
-         LIMIT 20",
+         ORDER BY pc.id LIMIT 20"),
     )
     .fetch_all(pool)
     .await?;
     for (owner, chat) in due {
         let mut tx = pool.begin().await?;
-        sqlx::query(
-            "SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 FOR UPDATE",
+        let locked = sqlx::query(
+            "SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 FOR UPDATE SKIP LOCKED",
         )
         .bind(chat)
         .bind(&owner)
         .fetch_optional(&mut *tx)
         .await?;
-        // Whatever the conversation is doing or about to do comes first.
-        let busy = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2
-                 AND state IN ('queued','running'))
-             OR EXISTS(SELECT 1 FROM mira_chat_inputs WHERE owner=$1 AND conversation_id=$2
-                 AND state IN ('pending','sending'))
-             OR EXISTS(SELECT 1 FROM mira_addressees WHERE owner=$1 AND conversation_id=$2
-                 AND state='pending')",
-        )
+        if locked.is_none() || !sqlx::query_scalar::<_, bool>(concat!(
+            "SELECT EXISTS(SELECT 1 FROM mira_conversations pc WHERE pc.owner=$1 AND pc.id=$2 AND ",
+            idle!(), ")"
+        ))
         .bind(&owner)
         .bind(chat)
         .fetch_one(&mut *tx)
-        .await?;
-        if busy {
+        .await? {
             tx.commit().await?;
             continue;
         }
@@ -940,12 +957,15 @@ pub(super) async fn report(pool: &PgPool) -> Result<(), Error> {
             tx.commit().await?;
             continue;
         };
-        let more = sqlx::query_scalar::<_, bool>(
+        let more = sqlx::query_scalar::<_, bool>(concat!(
             "SELECT EXISTS(SELECT 1 FROM mira_conversations c
                  JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
                  WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
-                     AND c.deleted_at IS NULL)",
-        )
+                     AND ",
+            live_parent!(),
+            "
+                     AND c.archived_at IS NULL AND c.deleted_at IS NULL)"
+        ))
         .bind(&owner)
         .bind(chat)
         .fetch_one(&mut *tx)
@@ -989,10 +1009,6 @@ pub(super) async fn report(pool: &PgPool) -> Result<(), Error> {
     }
     Ok(())
 }
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1167,6 +1183,7 @@ fn chosen(value: &Value) -> Option<Uuid> {
 }
 
 /// One addressee of a message, with the model its turn runs on. No agent is Mira herself.
+#[derive(Clone)]
 pub(in crate::mira) struct Mention {
     pub agent: Option<Uuid>,
     model: Option<String>,
@@ -1193,17 +1210,20 @@ const ADDRESSED: usize = 8;
 /// reads it, so not in code, HTML or a link's address, that opens the message or follows
 /// white space, an opening bracket or an emphasis marker, lower-cased, in order and once
 /// each. The chat composer marks the names it finds the same way.
-fn names(text: &str) -> Vec<String> {
+fn names(text: &str) -> indexmap::IndexSet<String> {
     use markdown::mdast::{Node, Text};
+    let mut found = indexmap::IndexSet::new();
+    if !text.contains('@') {
+        return found;
+    }
     let options = markdown::ParseOptions {
         gfm_strikethrough_single_tilde: false,
         ..markdown::ParseOptions::gfm()
     };
     // Only MDX, which this does not read, can fail to parse.
     let Ok(tree) = markdown::to_mdast(text, &options) else {
-        return Vec::new();
+        return found;
     };
-    let mut found: Vec<String> = Vec::new();
     let mut pending = vec![&tree];
     while let Some(node) = pending.pop() {
         if let Node::Text(Text {
@@ -1224,12 +1244,8 @@ fn names(text: &str) -> Vec<String> {
                     .chars()
                     .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
                     .collect();
-                let lower = name.to_lowercase();
-                if !name.is_empty()
-                    && name.chars().count() <= 32
-                    && !found.contains(&lower)
-                {
-                    found.push(lower);
+                if !name.is_empty() && name.chars().count() <= 32 {
+                    found.insert(name.to_lowercase());
                 }
             }
         }
@@ -1240,63 +1256,46 @@ fn names(text: &str) -> Vec<String> {
     found
 }
 
-/// Who `@all` stands for in a channel's thread: its own responder first, none being
-/// Mira, then the channel's members.
-async fn everyone(
-    db: &mut PgConnection,
-    owner: &str,
-    chat: Uuid,
-) -> Result<Vec<Option<Uuid>>, Error> {
-    // A thread whose agent was deleted is Mira's again.
-    let own = sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT (SELECT a.id FROM mira_agents a WHERE a.owner=c.owner
-                     AND a.id::text=c.settings->>'agent')
-         FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2",
-    )
-    .bind(owner)
-    .bind(chat)
-    .fetch_optional(&mut *db)
-    .await?
-    .flatten();
-    let agents: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT a.id FROM mira_agents a
-         JOIN mira_conversations c ON c.owner=a.owner AND c.id=$2
-         JOIN mira_channel_members m ON m.channel_id=c.channel_id AND m.agent_id=a.id
-         WHERE a.owner=$1 ORDER BY lower(a.name)",
-    )
-    .bind(owner)
-    .bind(chat)
-    .fetch_all(&mut *db)
-    .await?;
-    let mut all = vec![own];
-    all.extend(agents.into_iter().filter(|id| Some(*id) != own).map(Some));
-    Ok(all)
-}
-
-/// Who may answer in a channel's thread: its leader, Mira when she leads, and the
-/// channel's members. None outside a channel, where a conversation has one agent.
-///
-/// @param db Database to read the conversation from.
-/// @param owner Owner of the conversation.
-/// @param chat The conversation.
+/// Everyone who can answer a thread, in the order used by @all. A missing
+/// leader defaults to Mira. Read membership and model choices in one snapshot.
 async fn voices(
     db: &mut PgConnection,
     owner: &str,
     chat: Uuid,
-) -> Result<Option<Vec<Option<Uuid>>>, Error> {
-    let threaded = sqlx::query_scalar::<_, bool>(
-        "SELECT channel_id IS NOT NULL FROM mira_conversations WHERE owner=$1 AND id=$2",
+) -> Result<Vec<(String, Mention)>, Error> {
+    let rows = sqlx::query_as::<_, (Option<Uuid>, String, Option<String>, Option<String>)>(
+        "WITH leader AS (
+            SELECT c.channel_id,a.id,coalesce(lower(a.name),'mira') AS name,a.model,a.effort
+            FROM mira_conversations c LEFT JOIN mira_agents a
+                ON a.owner=c.owner AND a.id::text=c.settings->>'agent'
+            WHERE c.owner=$1 AND c.id=$2 AND c.channel_id IS NOT NULL
+        )
+        SELECT id,name,model,effort FROM (
+            SELECT id,name,model,effort,true AS first FROM leader
+            UNION ALL
+            SELECT a.id,lower(a.name),a.model,a.effort,false
+            FROM leader l JOIN mira_channel_members m ON m.channel_id=l.channel_id
+            JOIN mira_agents a ON a.id=m.agent_id AND a.owner=$1
+            WHERE a.id IS DISTINCT FROM l.id
+        ) voices ORDER BY first DESC,name,id",
     )
     .bind(owner)
     .bind(chat)
-    .fetch_optional(&mut *db)
-    .await?
-    .unwrap_or(false);
-    Ok(if threaded {
-        Some(everyone(db, owner, chat).await?)
-    } else {
-        None
-    })
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(agent, name, model, effort)| {
+            (
+                name,
+                Mention {
+                    agent,
+                    model,
+                    effort,
+                },
+            )
+        })
+        .collect())
 }
 
 /// Everyone a message addresses in a channel's thread, in the order it names them: its
@@ -1318,39 +1317,18 @@ pub(in crate::mira) async fn mentioned(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let Some(voices) = voices(db, owner, chat).await? else {
-        return Ok(Vec::new());
-    };
-    let agents = sqlx::query_as::<_, (Uuid, String, Option<String>, Option<String>)>(
-        "SELECT id,lower(name),model,effort FROM mira_agents WHERE owner=$1",
-    )
-    .bind(owner)
-    .fetch_all(&mut *db)
-    .await?;
+    let voices = voices(db, owner, chat).await?;
     let mut found: Vec<Mention> = Vec::new();
     for name in names {
-        let ids: Vec<Option<Uuid>> = match name.as_str() {
-            "mira" => vec![None],
-            "all" => voices.clone(),
-            _ => agents
-                .iter()
-                .filter(|agent| agent.1 == name)
-                .map(|agent| Some(agent.0))
-                .collect(),
-        };
-        for id in ids {
-            if found.len() >= ADDRESSED
-                || found.iter().any(|m| m.agent == id)
-                || !voices.contains(&id)
+        for (handle, voice) in &voices {
+            if (name == "all" || name == *handle)
+                && !found.iter().any(|entry| entry.agent == voice.agent)
             {
-                continue;
+                found.push(voice.clone());
+                if found.len() == ADDRESSED {
+                    return Ok(found);
+                }
             }
-            let agent = agents.iter().find(|agent| Some(agent.0) == id);
-            found.push(Mention {
-                agent: id,
-                model: agent.and_then(|agent| agent.2.clone()),
-                effort: agent.and_then(|agent| agent.3.clone()),
-            });
         }
     }
     Ok(found)
@@ -1539,6 +1517,11 @@ pub(super) async fn call(
     match op {
         "mira_agents_list" => {
             let _: Empty = serde_json::from_value(input)?;
+            // Only the signed-in dashboard provisions the operator's initial team.
+            // Agent and machine reads must never create profiles.
+            if !crate::is_external() {
+                starters::ensure(pool, owner).await?;
+            }
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Agent>>(
                 r#"
                 SELECT to_jsonb(a) FROM (
@@ -1560,13 +1543,13 @@ pub(super) async fn call(
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Value>>(
                 r#"
                 WITH RECURSIVE tree AS (
-                    SELECT c.id,p.conversation_id AS asked_in,c.depth,c.settings,c.created_at,
+                    SELECT c.id,p.conversation_id AS asked_in,c.depth,c.created_at,
                         c.id AS root
                     FROM mira_conversations c
                     JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
                     WHERE c.owner=$1 AND p.conversation_id=$2 AND c.deleted_at IS NULL
                     UNION ALL
-                    SELECT c.id,t.id,c.depth,c.settings,c.created_at,t.root
+                    SELECT c.id,t.id,c.depth,c.created_at,t.root
                     FROM tree t
                     JOIN mira_runs p ON p.conversation_id=t.id AND p.owner=$1
                     JOIN mira_conversations c ON c.parent_run_id=p.id AND c.owner=$1
@@ -1583,9 +1566,9 @@ pub(super) async fn call(
                 )
                 SELECT to_jsonb(s) FROM (
                     SELECT t.id AS "conversationId",t.asked_in AS "askedIn",t.depth,
-                        coalesce(a.name,CASE WHEN t.settings->>'agent' IS NULL
-                            THEN 'Helper' ELSE 'Agent' END) AS agent,
-                        t.settings->>'agent' IS NULL AS helper,
+                        coalesce(a.name,CASE WHEN r.settings->>'agent' IS NULL
+                            THEN 'Helper' ELSE 'Former specialist' END) AS agent,
+                        r.settings->>'agent' IS NULL AS helper,
                         CASE WHEN r.state<>'queued' THEN r.settings->>'model' END AS model,
                         left(u.content,4000) AS assignment,r.state,
                         m.content AS reply,m.parts,r.message,
@@ -1597,7 +1580,7 @@ pub(super) async fn call(
                     JOIN mira_messages u ON u.id=r.user_message_id
                     JOIN mira_messages m ON m.id=r.assistant_message_id
                     LEFT JOIN mira_agents a ON a.owner=$1
-                        AND a.id::text=t.settings->>'agent'
+                        AND a.id::text=r.settings->>'agent'
                     ORDER BY t.id DESC
                 ) s"#,
             )

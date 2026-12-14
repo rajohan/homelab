@@ -113,6 +113,40 @@ pub(super) fn validate(
     Ok(id.to_owned())
 }
 
+/// All turns, including qualification, use the same read-only workspace and network policy.
+pub(super) fn turn(workspace: &Path, thread: &str, input: Value) -> Value {
+    let mut params = json!({
+        "threadId":thread,
+        "environments":[{"environmentId":"local","cwd":workspace,"runtimeWorkspaceRoots":[workspace]}],
+        "approvalPolicy":"untrusted",
+        "sandboxPolicy":{"type":"readOnly","networkAccess":false},
+    });
+    params["input"] = input;
+    params
+}
+
+/// Summaries and image requests have no durable history, search or Homelab tools.
+pub(super) async fn ephemeral(
+    rpc: &mut Connection,
+    workspace: &Path,
+    model: &str,
+    instructions: &str,
+    images: bool,
+) -> Result<String, Error> {
+    let started = rpc
+        .request(
+            "thread/start",
+            json!({
+                "model":model,"cwd":workspace,"sandbox":"read-only",
+                "approvalPolicy":"untrusted","developerInstructions":instructions,
+                "config":{"web_search":"disabled","features.image_generation":images},
+                "dynamicTools":[],"allowProviderModelFallback":false,"ephemeral":true,
+            }),
+        )
+        .await?;
+    validate(&started, workspace, true)
+}
+
 pub(super) struct Spec<'a> {
     workspace: &'a Path,
     params: Value,

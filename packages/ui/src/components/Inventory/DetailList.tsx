@@ -1,6 +1,7 @@
 import { type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { SectionPanel } from "../Card/SectionPanel";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { DetailSection } from "../Modal/DetailSection";
 import { SortControl } from "./SortControl";
@@ -22,6 +23,7 @@ export function DetailList<T>({
     empty,
     defaultField,
     showSort = true,
+    panel = false,
 }: {
     readonly icon?: LucideIcon;
     readonly title: string;
@@ -33,24 +35,17 @@ export function DetailList<T>({
     readonly description?: string | undefined;
     readonly actions?: ReactNode;
     readonly defaultField?: string;
+    /** Use a page section heading outside a detail dialog. */
+    readonly panel?: boolean;
     readonly showSort?: boolean;
     readonly empty: string;
 }) {
     const { ordered, control } = useInventorySort(rows, sorts, defaultField);
-    return (
-        <DetailSection
-            title={title}
-            icon={icon}
-            anchor={anchor}
-            count={rows.length}
-            description={description}
-            actions={
-                showSort &&
-                rows.length > 1 && (
-                    <SortControl label={title.toLowerCase()} {...control} />
-                )
-            }
-        >
+    const sort = showSort && rows.length > 1 && (
+        <SortControl label={title.toLowerCase()} {...control} />
+    );
+    const content = (
+        <>
             {actions}
             {ordered.length > 0 ? (
                 <ul
@@ -69,6 +64,32 @@ export function DetailList<T>({
             ) : (
                 <EmptyState message={empty} />
             )}
+        </>
+    );
+    return panel ? (
+        <SectionPanel
+            title={title}
+            {...(icon && { icon })}
+            {...(description && { description })}
+            order={sort}
+            badge={
+                <span className="text-xs text-primary-400 tabular-nums">
+                    {rows.length}
+                </span>
+            }
+        >
+            {content}
+        </SectionPanel>
+    ) : (
+        <DetailSection
+            title={title}
+            icon={icon}
+            anchor={anchor}
+            count={rows.length}
+            description={description}
+            actions={sort}
+        >
+            {content}
         </DetailSection>
     );
 }

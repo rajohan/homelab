@@ -8,6 +8,8 @@ pub(crate) fn change(op: &str) -> bool {
             "mira_reports_create"
                 | "mira_improvement_submit"
                 | "mira_workspace_show"
+                | "mira_agents_delegate"
+                | "mira_agents_pass"
                 | "mira_code_workspace_snapshot"
                 | "mira_skill_update_plan"
                 | "mira_file_create"
@@ -156,6 +158,10 @@ async fn write_reviewed(
             .await?
     } else if op == "mira_improvement_submit" {
         improvements::automatic::submit(&mut tx, run, input.clone()).await?
+    } else if op == "mira_agents_delegate" {
+        agents::delegate(&mut tx, run, input.clone()).await?
+    } else if op == "mira_agents_pass" {
+        agents::pass(&mut tx, run, input.clone()).await?
     } else if op == "mira_workspace_show" {
         conversations::show(&mut tx, run, receipt, input.clone()).await?
     } else if op == "mira_reports_create" {
@@ -209,7 +215,7 @@ async fn write_reviewed(
     Ok(result)
 }
 
-pub(super) async fn apply(
+async fn apply(
     tx: &mut turns::Tx<'_>,
     owner: &str,
     op: &str,

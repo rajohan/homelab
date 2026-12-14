@@ -216,9 +216,24 @@ pub(crate) async fn first_install(name: &str, version: &str) -> Result<()> {
     stable(version)?;
     binary::first(name, Path::new(path), version, &Fetch::new(None)?).await
 }
+/// Wait for a newly started service to answer its own probe.
+async fn readiness(check: &[String], failure: &'static str) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while invoke(check, &[], 10).await.is_err() {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    })
+    .await
+    .map_err(|_| failure.into())
+}
+
 pub(crate) async fn install(req: Request) -> Result<Value> {
     let driver: Driver = match software::recipe(&req.recipe, "native") {
-        Err(_) if req.release == "homelab-host" => software::own_tool()?,
+        // Self updates can cross a target revision. Only use this host's own
+        // compiled installer when the later recipe is not yet known here.
+        Err(_) if req.release == "homelab-host" => {
+            software::native_program("homelab-host")?
+        }
         found => found?,
     };
     let payload = driver.recipe.as_ref();
@@ -330,11 +345,14 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
                 binary::install(
                     component,
                     program(text(r, "binary")?)?,
-                    r["service"].as_str(),
+                    binary::Activation {
+                        service: r["service"].as_str(),
+                        health: &driver.health,
+                        automatic: req.automatic,
+                    },
                     old,
                     new,
                     &fetch,
-                    &driver.health,
                 )
                 .await?
             }
@@ -346,16 +364,11 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         Active::Verified => "passed",
         Active::Running | Active::Probe => {
             if matches!(req.release.as_str(), "loki" | "adguard-home") {
-                tokio::time::timeout(Duration::from_secs(60), async {
-                    while invoke(&driver.health, &[], 10).await.is_err() {
-                        tokio::time::sleep(Duration::from_secs(2)).await;
-                    }
-                })
-                .await
-                .map_err(|_| match req.release.as_str() {
+                let failure = match req.release.as_str() {
                     "loki" => "loki_readiness_failed",
                     _ => "adguard_home_readiness_failed",
-                })?;
+                };
+                readiness(&driver.health, failure).await?;
             } else {
                 invoke(&driver.health, &[], 120).await?;
             }
@@ -391,9 +404,9 @@ impl Archive {
             && matches!(self.architecture.as_str(), "amd64" | "arm64")
             && software::hex(&self.digest, 64)
             && (1..=512 << 20).contains(&self.size)
-            && self.programs.len() <= 8
+            && (1..=8).contains(&self.programs.len())
             && self.programs.iter().all(|(name, sum)| {
-                name.len() <= 64
+                (1..=64).contains(&name.len())
                     && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
                     && software::hex(sum, 64)
             })
@@ -453,9 +466,11 @@ pub(crate) async fn archives() -> Result<Vec<Archive>> {
         else {
             return Err("invalid_release_checksums".into());
         };
-        own.programs.insert(name.into(), sum.into());
+        if own.programs.insert(name.into(), sum.into()).is_some() {
+            return Err("invalid_release_checksums".into());
+        }
     }
-    if !own.valid() || own.programs.is_empty() {
+    if !own.valid() {
         return Err("invalid_release_checksums".into());
     }
     known.insert(0, own);

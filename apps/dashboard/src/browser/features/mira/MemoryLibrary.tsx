@@ -35,7 +35,6 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
         queryFn: ({ pageParam }) =>
             api.mira.memory.list.query({
                 search,
-                archived: false,
                 deleted,
                 ...(pageParam ? { before: pageParam } : {}),
             }),

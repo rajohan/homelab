@@ -4,7 +4,7 @@ use crate::{Error, ops::sha256};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 pub(super) fn requires_fresh_ssh(unit: &str) -> bool {
-    matches!(unit,"systemd-manager"|"dbus.service") || regex!(r"^(?:ssh|sshd|networking|NetworkManager|systemd-networkd|systemd-resolved|dhcpcd|connman|tailscaled)\.service$").is_match(unit)
+    unit == "dbus.service" || homelab_versions::targets::network_unit(unit)
 }
 
 pub(super) fn recipe(host: &Recipe, unit: &str) -> Result<Recipe, Error> {
@@ -17,8 +17,7 @@ pub(super) fn recipe(host: &Recipe, unit: &str) -> Result<Recipe, Error> {
     let supported = host.restart_reported_services == Some(true)
         && unit != "dbus-broker.service"
         && if ha {
-            regex!(r"^ha:(?:core|supervisor|addon:[a-z0-9][a-z0-9_-]{0,99})$")
-                .is_match(unit)
+            homelab_versions::targets::ha::restartable(unit)
         } else {
             manager
                 || regex!(r"^(?:[A-Za-z0-9:_.@-]|\\x[0-9A-Fa-f]{2})+\.service$")

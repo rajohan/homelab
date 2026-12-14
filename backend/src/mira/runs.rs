@@ -1,8 +1,8 @@
 use super::conversations::output::{Receipt, RunActivity, RunState};
 use super::*;
-use crate::ops::page::{self, Cursor, Direction, Field, Kind, Sort};
+use crate::ops::page::{self, Cursor, Field, Kind, Sort};
 use serde::Serialize;
-use sqlx::{Postgres, QueryBuilder, Row};
+use sqlx::{Postgres, QueryBuilder};
 
 const READ: &str = "mira:runs:read";
 pub(super) const OPS: &[Operation] = &[
@@ -27,15 +27,10 @@ struct Read {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct List {
     sort: Option<Sort>,
-    sort_cursor: Option<Cursor>,
-    // Older dashboard bundles send this field on every history request.
-    #[serde(default, rename = "needsReview")]
-    #[schemars(skip)]
-    _legacy_filter: bool,
-    // Accepted by existing dashboard clients using the common page schema.
-    #[serde(default, rename = "archived")]
-    _archived: bool,
-    before: Option<Uuid>,
+    cursor: Option<Cursor>,
+    /// Filter before sorting and paging, so long-running turns stay visible.
+    #[serde(default)]
+    active_only: bool,
     #[serde(default)]
     #[schemars(length(max = 160))]
     search: String,
@@ -60,15 +55,8 @@ pub(super) struct Summary {
     finished_at: Option<String>,
     title: String,
     automation_name: Option<String>,
+    agent: Option<String>,
     conversation_available: bool,
-}
-
-#[derive(Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Next<'a> {
-    id: Uuid,
-    sort: &'a Sort,
-    value: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -119,10 +107,22 @@ macro_rules! columns {
         r.started_at::text AS "startedAt",r.finished_at::text AS "finishedAt",
         a.title AS "automationName",c.id IS NOT NULL AS "conversationAvailable" "#};
 }
+// Never attribute a deleted specialist's work to the default assistant.
+macro_rules! agent_name {
+    () => { super::runs::agent_name!("'Mira'") };
+    ($default:literal) => {concat!(r#"CASE WHEN c.id IS NULL OR r.id IS NULL THEN NULL
+        WHEN r.settings->>'agent' IS NOT NULL THEN coalesce(
+            (SELECT g.name FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=r.settings->>'agent'), 'Former specialist')
+        WHEN c.parent_run_id IS NOT NULL THEN 'Helper'
+        ELSE "#,$default," END AS agent ")};
+}
+pub(super) use agent_name;
 macro_rules! project {
     () => {
         concat!(
             columns!(),
+            ",",
+            agent_name!(),
             ",COALESCE(c.title,'Deleted conversation') AS title "
         )
     };
@@ -178,6 +178,7 @@ impl Titles {
         }
     }
 }
+
 async fn list(
     pool: &PgPool,
     owner: &str,
@@ -185,10 +186,7 @@ async fn list(
     req: List,
 ) -> Result<Value, Error> {
     let search = bounded(&req.search, 0, 160)?;
-    let sort = req.sort.unwrap_or(Sort {
-        id: "time".into(),
-        direction: Direction::Descending,
-    });
+    let sort = req.sort.unwrap_or_else(|| Sort::descending("time"));
     let (key, kind) = match sort.id.as_str() {
         "conversation" => ("lower(title)", Kind::Text),
         "state" => ("state", Kind::Text),
@@ -200,53 +198,35 @@ async fn list(
         kind,
         nullable: false,
     };
-    let mut query = QueryBuilder::<Postgres>::new(
-        "SELECT to_jsonb(page)-'sort_time'-'cursor_value' AS data,to_jsonb(page.cursor_value) AS key FROM (SELECT history.*,",
-    );
+    let mut query = page::query();
     query
+        .push("history.*,")
         .push(key)
-        .push(" AS cursor_value FROM (SELECT ")
+        .push(" AS __key FROM (SELECT ")
         .push(columns!())
+        .push(",");
+    query
+        .push(match titles {
+            Titles::All => agent_name!(),
+            Titles::Readable { .. } => "NULL::text AS agent",
+        })
         .push(",");
     titles.push(&mut query);
     query
         .push(" AS title,r.created_at AS sort_time")
         .push(joins!())
         .push_bind(owner);
-    if let Some(before) = req.before {
-        query.push(" AND r.id<").push_bind(before);
+    if req.active_only {
+        query.push(" AND r.state IN ('queued','running')");
     }
     query.push(") history WHERE true");
     // On the title the caller reads, not the conversation's own.
     if !search.is_empty() {
         query.push(" AND strpos(lower(title||' '||coalesce(\"automationName\",'')||' '||state),lower(").push_bind(search).push("))>0");
     }
-    page::seek(&mut query, &sort, req.sort_cursor.as_ref(), &field)?;
-    page::order(&mut query, &sort, &field);
-    query
-        .push(" LIMIT 31) page ORDER BY cursor_value ")
-        .push(sort.direction.sql())
-        .push(",id ")
-        .push(sort.direction.sql());
-    let fetched = query.build().fetch_all(pool).await?;
-    let mut rows = Vec::new();
-    let mut next = None;
-    for row in fetched.iter().take(30) {
-        let sqlx::types::Json(data): sqlx::types::Json<Summary> = row.try_get("data")?;
-        if rows.len() == 29 && fetched.len() > 30 {
-            let sqlx::types::Json(key) = row.try_get("key")?;
-            next = Some(Next {
-                id: data.id,
-                sort: &sort,
-                value: key,
-            });
-        }
-        rows.push(data);
-    }
-    Ok(json!(output::Page {
-        rows,
-        next_cursor: next
-    }))
+    let (rows, next_cursor) =
+        page::fetch::<Summary>(pool, query, field, sort, req.cursor.as_ref(), 30).await?;
+    Ok(json!(output::Page { rows, next_cursor }))
 }
 
 pub(super) async fn task_page(
@@ -255,7 +235,7 @@ pub(super) async fn task_page(
     task: Uuid,
     before: Option<Uuid>,
 ) -> Result<output::Page<Summary>, Error> {
-    let rows=sqlx::query_scalar::<_,sqlx::types::Json<Summary>>(concat!("SELECT to_jsonb(s) FROM (SELECT ",project!(),joins!(),"$1 AND r.task_id=$2 AND ($3::uuid IS NULL OR r.id<$3) ORDER BY r.id DESC LIMIT 30) s"))
+    let rows=sqlx::query_scalar::<_,sqlx::types::Json<Summary>>(concat!("SELECT to_jsonb(s) FROM (SELECT ",project!(),joins!(),"$1 AND r.task_id=$2 AND ($3::uuid IS NULL OR r.id<$3) ORDER BY r.id DESC LIMIT 31) s"))
         .bind(owner).bind(task).bind(before).fetch_all(&mut **tx).await?;
     Ok(output::Page::with_cursor(rows, 30, |row| row.id))
 }
@@ -292,11 +272,19 @@ pub(super) async fn call(
             .fetch_optional(pool)
             .await?
             .ok_or_else(|| Error::missing("Run not found."))?;
-            let rows=sqlx::query_scalar::<_,sqlx::types::Json<Receipt>>(r#"SELECT to_jsonb(x) FROM (SELECT t.id,t.tool,t.state,t.message,t.created_at::text AS "createdAt",t.finished_at::text AS "finishedAt"
-                FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
-                JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
-                WHERE r.owner=$1 AND r.id=$2 AND ($3::uuid IS NULL OR t.id<$3)
-                ORDER BY t.id DESC LIMIT 32) x"#).bind(owner).bind(q.id).bind(q.before).fetch_all(pool).await?;
+            let rows = sqlx::query_scalar::<_, sqlx::types::Json<Receipt>>(concat!(
+                include_str!("receipts.sql"),
+                r#" SELECT to_jsonb(x) FROM (
+                SELECT id, tool, state, message, job_status AS "jobStatus",
+                    created_at::text AS "createdAt",finished_at::text AS "finishedAt"
+                FROM receipts WHERE run_id=$2 AND ($3::uuid IS NULL OR id<$3)
+                ORDER BY id DESC LIMIT 33) x"#
+            ))
+            .bind(owner)
+            .bind(q.id)
+            .bind(q.before)
+            .fetch_all(pool)
+            .await?;
             Ok(json!(Details {
                 run: run.0,
                 receipts: output::Page::with_cursor(rows, 32, |r| r.id)

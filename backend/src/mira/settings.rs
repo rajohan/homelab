@@ -97,9 +97,6 @@ impl Fallbacks {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Empty {}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 struct Edit {
     id: Uuid,
     #[schemars(range(min = 1))]
@@ -111,7 +108,7 @@ fn required_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D:
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct Settings {
+pub(crate) struct Settings {
     #[serde(deserialize_with = "required_option")]
     #[schemars(schema_with = "Option::<String>::json_schema")]
     pub model: Option<String>,
@@ -177,6 +174,29 @@ fn preference_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Sch
 }
 
 impl Settings {
+    /// Check the operator's selection at save time. Keep the specialist's defaults
+    /// inherited so the next run still uses the normal model and access resolution.
+    pub(crate) async fn for_work(
+        &self,
+        db: &mut PgConnection,
+        owner: &str,
+    ) -> Result<Value, Error> {
+        if !self.fallbacks().is_empty() {
+            return Err(Error::bad("Set the fallback on the task or automation."));
+        }
+        if let Some(agent) = self.agent {
+            sqlx::query("SELECT id FROM mira_agents WHERE owner=$1 AND id=$2 FOR SHARE")
+                .bind(owner)
+                .bind(agent)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or_else(|| {
+                    Error::conflict("The selected agent is no longer available.")
+                })?;
+        }
+        validate(db, self, false).await
+    }
+
     /// The conversation's own fallback model.
     pub(super) fn fallbacks(&self) -> &Fallbacks {
         &self.fallback_models
@@ -278,13 +298,19 @@ impl Model {
 }
 
 /// Normalize the native provider document into the same public model used for chat settings.
-pub(super) fn provider_model(mut raw: Value) -> Result<Value, Error> {
-    if let Some(modalities) = raw["inputModalities"].as_array_mut() {
+pub(super) fn provider_model(
+    account: &super::runtime::Account,
+    mut raw: Value,
+) -> Result<Value, Error> {
+    if let Some(modalities) = raw.get_mut("inputModalities").and_then(Value::as_array_mut)
+    {
         modalities.retain(|m| m == "text" || m == "image");
     }
-    let model: Model = serde_json::from_value(raw)?;
+    let mut model: Model = serde_json::from_value(raw)?;
+    // The runtime that supplied the catalog owns its models.
+    model.provider = account.id.to_owned();
     if !model.valid() {
-        return Err(Error::precondition("Invalid model catalog from Codex."));
+        return Err(Error::precondition("Invalid provider model catalog."));
     }
     Ok(serde_json::to_value(model)?)
 }
@@ -340,7 +366,7 @@ pub(super) struct Catalog {
     fresh: bool,
 }
 async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
-    let entry=sqlx::query("SELECT models,quotas,model,chosen_model,chosen_effort,fallback_models,ready AND heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(conn).await?;
+    let entry=sqlx::query(concat!("SELECT models,quotas,model,chosen_model,chosen_effort,fallback_models,ready AND ", fresh_heartbeat!("heartbeat_at"), " AS fresh FROM mira_runtime_status WHERE id=1")).fetch_optional(conn).await?;
     let Some(row) = entry else {
         return Ok(Catalog {
             models: vec![],
@@ -443,7 +469,16 @@ pub(super) async fn call(
         }
         "mira_runtime_status" => {
             let _: Empty = serde_json::from_value(input)?;
-            let row=sqlx::query_as::<_,(bool,Option<String>,String,Option<String>,bool,Value)>("SELECT ready,model,version,message,heartbeat_at>now()-interval '30 seconds',providers FROM mira_runtime_status WHERE id=1").fetch_optional(pool).await?;
+            let row = sqlx::query_as::<
+                _,
+                (bool, Option<String>, String, Option<String>, bool, Value),
+            >(concat!(
+                "SELECT ready,model,version,message,",
+                recent_db_time!("heartbeat_at", "30 seconds"),
+                ",providers FROM mira_runtime_status WHERE id=1"
+            ))
+            .fetch_optional(pool)
+            .await?;
             if let Some((ready, model, version, message, true, providers)) = row {
                 return Ok(json!(RuntimeStatus {
                     online: true,
@@ -464,7 +499,7 @@ pub(super) async fn call(
         "mira_runtime_settings" => {
             let q: Edit = serde_json::from_value(input)?;
             let mut tx = pool.begin().await?;
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:' || $1,0))").bind(owner).execute(&mut *tx).await?;
+            lock_controls(&mut tx, owner).await?;
             let old=sqlx::query_scalar::<_,Value>("SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2 AND version=$3 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
                 .bind(owner).bind(q.id).bind(q.version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The conversation changed. Refresh before saving settings."))?;
             let mut value = q.settings.value()?;

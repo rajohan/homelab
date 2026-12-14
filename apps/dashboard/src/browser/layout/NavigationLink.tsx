@@ -28,7 +28,6 @@ export function NavigationLink({
         | "/reports"
         | "/files"
         | "/mira-automations"
-        | "/applications"
         | "/alerts"
         | "/backups"
         | "/updates"

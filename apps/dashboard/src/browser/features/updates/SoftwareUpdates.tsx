@@ -1,6 +1,7 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     DataTable,
+    EmptyState,
     ErrorNotice,
     FilterBar,
     LoadingState,
@@ -8,11 +9,15 @@ import {
     SearchInput,
     Select,
 } from "@homelab/ui";
-import { skipToken, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { softwarePage, sortedListQuery } from "../../api/sortedListQuery";
+import {
+    listContinuation,
+    softwarePage,
+    sortedListQuery,
+} from "../../api/sortedListQuery";
 import { UpdateAction } from "./UpdateAction";
 import { UpdateStatus } from "./UpdateStatus";
 import { updateVersion } from "./updateVersion";
@@ -24,10 +29,12 @@ import { updateVersion } from "./updateVersion";
  */
 export function SoftwareUpdates({
     source,
-    category = "software",
+    unavailable,
+    category,
 }: {
-    readonly source: string | undefined;
-    readonly category?: "software" | "toolchains";
+    readonly source: string;
+    readonly unavailable: boolean;
+    readonly category: "software" | "toolchains";
 }) {
     const [search, setSearch] = useState("");
     const [state, setState] = useState<"attention" | "all">("attention");
@@ -37,39 +44,37 @@ export function SoftwareUpdates({
             ["operations", "updates", source, search, state, category],
             sort
         ),
-        initialPageParam: {},
-        queryFn:
-            source === undefined
-                ? skipToken
-                : ({ pageParam, signal }) =>
-                      api.updates.list.query(
-                          {
-                              source,
-                              category,
-                              search,
-                              state,
-                              ...softwarePage(pageParam, sort),
-                          },
-                          { signal }
-                      ),
-        getNextPageParam: (page) => {
-            if (sort)
-                return page.nextSortCursor ? { cursor: page.nextSortCursor } : undefined;
-            return page.nextCursor ? { after: page.nextCursor } : undefined;
-        },
+        queryFn: ({ pageParam, signal }) =>
+            api.updates.list.query(
+                {
+                    source,
+                    category,
+                    search,
+                    state,
+                    ...softwarePage(pageParam, sort),
+                },
+                { signal }
+            ),
         ...queryRefresh("normal"),
         retry: false,
     });
     const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
+    const stale =
+        unavailable ||
+        query.isError ||
+        (query.data?.pages.some((page) => page.stale) ?? true);
+    let emptyMessage = "No packages reported in this view.";
+    if (search) emptyMessage = "No matching software.";
+    else if (state === "attention" && !stale)
+        emptyMessage = "No updates or unchecked packages in this view.";
     return (
         <div className="space-y-4">
             <FilterBar
                 search={
                     <SearchInput
-                        disabled={source === undefined}
                         label="Search software"
                         clearLabel="Clear software search"
-                        placeholder="Find a package or application…"
+                        placeholder="Search software…"
                         value={search}
                         onChange={setSearch}
                     />
@@ -80,13 +85,13 @@ export function SoftwareUpdates({
                     value={state}
                     onChange={setState}
                     options={[
-                        { value: "attention", label: "Updates and unchecked items" },
-                        { value: "all", label: "All observed software" },
+                        { value: "attention", label: "Updates or unknown" },
+                        { value: "all", label: "All software" },
                     ]}
                 />
             </FilterBar>
             {query.isLoading && <LoadingState label="Loading software inventory…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            {query.isError && rows.length === 0 && <ErrorNotice error={query.error} />}
             {rows.length > 0 && (
                 <DataTable
                     label={
@@ -120,7 +125,7 @@ export function SoftwareUpdates({
                             id: "kind",
                             sortValue: (row) => row.kind,
                             label: "Type",
-                            render: (item) => item.kind,
+                            render: (item) => (item.kind === "os" ? "OS" : item.kind),
                         },
                         {
                             id: "installed",
@@ -146,7 +151,12 @@ export function SoftwareUpdates({
                                         item.availableImage ?? item.available ?? undefined
                                     }
                                 >
-                                    {updateVersion(item, "available")}
+                                    {item.available === null &&
+                                    !item.rollout &&
+                                    !item.availableImage &&
+                                    !item.availableVersion
+                                        ? "—"
+                                        : updateVersion(item, "available")}
                                 </span>
                             ),
                         },
@@ -154,51 +164,30 @@ export function SoftwareUpdates({
                             id: "status",
                             sortValue: (row) => row.status,
                             label: "Status",
-                            render: (item) => (
-                                <UpdateStatus
-                                    item={item}
-                                    manualReview={item.manualReview}
-                                    stale={
-                                        query.isError ||
-                                        (query.data?.pages[0]?.stale ?? true)
-                                    }
-                                />
-                            ),
+                            render: (item) => <UpdateStatus item={item} stale={stale} />,
                         },
-                        {
-                            id: "actions",
-                            label: "Actions",
-                            mobile: "footer-actions",
-                            render: (item) =>
-                                item.control ? (
-                                    <UpdateAction
-                                        item={item}
-                                        control={item.control}
-                                        disabled={
-                                            query.isError ||
-                                            (query.data?.pages[0]?.stale ?? true)
-                                        }
-                                    />
-                                ) : null,
-                        },
+                        ...(rows.some((item) => item.control)
+                            ? [
+                                  {
+                                      id: "actions",
+                                      label: "Actions",
+                                      mobile: "footer-actions" as const,
+                                      render: (item: (typeof rows)[number]) => (
+                                          <UpdateAction
+                                              key={item.control?.target}
+                                              item={item}
+                                              disabled={stale}
+                                          />
+                                      ),
+                                  },
+                              ]
+                            : []),
                     ]}
-                    continuation={{
-                        hasMore: query.hasNextPage,
-                        loading: query.isFetchingNextPage,
-                        refreshing: query.isRefetching || query.isPlaceholderData,
-                        error: query.isError ? query.error : undefined,
-                        loadingLabel: "Loading more software…",
-                        onLoadMore: () =>
-                            void (query.isRefetchError
-                                ? query.refetch()
-                                : query.fetchNextPage()),
-                    }}
+                    continuation={listContinuation(query, "Loading more software…")}
                 />
             )}
-            {query.data && rows.length === 0 && (
-                <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
-                    No matching software in this observation.
-                </p>
+            {query.isSuccess && rows.length === 0 && (
+                <EmptyState message={emptyMessage} />
             )}
         </div>
     );

@@ -69,7 +69,13 @@ pub(super) async fn observe(
 
     // A provider may restart while the dependents are inspected. Re-read the single
     // current provider and its kernel namespace before reporting any attachment.
-    let Ok(current) = inspect(project, Some(&policy.provider), true, deadline).await
+    let Ok(current) = inspect(
+        project,
+        Some(&policy.provider),
+        super::Details::Namespace,
+        deadline,
+    )
+    .await
     else {
         return;
     };

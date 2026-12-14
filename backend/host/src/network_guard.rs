@@ -427,8 +427,7 @@ fn locked(path: &str, create: bool) -> Checked<File> {
 fn approved() -> bool {
     // SAFETY: geteuid has no preconditions and cannot fail.
     let root = unsafe { libc::geteuid() } == 0;
-    root && fs::read_to_string("/proc/sys/kernel/hostname")
-        .is_ok_and(|name| name.trim_end_matches('\n').split('.').next() == Some("main"))
+    root && crate::short_hostname().is_ok_and(|name| name == "main")
 }
 
 async fn guarded(repair: bool) -> Outcome {

@@ -2,7 +2,7 @@ use super::{Package, Result, source};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -138,7 +138,7 @@ pub(super) fn build(
         .build()?
         .block_on(async {
             claude_version(&output, claude).await?;
-            system_skills(&output, app_version, version).await?;
+            system_skills(&output, temp.path(), app_version, version).await?;
             install_skills(&output, packages).await
         })?;
     if destination.exists() {
@@ -152,16 +152,82 @@ pub(super) fn build(
     Ok(())
 }
 
-async fn system_skills(output: &Path, app_version: &str, version: &str) -> Result<()> {
-    let profile = tempdir()?;
-    let home = profile.path().join("home");
-    let workspace = profile.path().join("workspace");
+async fn reply(
+    output: &mut (impl tokio::io::AsyncBufRead + Unpin),
+    id: u64,
+) -> Result<Value> {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if output.read_line(&mut line).await? == 0 {
+            return Err("Codex closed before answering the build check.".into());
+        }
+        let frame: Value = serde_json::from_str(&line)?;
+        if frame["id"] == id {
+            if !frame["error"].is_null() || !frame["result"].is_object() {
+                return Err("Codex rejected the build check.".into());
+            }
+            return Ok(frame["result"].clone());
+        }
+    }
+}
+
+// A bundled skill can be present on disk without being advertised by Codex.
+// Pin the exact public list separately from the hash of every installed file.
+fn system_catalog(result: &Value, home: &Path) -> Result<BTreeSet<String>> {
+    let [row] = result["data"]
+        .as_array()
+        .ok_or("No Codex catalogue.")?
+        .as_slice()
+    else {
+        return Err("Expected one Codex workspace.".into());
+    };
+    if row["errors"]
+        .as_array()
+        .is_none_or(|errors| !errors.is_empty())
+    {
+        return Err("Codex could not list its skills.".into());
+    }
+    let root = home.join("skills/.system");
+    let mut catalog = BTreeSet::new();
+    for skill in row["skills"].as_array().ok_or("Missing Codex skills.")? {
+        let name = skill["name"].as_str().ok_or("Unnamed Codex skill.")?;
+        let path = skill["path"].as_str().ok_or("Missing Codex skill path.")?;
+        if skill["scope"] != "system"
+            || skill["enabled"] != true
+            || !skill["pluginId"].is_null()
+            || name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            || Path::new(path).canonicalize()?
+                != root.join(name).join("SKILL.md").canonicalize()?
+            || !catalog.insert(name.to_owned())
+        {
+            return Err("Unexpected skill in the Codex build profile.".into());
+        }
+    }
+    if catalog.is_empty() {
+        return Err("No system skills advertised by Codex.".into());
+    }
+    Ok(catalog)
+}
+
+async fn system_skills(
+    output: &Path,
+    staging: &Path,
+    app_version: &str,
+    version: &str,
+) -> Result<()> {
+    // Codex refuses helper aliases under the system temp directory on Windows.
+    // Keep the profile beside the output, and discovery outside the checkout.
+    let home = staging.join("home");
+    let workspace = tempdir()?;
     fs::create_dir(&home)?;
-    fs::create_dir(&workspace)?;
     let command = || {
         let mut cmd =
             Command::new(output.join(format!("codex{}", env::consts::EXE_SUFFIX)));
-        cmd.current_dir(&workspace)
+        cmd.current_dir(workspace.path())
             .env_clear()
             .env("HOME", &home)
             .env("CODEX_HOME", &home)
@@ -202,29 +268,19 @@ async fn system_skills(output: &Path, app_version: &str, version: &str) -> Resul
     let handshake = async {
         let message = json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"homelab_build","version":app_version},"capabilities":{"experimentalApi":true}}});
         stdin.write_all(format!("{message}\n").as_bytes()).await?;
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if stdout.read_line(&mut line).await? == 0 {
-                return Err("Codex did not acknowledge initialization.".into());
-            }
-            let reply: Value = serde_json::from_str(&line)?;
-            if reply["id"] == 1 {
-                if !reply["error"].is_null() || !reply["result"].is_object() {
-                    return Err("Codex rejected initialization.".into());
-                }
-                break;
-            }
-        }
+        reply(&mut stdout, 1).await?;
         stdin.write_all(b"{\"method\":\"initialized\"}\n").await?;
+        let list = json!({"id":2,"method":"skills/list","params":{"cwds":[workspace.path()],"forceReload":true}});
+        stdin.write_all(format!("{list}\n").as_bytes()).await?;
+        let catalog = system_catalog(&reply(&mut stdout, 2).await?, &home)?;
         drop(stdin);
         tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await?;
         if stdout.into_inner().limit() == 0 || !server.wait().await?.success() {
             return Err("Codex did not exit cleanly.".into());
         }
-        Ok::<(), Box<dyn std::error::Error>>(())
+        Ok::<_, Box<dyn std::error::Error>>(catalog)
     };
-    timeout(Duration::from_secs(120), handshake).await??;
+    let catalog = timeout(Duration::from_secs(120), handshake).await??;
     let mut entries = BTreeMap::new();
     fingerprints(&home.join("skills/.system"), "", &mut entries)?;
     if !entries.keys().any(|s| s.ends_with("/SKILL.md")) {
@@ -232,7 +288,9 @@ async fn system_skills(output: &Path, app_version: &str, version: &str) -> Resul
     }
     fs::write(
         output.join("system-skills.json"),
-        serde_json::to_vec(&json!({"version":version,"entries":entries}))?,
+        serde_json::to_vec(
+            &json!({"version":version,"entries":entries,"catalog":catalog}),
+        )?,
     )?;
     Ok(())
 }

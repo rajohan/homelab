@@ -99,7 +99,7 @@ fn manifest() -> Outcome<Manifest> {
     if document.entries().is_none() {
         return Err(MISTYPED);
     }
-    let host = local::host()?;
+    let host = crate::short_hostname()?;
     let mut allowed = vec![format!("hosts_{host}")];
     if matches!(host.as_str(), "main" | "pbs" | "adguard" | "mesh" | "nas") {
         allowed.push("hosts_logging".to_owned());
@@ -446,7 +446,7 @@ async fn pgadmin() -> Outcome<()> {
             "db.home.rajohan.no:6432:*:pgadmin_maint:",
         ),
     ];
-    if !local::root() || local::host()? != "db" {
+    if !local::root() || crate::short_hostname()? != "db" {
         return Err(Fault("Root on db required"));
     }
     // The entry is read before anything else can replace the static buffer.

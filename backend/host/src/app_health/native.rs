@@ -1,4 +1,4 @@
-use super::Metrics;
+use super::{Metrics, Service};
 use crate::{Result, command};
 use reqwest_mcp::{Client, StatusCode, header::HOST, redirect::Policy};
 use serde_json::Value;
@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-const PROPERTIES: &str = "--property=LoadState,ActiveState,SubState,NRestarts,ActiveEnterTimestampMonotonic,Result,ExecMainExitTimestampMonotonic";
+const PROPERTIES: &str = "--property=LoadState,ActiveState,SubState,MainPID,NRestarts,ActiveEnterTimestampMonotonic,Result,ExecMainExitTimestampMonotonic";
 
 async fn output(executable: &str, args: &[&str], seconds: u64) -> Result<String> {
     let (status, text) = command::capture_with_timeout(
@@ -29,6 +29,7 @@ async fn output(executable: &str, args: &[&str], seconds: u64) -> Result<String>
 
 struct Unit {
     present: bool,
+    main_pid: u64,
     running: bool,
     restarts: u64,
     entered: f64,
@@ -52,6 +53,7 @@ impl Unit {
             }
         };
         Ok(Self {
+            main_pid: number("MainPID")?,
             present: fields.get("LoadState") == Some(&"loaded"),
             running: fields.get("ActiveState") == Some(&"active")
                 && fields.get("SubState") == Some(&"running"),
@@ -62,25 +64,57 @@ impl Unit {
         })
     }
 
-    fn emit(&self, metrics: &mut Metrics, service: &str, healthy: bool) {
-        let labels = &[("project", "homelab-native"), ("service", service)];
-        for (field, value) in [
-            ("homelab_app_expected", true),
-            ("homelab_app_present", self.present),
-            ("homelab_app_running", self.running),
-            ("homelab_app_healthcheck_present", true),
-            ("homelab_app_healthy", healthy),
-            ("homelab_app_ready", self.running && healthy),
-        ] {
-            metrics.emit(field, u8::from(value), labels);
+    fn service(&self, healthy: bool) -> Service {
+        Service {
+            present: self.present,
+            running: self.running,
+            healthcheck: true,
+            healthy,
+            restarts: self.restarts,
+            started: self.entered,
         }
-        metrics.emit("homelab_app_restart_count", self.restarts, labels);
-        metrics.emit(
-            "homelab_app_start_timestamp_seconds",
-            format_args!("{:.6}", self.entered),
-            labels,
-        );
     }
+    fn emit(&self, metrics: &mut Metrics, name: &str, healthy: bool) {
+        self.service(healthy)
+            .emit(metrics, "homelab-native", name, None);
+    }
+}
+
+async fn ping(address: SocketAddr) -> Result<bool> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let timeout = Duration::from_secs(3);
+    let mut response = Client::builder()
+        .no_proxy()
+        .redirect(Policy::none())
+        .timeout(timeout)
+        .build()?
+        .get(format!("http://{address}/misc/ping"))
+        .send()
+        .await?;
+    if response.status() != StatusCode::OK {
+        return Ok(false);
+    }
+    let mut size = 0;
+    while let Some(chunk) = response.chunk().await? {
+        size += chunk.len();
+        if size > 1024 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// pgAdmin runs under systemd. Keep its configured project and service labels.
+pub(super) async fn pgadmin(address: SocketAddr, now: f64) -> Result<Service> {
+    let mut unit = Unit::observe("homelab-pgadmin.service", now - monotonic()?).await?;
+    if !unit.present {
+        return Ok(Service::default());
+    }
+    if unit.restarts >= 1_000_000_000 || !(0.0..=now + 300.0).contains(&unit.entered) {
+        return Err("invalid_pgadmin_unit_state".into());
+    }
+    unit.running &= unit.main_pid > 0;
+    Ok(unit.service(unit.running && ping(address).await.unwrap_or(false)))
 }
 
 fn job(metrics: &mut Metrics, name: &str, ok: bool, timestamp: f64) {
@@ -152,7 +186,10 @@ pub(super) async fn nextcloud_status() -> Result<bool> {
         15,
     )
     .await?;
-    let occ: Value = serde_json::from_str(&text)?;
+    Ok(nextcloud_ready(&serde_json::from_str(&text)?) && nextcloud_web().await?)
+}
+
+pub(crate) async fn nextcloud_web() -> Result<bool> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut response = Client::builder()
         .no_proxy()
@@ -171,27 +208,23 @@ pub(super) async fn nextcloud_status() -> Result<bool> {
         }
         body.extend_from_slice(&chunk);
     }
-    nextcloud_ready(&occ, status, &body)
+    Ok(status == StatusCode::OK && nextcloud_ready(&serde_json::from_slice(&body)?))
 }
 
-fn nextcloud_ready(occ: &Value, status: StatusCode, body: &[u8]) -> Result<bool> {
-    let web: Value = serde_json::from_slice(body)?;
-    // Both sides have to state all three values outright; a missing one is not ready.
-    let says = |object: &Value, key: &str, wanted: bool| {
-        object.get(key).and_then(Value::as_bool) == Some(wanted)
-    };
-    Ok(status == StatusCode::OK
-        && [&web, occ].into_iter().all(|side| {
-            says(side, "installed", true)
-                && says(side, "maintenance", false)
-                && says(side, "needsDbUpgrade", false)
-        }))
+fn nextcloud_ready(status: &Value) -> bool {
+    status["installed"] == true
+        && status["maintenance"] == false
+        && status["needsDbUpgrade"] == false
 }
 
 fn backup_status(directory: &Path, now: f64) -> Result<(bool, f64)> {
     let manifest = directory.join("manifest.json");
     let dump = directory.join("nextcloud.dump");
-    if !manifest.is_file() || !dump.is_file() {
+    if !manifest.symlink_metadata().is_ok_and(|m| m.is_file())
+        || !dump
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() > 0)
+    {
         return Ok((false, 0.0));
     }
     let mut bytes = Vec::new();
@@ -207,6 +240,10 @@ fn backup_status(directory: &Path, now: f64) -> Result<(bool, f64)> {
         None => 0.0,
     };
     let ok = manifest["database"] == "nextcloud"
+        && manifest["file"] == "nextcloud.dump"
+        && manifest["sha256"]
+            .as_str()
+            .is_some_and(|hash| crate::software::hex(hash, 64))
         && manifest["bytes"].as_u64() == Some(fs::metadata(dump)?.len())
         && stamp > now - 32.0 * 3600.0
         && stamp <= now + 60.0;

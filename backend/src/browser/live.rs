@@ -126,7 +126,7 @@ pub(crate) async fn route(
         .unwrap_or(Value::Null);
     let sites = policy["origins"].as_array();
     if !a.try_get::<bool, _>("available")?
-        || a.try_get::<String, _>("state")? != "active"
+        || a.try_get::<&str, _>("state")? != "active"
         || !sites.is_some_and(|s| {
             s.len() == 1
                 && matches!(
@@ -143,11 +143,14 @@ pub(crate) async fn route(
     if q.epoch.is_some() && epoch != q.epoch {
         return Err(Error::conflict("Browser control changed."));
     }
-    let human = a.try_get::<String, _>("controller")? == "human";
-    let writable = q.epoch.is_some() && a.try_get::<String, _>("mode")? == "control";
-    let control = writable && human;
-    let (host,process,desktop):(Uuid,Uuid,Option<Uuid>)=sqlx::query_as("SELECT host_id,id,desktop_connection_id FROM mira_browser_processes WHERE access_id=$1 AND state='active' AND phase='created' AND lease_expires_at>clock_timestamp() AND (container_id IS NOT NULL OR desktop_connection_id IS NOT NULL)").bind(q.id).fetch_optional(&mut *tx).await?.ok_or_else(unreachable)?;
-    let input = writable;
+    let human = a.try_get::<&str, _>("controller")? == "human";
+    let input = q.epoch.is_some() && a.try_get::<&str, _>("mode")? == "control";
+    let control = input && human;
+    let process = a
+        .try_get::<Option<Uuid>, _>("process_id")?
+        .ok_or_else(unreachable)?;
+    let host = a.try_get("host_id")?;
+    let desktop = a.try_get("desktop_connection_id")?;
     if q.input() && !input {
         return Err(Error::precondition(
             "Browser input requires operator control.",

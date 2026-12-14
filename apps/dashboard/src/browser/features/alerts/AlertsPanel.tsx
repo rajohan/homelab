@@ -9,25 +9,24 @@ import {
     SortControl,
     SummaryStrip,
 } from "@homelab/ui";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BellRing } from "lucide-react";
 import { useState } from "react";
 
+import { listContinuation } from "../../api/sortedListQuery";
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { incidentOptions } from "./incidentQueries";
 import { IncidentStatus } from "./IncidentStatus";
+import { incidentTitle } from "./incidentTitle";
 
 /**
  * Present independent current incidents and cursor-paginated resolved history.
  * @returns An independently sortable incident feed.
  */
 export function AlertsPanel({ state }: { readonly state: "current" | "resolved" }) {
-    const [sort, setSort] = useState<TableSort | null>(null);
-    const query = useInfiniteQuery({
-        ...incidentOptions(state, sort),
-        placeholderData: keepPreviousData,
-    });
+    const [sort, setSort] = useState<TableSort>({ id: "time", direction: "descending" });
+    const query = useInfiniteQuery(incidentOptions(state, sort));
     const data = query.data?.pages[0];
     const rows = query.data?.pages.flatMap((page) => page.incidents) ?? [];
     const unavailable =
@@ -44,19 +43,10 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
         emptyMessage = "Waiting for the first monitoring observation.";
     if (state === "current" && data?.configured === false)
         emptyMessage = "Monitoring incident collection is not configured.";
-    const continuation = {
-        hasMore: query.hasNextPage,
-        loading: query.isFetchingNextPage,
-        refreshing: query.isRefetching,
-        error: query.isError ? query.error : undefined,
-        loadingLabel: "Loading more incidents…",
-        onLoadMore: () =>
-            void (query.isRefetchError ? query.refetch() : query.fetchNextPage()),
-    };
+    const continuation = listContinuation(query, "Loading more incidents…");
     return (
         <SectionPanel
             title={state === "resolved" ? "Resolution history" : "Current incidents"}
-
             icon={BellRing}
             badge={
                 data && (
@@ -67,22 +57,19 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                     />
                 )
             }
-            actions={
-                (state === "resolved" || sort !== null || rows.length > 1) && (
+            order={
+                (state === "resolved" ||
+                    sort.id !== "time" ||
+                    sort.direction !== "descending" ||
+                    rows.length > 1) && (
                     <SortControl
                         label={
                             state === "resolved"
                                 ? "resolution history"
                                 : "current incidents"
                         }
-                        sort={sort ?? { id: "time", direction: "descending" }}
-                        onChange={(next) =>
-                            setSort(
-                                next.id === "time" && next.direction === "descending"
-                                    ? null
-                                    : next
-                            )
-                        }
+                        sort={sort}
+                        onChange={setSort}
                         options={[
                             {
                                 value: "time",
@@ -92,7 +79,10 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                             { value: "name", label: "Incident" },
                             { value: "host", label: "Host / service" },
                             ...(state === "current"
-                                ? [{ value: "state", label: "Status" }]
+                                ? [
+                                      { value: "state", label: "Status" },
+                                      { value: "priority", label: "Priority" },
+                                  ]
                                 : []),
                         ]}
                     />
@@ -100,7 +90,7 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
             }
         >
             {query.isPending && <LoadingState label="Loading incidents…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            {query.isError && rows.length === 0 && <ErrorNotice error={query.error} />}
             {data && (
                 <>
                     {state === "current" && (
@@ -149,7 +139,9 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                                         }}
                                         className="rounded-sm hover:text-accent-300 hover:underline focus-visible:outline-2 focus-visible:outline-accent-300"
                                     >
-                                        <BreakableName>{row.name}</BreakableName>
+                                        <BreakableName>
+                                            {incidentTitle(row.name)}
+                                        </BreakableName>
                                     </Link>
                                 ),
                                 badge: state === "current" && (
@@ -164,7 +156,7 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                             }))}
                         />
                     )}
-                    {rows.length === 0 && (
+                    {!query.isError && rows.length === 0 && (
                         <EmptyState icon={BellRing} title={emptyMessage} />
                     )}
                 </>

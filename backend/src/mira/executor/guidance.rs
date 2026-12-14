@@ -20,7 +20,9 @@ impl Claim {
              WHERE r.id=$1 AND r.lease_token=$2 AND r.provider_turn=$3 AND r.manual
                 AND r.automation_id IS NULL AND r.state='running' AND NOT r.cancel_requested
                 AND r.lease_expires_at>clock_timestamp() AND c.archived_at IS NULL AND c.deleted_at IS NULL
-             FOR UPDATE OF r"
+             AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner
+                AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
+            FOR UPDATE OF r"
         ).bind(self.id).bind(self.token).bind(turn).fetch_optional(&mut *tx).await?;
         if live.is_none() {
             return Ok(None);
@@ -39,6 +41,8 @@ impl Claim {
                 AND prior.id=o.run_id AND prior.owner=i.owner AND prior.conversation_id=i.conversation_id
                 AND (prior.id=$3 OR (prior.state IN ('completed','failed','needs_attention')
                     AND NOT prior.cancel_requested AND prior.approval_revoked_at IS NULL
+                    AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=prior.task_id AND t.owner=prior.owner
+                        AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=prior.created_at))
                     AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(m.parts) part
                         WHERE part->>'role'='assistant')))
              RETURNING i.id,m.content"

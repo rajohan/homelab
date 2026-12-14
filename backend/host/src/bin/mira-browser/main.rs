@@ -63,8 +63,7 @@ fn run() -> std::io::Result<()> {
             }
             worker::run()
         }
-        [op, scope, flags @ ..] if op == "chromium" => chromium::start(scope, flags),
-        [op, action] if op == "profile" => profile::run(action),
+        [op, action] if op == "profile" && action == "validate" => profile::validate(),
         [op, mode] if op == "stream" => stream::relay(mode),
         _ => Err(io::Error::other("unknown browser operation")),
     }

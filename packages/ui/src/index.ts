@@ -16,6 +16,8 @@ export { DetailList } from "./components/Inventory/DetailList";
 export { ActivityPanel } from "./components/Popover/ActivityPanel";
 export { Card } from "./components/Card/Card";
 export { SectionPanel } from "./components/Card/SectionPanel";
+export { Notice } from "./components/Alert/Notice";
+export { isCancellation } from "./lib/isCancellation";
 export { ErrorNotice } from "./components/Alert/ErrorNotice";
 export { FieldsForm } from "./components/Form/FieldsForm";
 export { FormField } from "./components/Form/FormField";
@@ -59,12 +61,8 @@ export { Redirect } from "./components/Redirect/Redirect";
 
 export { DataTable, type DataColumn } from "./components/DataTable/DataTable";
 export type { TableSort } from "./components/DataTable/tableSorting";
-export { Virtualizer } from "./components/Virtualizer/Virtualizer";
 export { HistoryEntry } from "./components/Inventory/HistoryEntry";
-export {
-    ScrollList,
-    ScrollList as VirtualList,
-} from "./components/ScrollList/ScrollList";
+export { ScrollList } from "./components/ScrollList/ScrollList";
 export { useOverlayScrollbars } from "./hooks/useOverlayScrollbars";
 export { trackVisualViewport } from "./lib/trackVisualViewport";
 export { usesNativeTouchScroll } from "./lib/usesNativeTouchScroll";
@@ -114,11 +112,8 @@ export { GroupedDirectory } from "./components/Inventory/GroupedDirectory";
 export { EventTimeline } from "./components/Inventory/EventTimeline";
 export { SortControl } from "./components/Inventory/SortControl";
 export { useInventorySort } from "./components/Inventory/useInventorySort";
-export { PageSections } from "./components/SectionHeader/PageSections";
-export {
-    PageOutlineContext,
-    type PageOutline,
-} from "./components/SectionHeader/pageOutlineContext";
+export { SectionContent } from "./components/SectionHeader/SectionContent";
+export { SectionViews } from "./components/SectionHeader/SectionViews";
 export { FilterBar } from "./components/SearchInput/FilterBar";
 export { ChoiceBar } from "./components/Select/ChoiceBar";
 export { EmptyState } from "./components/EmptyState/EmptyState";

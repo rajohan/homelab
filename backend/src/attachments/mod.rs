@@ -21,6 +21,7 @@ use tokio::{
 use uuid::Uuid;
 
 pub(crate) const LIMIT: usize = 25 * 1024 * 1024;
+pub(crate) const MAX_PER_MESSAGE: usize = 8;
 fn unavailable() -> Error {
     Error::precondition("The stored file could not be verified.")
 }
@@ -402,6 +403,37 @@ pub(crate) async fn verified_bytes(
     Ok(body)
 }
 
+/// Attach one file to its originating assistant reply. Retrying an existing
+/// link is valid even when the reply has reached its limit.
+pub(crate) async fn link_reply(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    chat: Uuid,
+    run: Uuid,
+    file: Uuid,
+) -> Result<(), Error> {
+    let linked = sqlx::query(
+        "UPDATE mira_messages m SET attachment_ids=CASE
+            WHEN m.attachment_ids @> $1 THEN m.attachment_ids ELSE m.attachment_ids||$1 END
+        FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+        WHERE r.id=$2 AND r.owner=$3 AND c.id=$4 AND c.deleted_at IS NULL
+          AND m.id=r.assistant_message_id AND m.conversation_id=c.id AND m.role='assistant'
+          AND (jsonb_array_length(m.attachment_ids)<100 OR m.attachment_ids @> $1)",
+    )
+    .bind(serde_json::json!([file]))
+    .bind(run)
+    .bind(owner)
+    .bind(chat)
+    .execute(&mut **tx)
+    .await?;
+    if linked.rows_affected() != 1 {
+        return Err(Error::conflict(
+            "This response is unavailable or already contains 100 files.",
+        ));
+    }
+    Ok(())
+}
+
 /// The most files one request deletes.
 pub(crate) const DELETE_LIMIT: usize = 100;
 
@@ -421,10 +453,7 @@ pub(crate) async fn delete(
     }
     let root = directory().await?;
     let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("mira:controls:{owner}"))
-        .execute(&mut *tx)
-        .await?;
+    crate::mira::lock_controls(&mut tx, owner).await?;
     lock(&mut tx).await?;
     let found: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM mira_attachments WHERE id=ANY($1) AND owner=$2 FOR UPDATE",
@@ -444,7 +473,12 @@ pub(crate) async fn delete(
         WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE id=a.id AND owner=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before deleting its edit file.'
         WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$2 AND state IN ('queued','publishing') AND content->'edits'->>'id'=a.id::text) THEN 'Cancel or finish code publication before deleting its tested input.'
         WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$2 AND (state IN ('queued','running') OR cleanup='pending') AND content->'inputs' @> jsonb_build_array(jsonb_build_object('id',a.id::text))) THEN 'Cancel or finish the code job before deleting its input file.'
-        WHEN EXISTS(SELECT 1 FROM mira_runs r JOIN mira_messages m ON m.conversation_id=r.conversation_id WHERE r.owner=$2 AND r.state IN ('queued','running') AND m.attachment_ids @> jsonb_build_array(a.id::text)) THEN 'Stop or finish the queued or running conversation before deleting this file.' END AS reason) c
+        WHEN EXISTS(SELECT 1 FROM mira_runs r JOIN mira_messages m ON m.conversation_id=r.conversation_id WHERE r.owner=$2 AND r.state IN ('queued','running') AND m.attachment_ids @> jsonb_build_array(a.id::text)) THEN 'Stop or finish the queued or running conversation before deleting this file.'
+        WHEN EXISTS(SELECT FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id
+            WHERE i.owner=$2 AND i.state IN ('pending','sending') AND m.attachment_ids @> jsonb_build_array(a.id::text))
+          OR EXISTS(SELECT FROM mira_addressees q JOIN mira_messages m ON m.id=q.message_id
+            WHERE q.owner=$2 AND q.state='pending' AND m.attachment_ids @> jsonb_build_array(a.id::text))
+        THEN 'This file is still needed by a queued message. Wait for the conversation to finish.' END AS reason) c
         WHERE a.id=ANY($1) AND c.reason IS NOT NULL ORDER BY a.name,a.id LIMIT 1")
         .bind(&ids).bind(owner).fetch_optional(&mut *tx).await?;
     if let Some((name, reason)) = conflict {
@@ -454,8 +488,15 @@ pub(crate) async fn delete(
             format!("{name}: {reason} No file was deleted.")
         }));
     }
-    sqlx::query("UPDATE mira_attachments SET deleted_at=COALESCE(deleted_at,now()),name='Deleted file' WHERE id=ANY($1)").bind(&ids).execute(&mut *tx).await?;
-    for id in &ids {
+    let deleted: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE mira_attachments SET deleted_at=now(),name='Deleted file'
+         WHERE id=ANY($1) AND owner=$2 AND deleted_at IS NULL RETURNING id",
+    )
+    .bind(&ids)
+    .bind(owner)
+    .fetch_all(&mut *tx)
+    .await?;
+    for id in deleted {
         crate::event_as(&mut tx, owner, actor, "file.deleted", &id.to_string()).await?;
     }
     tx.commit().await?;
@@ -468,7 +509,7 @@ pub(crate) async fn delete(
             purged.push(id);
         }
     }
-    sqlx::query("UPDATE mira_attachments SET purged_at=now(),sha256='' WHERE id=ANY($1) AND owner=$2 AND deleted_at IS NOT NULL").bind(&purged).bind(owner).execute(pool).await?;
+    sqlx::query("UPDATE mira_attachments SET purged_at=now(),sha256='' WHERE id=ANY($1) AND owner=$2 AND deleted_at IS NOT NULL AND purged_at IS NULL").bind(&purged).bind(owner).execute(pool).await?;
     if purged.len() != found.len() {
         return Err(Error::precondition("Mira file storage is unavailable."));
     }

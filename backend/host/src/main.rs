@@ -61,7 +61,6 @@ type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
 /// Repository host IDs use the first DNS label. Strip the kernel's line ending
 /// only. Whitespace must never turn a different name into an approved host.
-#[cfg(unix)]
 fn short_hostname() -> io::Result<String> {
     let name = std::fs::read_to_string("/proc/sys/kernel/hostname")?;
     let name = name.strip_suffix('\n').unwrap_or(&name);
@@ -99,13 +98,13 @@ async fn run() -> Result<()> {
     if matches!(args.as_slice(), [verb] if verb=="publish") {
         // A package installation that runs at the same moment leaves the reading
         // incomplete, and the dashboard installs nothing from an incomplete source.
-        let mut report = inventory::collect(true).await?;
+        let mut report = inventory::collect().await?;
         for _ in 0..3 {
             if report["complete"] != false {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-            report = inventory::collect(true).await?;
+            report = inventory::collect().await?;
         }
         let complete = report["complete"] != false;
         publish::send(report).await?;
@@ -140,6 +139,9 @@ async fn run() -> Result<()> {
         [verb] if verb == "nextcloud-ready" => return app_health::ready().await,
         [verb] if verb == "nextcloud-apps" => {
             return native::nextcloud_apps_check().await;
+        }
+        [verb, check] if verb == "maintenance-check" => {
+            return maintenance::check::run(check).await;
         }
         [verb] if verb == "adguard-check" => return doh::check_local().await,
         [verb] if verb == "doh-metrics" => return doh::publish_metrics().await,
@@ -344,6 +346,7 @@ async fn run() -> Result<()> {
             };
             host_files::run(action).await?
         }
+        [verb, host] if verb == "bootstrap-plan" => host_files::plan(host)?,
         [verb] if verb == "bootstrap" => {
             host_files::run(host_files::Action::Bootstrap).await?
         }
@@ -353,13 +356,14 @@ async fn run() -> Result<()> {
             #[serde(deny_unknown_fields)]
             struct Input {
                 host: String,
+                catalog: String,
                 action: String,
                 target: Option<String>,
             }
             let req: Input = read_input()?;
             // The change was confirmed for one host. A connection that reached another
             // one must not make it there.
-            let addressed = req.host == software::host()?;
+            let addressed = req.host == short_hostname()?;
             let action = match (req.action.as_str(), req.target.as_deref()) {
                 ("apply", None) => Action::Apply,
                 ("applyGuarded", Some(path)) => Action::ApplyGuarded(path),
@@ -371,7 +375,9 @@ async fn run() -> Result<()> {
             };
             // The dashboard explains a failure by its code. What follows the code names
             // files or units and stays on the host.
-            let result = if addressed {
+            let result = if addressed && req.catalog != host_files::catalog(&req.host) {
+                Err("host_catalog_changed".into())
+            } else if addressed {
                 host_files::run(action).await.map_err(|error| {
                     let text = error.to_string();
                     match text.split_once(':') {
@@ -385,7 +391,7 @@ async fn run() -> Result<()> {
             install_result(verb, result)?
         }
         [verb] if verb == "apt-inventory" => serde_json::to_value(apt::observe().await?)?,
-        [verb] if verb == "inventory" => inventory::collect(true).await?,
+        [verb] if verb == "inventory" => inventory::collect().await?,
         [verb] if verb == "software-inventory" => {
             #[derive(serde::Deserialize)]
             #[serde(deny_unknown_fields)]

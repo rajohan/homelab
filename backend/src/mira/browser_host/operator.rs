@@ -194,7 +194,7 @@ impl ClipboardRequest {
             return Ok(());
         }
         let value = channel.request("clipboard", json!(self.command)).await?;
-        let output = ClipboardReply::checked(&value).ok_or_else(lost)?;
+        let output = ClipboardReply::checked(value).ok_or_else(lost)?;
         if authorized().await? {
             fence.commit().await?;
             let _ = self.reply.send(Ok(output));

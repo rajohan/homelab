@@ -24,7 +24,7 @@ dev = [
     "tokio/rt-multi-thread",
 ]
 windows-build = ["dep:png", "dep:roxmltree", "dep:serde", "dep:windows-sys", "dep:zip"]
-runtime = ["dep:serde", "dep:reqwest", "dep:rustls", "dep:tokio"]
+runtime = ["dep:serde", "dep:serde-saphyr", "dep:reqwest", "dep:rustls", "dep:tokio"]
 
 [dependencies]
 argon2 = { workspace = true, optional = true }
@@ -38,6 +38,7 @@ roxmltree = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true, features = ["json"] }
 rustls = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
+serde-saphyr = { workspace = true, optional = true, features = ["deserialize"] }
 serde_json.workspace = true
 sha2.workspace = true
 sqlx = { workspace = true, optional = true, features = ["uuid", "json"] }

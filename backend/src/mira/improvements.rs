@@ -2,6 +2,7 @@ use super::{turns::Tx, *};
 pub(super) mod automatic;
 pub(super) mod coordinator;
 
+use homelab_workspace::check::{CHECK_MEMORY_GIB, CHECK_TMP_GIB, SANDBOX_CPUS};
 use serde::Serialize;
 use sqlx::PgConnection;
 use std::sync::LazyLock;
@@ -43,7 +44,7 @@ async fn permission(
     publishing: bool,
 ) -> Result<bool, Error> {
     let version = i64::from(POLICY.version);
-    Ok(sqlx::query_scalar("SELECT ($5 AND NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1)) OR EXISTS(
+    Ok(sqlx::query_scalar(concat!("SELECT ($5 AND NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1)) OR EXISTS(
       SELECT FROM mira_improvements i
       JOIN mira_improvement_grants g ON g.automation_id=i.automation_id AND g.owner=i.owner
       JOIN mira_automations a ON a.id=i.automation_id AND a.owner=i.owner
@@ -53,23 +54,23 @@ async fn permission(
       JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner
       LEFT JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner AND j.content_hash=i.check_hash
       LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner AND p.content_hash=i.publication_hash
-      WHERE i.id=$1 AND i.owner=$2 AND (NOT $5 OR j.id IS NOT NULL) AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND i.created_at>clock_timestamp()-interval '1 hour'
+      WHERE i.id=$1 AND i.owner=$2 AND (NOT $5 OR j.id IS NOT NULL) AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND ", recent_db_time!("i.created_at", "1 hour"), "
       AND g.enabled AND g.version=i.grant_version AND g.binding_hash=i.binding_hash AND a.kind='improvement' AND a.version=g.automation_version AND a.deleted_at IS NULL
       AND s.enabled AND s.version=i.automation_control AND coalesce(u.enabled,true) AND coalesce(u.version,1)=i.autonomy_control
       AND NOT r.cancel_requested AND r.state IN ('running','completed','failed','interrupted','needs_attention') AND c.deleted_at IS NULL
-      AND EXISTS(SELECT FROM mira_switches d JOIN mira_integration_receivers h ON h.key=d.key AND h.binding_hash=d.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds' WHERE d.owner=i.owner AND d.key='code:main' AND d.enabled AND d.version=i.code_control AND (NOT $5 OR d.binding_hash=j.binding_hash))
-      AND EXISTS(SELECT FROM mira_switches h WHERE h.owner=i.owner AND h.key='integration:github' AND h.enabled AND h.version=i.github_control))")
+      AND EXISTS(SELECT FROM mira_switches d JOIN mira_integration_receivers h ON h.key=d.key AND h.binding_hash=d.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), " WHERE d.owner=i.owner AND d.key='code:main' AND d.enabled AND d.version=i.code_control AND (NOT $5 OR d.binding_hash=j.binding_hash))
+      AND EXISTS(SELECT FROM mira_switches h WHERE h.owner=i.owner AND h.key='integration:github' AND h.enabled AND h.version=i.github_control))"))
        .bind(id).bind(owner).bind(version).bind(publishing).bind(require_check).fetch_one(db).await?)
 }
 
 pub(super) const OPS: &[Operation] = &[
-    Operation::operator::<automatic::Empty>(
+    Operation::operator::<Empty>(
         "mira_improvement_status",
         "Read this scheduled improvement's coding permission, limits and existing attempt.",
     ),
     Operation::operator::<automatic::Submission>(
         "mira_improvement_submit",
-        "Submit one plan of complete text replacements against current main. Use a null beforeSha256 for a new file and null content for a deletion. The service checks source, competing Mira pull requests and the fixed Main job before publishing a draft PR. Changes to workflows or local actions require operator review in Jobs. Return the queued status until Jobs records an outcome.",
+        "Submit one plan of complete text replacements against current main with a scoped PR title. Use a null beforeSha256 for a new file and null content for a deletion. The service checks source, competing Mira pull requests and the fixed Main job before publishing a draft PR. Changes to workflows or local actions require operator review in Jobs. Return the queued status until Jobs records an outcome.",
     ),
     Operation::operator::<Record>(
         "mira_improvements_grant",
@@ -120,6 +121,9 @@ pub(super) struct Permission {
     current: bool,
     available: bool,
     blocked: Option<Block>,
+    cpus: u8,
+    memory_gib: u8,
+    temporary_gib: u8,
 }
 
 struct Binding {
@@ -145,12 +149,12 @@ async fn block(
     owner: &str,
     id: Uuid,
 ) -> Result<Option<Block>, Error> {
-    let row=sqlx::query_as::<_,(Uuid,bool,bool,bool)>("SELECT i.id,coalesce(j.cleanup='pending' OR j.state IN ('queued','running'),false),
+    let row=sqlx::query_as::<_,(Uuid,bool,bool,bool)>(concat!("SELECT i.id,coalesce(j.cleanup='pending' OR j.state IN ('queued','running'),false),
         coalesce(p.state IN ('queued','publishing'),false),
-        coalesce(p.id IS NULL OR p.state<>'needs_attention' OR p.observed_at>clock_timestamp()-interval '15 minutes',false)
+        coalesce(p.id IS NULL OR p.state<>'needs_attention' OR ", recent_db_time!("p.observed_at", "15 minutes"), ",false)
         FROM mira_improvements i LEFT JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner
         LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner
-        WHERE i.owner=$1 AND i.automation_id=$2 AND i.state='needs_attention' ORDER BY i.id LIMIT 1")
+        WHERE i.owner=$1 AND i.automation_id=$2 AND i.state='needs_attention' ORDER BY i.id LIMIT 1"))
         .bind(owner).bind(id).fetch_optional(db).await?;
     Ok(row.map(|(id,cleanup_pending,publishing,inspected)|Block{id,can_close:!cleanup_pending&&!publishing&&inspected,
         reason:if cleanup_pending {"Sandbox cleanup must be confirmed or resolved in Code jobs first."} else if publishing {
@@ -167,16 +171,16 @@ async fn read(
     b: &Binding,
 ) -> Result<Permission, Error> {
     let (version,enabled,current,available)=sqlx::query_as::<_,(i32,bool,bool,bool)>(
-        "SELECT coalesce(g.version,0),coalesce(g.enabled,false),
+        concat!("SELECT coalesce(g.version,0),coalesce(g.enabled,false),
         coalesce(g.binding_hash=$3 AND g.automation_version=a.version,false),
         EXISTS (SELECT FROM mira_switches s JOIN mira_integration_receivers h ON h.key=s.key AND h.binding_hash=s.binding_hash
-            WHERE s.owner=$1 AND s.key='code:main' AND s.enabled AND s.binding_hash=$4 AND h.heartbeat_at>clock_timestamp()-interval '45 seconds')
+            WHERE s.owner=$1 AND s.key='code:main' AND s.enabled AND s.binding_hash=$4 AND ", fresh_heartbeat!("h.heartbeat_at"), ")
         AND EXISTS (SELECT FROM mira_switches s JOIN mira_integration_receivers h ON h.key='github' AND h.binding_hash=s.binding_hash
-            JOIN mira_runtime_status r ON r.id=1 AND r.heartbeat_at>clock_timestamp()-interval '45 seconds'
-            WHERE s.owner=$1 AND s.key='integration:github' AND s.enabled AND s.binding_hash=$5 AND h.heartbeat_at>clock_timestamp()-interval '45 seconds'
+            JOIN mira_runtime_status r ON r.id=1 AND ", fresh_heartbeat!("r.heartbeat_at"), "
+            WHERE s.owner=$1 AND s.key='integration:github' AND s.enabled AND s.binding_hash=$5 AND ", fresh_heartbeat!("h.heartbeat_at"), "
             AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key','github','bindingHash',$5::text,'sendConfigured',true)))
         FROM mira_automations a LEFT JOIN mira_improvement_grants g ON g.automation_id=a.id AND g.owner=a.owner
-        WHERE a.id=$2 AND a.owner=$1 AND a.kind='improvement' AND a.deleted_at IS NULL"
+        WHERE a.id=$2 AND a.owner=$1 AND a.kind='improvement' AND a.deleted_at IS NULL")
     ).bind(owner).bind(id).bind(&b.hash).bind(&b.main).bind(b.github).fetch_optional(&mut *db).await?
         .ok_or_else(||Error::missing("Improvement automation not found."))?;
     Ok(Permission {
@@ -186,6 +190,9 @@ async fn read(
         current,
         available,
         blocked: block(db, owner, id).await?,
+        cpus: SANDBOX_CPUS,
+        memory_gib: CHECK_MEMORY_GIB,
+        temporary_gib: CHECK_TMP_GIB,
     })
 }
 

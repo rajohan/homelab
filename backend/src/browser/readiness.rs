@@ -102,11 +102,11 @@ async fn status(
     let Some(host) = access.try_get::<Option<&str>, _>("placement")? else {
         return Ok(Status::Waiting);
     };
-    if access.try_get::<String, _>("state")? != "active" {
+    if access.try_get::<&str, _>("state")? != "active" {
         return Ok(Status::Waiting);
     }
     let placement = serde_json::from_value(json!(host))?;
-    if access.try_get::<String, _>("controller")? == "human" {
+    if access.try_get::<&str, _>("controller")? == "human" {
         return Ok(Status::Human { placement });
     }
     let policy: Value = access.try_get("policy")?;

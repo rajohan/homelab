@@ -63,11 +63,10 @@ async fn turn(
     thread: &str,
     step: Step<'_>,
 ) -> Result<Observed, Error> {
-    let (started,mut early)=rpc.start_turn(json!({
-        "threadId":thread,"input":[{"type":"text","text":step.prompt,"text_elements":[]}],
-        "approvalPolicy":"untrusted","sandboxPolicy":{"type":"readOnly","networkAccess":false},
-        "environments":[{"environmentId":"local","cwd":workspace,"runtimeWorkspaceRoots":[workspace]}]
-    })).await?;
+    let input = json!([{"type":"text","text":step.prompt,"text_elements":[]}]);
+    let (started, mut early) = rpc
+        .start_turn(threads::turn(workspace, thread, input))
+        .await?;
     let turn = started["turn"]["id"]
         .as_str()
         .filter(|s| !s.is_empty())

@@ -29,10 +29,6 @@ pub(super) const OPS: &[Operation] = &[
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Empty {}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 struct ChannelInput {
     /// Leave out to create a channel.
     id: Option<Uuid>,
@@ -75,47 +71,35 @@ pub(in crate::mira) async fn brief(
     owner: &str,
     chat: Uuid,
 ) -> Result<Option<String>, Error> {
-    let Some((name, purpose, leader)) =
-        sqlx::query_as::<_, (String, String, Option<String>)>(
-            "SELECT h.name,h.purpose,l.name FROM mira_conversations c
-             JOIN mira_channels h ON h.id=c.channel_id AND h.owner=c.owner
-             LEFT JOIN mira_agents l ON l.id=h.leader
-             WHERE c.owner=$1 AND c.id=$2",
+    // Read the leader and roster in the same snapshot, even if the channel is being edited.
+    let Some((name, purpose, leader, list)) =
+        sqlx::query_as::<_, (String, String, String, Option<String>)>(
+            "SELECT h.name,h.purpose,coalesce(l.name,'Mira'),
+                (SELECT string_agg('@'||a.name||' ('||a.role||')',', ' ORDER BY lower(a.name))
+                 FROM mira_channel_members m JOIN mira_agents a ON a.id=m.agent_id
+                 WHERE m.channel_id=h.id AND a.owner=h.owner)
+         FROM mira_conversations c
+         JOIN mira_channels h ON h.id=c.channel_id AND h.owner=c.owner
+         LEFT JOIN mira_agents l ON l.id=h.leader AND l.owner=h.owner
+         WHERE c.owner=$1 AND c.id=$2",
         )
         .bind(owner)
         .bind(chat)
-        .fetch_optional(&mut *db)
+        .fetch_optional(db)
         .await?
     else {
         return Ok(None);
     };
-    let members = sqlx::query_as::<_, (String, String)>(
-        "SELECT a.name,a.role FROM mira_conversations c
-         JOIN mira_channel_members m ON m.channel_id=c.channel_id
-         JOIN mira_agents a ON a.id=m.agent_id
-         WHERE c.owner=$1 AND c.id=$2 ORDER BY lower(a.name)",
-    )
-    .bind(owner)
-    .bind(chat)
-    .fetch_all(&mut *db)
-    .await?;
-    let members = if members.is_empty() {
-        "It has no agents as members yet.".to_owned()
-    } else {
-        let list = members
-            .iter()
-            .map(|(name, role)| format!("@{name} ({role})"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(
-            "Its members are {list}; @all names them and the leader. Only they and the leader answer in it."
-        )
+    let members = match list {
+        Some(list) => format!(
+            "Its members are {list}. @all names them and the leader. Only they and the leader answer in it."
+        ),
+        None => "It has no agents as members yet.".to_owned(),
     };
     let purpose = match purpose.trim() {
         "" => String::new(),
         purpose => format!(" It is for: {purpose}"),
     };
-    let leader = leader.unwrap_or_else(|| "Mira".to_owned());
     Ok(Some(format!(
         "This conversation is a thread in the channel #{name}.{purpose} {members} {leader} leads it and answers a message that names no one."
     )))

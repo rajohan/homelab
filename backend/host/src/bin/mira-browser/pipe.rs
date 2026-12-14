@@ -25,7 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(10);
 /// A bounded 25 MiB attachment arrives as base64 inside one reply.
 const MESSAGE: usize = (25usize << 20).div_ceil(3) * 4 + (1 << 20);
 /// The file announcements kept until the worker asks for them.
@@ -40,11 +40,6 @@ const UNBLOCKED: [&str; 5] = [
     "Page.stopScreencast",
     "Page.screencastFrameAck",
 ];
-
-/// Whether a call ended because its page waits in a dialog, and not because it failed.
-pub(super) fn waits(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::WouldBlock
-}
 
 fn gone() -> io::Error {
     io::Error::other("Browser pipe is unavailable.")
@@ -82,7 +77,8 @@ impl Cdp {
         params: Value,
     ) -> io::Result<u64> {
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut message = json!({"id":id,"method":method,"params":params});
+        let mut message = json!({"id":id,"method":method});
+        message["params"] = params;
         if let Some(session) = session {
             message["sessionId"] = json!(session);
         }
@@ -258,9 +254,7 @@ impl Browser {
         };
         let profile = temporary
             .as_ref()
-            .map_or(Path::new("/var/lib/mira-browser-profile/saved"), |d| {
-                d.path()
-            });
+            .map_or(Path::new(super::chromium::SAVED), |d| d.path());
         let mut command = super::chromium::command(scope, profile)?;
         let (input, read_commands) = UnixStream::pair()?;
         let (output, write_responses) = UnixStream::pair()?;
@@ -291,6 +285,7 @@ impl Browser {
                 Ok(())
             });
         }
+        let listener = Hub::bind()?;
         let child = command.spawn()?;
         let cdp = Arc::new(Cdp {
             input: Mutex::new(input),
@@ -300,7 +295,7 @@ impl Browser {
             blocked: Mutex::default(),
             closed: AtomicBool::new(false),
         });
-        let hub = Hub::start(cdp.clone(), control)?;
+        let hub = Hub::start(cdp.clone(), control, listener);
         let (reader, events) = (cdp.clone(), hub.clone());
         thread::spawn(move || {
             let _ = reader.read(output, &events);

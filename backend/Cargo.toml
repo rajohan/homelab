@@ -44,7 +44,6 @@ semver.workspace = true
 serde.workspace = true
 serde-saphyr = { workspace = true, features = ["deserialize"] }
 serde_json = { workspace = true, features = ["raw_value"] }
-sha1.workspace = true
 sha2.workspace = true
 sqlx = { workspace = true, features = ["chrono", "json", "uuid"] }
 standardwebhooks.workspace = true
@@ -64,7 +63,11 @@ tower-http = { workspace = true, features = ["compression-gzip", "set-header"] }
 tracing.workspace = true
 unicode-properties.workspace = true
 url.workspace = true
-uuid = { workspace = true, features = ["v7"] }
+uuid = { workspace = true, features = ["v4", "v7"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[build-dependencies]
+hex.workspace = true
+sha2.workspace = true

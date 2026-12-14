@@ -39,11 +39,22 @@ export function ConfigurationHost({
     const outdated = report
         ? [...report.changed, ...report.removed, ...report.notEnabled]
         : [];
-    // An action is confirmed against a current report, never against one kept from before a failed check.
-    const locked = disabled || Boolean(host.error);
+    const locked = disabled || !host.current || !report?.catalog;
+    const historical = Boolean(report && !host.current);
     const change = (action: ConfigurationChange["action"]) => (item?: string) =>
         onChange({
             source: host.source,
+            checkedAt: host.checkedAt,
+            catalogMatch: host.catalogMatch,
+            ...(action === "apply" && report
+                ? {
+                      changes: [
+                          ...report.changed.map((path) => `Write · ${path}`),
+                          ...report.removed.map((path) => `Remove · ${path}`),
+                          ...report.notEnabled.map((unit) => `Enable · ${unit}`),
+                      ],
+                  }
+                : {}),
             host: host.label,
             action,
             ...(item === undefined ? {} : { item }),
@@ -53,14 +64,14 @@ export function ConfigurationHost({
                 ? { proxmox: true }
                 : {}),
         });
-    const issues = configurationIssues(report);
+    const issues = configurationIssues(host);
     const clear = report && issues.length === 0;
     // A guarded file that is in place but has an earlier copy can still be put back.
     const restorable =
         report?.restorable.filter((path) => !report.guarded.includes(path)) ?? [];
     // Every host starts closed: the statuses beside its name say whether it needs opening.
     const [open, setOpen] = useState(false);
-    const details = Boolean(host.error) || (report && (!clear || restorable.length > 0));
+    const details = historical || Boolean(host.error) || Boolean(report);
     return (
         <section aria-labelledby={heading} className="@container/configuration min-w-0">
             <header className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 bg-surface-heading px-3 py-2 sm:px-4">
@@ -91,12 +102,16 @@ export function ConfigurationHost({
                     <div className="flex flex-wrap items-center gap-1.5">
                         {host.error && <Badge tone="danger">Check failed</Badge>}
                         {!report && !host.error && <Badge>Not checked</Badge>}
-                        {issues.map((issue) => (
-                            <Badge key={issue} tone="warning">
-                                {issue}
-                            </Badge>
-                        ))}
-                        {clear && !host.error && (
+                        {historical && !host.error && (
+                            <Badge tone="warning">Check required</Badge>
+                        )}
+                        {host.current &&
+                            issues.map((issue) => (
+                                <Badge key={issue} tone="warning">
+                                    {issue}
+                                </Badge>
+                            ))}
+                        {clear && host.current && (
                             <Badge tone="positive">Up to date</Badge>
                         )}
                     </div>
@@ -119,22 +134,47 @@ export function ConfigurationHost({
                     id={`${heading}-details`}
                     className="divide-y divide-primary-700/70 border-t border-primary-700/70 bg-primary-800/65 p-3 sm:px-4"
                 >
-                    {host.error && (
-                        <p className="flex items-start gap-2 py-3 text-sm text-red-200 first:pt-0 last:pb-0">
+                    {(host.error || historical) && (
+                        <p className="flex items-start gap-2 py-3 text-sm wrap-anywhere text-primary-200 first:pt-0 last:pb-0">
                             <TriangleAlert
                                 size={16}
                                 aria-hidden="true"
-                                className="mt-0.5 shrink-0 text-red-300"
+                                className="mt-0.5 shrink-0 text-amber-300"
                             />
                             <span>
-                                {host.error}
+                                {host.error ?? "Configuration is unverified."}
                                 {host.reportedAt &&
-                                    ` Showing the report from ${formatDateTime(host.reportedAt)}; actions are locked until a check succeeds.`}
+                                    ` Last report from ${formatDateTime(host.reportedAt)}.`}{" "}
+                                Run Check before making changes.
                             </span>
                         </p>
                     )}
                     {report && (
                         <>
+                            <div className="grid gap-2 py-3 text-sm text-primary-300 first:pt-0 @sm/configuration:grid-cols-2">
+                                <span>Target release · {host.desiredVersion}</span>
+                                <span>Host tool · {report.toolVersion ?? "Unknown"}</span>
+                                <span>
+                                    Managed files · {report.managedFiles ?? "Unknown"}
+                                </span>
+                                {host.reportedAt && (
+                                    <span>
+                                        Reported · {formatDateTime(host.reportedAt)}
+                                    </span>
+                                )}
+                                {!report.catalog && (
+                                    <p className="col-span-full">
+                                        Update the host tool and check again before
+                                        applying changes.
+                                    </p>
+                                )}
+                                {report.catalog && host.catalogMatch !== true && (
+                                    <p className="col-span-full">
+                                        Apply uses the files in the installed host tool.
+                                        Update the tool first to use the target release.
+                                    </p>
+                                )}
+                            </div>
                             <ConfigurationItems
                                 title="Configuration outdated"
                                 icon={FilePen}
@@ -145,7 +185,7 @@ export function ConfigurationHost({
                             <ConfigurationItems
                                 title="Configuration missing"
                                 icon={FileQuestion}
-                                note="These files do not exist on the host yet."
+                                note="The last report could not find these files on the host."
                                 items={report.missing}
                                 disabled={locked}
                             />
@@ -206,7 +246,7 @@ export function ConfigurationHost({
                                 title="Installed guarded files"
                                 icon={History}
                                 quiet
-                                note="In place and current. The content from before the last install can be put back."
+                                note="The last report listed a restorable copy from before installation."
                                 items={restorable}
                                 disabled={locked}
                                 actions={[

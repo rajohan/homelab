@@ -4,6 +4,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+// Main's fixed check and the operator's permission dialog share these limits.
+// Temporary files consume part of the container's memory budget.
+pub const SANDBOX_CPUS: u8 = 4;
+pub const CHECK_TMP_GIB: u8 = 10;
+pub const CHECK_MEMORY_GIB: u8 = CHECK_TMP_GIB + 8;
+
 pub const CHECK_OUTPUTS: [&str; 3] =
     ["check-result.json", "check-log.txt", "changes.txt"];
 pub const SOURCE_OUTPUTS: [&str; 4] = [

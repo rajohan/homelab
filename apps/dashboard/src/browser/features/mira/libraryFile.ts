@@ -6,7 +6,7 @@ import type {
     MiraFileFilter,
     MiraLibraryFile,
 } from "@homelab/contracts/mira";
-import { formatDateTime, formatMetric } from "@homelab/ui";
+import { formatDateTimeParts, formatMetric } from "@homelab/ui";
 
 import { attachmentUrl } from "./attachmentUrl";
 
@@ -37,6 +37,8 @@ export const fileCategories: readonly {
 export const fileSources = {
     all: "All files",
     recent: "Recent",
+    shared: "Chat attachments",
+    work: "Work files",
     uploads: "Uploads",
     mira: "Mira",
     automations: "Automations",
@@ -134,25 +136,42 @@ export function hasThumbnail(file: Pick<MiraAttachment, "name" | "mediaType">): 
 }
 
 /**
+ * Label the destination of a file link according to the available evidence.
+ * @param chat - A conversation and, for delivered files, a message to scroll to.
+ * @returns The action shown in both the menu and the preview.
+ */
+export function fileChatLabel(
+    chat: NonNullable<MiraLibraryFile["conversation"]>
+): string {
+    return chat.messageId ? "Show in chat" : "Open related chat";
+}
+
+/**
  * Describe where a file is, for the line under its name.
  * @param file - A library row.
  * @returns The conversation's title, or who made the file when no chat has it.
  */
 export function fileOrigin(file: MiraLibraryFile): string {
-    if (file.conversation) return file.conversation.title;
+    if (file.conversation)
+        return file.conversation.messageId
+            ? file.conversation.title
+            : `Work file · ${file.conversation.title}`;
     if (file.agent) return file.agent.name;
     if (file.automation) return file.automation.name;
-    if (file.origin === "agent") return "Mira";
+    if (file.origin === "mira") return "Mira";
+    if (file.origin === "helper") return "Helper";
+    if (file.origin === "specialist") return "Former specialist";
+    if (file.origin === "agent") return "Agent";
     return fileSources.notInChat;
 }
 
 /**
- * Format a file's size and the time it was added.
+ * Format a file's size and date for a grid or masonry card.
  * @param file - A library row.
- * @returns For example "1.2 MiB · 05.12.2026 · 14:03:11".
+ * @returns For example "1.2 MiB · 05.12.2026".
  */
 export function fileFacts(file: Pick<MiraLibraryFile, "bytes" | "createdAt">): string {
-    return `${formatMetric(file.bytes, "bytes")} · ${formatDateTime(file.createdAt)}`;
+    return `${formatMetric(file.bytes, "bytes")} · ${formatDateTimeParts(file.createdAt)[0]}`;
 }
 
 /**

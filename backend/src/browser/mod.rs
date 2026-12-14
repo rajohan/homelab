@@ -20,21 +20,18 @@ pub(crate) mod view_contract;
 pub(crate) mod viewer;
 pub(crate) mod windows;
 
-use crate::{Caller, Error};
+use crate::{Caller, Empty, Error};
 use chrono::{DateTime, Utc};
 #[cfg(unix)]
 pub(crate) use http::Clipboard;
 pub(crate) use http::router;
 use rmcp::model::Tool;
-use schemars::{JsonSchema, schema_for};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
 use uuid::Uuid;
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Id {
@@ -69,13 +66,7 @@ struct Request {
 }
 
 pub(crate) fn catalog() -> Vec<Tool> {
-    fn tool<T: JsonSchema>(name: &'static str, desc: &'static str) -> Tool {
-        Tool::new(
-            name,
-            desc,
-            json!(schema_for!(T)).as_object().expect("schema").clone(),
-        )
-    }
+    use crate::mcp::typed_tool as tool;
     vec![
         tool::<windows::Inspect>(
             "browser_verification",

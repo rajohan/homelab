@@ -3,7 +3,10 @@ import { Check, ChevronDown, ChevronsUpDown, type LucideIcon } from "lucide-reac
 import { type ReactNode, useContext, useEffect, useReducer, useRef } from "react";
 
 import { cn } from "../../lib/classNames";
-import { FormFieldInvalidContext } from "../../lib/formFieldContext";
+import {
+    FormFieldInvalidContext,
+    FormFieldLabelContext,
+} from "../../lib/formFieldContext";
 import { buttonStyles } from "../Button/buttonStyles";
 import { inputStyles } from "../Input/inputStyles";
 
@@ -43,6 +46,7 @@ export function Select<T extends string>({
     readonly disabled?: boolean;
 }) {
     const invalid = useContext(FormFieldInvalidContext);
+    const labelled = useContext(FormFieldLabelContext);
     const chosen = options.find((option) => option.value === value);
     const trigger = useRef<HTMLButtonElement>(null);
     const [generation, dismiss] = useReducer((value: number) => value + 1, 0);
@@ -65,7 +69,18 @@ export function Select<T extends string>({
         >
             <ListboxButton
                 ref={trigger}
-                aria-label={label}
+                onKeyDown={(event) => {
+                    // Enter on a closed picker should open it even inside an editor form.
+                    if (
+                        event.key === "Enter" &&
+                        !event.nativeEvent.isComposing &&
+                        event.currentTarget.getAttribute("aria-expanded") === "false"
+                    ) {
+                        event.preventDefault();
+                        if (!event.repeat) event.currentTarget.click();
+                    }
+                }}
+                aria-label={labelled ? undefined : label}
                 title={compact ? label : undefined}
                 className={cn(
                     compact
@@ -131,7 +146,9 @@ export function Select<T extends string>({
                             aria-hidden="true"
                             className="invisible shrink-0 text-accent-300 group-data-selected:visible"
                         />
-                        <span className="truncate">{option.label}</span>
+                        <span className="min-w-0 wrap-anywhere whitespace-normal">
+                            {option.label}
+                        </span>
                     </ListboxOption>
                 ))}
             </ListboxOptions>

@@ -105,7 +105,7 @@ impl Tabs {
         &mut self,
         pool: &PgPool,
         l: &Lease,
-        strip: Option<&Value>,
+        strip: Option<&console::Tabs>,
         quiet: Duration,
     ) -> Result<bool, Error> {
         // An unwatched browser sleeps soon. While the run that uses it is still working it
@@ -114,20 +114,14 @@ impl Tabs {
         let abandoned = quiet >= UNUSED;
         let mut tx = pool.begin().await?;
         let row = l.authority(&mut tx).await?;
-        if let (Some(binding), Some(input)) = (&self.binding, strip)
-            && !input.is_null()
-        {
-            let strip = console::scoped_tabs(input.clone(), &l.scope).ok_or_else(lost)?;
-            let items = strip["items"].as_array().ok_or_else(lost)?;
-            let ids = items
-                .iter()
-                .map(|t| serde_json::from_value::<Uuid>(t["id"].clone()))
-                .collect::<Result<Vec<_>, _>>()?;
+        if let (Some(binding), Some(strip)) = (&self.binding, strip) {
+            let items = &strip.items;
             if !self.restored.is_empty() {
-                if ids.len() == self.restored.len() {
+                if items.len() == self.restored.len() {
                     self.loading.extend(
-                        ids.iter()
-                            .copied()
+                        items
+                            .iter()
+                            .map(|tab| tab.id)
                             .zip(self.restored.drain(..))
                             .filter_map(|(id, url)| url.map(|s| (id, s))),
                     );
@@ -135,12 +129,13 @@ impl Tabs {
                     self.restored.clear()
                 }
             }
-            self.loading.retain(|id, _| ids.contains(id));
+            self.loading
+                .retain(|id, _| items.iter().any(|tab| tab.id == *id));
             let urls: Vec<_> = items
                 .iter()
-                .zip(ids)
-                .map(|(tab, id)| {
-                    let url = if let Some(s) = tab["url"].as_str() {
+                .map(|tab| {
+                    let id = tab.id;
+                    let url = if let Some(s) = tab.url.as_deref() {
                         self.loading.remove(&id);
                         Some(s)
                     } else {
@@ -151,7 +146,7 @@ impl Tabs {
                 .collect();
             let selected = items
                 .iter()
-                .position(|t| t["id"] == strip["selectedId"])
+                .position(|t| t.id == strip.selected_id)
                 .ok_or_else(lost)?;
             let saved = json!({"urls":urls,"selected":selected});
             sqlx::query("INSERT INTO mira_browser_workspaces(conversation_id,host_binding,tabs) SELECT $1,$2,$3 WHERE NOT EXISTS(SELECT FROM mira_browser_workspaces WHERE conversation_id=$1 AND host_binding=$2 AND tabs=$3) ON CONFLICT(conversation_id,host_binding) DO UPDATE SET tabs=excluded.tabs")

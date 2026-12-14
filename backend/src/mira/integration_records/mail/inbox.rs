@@ -236,9 +236,8 @@ impl Detail {
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .or(self.html.as_deref().filter(|s| !s.trim().is_empty()));
-        let body =
-            Page::read(plain.or(html).unwrap_or(""), 0, 48_000).expect("offset zero");
-        json!({"messageId":m.message_id,"threadId":m.thread_id,"from":m.from,"replyTo":self.reply_to,"to":self.to,"cc":self.cc,"subject":m.subject,"format":if plain.is_some(){"untrusted_text"}else{"untrusted_html_text"},"content":body.text,"truncated":body.next.is_some(),"attachments":self.attachments})
+        let (body, truncated) = Page::prefix(plain.or(html).unwrap_or(""), 48_000);
+        json!({"messageId":m.message_id,"threadId":m.thread_id,"from":m.from,"replyTo":self.reply_to,"to":self.to,"cc":self.cc,"subject":m.subject,"format":if plain.is_some(){"untrusted_text"}else{"untrusted_html_text"},"content":body,"truncated":truncated,"attachments":self.attachments})
     }
 }
 pub(in crate::mira) async fn read(

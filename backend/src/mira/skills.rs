@@ -18,9 +18,6 @@ pub(super) const OPS: &[Operation] = &[
 ];
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
-#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Read {
     #[schemars(schema_with = "output::skill_id")]
@@ -222,6 +219,7 @@ fn load_bundle(manifest: &str, source: &str) -> Result<Bundle, String> {
                 path: path.clone(),
                 sha256: hash(source),
                 bytes: source.len(),
+                index: super::text_page::Index::new(source),
             })
             .collect();
         hashes.push((source.meta.id.clone(), package_hash.clone()));
@@ -252,27 +250,21 @@ pub(super) async fn call(
         "mira_skills_list" => {
             let _: Empty = serde_json::from_value(input)?;
             if let Some(repo_only) = repository_only {
-                let permitted = permitted_packages(pool, owner, true).await?;
-                let items: Vec<_> = bundle
-                    .packages
-                    .iter()
-                    .filter(|p| {
-                        (!repo_only || p.source.meta.repository_context)
-                            && permitted
-                                .iter()
-                                .any(|allowed| allowed.id == p.source.meta.id)
-                    })
+                let items: Vec<_> = permitted_packages(pool, owner, true)
+                    .await?
+                    .into_iter()
+                    .filter(|p| !repo_only || p.repository_context)
                     .map(|p| output::RunSkill {
-                        id: &p.source.meta.id,
-                        description: &p.source.meta.description,
-                        entrypoint: &p.source.meta.entrypoint,
-                        package_hash: &p.hash,
+                        id: p.id,
+                        description: p.description,
+                        entrypoint: p.entrypoint,
+                        package_hash: p.hash,
                     })
                     .collect();
                 return Ok(json!(items));
             }
-            let status=sqlx::query_scalar::<_,String>("SELECT CASE WHEN NOT ready OR heartbeat_at<=clock_timestamp()-interval '45 seconds' THEN 'offline'
-                WHEN skill_catalog_worker_id=worker_id AND skill_catalog_hash=$1 THEN 'available' ELSE 'update_required' END FROM mira_runtime_status WHERE id=1")
+            let status=sqlx::query_scalar::<_,String>(concat!("SELECT CASE WHEN NOT ready OR NOT ", fresh_heartbeat!("heartbeat_at"), " THEN 'offline'
+                WHEN skill_catalog_worker_id=worker_id AND skill_catalog_hash=$1 THEN 'available' ELSE 'update_required' END FROM mira_runtime_status WHERE id=1"))
                 .bind(&bundle.hash).fetch_optional(pool).await?.unwrap_or_else(||"offline".into());
             let status = serde_json::from_value::<output::Compatibility>(json!(status))?;
             let controls=sqlx::query_as::<_,(String,sqlx::types::Json<output::Control>)>(r#"SELECT key,to_jsonb(s) FROM (SELECT key,enabled,reason,coalesce(skill_resume_at,until)::text AS until,version FROM mira_switches WHERE owner=$1 AND key LIKE 'skill:%') s"#)
@@ -340,18 +332,25 @@ pub(super) async fn call(
                 .files
                 .get(path)
                 .ok_or_else(|| Error::missing("Skill file not found."))?;
-            let page = super::text_page::Page::read(source, q.offset, PAGE)
+            let file = p
+                .files
+                .iter()
+                .find(|file| file.path == *path)
+                .ok_or_else(|| Error::missing("Skill file not found."))?;
+            let page = file
+                .index
+                .read(source, q.offset, PAGE)
                 .ok_or_else(|| Error::bad("Invalid skill file offset."))?;
             Ok(json!(output::Document {
                 id: &q.id,
                 version: &p.source.meta.version,
                 package_hash: &q.package_hash,
                 path,
-                sha256: hash(source),
+                sha256: &file.sha256,
                 content: page.text,
                 offset: q.offset,
                 next_offset: page.next,
-                total_characters: source.encode_utf16().count(),
+                total_characters: file.index.length,
                 integration: p.source.meta.integration.as_deref()
             }))
         }
