@@ -7,6 +7,7 @@ import {
 } from "@homelab/contracts/mira";
 import {
     DateTimePicker,
+    dateTimePickerDefault,
     dateTimePickerTimestamp,
     type DateTimePickerValue,
     dateTimePickerValue,
@@ -185,7 +186,10 @@ export function AutomationEditor({
                             else if (kind === "cron")
                                 setSchedule({ kind, expression: "30 9,18 * * *" });
                             else if (kind === "once") {
-                                const value = dateTimePickerValue(Date.now() + 3_600_000);
+                                const value = dateTimePickerDefault(
+                                    null,
+                                    Date.now() + 3_600_000
+                                );
                                 setOnce(value);
                                 setSchedule({ kind, at: value.date.toISOString() });
                             } else setSchedule({ kind, event: "task_due" });

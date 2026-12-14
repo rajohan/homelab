@@ -2,8 +2,8 @@ import type { DeploymentPolicySummary } from "@homelab/contracts/deployment";
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     DateTimePicker,
+    dateTimePickerDefault,
     dateTimePickerTimestamp,
-    dateTimePickerValue,
     FieldsForm,
     Modal,
     Notice,
@@ -31,7 +31,7 @@ export function DeploymentPauseDialog({
     const [timed, setTimed] = useState(policy.until !== null);
     const [openedAt] = useState(Date.now);
     const [until, setUntil] = useState(() =>
-        dateTimePickerValue(policy.until ?? openedAt + 3_600_000)
+        dateTimePickerDefault(policy.until, openedAt + 3_600_000)
     );
     const timestamp = dateTimePickerTimestamp(until);
     const invalidUntil = !Number.isFinite(timestamp) || timestamp <= openedAt;

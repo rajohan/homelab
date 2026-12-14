@@ -55,17 +55,10 @@ export function CalendarEditor({
     const [start, setStart] = useState(draft.start);
     const [end, setEnd] = useState(draft.end);
     const [confirmDelete, setConfirmDelete] = useState(false);
-    // Preserve the saved instant when only another field changes, including the repeated hour in autumn.
-    const timedStart =
-        start === draft.start && !draft.allDay
-            ? start.date.getTime()
-            : dateTimePickerTimestamp(start);
-    const timedEnd =
-        end === draft.end && !draft.allDay
-            ? end.date.getTime()
-            : dateTimePickerTimestamp(end);
-    const from = allDay ? floatingDay(start.date) : timedStart;
-    const until = allDay ? floatingDay(end.date) + 86_400_000 : timedEnd;
+    const from = allDay ? floatingDay(start.date) : dateTimePickerTimestamp(start);
+    const until = allDay
+        ? floatingDay(end.date) + 86_400_000
+        : dateTimePickerTimestamp(end);
     function boundary(value: number) {
         if (!allDay || !Number.isFinite(value)) return value;
         return calendarEndTimestamp({

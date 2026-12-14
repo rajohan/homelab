@@ -39,8 +39,8 @@ export function TaskCardContent({ task }: { readonly task: MiraTask }) {
             <div className="flex flex-wrap items-center gap-1.5">
                 <Badge tone={taskPriorityTone(task.priority)}>{task.priority}</Badge>
                 {task.autoStart && <Badge tone="info">Auto start</Badge>}
-                {task.labels.slice(0, 3).map((label) => (
-                    <Badge key={label}>{label}</Badge>
+                {task.labels.slice(0, 3).map((label, index) => (
+                    <Badge key={index + ":" + label}>{label}</Badge>
                 ))}
                 {task.labels.length > 3 && (
                     <span className="text-xs text-primary-400">

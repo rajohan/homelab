@@ -1,8 +1,8 @@
 import type { MiraSwitch } from "@homelab/contracts/mira";
 import {
     DateTimePicker,
+    dateTimePickerDefault,
     dateTimePickerTimestamp,
-    dateTimePickerValue,
     FieldsForm,
     Modal,
     Switch,
@@ -31,7 +31,7 @@ export function MiraDisableDialog({
     const [timed, setTimed] = useState(control.until !== null);
     const [openedAt] = useState(Date.now);
     const [until, setUntil] = useState(() =>
-        dateTimePickerValue(control.until ?? openedAt + 3_600_000)
+        dateTimePickerDefault(control.until, openedAt + 3_600_000)
     );
     const timestamp = dateTimePickerTimestamp(until);
     const invalid = !Number.isFinite(timestamp) || timestamp <= openedAt;
@@ -73,6 +73,7 @@ export function MiraDisableDialog({
                     <Switch
                         label="Resume automatically"
                         checked={timed}
+                        disabled={change.isPending}
                         onChange={setTimed}
                         description="Otherwise this remains paused until you enable it."
                     />
@@ -82,6 +83,12 @@ export function MiraDisableDialog({
                             value={until}
                             onChange={setUntil}
                             minimumDate={new Date(openedAt)}
+                            disabled={change.isPending}
+                            error={
+                                invalid
+                                    ? "Choose a valid future date and time."
+                                    : undefined
+                            }
                         />
                     )}
                 </div>

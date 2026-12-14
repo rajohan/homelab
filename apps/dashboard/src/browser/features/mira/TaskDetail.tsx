@@ -244,8 +244,11 @@ export function TaskDetail({
                                 aria-label="Task labels"
                                 className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5"
                             >
-                                {task.labels.map((label) => (
-                                    <li key={label} className="max-w-full min-w-0">
+                                {task.labels.map((label, index) => (
+                                    <li
+                                        key={index + ":" + label}
+                                        className="max-w-full min-w-0"
+                                    >
                                         <Badge>{label}</Badge>
                                     </li>
                                 ))}
