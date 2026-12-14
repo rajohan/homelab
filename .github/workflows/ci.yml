@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
     group: ci-${{ github.ref }}
-    cancel-in-progress: true
+    cancel-in-progress: ${{ github.event.action != 'edited' }}
 
 jobs:
     scope:
@@ -29,10 +29,47 @@ jobs:
               with:
                   base: ${{ github.event.pull_request.base.sha }}
 
+    reuse:
+        name: Check previous build evidence
+        if: github.event.action == 'edited' && !github.event.changes.base && github.event.pull_request.user.login != 'mira-release[bot]'
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        permissions:
+            actions: read
+        outputs:
+            verified: ${{ steps.previous.outputs.verified }}
+        steps:
+            # No checkout or PR-controlled strings. A lookup failure falls back to full builds.
+            - id: previous
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+                  PR: ${{ github.event.number }}
+              run: |
+                  api="repos/$GITHUB_REPOSITORY/actions"
+                  marker="Build evidence for PR $PR at $GITHUB_SHA"
+                  if ! runs=$(gh api "$api/workflows/ci.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=20"); then exit 0; fi
+                  # Only the latest earlier run may vouch for the builds. A title failure
+                  # can follow a passed gate. A cancellation or missing result cannot.
+                  previous=$(jq -r --argjson n "$GITHUB_RUN_NUMBER" '
+                    [.workflow_runs[] | select(.run_number < $n)] | max_by(.run_number)
+                    | select(.conclusion == "success" or .conclusion == "failure") | .id // empty
+                  ' <<< "$runs") || exit 0
+                  [[ "$previous" =~ ^[0-9]+$ ]] || exit 0
+                  if gh api "$api/runs/$previous/jobs?filter=latest" |
+                      jq -e --arg marker "$marker" '
+                        [.jobs[] | select(.name == "Verify builds and PR title")
+                         | .steps[] | select(.name == $marker and .conclusion == "success")] | length == 1
+                      ' >/dev/null; then
+                      echo "verified=true" >> "$GITHUB_OUTPUT"
+                      echo "Reused build checks from run $previous for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+                  fi
+
     rust:
         name: Check Rust services and database setup
-        needs: scope
-        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' }}
+        needs: [scope, reuse]
+        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' && needs.reuse.outputs.verified != 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 25
         steps:
@@ -58,8 +95,8 @@ jobs:
 
     frontend:
         name: Check and build the frontend
-        needs: scope
-        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' }}
+        needs: [scope, reuse]
+        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' && needs.reuse.outputs.verified != 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
@@ -83,8 +120,8 @@ jobs:
 
     windows:
         name: Build and validate the Windows installer
-        needs: scope
-        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' }}
+        needs: [scope, reuse]
+        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' && needs.reuse.outputs.verified != 'true' }}
         runs-on: windows-latest
         timeout-minutes: 15
         steps:
@@ -101,6 +138,8 @@ jobs:
                   # Everything outside these independent server, deployment and documentation paths
                   # rebuilds the package. Keep the merge revision and both sides of renames in the diff.
                   if [[ "$BASE" =~ ^[a-f0-9]{40}$ && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]] &&
+                      # xtask-windows compiles this file from the otherwise excluded server tree.
+                      git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- backend/src/ops/dependencies/webview2/url.rs &&
                       git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- . \
                           ':(exclude)docs' ':(top,exclude,glob)*.md' \
                           ':(exclude).github/ISSUE_TEMPLATE' ':(exclude).github/dependabot.yml' \
@@ -133,7 +172,7 @@ jobs:
     verify:
         name: Verify builds and PR title
         if: ${{ always() && github.event_name == 'pull_request' }}
-        needs: [scope, frontend, rust, windows]
+        needs: [scope, reuse, frontend, rust, windows]
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions:
@@ -141,8 +180,25 @@ jobs:
         steps:
             - name: Require all builds and checks
               env:
-                  PASSED: ${{ (needs.scope.result == 'success' && needs.scope.outputs.release-only == 'true' && needs.frontend.result == 'skipped' && needs.rust.result == 'skipped' && needs.windows.result == 'skipped') || (needs.scope.result != 'failure' && needs.frontend.result == 'success' && needs.rust.result == 'success' && needs.windows.result == 'success') }}
-              run: test "$PASSED" = true
+                  SCOPE: ${{ needs.scope.result }}
+                  RELEASE_ONLY: ${{ needs.scope.outputs.release-only }}
+                  REUSED: ${{ needs.reuse.result == 'success' && needs.reuse.outputs.verified == 'true' }}
+                  BUILDS: ${{ needs.frontend.result }} ${{ needs.rust.result }} ${{ needs.windows.result }}
+              shell: bash
+              run: |
+                  case "$SCOPE" in
+                    success) exempt="$RELEASE_ONLY" ;;
+                    skipped) exempt="$REUSED" ;;
+                    *) exit 1 ;;
+                  esac
+                  if [[ "$exempt" == true ]]; then
+                      [[ "$BUILDS" == "skipped skipped skipped" ]]
+                  else
+                      [[ "$BUILDS" == "success success success" ]]
+                  fi
+            - name: Build evidence for PR ${{ github.event.number }} at ${{ github.sha }}
+              if: success() && needs.scope.result == 'skipped'
+              run: echo "Build checks passed for this merge revision."
             # Read PR metadata only. Never check out or execute the PR's code here.
             - name: Validate the Conventional Commit title
               uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
