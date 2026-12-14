@@ -410,18 +410,71 @@ pub(super) async fn install(
         change.insert(plan).replace(&mut j, release, &wanted).await
     }
     .await;
-    match result{
-        Ok(observed)=>j.phase("complete",json!({"state":"succeeded","version":release.value["version"],"revision":release.value["revision"],"containers":observed})),
-        Err(e)=>{
-            let recovered=if j.value["changesStarted"]==false{true}
-                else if j.value["migrationStarted"]==false && let Some(plan)=change.as_mut(){plan.recover().await.is_ok()}else{false};
-            let err=e.to_string();
-            let code=match err.as_str(){"backup_size_limit"|"backup_space"|"backup_verification"|"service_verification"|"configuration_changed"|"confirmation_changed"|"image_verification"|"browser_proxy_verification"|"browser_proxy_mapping"|"stop_verification"|"release_not_newer"|"configuration_ambiguous"|"command_timeout"|"auth_configuration"|"compose_source"|"compose_source_names"|"release_recipe"=>err.as_str(),_=>"operation_failed"};
-            let mut fields=json!({"state":"failed","recovered":recovered,"code":code});
-            if let Some(reason)=e.downcast_ref::<auth::Refused>().and_then(|r|r.0.as_deref()){
-                fields["reason"]=reason.into();
+    match result {
+        Ok(observed) => j.phase(
+            "complete",
+            json!({
+                "state": "succeeded",
+                "version": release.value["version"],
+                "revision": release.value["revision"],
+                "containers": observed
+            }),
+        ),
+        Err(error) => {
+            let recovered = if j.value["changesStarted"] == false {
+                true
+            } else if j.value["migrationStarted"] == false
+                && let Some(plan) = change.as_mut()
+            {
+                plan.recover().await.is_ok()
+            } else {
+                false
+            };
+            let mut fields = json!({
+                "state": "failed",
+                "recovered": recovered,
+                "code": failure_code(error.as_ref())
+            });
+            if let Some(reason) = error
+                .downcast_ref::<auth::Refused>()
+                .and_then(|r| r.0.as_deref())
+            {
+                fields["reason"] = reason.into();
             }
-            j.phase("failed",fields)
+            j.phase("failed", fields)
         }
     }
+}
+
+/// Only approved codes can leave the host. Never include command output in a receipt.
+fn failure_code(error: &(dyn std::error::Error + Send + Sync + 'static)) -> &'static str {
+    match error.downcast_ref::<command::Limit>() {
+        Some(command::Limit::Output) => return "command_output_limit",
+        Some(command::Limit::Timeout) => return "command_timeout",
+        None => {}
+    }
+    const CODES: &[&str] = &[
+        "backup_size_limit",
+        "backup_space",
+        "backup_verification",
+        "service_verification",
+        "configuration_changed",
+        "confirmation_changed",
+        "image_verification",
+        "browser_proxy_verification",
+        "browser_proxy_mapping",
+        "stop_verification",
+        "release_not_newer",
+        "configuration_ambiguous",
+        "auth_configuration",
+        "compose_source",
+        "compose_source_names",
+        "release_recipe",
+    ];
+    let message = error.to_string();
+    CODES
+        .iter()
+        .copied()
+        .find(|&code| code == message)
+        .unwrap_or("operation_failed")
 }

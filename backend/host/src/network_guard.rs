@@ -74,7 +74,10 @@ impl Docker {
             Ok((status, out, _)) if status.success() && out.len() <= 8192 => Ok(out),
             Ok(_) => Err("docker_operation_failed"),
             Err(error) if error.is::<std::string::FromUtf8Error>() => Err(FAILED),
-            Err(error) if error.to_string().contains("output limit") => {
+            Err(error)
+                if error.downcast_ref::<command::Limit>()
+                    == Some(&command::Limit::Output) =>
+            {
                 Err("docker_operation_failed")
             }
             Err(_) => Err("docker_unavailable"),
