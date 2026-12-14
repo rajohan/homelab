@@ -1,5 +1,5 @@
 import { Check, CircleX } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { ErrorNotice } from "../Alert/ErrorNotice";
 import { ActionGroup } from "../Button/ActionGroup";
@@ -35,7 +35,13 @@ export function ConfirmDialog({
 }) {
     const formId = useId();
     const [pending, setPending] = useState(false);
-    const [error, setError] = useState<unknown>();
+    const [failure, setFailure] = useState<{ error: unknown }>();
+    const feedback = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        if (!failure) return;
+        feedback.current?.focus({ preventScroll: true });
+        feedback.current?.scrollIntoView({ block: "nearest" });
+    }, [failure]);
     return (
         <Modal
             title={title}
@@ -73,18 +79,22 @@ export function ConfirmDialog({
                 onSubmit={async () => {
                     if (pending || confirmDisabled) return;
                     setPending(true);
-                    setError(undefined);
+                    setFailure(undefined);
                     try {
                         await onConfirm();
                     } catch (error) {
-                        setError(error);
+                        setFailure({ error });
                     } finally {
                         setPending(false);
                     }
                 }}
             >
                 {children}
-                {error !== undefined && <ErrorNotice error={error} />}
+                {failure && (
+                    <div ref={feedback} tabIndex={-1} className="scroll-my-2 rounded-lg">
+                        <ErrorNotice error={failure.error} />
+                    </div>
+                )}
             </Form>
         </Modal>
     );

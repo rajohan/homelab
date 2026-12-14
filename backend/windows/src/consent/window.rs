@@ -1,6 +1,9 @@
 use super::request::State;
 use crate::worker::protocol::Result;
-use crate::{appearance as ui, frame::Frame};
+use crate::{
+    appearance::{self as ui, wide},
+    frame::{self, Frame, work_area},
+};
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
@@ -31,26 +34,6 @@ pub(super) fn events() -> Vec<Event> {
 }
 fn event(v: Event) {
     EVENTS.with_borrow_mut(|q| q.push_back(v))
-}
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
-fn work_area(hwnd: HWND) -> Option<RECT> {
-    unsafe {
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        if GetMonitorInfoW(monitor, &mut info) != 0 {
-            return Some(info.rcWork);
-        }
-        let mut r = RECT::default();
-        (SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut r).cast(), 0) != 0
-            && r.right > r.left
-            && r.bottom > r.top)
-            .then_some(r)
-    }
 }
 fn paint_canvas(hwnd: HWND, msg: u32, w: usize) {
     unsafe {
@@ -91,14 +74,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
         WM_GETMINMAXINFO if l != 0 => unsafe {
             let mm = &mut *(l as *mut MINMAXINFO);
             let native = !GetDlgItem(hwnd, i32::from(BODY)).is_null();
-            mm.ptMinTrackSize = POINT {
-                x: ui::px(hwnd, 380),
-                y: ui::px(hwnd, if native { 120 } else { 360 }),
-            };
-            if native && let Some(work) = work_area(hwnd) {
-                mm.ptMinTrackSize.x = mm.ptMinTrackSize.x.min(work.right - work.left);
-                mm.ptMinTrackSize.y = mm.ptMinTrackSize.y.min(work.bottom - work.top);
-            }
+            mm.ptMinTrackSize =
+                frame::minimum_size(hwnd, 380, if native { 120 } else { 360 });
         },
         WM_DPICHANGED if l != 0 => unsafe {
             ui::place(hwnd, *(l as *const RECT));
@@ -176,21 +153,16 @@ impl Window {
                 return Err("Could not create consent window class".into());
             }
             let (w, h) = if state.whole { (680, 470) } else { (720, 590) };
-            let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForSystem() as i32;
-            let (w, h) = ((w * dpi + 48) / 96, (h * dpi + 48) / 96);
-            let (x, y) = (
-                (GetSystemMetrics(SM_CXSCREEN) - w) / 2,
-                (GetSystemMetrics(SM_CYSCREEN) - h) / 2,
-            );
+            let r = frame::initial_bounds(w, h);
             let hwnd = CreateWindowExW(
                 0,
                 name.as_ptr(),
                 wide(&state.title()).as_ptr(),
                 WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX,
-                x.max(0),
-                y.max(0),
-                w,
-                h,
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
                 null_mut(),
                 null_mut(),
                 module,

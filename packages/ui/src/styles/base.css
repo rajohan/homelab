@@ -165,6 +165,42 @@
     }
 }
 
+/* On short screens scroll the title with the fields, leaving the actions visible. */
+.dialog-content {
+    display: contents;
+}
+
+@container modal (height < 20rem) {
+    .dialog-content {
+        display: block;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    .dialog-content > * {
+        max-height: none;
+        overflow: visible;
+    }
+
+    .dialog-content > *,
+    .dialog-content + footer {
+        padding-block: calc(2 * var(--spacing));
+    }
+}
+
+/* If even the actions can fill the viewport, scroll the whole panel instead. */
+@container modal (height < 11rem) {
+    [data-ui="dialog-panel"] {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    .dialog-content {
+        overflow: visible;
+        flex-shrink: 0;
+    }
+}
+
 /* The visible list outline stays in place when its rows scroll. */
 .section-frame > [data-ui="section-body"] > [data-ui="card"] {
     border: 0;

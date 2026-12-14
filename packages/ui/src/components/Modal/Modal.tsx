@@ -61,7 +61,12 @@ export function Modal({
                 ref={trackVisualViewport}
                 className="fixed top-[calc(var(--visual-top,0px)+env(safe-area-inset-top))] right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)] h-[calc(var(--visual-height,100dvh)-env(safe-area-inset-top)-env(safe-area-inset-bottom))] p-3 sm:p-5 lg:p-8"
             >
-                <div className="flex h-full min-h-0 items-center justify-center">
+                <div
+                    className={cn(
+                        "flex h-full min-h-0 items-center justify-center",
+                        footer && "[container:modal/size]"
+                    )}
+                >
                     <DialogPanel
                         data-ui="dialog-panel"
                         className={cn(
@@ -75,64 +80,68 @@ export function Modal({
                             }[size]
                         )}
                     >
-                        <div className="@container/section-header flex max-h-[calc(var(--visual-height,100dvh)*0.44)] shrink-0 flex-wrap items-start gap-x-1.5 gap-y-3 overflow-y-auto border-b border-primary-700 bg-surface-heading px-4 py-3 sm:gap-x-3 sm:px-6 sm:py-4">
-                            {Icon && (
-                                <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-lg bg-surface-panel text-accent-300">
-                                    <Icon size={21} aria-hidden="true" />
-                                </span>
-                            )}
-                            <div className="@container/title min-w-0 flex-1 self-center">
-                                <div
-                                    className={
-                                        keepTitleAccessoryInline
-                                            ? "flex flex-wrap items-center gap-x-3 gap-y-2 @min-[22rem]/title:flex-nowrap @min-[22rem]/title:items-start"
-                                            : "flex flex-wrap items-center gap-x-3 gap-y-2"
-                                    }
-                                >
-                                    <DialogTitle className="min-w-0 text-xl leading-tight font-semibold tracking-tight wrap-anywhere @max-[10rem]/title:text-lg">
-                                        <BreakableName>{title}</BreakableName>
-                                    </DialogTitle>
-                                    {titleAccessory && (
-                                        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
-                                            {titleAccessory}
-                                        </div>
+                        <div className={footer ? "dialog-content" : "contents"}>
+                            <div className="@container/section-header flex max-h-[calc(var(--visual-height,100dvh)*0.44)] shrink-0 flex-wrap items-start gap-x-1.5 gap-y-3 overflow-y-auto border-b border-primary-700 bg-surface-heading px-4 py-3 sm:gap-x-3 sm:px-6 sm:py-4">
+                                {Icon && (
+                                    <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-lg bg-surface-panel text-accent-300">
+                                        <Icon size={21} aria-hidden="true" />
+                                    </span>
+                                )}
+                                <div className="@container/title min-w-0 flex-1 self-center">
+                                    <div
+                                        className={
+                                            keepTitleAccessoryInline
+                                                ? "flex flex-wrap items-center gap-x-3 gap-y-2 @min-[22rem]/title:flex-nowrap @min-[22rem]/title:items-start"
+                                                : "flex flex-wrap items-center gap-x-3 gap-y-2"
+                                        }
+                                    >
+                                        <DialogTitle className="min-w-0 text-xl leading-tight font-semibold tracking-tight wrap-anywhere @max-[10rem]/title:text-lg">
+                                            <BreakableName>{title}</BreakableName>
+                                        </DialogTitle>
+                                        {titleAccessory && (
+                                            <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
+                                                {titleAccessory}
+                                            </div>
+                                        )}
+                                    </div>
+                                    {description && (
+                                        <Description className="mt-1 text-sm leading-6 wrap-anywhere text-primary-400">
+                                            {description}
+                                        </Description>
                                     )}
                                 </div>
-                                {description && (
-                                    <Description className="mt-1 text-sm leading-6 wrap-anywhere text-primary-400">
-                                        {description}
-                                    </Description>
+                                {tableSort && (
+                                    <div
+                                        ref={setTarget}
+                                        className="w-11 shrink-0 empty:hidden has-[button+button]:w-23 @min-[32rem]/section-header:w-56 @3xl/section-header:hidden"
+                                    />
+                                )}
+                                {navigation && (
+                                    <div className="order-last w-full sm:order-0 sm:w-auto sm:self-center">
+                                        {navigation}
+                                    </div>
+                                )}
+                                {dismissible && (
+                                    <IconButton
+                                        icon={X}
+                                        label="Close dialog"
+                                        onClick={onClose}
+                                        className="-mr-1 self-start"
+                                    />
                                 )}
                             </div>
-                            {tableSort && (
-                                <div
-                                    ref={setTarget}
-                                    className="w-11 shrink-0 empty:hidden has-[button+button]:w-23 @min-[32rem]/section-header:w-56 @3xl/section-header:hidden"
-                                />
-                            )}
-                            {navigation && (
-                                <div className="order-last w-full sm:order-0 sm:w-auto sm:self-center">
-                                    {navigation}
-                                </div>
-                            )}
-                            {dismissible && (
-                                <IconButton
-                                    icon={X}
-                                    label="Close dialog"
-                                    onClick={onClose}
-                                    className="-mr-1 self-start"
-                                />
-                            )}
+                            <section
+                                ref={contentRef}
+                                data-ui="overlay-body"
+                                aria-label={`${title} content`}
+                                tabIndex={0}
+                                className="min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-surface-panel p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 has-[>form:empty]:hidden sm:px-6 sm:py-5"
+                            >
+                                <TableSortTarget value={target}>
+                                    {children}
+                                </TableSortTarget>
+                            </section>
                         </div>
-                        <section
-                            ref={contentRef}
-                            data-ui="overlay-body"
-                            aria-label={`${title} content`}
-                            tabIndex={0}
-                            className="min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-surface-panel p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 has-[>form:empty]:hidden sm:px-6 sm:py-5"
-                        >
-                            <TableSortTarget value={target}>{children}</TableSortTarget>
-                        </section>
                         {footer && (
                             <footer className="shrink-0 border-t border-primary-700 bg-surface-panel px-4 py-3 sm:px-6">
                                 {footer}
