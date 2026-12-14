@@ -6,8 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { AuthLayout } from "../layout/AuthLayout";
 import { restartSignIn } from "../navigation/restartSignIn";
-import { signInDestination } from "../navigation/signInDestination";
-import { submitOidcConsent } from "../navigation/submitOidcConsent";
+import { signInDestination, submitOidcConsent } from "../navigation/signInDestination";
 import { AccountActions } from "./AccountActions";
 import { OidcConsentRequest } from "./OidcConsentRequest";
 

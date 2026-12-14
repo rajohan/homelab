@@ -1,7 +1,7 @@
 # Independent deployment
 
-The definitions build auth and dashboard separately. They **do not** replace Authelia, modify
-DNS/Traefik, provision a database, fetch credentials or expose WAN ports.
+The definitions build Auth and dashboard separately. Building an image leaves routing,
+database provisioning, runtime credentials and firewall rules unchanged.
 
 ```sh
 docker compose -f deploy/compose.yaml build auth
@@ -165,8 +165,8 @@ Authenticate to these private packages with a scoped read-only registry credenti
 release workflow token or an editor's broad personal token.
 
 These commands illustrate artifact selection, **not approval to deploy**. Database provisioning,
-migration, policy installation, ingress routing, runtime credentials, backup and the approved
-Authelia cutover still follow the operations guide. Publication itself never accesses the
+migration, policy installation, ingress routing, runtime credentials, backup and approval
+follow the [identity operations guide](../docs/identity-operations.md). Publication itself never accesses the
 homelab or restarts a service.
 
 ## Package metadata before inventory

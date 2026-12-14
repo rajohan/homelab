@@ -1,8 +1,8 @@
-# Identity operations and cutover
+# Identity operations
 
 ## Scoped configuration
 
-The nonsecret `.env.example` lists every runtime key. Empty secret placeholders intentionally
+Start with the nonsecret `.env.example` for the runtime settings. Empty secret placeholders intentionally
 prevent production startup. Use Doppler injection or the existing root-protected RAM delivery,
 not committed env files, Docker build arguments or machine-specific project helpers.
 
@@ -16,22 +16,11 @@ A missing or invalid setting stops Auth before it serves. Its log line
 never the value. Administrative commands print the same reason. Other startup failures
 keep their fixed message, because certificate and SQL errors can repeat secret values.
 
-Resend naming: `RESEND_API_KEY` becomes `HOMELAB_AUTH_RESEND_API_KEY`. Inventory live consumers
-before deleting the old name. If an old application remains active, temporarily make its old
-name a Doppler reference to the canonical new name; remove that alias only after updating the
-consumer. The application intentionally has **no fallback** to the legacy name.
-Use the sender already verified in Resend and store its address as `HOMELAB_AUTH_EMAIL_FROM`.
-Production sender delivery must be tested once before email verification/recovery is enabled
-for real accounts. Fake test delivery is not proof that Resend accepts the real domain.
-
-The Resend rename/reference step was completed and verified on 2026-09-15 with the operator's
-new temporary Doppler login. `prd.HOMELAB_AUTH_RESEND_API_KEY` owns the value;
-`apps_homelab_auth.HOMELAB_AUTH_RESEND_API_KEY` references it. All consumers migrated to the
-canonical name, and the `prd.RESEND_API_KEY` compatibility alias has been removed. The separate
-`apps_homelab_dashboard` config exists without Resend access. New auth/database/cookie/signing
-keys and dashboard credentials are prepared, and both app scopes resolve their complete runtime
-key inventory. Database provisioning, sender qualification and deployment remain production gates.
-The earlier missing local CLI login was not evidence of a known token-expiration period.
+Auth reads `HOMELAB_AUTH_RESEND_API_KEY` from its own scope. The move from
+`RESEND_API_KEY` was verified on 2026-09-15. Keep the canonical value in
+`prd` and a reference in the Auth scope. Dashboard needs no Resend access.
+Set `HOMELAB_AUTH_EMAIL_FROM` to a verified sender and qualify delivery
+before enabling email verification or recovery on a new deployment.
 
 ## Database and keys
 
@@ -45,10 +34,10 @@ silently change the project's SQL driver options to accommodate an unqualified p
 
 Generate independent random material with `homelab-auth generate-keys` **only in a private
 operator terminal or a protected pipe to the secret manager**. Its JSON output contains private
-keys; never paste it into an issue, chat or CI log. It generates the data key, cookie key, proxy
+keys; never paste it into an issue, chat or CI log. It generates the data key, proxy
 key, RSA JWKS and dashboard session key. Set `HOMELAB_DASHBOARD_OIDC_AUTH_METHOD` to match the dashboard client's
 `token_endpoint_auth_method` in `HOMELAB_AUTH_CLIENTS`: `client_secret_post` (default) or
-`client_secret_basic`. Both are exercised through the complete BFF login tests.
+`client_secret_basic`. Check both methods when qualifying changes to login.
 
 Each OIDC client also needs its own random secret
 (at least 32 characters). Do not reuse the shared human web password.
@@ -61,7 +50,9 @@ homelab-db identity init
 
 For an existing deployment, follow the [baseline prerequisites](operations.md#configuration-and-rollout).
 Run `homelab-db identity inspect` and `homelab-db identity adopt` against the
-versioned database while writers are stopped.
+versioned database while writers are stopped. Verify revision 1 again with `inspect`.
+The SQL source is `backend/sql/baseline/identity.sql`. An unversioned database
+needs the older conversion procedure in the prerequisites. Never edit its journal by hand.
 The Auth image contains both executables. Supply private JSON on standard input
 to `homelab-auth create-user` to create the first operator.
 
@@ -102,8 +93,8 @@ identity database over a live one as a casual application rollback.
 The supported offline data-key rotation command processes all six encrypted record types in
 bounded batches within one PostgreSQL transaction. Password hashes, account IDs, factors and
 their metadata are preserved. A corrupt record, wrong old key, or failed verification aborts
-the whole operation; the database remains encrypted with the old key. Tests cover more than
-one batch, every encrypted column, rollback and rotation back to the original key.
+the whole operation; the database remains encrypted with the old key. On an isolated copy, exercise multiple batches, every encrypted column,
+rollback and rotation back to the original key.
 
 1. Take the normal verified PBS backup and retain its matching old key securely.
 2. Stop **all** auth replicas, background workers and administrative writers. Rotation is an
@@ -126,51 +117,41 @@ one batch, every encrypted column, rollback and rotation back to the original ke
 The old key remains necessary for pre-rotation PBS backups. Do not delete it until their
 retention has elapsed. Existing encrypted ForwardAuth cookies become invalid and re-enter SSO;
 persistent MFA enrollment is retained. The dashboard's separate key is not changed.
-Cookie/JWE-key replacement logs out affected browsers. For signing rotation, publish old and
+Replacing the dashboard session key invalidates its JWE cookies. For signing rotation, publish old and
 new identified public JWKs through the overlap period; qualify which key is selected for new
 signatures and do not remove a key while valid tokens still reference it.
 
 ## Monitoring
 
-Add private `/health/live` and `/health/ready` probes to the existing VictoriaMetrics/blackbox
-setup at deployment. Production startup checks the identity revision against the release.
+The monitoring inventory probes `/health/ready` over IPv4 and IPv6 for both Auth and
+dashboard. Check `/health/live` separately when diagnosing an outage. Production startup checks the identity revision against the release.
 Readiness checks required tables. Neither applies migrations. Use
 `homelab-db identity inspect` for the full schema fingerprint check.
 Dashboard readiness checks configured
 identity wiring, not every downstream dependency. Also probe a synthetic unauthenticated
 protected endpoint for denial, OIDC discovery/JWKS and actual Resend delivery status separately.
 
-Forward bounded stdout/stderr to the existing Loki pipeline. Alert on persistent readiness
-failure, `maintenance_failed`, repeated `request_failed` / `identity_request_failed`, `email_delivery_failed`, unexpected
-OIDC rejection spikes and failed deployment/migrations. Never ingest credentials or callback
-tokens. The existing external Healthchecks/Sentinel arrangement remains unchanged.
+Watch the Auth service for persistent readiness failures, `Identity maintenance failed`,
+repeated `Request failed` messages and delivery failures. The first failed attempt
+for a queued email emits `email_delivery_failed`. A later retry may succeed.
+Do not ingest credentials, client data or callback tokens.
 
-## Production gates (not executed by this PR)
+## Release and recovery checks
 
-1. Review this PR, then qualify runtime and library compatibility and the built images.
-2. Finish scoped Doppler references, verified sender, private database/TLS, migration and PBS
-   restore test. Build from the reviewed commit; no floating production tag.
-3. Use private staging origins and synthetic accounts. Verify password, email, TOTP,
-   recovery codes, USB YubiKey, iPhone NFC, cancellation/PIN errors, Settings replay and session
-   revocation. A real-browser screenshot is not a replacement for these behavior checks.
-4. Inventory existing Authelia clients, exact callbacks, subject/account links, claims/groups,
-   ForwardAuth consumers and all public media/mobile/API exceptions. Preserve app UUIDs.
-   Re-enroll WebAuthn if the RP ID changes; do not copy encrypted records blindly.
-5. Verify client-secret-post and client-secret-basic consumers, refresh/logout behavior,
-   expired sessions, proxy header spoofing and deliberate unauthenticated API access.
-6. Obtain explicit approval for the actual issuer/routing/account switch. Keep Authelia and
-   its normal PBS recovery path available. Switch a test route/client first, then the reviewed
-   inventory; no silent DNS-wide replacement.
-7. Verify Nextcloud desktop/iOS, AIO clients, CrossWatch, pgAdmin/OpenClaw identity headers,
-   video playback, public manifests and local/Mesh access. Confirm monitoring and real email.
-8. Roll back route/client configuration to Authelia if acceptance fails. Do not merge two live
-   identity stores or promise sessions survive switching providers.
-
-This PR does not perform a production cutover or create a production account. Production
-Authelia and its client settings remain unchanged. The separately approved acceptance environment
-uses temporary private origins, routing/firewall entries and a disposable database; its test
-account may use real Resend delivery for email verification. Those deployment resources are
-tracked in the acceptance environment's cleanup inventory, not installed by merging this PR.
+1. Use reviewed image digests and verify the scoped credentials, database TLS,
+   schema revision, approved sender and an isolated PBS restore.
+2. Qualify password, email, TOTP, recovery codes, USB and NFC security keys,
+   cancellation, Settings replay and session revocation with disposable accounts.
+3. Before changing an issuer or client, record callbacks, subject mappings, groups,
+   ForwardAuth consumers and public media exceptions. Preserve client identifiers.
+   A changed RP ID may require WebAuthn enrollment again.
+4. Check both client authentication methods, refresh and logout, expired sessions,
+   proxy header handling and deliberate unauthenticated API access. Verify desktop,
+   mobile and media consumers, pgAdmin identity headers, local and Mesh access.
+5. Get explicit approval for routing or account changes. Test a single client first.
+   Keep the previous routing, client configuration, keys and matching database backup
+   available. If verification fails, restore that configuration and reconcile any
+   writes before switching back. Never merge live identity stores.
 
 ## Removing the last security method
 
@@ -192,7 +173,7 @@ consulted. Passive session polling does not renew the idle deadline.
 WebAuthn RP IDs are checked against the Public Suffix List, including private suffixes.
 Use an owned domain covering the approved UI origins, not a suffix such as `com`, `co.uk`
 or `github.io`. The explicit development mode permits `localhost`; production does not.
-The suffix list is bundled in the pinned `tldts` dependency, with no startup network lookup.
+The suffix list is bundled in the pinned Rust `psl` dependency, with no startup network lookup.
 
 ## Public resource exceptions
 
@@ -201,10 +182,9 @@ The suffix list is bundled in the pinned `tldts` dependency, with no startup net
 `apps/auth/config/access-policy.homelab.yml`; the file contains a top-level `routes`
 list. Keep this non-secret policy in version control, mount it read-only in the auth
 deployment and restart auth after a reviewed edit. Secret values remain in Doppler.
-The former JSON-valued `HOMELAB_AUTH_ROUTES` is rejected rather than silently ignored.
+The Rust service reads the policy file. The old `HOMELAB_AUTH_ROUTES` variable has no effect.
 A missing, malformed, oversized or schema-invalid policy prevents configured startup.
 Unknown origins remain denied; an empty list grants no ForwardAuth destinations.
-This PR does not install the file on Edge or replace the live Authelia policy.
 
 Each route is a per-origin allowlist for ForwardAuth. `publicPaths` matches exact
 paths; `publicPrefixes` matches path-segment prefixes ending in `/`, never the whole root.
@@ -212,19 +192,18 @@ Unknown origins are denied. Other paths require a current MFA session and an all
 Encoded ambiguous separators cannot turn a protected path into a public exception.
 
 These exceptions bypass Homelab sign-in only. An app's own manifest/configuration token,
-API key or other endpoint checks still apply. Before cutover, inventory the actual Stremio
+API key or other endpoint checks still apply. Before changing routes, inventory the actual Stremio
 routes, including token-prefixed paths, and qualify unauthenticated manifests, catalogs,
 metadata, streams and subtitles without exposing the configuration/admin pages.
-Ordered `resourceRules` support anchored RE2 expressions over the normalized URL path, not
-the query string. The first matching rule wins: `bypass`, `two_factor`, or `deny`. Place
-admin restrictions before broader public API exceptions. RE2 avoids exponential backtracking.
+Ordered `resourceRules` use Rust's `regex` crate on the normalized URL path without
+the query string. Patterns must start with `^/` or `(?i)^/`. The first matching rule
+wins (`bypass`, `two_factor` or `deny`). Put admin restrictions before public exceptions.
 No match defaults to MFA and the route's groups; unknown origins are denied. YAML `&admin`
 defines a reusable rule and `*admin` reuses it, rather than acting as a wildcard.
 
-The Homelab file was translated from **active generated** Authelia configuration on Edge on
-2026-09-15, including its effective `admins` policy. It contains 15 origins, token-prefixed
-media exceptions, exact Hydra paths and explicit admin restrictions. It has not been activated
-as the production policy on Edge. Attach ForwardAuth to each protected Traefik router; a policy cannot protect a service
+The checked-in policy originated from Edge's Authelia configuration on 2026-09-15.
+It now lists 13 origins. Compare it with the deployed policy before any routing change.
+Attach ForwardAuth to each protected Traefik router; a policy cannot protect a service
 whose router bypasses the middleware. Do not wrap the auth service in its own login middleware:
 its public login/OIDC endpoints and authenticated account APIs enforce their own boundaries.
 
@@ -239,7 +218,6 @@ Account lookup and recovery eligibility are evaluated by the existing maintenanc
 not on the public request's timing path. Unknown and unverified accounts produce no email.
 Proof emails reference their challenge with a cascading foreign key; replacing, consuming
 or revoking that challenge also removes its queued message, including delayed retries.
-Deploy the generated schema migration before starting the updated service.
 
 ## OIDC logout delivery and client qualification
 
@@ -251,10 +229,11 @@ central grants and atomically enqueue encrypted notifications.
 
 The maintenance worker processes at most five messages per pass, with exponential retry from
 15 seconds up to five minutes and a 24-hour expiry. Downstream failure never restores central
-access. Native RP logout may also send immediately; delivery is **at least once**, so receivers
-must accept repeated SID invalidation. A changed/removed endpoint is not sent old session data.
-Watch `oidc_logout_delivery_failed` and `oidc_logout_delivery_expired`; an expired delivery
-requires operational attention, not a claim that the remote application logged out.
+access. Confirmed RP logout wakes the worker. A receiver may get the same SID
+more than once and must accept repeated invalidation. A changed/removed endpoint is not sent old session data.
+The first failed attempt emits `oidc_logout_delivery_failed`. Cleanup reports the number
+of expired, undelivered entries in `oidc_logout_delivery_expired`. Investigate those clients
+separately. Central revocation alone cannot confirm a remote logout.
 
 Only registered exact logout endpoints may receive outbound OIDC POSTs. Redirects are not
 followed. Dynamic registration and remote client metadata/JWKS are not enabled. Private LAN
@@ -264,40 +243,17 @@ The dashboard BFF has no independently authorized server-side session: it checks
 state on every protected request. It does not need a redundant logout receiver or local
 revocation database. A stale browser cookie cannot grant continued access.
 
-Prepared Doppler clients preserve the current AIOStreams, AIOMetadata, CrossWatch and Nextcloud
-client IDs, callback URIs, client-secret auth methods and original secret references; the
-dashboard gets a new independent client. No live consumer has been switched. Back-channel
-endpoints must be enabled only after testing the installed client receiver and subject/SID
-mapping. The installed Nextcloud `user_oidc` app exposes
-`/apps/user_oidc/backchannel-logout/{providerIdentifier}`; select the actual new provider's
-identifier during qualification, not a guessed URL or one still bound to Authelia. Native
-mobile app-password/token revocation is a separate client-specific policy, not promised by
-OIDC browser logout.
+Preserve existing client IDs, callbacks, authentication methods and secret references
+when upgrading. Test each receiver and subject/SID mapping before enabling back-channel
+logout. For Nextcloud `user_oidc`, use the configured provider identifier in
+`/apps/user_oidc/backchannel-logout/{providerIdentifier}`. Native mobile app passwords
+and tokens have a separate revocation policy.
 
-## Prepared Doppler expressions
+## Doppler expressions
 
-Canonical credentials remain single values in `prd`. App configs reference only their required
-leaf values. Doppler does not resolve references to another reference expression, so database
-URL, auth client JSON and the three cross-app name/origin expressions live directly in their
-consuming app scope and refer to canonical leaves. The five redundant, newly created `prd`
-expressions were removed only after equal-value checks, with operator approval. Existing
-Authelia secrets and consumer credentials were neither rotated nor deleted.
-
-The prepared direct PostgreSQL URL names the dedicated `homelab_auth` database/role.
-Preparing a URL does **not** provision that database. The dashboard origin is prepared as
-`https://dashboard.home.rajohan.no`; DNS, TLS routing and deployment remain separate acceptance
-steps. No application currently consumes these new production scopes.
-
-## Initial schema history
-
-The unreleased auth schema is shipped as one `20260915120404_initial_auth` migration,
-generated from the complete schema, including remembered sessions and account-owned OIDC
-approvals. The operator approved discarding the isolated acceptance database and its test
-accounts before this final consolidation. No production database has used these migrations.
-
-Fresh databases apply this one migration. Any earlier preview database must be removed or
-recreated; do not rewrite its migration journal to claim the new schema. Once deployed to
-production, preserve this migration and add reviewed incremental migrations for later changes.
+Keep canonical credentials in `prd`. Define the database URL, Auth client JSON and
+cross-app names and origins in their consuming scopes using direct references to the
+required leaf values. Provision the dedicated database, TLS and routing separately.
 
 ## Configurable session lifetimes
 
@@ -312,7 +268,7 @@ restart auth. No build or source edit is required. Dashboard and ForwardAuth fol
 | `HOMELAB_AUTH_REMEMBER_IDLE_TIMEOUT_SECONDS` | 604800  | Remember me: seven days inactive   |
 | `HOMELAB_AUTH_STEP_UP_MAX_AGE_SECONDS`       | 300     | Fresh security proof: five minutes |
 
-Remember me is selected by default at password sign-in; users can turn it off on shared devices.
+**Remember me** is off by default at password sign-in. Enable it only on a trusted device.
 It never skips enrolled MFA. The same Auth form and lifetimes apply to the website and Windows app.
 Absolute expiry does not slide. Passive session polling does not count as activity. Bounds are checked
 at startup: idle cannot exceed absolute expiry, remembered limits cannot be shorter than normal ones,

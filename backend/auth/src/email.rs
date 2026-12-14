@@ -332,18 +332,19 @@ pub async fn deliver(
 ) -> Result<(), Failure> {
     for _ in 0..5 {
         let mut tx = pool.begin().await?;
-        let pending: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT id,encrypted_data FROM auth_mail_outbox
+        let pending: Option<(Uuid, String, i32)> = sqlx::query_as(
+            "SELECT id,encrypted_data,attempts FROM auth_mail_outbox
             WHERE sent_at IS NULL AND expires_at>now() AND next_attempt_at<=now()
             ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
         )
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((id, encrypted)) = pending else {
+        let Some((id, encrypted, attempts)) = pending else {
             break;
         };
         let payload =
             crypto::open(&cfg.encryption_key, &format!("mail:{id}"), &encrypted);
+        let mut first_failure = false;
         match payload {
             Ok(Queued::Lookup { reset_username }) => {
                 prepare_reset(&mut tx, cfg, &reset_username).await?;
@@ -361,13 +362,22 @@ pub async fn deliver(
                     sqlx::query("UPDATE auth_mail_outbox SET sent_at=now(),encrypted_data='',attempts=attempts+1 WHERE id=$1")
                         .bind(id).execute(&mut *tx).await?;
                 } else {
-                    sqlx::query("UPDATE auth_mail_outbox SET attempts=attempts+1,
-                       next_attempt_at=now()+make_interval(secs=>least(300,15*(1<<least(attempts,5)))) WHERE id=$1")
-                        .bind(id).execute(&mut *tx).await?;
+                    sqlx::query(
+                        "UPDATE auth_mail_outbox SET attempts=attempts+1,
+                         next_attempt_at=now()+make_interval(secs=>$2) WHERE id=$1",
+                    )
+                    .bind(id)
+                    .bind(crate::maintenance::retry_seconds(attempts))
+                    .execute(&mut *tx)
+                    .await?;
+                    first_failure = attempts == 0;
                 }
             }
         }
         tx.commit().await?;
+        if first_failure {
+            tracing::warn!("email_delivery_failed");
+        }
     }
     Ok(())
 }

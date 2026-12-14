@@ -20,35 +20,23 @@ export function AuthLayout({
     readonly recovery?: boolean;
     readonly authenticated?: boolean;
 }) {
-    const recoveryNavigation = {
-        description: "Recover access to your Homelab account.",
-        href: "/sign-in",
-        label: "Return to sign in",
-    };
-    const signInNavigation = {
-        description: "Use your account to continue to your homelab.",
-        href: "/forgot-password",
-        label: "Forgot your password?",
-    };
-    const signedOutNavigation = recovery ? recoveryNavigation : signInNavigation;
-    const navigation = authenticated
-        ? {
-              description: "Manage your Homelab account.",
-              href: "/account",
-              label: "Manage account security",
-          }
-        : signedOutNavigation;
+    const signedOut = recovery
+        ? ["/sign-in", "Return to sign in"]
+        : ["/forgot-password", "Forgot your password?"];
+    const [href, label] = authenticated
+        ? ["/account", "Manage account security"]
+        : signedOut;
     return (
         <AuthFrame
             title={title}
-            description={description ?? navigation.description}
+            description={description}
             footer={
                 footer === undefined ? (
                     <a
-                        className="rounded text-accent-300 underline-offset-4 hover:text-accent-200 hover:underline"
-                        href={navigation.href}
+                        className="-my-3 flex min-h-11 items-center justify-center rounded text-accent-300 underline-offset-4 hover:text-accent-200 hover:underline focus-visible:outline-2 focus-visible:outline-accent-300"
+                        href={href}
                     >
-                        {navigation.label}
+                        {label}
                     </a>
                 ) : (
                     footer

@@ -1,6 +1,6 @@
 # Prepared from Edge's active Authelia configuration on 2026-09-15.
-# Not activated. First matching resource rule wins; application tokens still apply.
-# RE2 expressions match the normalized URL path, without its query string.
+# First matching resource rule wins. Application tokens still apply.
+# Rust regex patterns match the normalized URL path without its query string.
 routes:
     - origin: https://jackett.home.rajohan.no
       groups: [admins]

@@ -278,42 +278,93 @@ pub async fn success(State(a): State<Arc<Auth>>) -> Result<Response, Failure> {
 }
 
 /// Send a session-bound logout token only to the client's current, registered backchannel.
-pub async fn deliver(a: &Auth, http: &reqwest::Client) -> Result<(), Failure> {
-    if a.config.signing.is_none() {
-        return Ok(());
+async fn send(
+    a: &Auth,
+    http: &reqwest::Client,
+    signing: &super::SigningKeys,
+    id: &str,
+    envelope: &str,
+) -> Result<(), Failure> {
+    let delivery: Delivery =
+        crypto::open(&a.config.encryption_key, &format!("logout:{id}"), envelope)?;
+    let registered =
+        client(&a.config, &delivery.client_id).ok_or(Failure::unavailable())?;
+    if registered.backchannel_logout_uri.as_deref() != Some(delivery.uri.as_str())
+        || !registered.backchannel_logout_session_required
+        || delivery.sid.is_empty()
+    {
+        return Err(Failure::unavailable());
     }
+    let uri = Url::parse(&delivery.uri).map_err(|_| Failure::unavailable())?;
+    if a.config.development
+        && !matches!(uri.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    {
+        return Err(Failure::unavailable());
+    }
+    let now = Utc::now().timestamp();
+    let token = signing.logout_token(&json!({
+        "iss": a.config.issuer,
+        "aud": delivery.client_id,
+        "sub": delivery.account_id,
+        "sid": delivery.sid,
+        "iat": now,
+        "exp": now + 120,
+        "jti": crypto::token()?,
+        "events": {"http://schemas.openid.net/event/backchannel-logout": {}}
+    }))?;
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("logout_token", &token)
+        .finish();
+    let response = http
+        .post(uri)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(form)
+        .send()
+        .await
+        .map_err(|_| Failure::unavailable())?;
+    if !response.status().is_success() {
+        return Err(Failure::unavailable());
+    }
+    Ok(())
+}
+
+/// Retry pending deliveries without logging session, account or client data.
+pub async fn deliver(a: &Auth, http: &reqwest::Client) -> Result<(), Failure> {
+    let Some(signing) = &a.config.signing else {
+        return Ok(());
+    };
     for _ in 0..5 {
         let mut tx = a.db.begin().await?;
-        let pending:Option<(String,String)>=sqlx::query_as("SELECT id,encrypted_data FROM auth_logout_outbox WHERE expires_at>now()
-            AND next_attempt_at<=now() ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await?;
-        let Some((id, envelope)) = pending else {
+        let pending: Option<(String, String, i32)> = sqlx::query_as(
+            "SELECT id,encrypted_data,attempts FROM auth_logout_outbox
+             WHERE expires_at>now() AND next_attempt_at<=now()
+             ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((id, envelope, attempts)) = pending else {
             break;
         };
-        let delivery:Result<(),Failure>=async{
-            let d:Delivery=crypto::open(&a.config.encryption_key,&format!("logout:{id}"),&envelope)?;
-            let c=client(&a.config,&d.client_id).ok_or(Failure::unavailable())?;
-            if c.backchannel_logout_uri.as_deref()!=Some(d.uri.as_str()) || !c.backchannel_logout_session_required || d.sid.is_empty(){return Err(Failure::unavailable());}
-            let uri=Url::parse(&d.uri).map_err(|_|Failure::unavailable())?;
-            if a.config.development && !matches!(uri.host_str(),Some("localhost"|"127.0.0.1"|"[::1]")){return Err(Failure::unavailable());}
-            let now=Utc::now().timestamp();
-            let claims=json!({"iss":a.config.issuer,"aud":d.client_id,"sub":d.account_id,"sid":d.sid,"iat":now,"exp":now+120,"jti":crypto::token()?,
-                "events":{"http://schemas.openid.net/event/backchannel-logout":{}}});
-            let token=a.config.signing.as_ref().ok_or(Failure::unavailable())?.logout_token(&claims)?;
-            let form=url::form_urlencoded::Serializer::new(String::new()).append_pair("logout_token",&token).finish();
-            let response=http.post(uri).header("content-type","application/x-www-form-urlencoded").body(form).send().await.map_err(|_|Failure::unavailable())?;
-            if response.status().is_success(){Ok(())}else{Err(Failure::unavailable())}
-        }.await;
-        if delivery.is_ok() {
+        let sent = send(a, http, signing, &id, &envelope).await.is_ok();
+        if sent {
             sqlx::query("DELETE FROM auth_logout_outbox WHERE id=$1")
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
         } else {
-            sqlx::query("UPDATE auth_logout_outbox SET attempts=attempts+1,
-                next_attempt_at=now()+make_interval(secs=>least(300,15*(1<<least(attempts,5)))) WHERE id=$1")
-                .bind(id).execute(&mut *tx).await?;
+            sqlx::query(
+                "UPDATE auth_logout_outbox SET attempts=attempts+1,
+                 next_attempt_at=now()+make_interval(secs=>$2) WHERE id=$1",
+            )
+            .bind(id)
+            .bind(crate::maintenance::retry_seconds(attempts))
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
+        if !sent && attempts == 0 {
+            tracing::warn!("oidc_logout_delivery_failed");
+        }
     }
     Ok(())
 }

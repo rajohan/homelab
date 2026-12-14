@@ -1,3 +1,5 @@
+import { LogIn, LogOut, X } from "lucide-react";
+
 import { AuthFrame } from "../../../../../packages/ui/src/components/AuthFrame/AuthFrame";
 import { ActionGroup } from "../../../../../packages/ui/src/components/Button/ActionGroup";
 import { Button } from "../../../../../packages/ui/src/components/Button/Button";
@@ -24,15 +26,18 @@ export function LogoutView({
         <ActionGroup>
             {step === "confirm" && (
                 <a href="/account" className={buttonStyles({ variant: "secondary" })}>
+                    <X aria-hidden="true" size={16} className="shrink-0" />
                     Cancel
                 </a>
             )}
             {step === "complete" ? (
                 <a href="/sign-in" className={buttonStyles()}>
+                    <LogIn aria-hidden="true" size={16} className="shrink-0" />
                     Sign in again
                 </a>
             ) : (
                 <Button
+                    icon={LogOut}
                     id="confirm-logout"
                     type="submit"
                     form="op.logoutForm"

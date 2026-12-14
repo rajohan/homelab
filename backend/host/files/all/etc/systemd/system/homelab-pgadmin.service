@@ -1,5 +1,5 @@
 [Unit]
-Description=Native pgAdmin with external PostgreSQL configuration and Authelia SSO
+Description=Native pgAdmin with external PostgreSQL configuration and single sign-on
 Wants=network-online.target
 After=network-online.target homelab-pgbouncer.service
 Wants=homelab-pgbouncer.service

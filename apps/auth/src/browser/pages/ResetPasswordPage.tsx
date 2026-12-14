@@ -1,6 +1,7 @@
 import { authResetPassword } from "@homelab/contracts/generated/httpValidators";
-import { ErrorNotice, SuccessNotice } from "@homelab/ui";
+import { buttonStyles, ErrorNotice, SuccessNotice } from "@homelab/ui";
 import { PasswordForm } from "@homelab/ui/identity";
+import { Mail } from "lucide-react";
 import { useState } from "react";
 
 import { AuthLayout } from "../layout/AuthLayout";
@@ -10,11 +11,25 @@ import type { AuthPageProps } from "../types";
  * @returns The component's rendered content for its current state.
  */
 export function ResetPasswordPage({ client, token }: AuthPageProps) {
-    const [notice, setNotice] = useState("");
+    const [reset, setReset] = useState(false);
+    if (!token) {
+        return (
+            <AuthLayout title="Reset your password" recovery>
+                <ErrorNotice error={new Error("This reset link is incomplete.")} />
+                <a href="/forgot-password" className={buttonStyles({ fullWidth: true })}>
+                    <Mail size={16} aria-hidden="true" className="shrink-0" />
+                    Request a new link
+                </a>
+            </AuthLayout>
+        );
+    }
     return (
-        <AuthLayout title="Choose a new password" recovery>
-            {notice && <SuccessNotice>{notice}</SuccessNotice>}
-            {!notice && token && (
+        <AuthLayout title={reset ? "Password updated" : "Choose a new password"} recovery>
+            {reset ? (
+                <SuccessNotice>
+                    Sign in with your new password. Your security methods are unchanged.
+                </SuccessNotice>
+            ) : (
                 <PasswordForm
                     submitLabel="Reset password"
                     onSubmit={async (values) => {
@@ -22,19 +37,8 @@ export function ResetPasswordPage({ client, token }: AuthPageProps) {
                             token,
                             password: values.newPassword ?? "",
                         });
-                        setNotice(
-                            "Your password was reset. Sign in using your existing two-factor method."
-                        );
+                        setReset(true);
                     }}
-                />
-            )}
-            {!notice && !token && (
-                <ErrorNotice
-                    error={
-                        new Error(
-                            "This reset link is missing its token. Request another email."
-                        )
-                    }
                 />
             )}
         </AuthLayout>
