@@ -21,11 +21,14 @@ export function JobStatus({
 }: {
     readonly run: {
         readonly state: JobState;
+        readonly cancelRequested?: boolean;
         readonly hasWarnings?: boolean;
         readonly action?: string;
     };
 }) {
     const { state, hasWarnings } = run;
+    if (run.cancelRequested && (state === "running" || state === "queued"))
+        return <Badge tone="warning">Stopping</Badge>;
     if (state === "succeeded" && hasWarnings)
         return (
             <Badge tone="warning">

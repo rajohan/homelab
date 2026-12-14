@@ -108,8 +108,21 @@ async fn recover(tx: &mut Transaction<'_, Postgres>) -> Result<(), Error> {
             .bind(id)
             .execute(&mut **tx)
             .await?;
-        sqlx::query("UPDATE job_runs SET state=$2,attempt=attempt-CASE WHEN $4 AND $2='queued' THEN 1 ELSE 0 END,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,available_at=now()+interval '5 seconds',finished_at=CASE WHEN $2='queued' THEN NULL ELSE now() END,message=$3 WHERE id=$1")
-            .bind(id).bind(state).bind(message).bind(unstarted).execute(&mut **tx).await?;
+        sqlx::query(
+            "UPDATE job_runs SET state=$2,
+                attempt=attempt-CASE WHEN $4 AND $2='queued' THEN 1 ELSE 0 END,
+                worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,
+                available_at=now()+interval '5 seconds',
+                started_at=CASE WHEN $2<>'queued' THEN started_at END,
+                finished_at=CASE WHEN $2<>'queued' THEN now() END,
+                message=$3 WHERE id=$1",
+        )
+        .bind(id)
+        .bind(state)
+        .bind(message)
+        .bind(unstarted)
+        .execute(&mut **tx)
+        .await?;
         journal(
             tx,
             "system:recovery",
@@ -350,7 +363,15 @@ impl Claim {
             let attempt: i32 = r.try_get("attempt")?;
             let receipts = self.summary.get().and_then(|(_, rows)| rows.as_ref());
             let backoff = (1i32 << attempt.clamp(0, 6)).min(60);
-            sqlx::query("UPDATE job_runs SET state=$2,lease_token=NULL,lease_expires_at=NULL,worker_id=NULL,finished_at=CASE WHEN $2='queued' THEN NULL ELSE now() END,available_at=now()+$3*interval '1 second',message=$4,results=CASE WHEN $2='succeeded' THEN COALESCE($5,results) ELSE results END WHERE id=$1")
+            // Between attempts the previous start and progress belong to the journal.
+            sqlx::query(
+                "UPDATE job_runs SET state=$2,lease_token=NULL,lease_expires_at=NULL,worker_id=NULL,
+                    started_at=CASE WHEN $2<>'queued' THEN started_at END,
+                    finished_at=CASE WHEN $2<>'queued' THEN now() END,
+                    available_at=now()+$3*interval '1 second',message=$4,
+                    results=CASE WHEN $2='succeeded' THEN COALESCE($5,results) ELSE results END
+                 WHERE id=$1",
+            )
                 .bind(self.id).bind(state).bind(f64::from(backoff)).bind(message).bind(receipts).execute(&mut *tx).await?;
             sqlx::query("DELETE FROM resource_leases WHERE run_id=$1 AND lease_token=$2")
                 .bind(self.id)
