@@ -45,7 +45,7 @@ export function ConfigurationItems({
                 </span>
             </h4>
             <p className="mt-0.5 ps-6 text-xs leading-relaxed text-primary-400">{note}</p>
-            <ul className="mt-1 ps-6">
+            <ul className="mt-1 @min-[18rem]/configuration:ps-6">
                 {items.map((item) => {
                     const offered = actions.filter(
                         (action) => action.available?.(item) ?? true

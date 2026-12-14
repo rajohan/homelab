@@ -254,7 +254,11 @@ fn permits(report: &HostFiles, action: Action, item: Option<&str>) -> bool {
     let listed =
         |list: &[String]| item.is_some_and(|item| list.iter().any(|i| i == item));
     match action {
-        Action::Apply => item.is_none() && !pending(report).is_empty(),
+        Action::Apply => {
+            item.is_none()
+                && report.apply_pending.is_some()
+                && !pending(report).is_empty()
+        }
         Action::ApplyGuarded => listed(&report.guarded),
         Action::Restore => listed(&report.restorable),
         Action::Restart => listed(&report.restart_required),
@@ -624,6 +628,7 @@ pub(in crate::ops) async fn apply(
         return Err(Error::precondition(UNCONFIRMED));
     };
     if after.catalog.as_ref() != Some(&change.catalog)
+        || (matches!(change.action, Action::Apply) && after.apply_pending != Some(false))
         || (admitted.is_none() && permits(&after, change.action, change.item.as_deref()))
     {
         let unresolved = "The follow-up check could not confirm this change. Review the new configuration report before retrying.";

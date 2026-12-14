@@ -1577,6 +1577,10 @@ export type ArrayOf_HostConfiguration = {
      * What `homelab-host host-files` reports for one host. Anything else it prints is ignored.
      */
     report: {
+        /**
+         * A previous apply may still need a reload even when every file matches.
+         */
+        applyPending: boolean | null;
         catalog: string | null;
         /**
          * Files that differ from the release and that an apply writes.

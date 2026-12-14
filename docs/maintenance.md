@@ -199,9 +199,11 @@ reserve a socket against a client that arrives after the check.
 The scheduled hourly host configuration check applies these rules to units that
 Proxmox restarts and that run with an earlier release's unit files, which Linux does not
 report. A check started by hand or by a machine account reports these units but restarts
-nothing, because starting a check needs no permission to restart. Each run of such a unit
-is tried once, without the Linux requirement, and only while it is still the run the
-host reported. The last 256 runs tried are kept apart from batch history, so a run is
+nothing, because starting a check needs no permission to restart. Only the
+dashboard worker qualifies for automatic dispatch through this path. Other
+dependencies, including PgBouncer, still need an operator decision. A run is
+considered once without the Linux requirement, and only while its invocation
+matches the host report. The last 256 runs tried are kept apart from batch history, so a run is
 not tried again after its batch expires.
 Independent hosts can progress concurrently within general worker capacity. A batch
 admits one service per host and respects shared resource locks. Controller and

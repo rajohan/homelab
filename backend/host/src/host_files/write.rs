@@ -428,6 +428,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         "catalog": super::catalog(&host),
         "managedFiles": entries().count(),
         "applied": apply,
+        "applyPending": Path::new(UNFINISHED).try_exists()?,
         "changed": changed,
         "removed": removed,
         "guarded": guarded,

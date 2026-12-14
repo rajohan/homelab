@@ -29,23 +29,26 @@ export function describeChange(change: ConfigurationChange): {
         case "apply": {
             return {
                 title: `Apply configuration on ${host}?`,
-                description: `Writes the scripts, units and configuration of the installed release on ${host}, removes retired files and enables new units. Collectors and timers whose files change are restarted. Guarded files are not touched.`,
+                description:
+                    "Writes the listed files, removes retired files and stops retired units. Starts newly enabled units, reloads supported configurations and rearms timers. Apply leaves guarded files alone and does not restart running services.",
                 confirmLabel: "Apply",
                 danger: false,
             };
         }
         case "applyGuarded": {
             return {
-                title: `Approve and install ${item}?`,
-                description: `Installs the release's version of ${item} on ${host} after the host validates it. The current file is kept so it can be restored. Firewall, SSH, sudo and database access files take effect when their service next reads them.`,
+                title: `Approve and install on ${host}?`,
+                description:
+                    "The host validates the file and saves a copy of any existing version for restore. Changes take effect when the service next reads the file.",
                 confirmLabel: "Approve and install",
                 danger: true,
             };
         }
         case "restore": {
             return {
-                title: `Restore previous ${item}?`,
-                description: `Puts back the content ${item} had on ${host} before it was last installed from a release, or removes the file if it did not exist then.`,
+                title: `Restore previous file on ${host}?`,
+                description:
+                    "Restores the file from before its last installation, or removes it if it did not exist then.",
                 confirmLabel: "Restore previous",
                 danger: true,
             };
