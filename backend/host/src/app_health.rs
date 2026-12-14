@@ -3,7 +3,7 @@ mod native;
 mod resources;
 
 use crate::Result;
-pub(crate) use native::{monotonic, nextcloud_web};
+pub(crate) use native::{monotonic, nextcloud_ready, nextcloud_web};
 use std::{
     fmt::{Display, Write as _},
     io::Write,

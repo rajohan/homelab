@@ -1,5 +1,6 @@
 //! Prepares Nextcloud for the ordinary backup of its virtual machine and resumes it
 //! afterwards. The database dump it writes is part of that backup, not a job of its own.
+use super::NEXTCLOUD_PAUSE as STATE;
 use super::tools::{Step, Stop, lock, sha256, umask_private};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,7 +19,6 @@ use std::{
 use tokio::process::Command;
 
 const ROOT: &str = "/var/lib/nextcloud-backup";
-const STATE: &str = "/var/lib/nextcloud-backup/state.json";
 const PENDING: &str = "/var/lib/nextcloud-backup/.nextcloud.dump.pending";
 const UNITS: [&str; 7] = [
     "nextcloud-cron.timer",
@@ -49,7 +49,7 @@ struct Manifest<'a> {
     file: &'a str,
     sha256: String,
     bytes: u64,
-    nextcloud_version: &'a Value,
+    nextcloud_version: &'a str,
     external_files_backup: &'a str,
 }
 
@@ -172,7 +172,7 @@ fn free_bytes() -> io::Result<u128> {
 
 /// Pauses Nextcloud and writes the verified database dump. The caller resumes Nextcloud
 /// if any of this fails.
-async fn quiesce(status: &Value, deadline: Instant) -> Step<()> {
+async fn quiesce(version: &str, deadline: Instant) -> Step<()> {
     let deadline = Some(deadline);
     step(occ(&["maintenance:mode", "--on"]), 60, deadline).await?;
     let mut stop = tool("systemctl", &["stop"]);
@@ -248,7 +248,7 @@ async fn quiesce(status: &Value, deadline: Instant) -> Step<()> {
         file: "nextcloud.dump",
         sha256: checksum,
         bytes: fs::metadata(&stored)?.len(),
-        nextcloud_version: status.get("versionstring").ok_or(Stop::new(FAILED))?,
+        nextcloud_version: version,
         external_files_backup: "PBS vm/108",
     };
     atomic(&format!("{ROOT}/manifest.json"), &manifest)?;
@@ -265,18 +265,20 @@ async fn prepare() -> Step<()> {
     if free_bytes()? <= 1 << 30 {
         return Err(Stop::new("Insufficient free space for backup preparation"));
     }
+    // Hold the updater's directory lock until the pause is durable or
+    // preparation has rolled back. The pause then protects the snapshot.
+    let _site =
+        crate::native::lock(Path::new("/srv/workspaces/nextcloud")).map_err(|_| {
+            Stop::new("Cannot lock Nextcloud for backup. Check for an active update.")
+        })?;
     // The vzdump hook on the Proxmox host waits 240 seconds for the whole preparation.
     let deadline = Instant::now() + Duration::from_secs(200);
     let status = step(occ(&["status", "--output=json"]), 60, Some(deadline)).await?;
     let status: Value = serde_json::from_slice(&status).map_err(|_| Stop::new(FAILED))?;
-    if status.get("installed") != Some(&Value::Bool(true))
-        || status.get("maintenance") != Some(&Value::Bool(false))
-        || status.get("needsDbUpgrade") != Some(&Value::Bool(false))
-    {
-        return Err(Stop::new(
-            "Nextcloud is not in a state that can be backed up",
-        ));
-    }
+    let version = status["versionstring"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty() && crate::app_health::nextcloud_ready(&status))
+        .ok_or_else(|| Stop::new("Nextcloud is not in a state that can be backed up"))?;
     let mut active = Vec::new();
     for unit in UNITS.into_iter().filter(|unit| resumable(unit)) {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -298,7 +300,7 @@ async fn prepare() -> Step<()> {
         restart: active,
     };
     atomic(STATE, &state)?;
-    let outcome = quiesce(&status, deadline).await;
+    let outcome = quiesce(version, deadline).await;
     if outcome.is_err() {
         // A cleanup error must not prevent recovery of the running service.
         let cleanup = fs::remove_file(PENDING);

@@ -330,6 +330,12 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("native-install", "invalid_nextcloud_feed") => {
             "Nextcloud's update server answered without a release its updater can verify: an updater release, the official archive or its signature was missing. Nothing was changed."
         }
+        ("native-install", "nextcloud_lock_unavailable") => {
+            "Could not confirm exclusive access to Nextcloud. Check its directory, backup state and any active update before retrying."
+        }
+        ("native-install", "nextcloud_backup_paused") => {
+            "A Nextcloud backup pause is recorded. Confirm that the backup has finished and Nextcloud has resumed before retrying."
+        }
         ("native-install", "nextcloud_requires_recovery") => {
             "Nextcloud reports maintenance mode, a pending database upgrade or unfinished updater state. Recover it on its host and refresh its software report before retrying."
         }

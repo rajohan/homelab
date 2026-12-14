@@ -284,6 +284,20 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
             return Err("native_version_requires_review".into());
         }
     }
+    // Core and app updates share the backup lock through the health check.
+    // Between prepare and resume only the persisted pause remains.
+    let _site = if matches!(req.release.as_str(), "nextcloud" | "nextcloud-app") {
+        let guard = lock(Path::new(text(recipe, "directory")?))
+            .map_err(|_| "nextcloud_lock_unavailable")?;
+        match std::fs::symlink_metadata(crate::backup::NEXTCLOUD_PAUSE) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err("nextcloud_lock_unavailable".into()),
+            Ok(_) => return Err("nextcloud_backup_paused".into()),
+        }
+        Some(guard)
+    } else {
+        None
+    };
     let before = report::service_snapshot().await;
     let fetch = Fetch::new(req.github_token.as_deref())?;
     let activation = match req.release.as_str() {

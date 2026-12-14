@@ -211,7 +211,7 @@ pub(crate) async fn nextcloud_web() -> Result<bool> {
     Ok(status == StatusCode::OK && nextcloud_ready(&serde_json::from_slice(&body)?))
 }
 
-fn nextcloud_ready(status: &Value) -> bool {
+pub(crate) fn nextcloud_ready(status: &Value) -> bool {
     status["installed"] == true
         && status["maintenance"] == false
         && status["needsDbUpgrade"] == false

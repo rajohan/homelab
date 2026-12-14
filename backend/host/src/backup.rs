@@ -14,6 +14,9 @@ mod vzdump;
 
 use crate::Result;
 
+/// A PBS pause outlives the process that prepared it.
+pub(crate) const NEXTCLOUD_PAUSE: &str = "/var/lib/nextcloud-backup/state.json";
+
 /// Decompress the entire dump without connecting to a database or retaining SQL.
 pub(crate) const ARCHIVE_READ_FLAGS: [&str; 2] = ["--exit-on-error", "--file=/dev/null"];
 
