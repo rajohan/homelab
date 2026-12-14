@@ -216,6 +216,12 @@ Bootstrap does not install packages or third-party programs, does not restore da
 
 To change a file, edit it under `backend/host/files`. To add one, add the file and its row to the table.
 
+The `requires_secrets` entries use one [systemd drop-in](../backend/host/files/all/etc/systemd/system/requires-secrets.conf)
+at the service-specific paths in the table. pgAdmin has additional sandbox
+settings and keeps its own drop-in. Both Alertmanager paths use
+[one source](../backend/host/files/all/etc/alertmanager/alertmanager.yml).
+The service reads the copy checked by `amtool`.
+
 For Alloy, the `alloy!` rows in [the table](../backend/host/src/host_files/table.rs)
 assemble one `/etc/alloy/config.alloy` per host at compile time. Edit the
 host's `etc/alloy/journal.alloy` for allowed services and labels. Edit the
