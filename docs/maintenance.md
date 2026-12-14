@@ -405,6 +405,16 @@ Install the native host executable and run `sudo /usr/local/libexec/homelab-host
 
 For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
 
+## APT network readiness
+
+On DB, Main, Mesh, Monitor, NAS and Nextcloud, the spare adapter can
+remain in the configuring state without a link. Both daily APT services
+wait up to 30 seconds for the routable Homelab LAN on `ens19`. A timeout
+still allows APT to run. This does not change the network or the timers.
+The shared drop-in replaces the vendor's single `apt-helper wait-online`
+preparation step. Recheck the interface name and vendor pre-start commands
+before adopting a new guest image or changing network assignments.
+
 ## Service restart detection
 
 For installations that still have OpenClaw, the [original retirement steps](https://github.com/rajohan/homelab/blob/a2eafe9ed1cfdb71264106126ea2b5de2895cacf/docs/maintenance.md#retiring-the-legacy-agent)
