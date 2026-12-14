@@ -19,6 +19,10 @@ GitHub App creates the release PR, changelog, tag and GitHub release.
    and [deployment and recovery procedure](release-deployment.md) before scheduling
    the write pause. The [first production switch](rust-backend.md#first-production-switch)
    records the original 1.0 rollout.
+6. Once 2.0 is running and verified, take and protect a new set of
+   [PBS recovery points](2.0.md#protected-recovery-points-after-the-20-rollout).
+   Verify the set and exercise recovery before relying on it. Existing
+   protected copies require a separate retention decision.
 
 `fix` proposes a patch release and `feat` a minor release. `chore(deps)` publishes
 application dependency changes. Ordinary chores and GitHub Actions-only changes do
