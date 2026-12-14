@@ -1,5 +1,5 @@
 import type { MiraAgent, MiraAutomation, MiraSwitch } from "@homelab/contracts/mira";
-import { describeSchedule } from "@homelab/contracts/operations";
+import { describeDuration, describeSchedule } from "@homelab/contracts/operations";
 import { Badge, Button, CatalogRow, ErrorNotice, formatDateTime } from "@homelab/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarClock, ChevronDown, Play, UserRound } from "lucide-react";
@@ -154,7 +154,7 @@ export function AutomationRow({
                     className="col-span-full min-w-0 space-y-2 rounded-lg bg-surface-empty p-3 text-sm wrap-anywhere text-primary-300"
                 >
                     <p className="text-xs text-primary-400">
-                        Run limit · {automation.budgetSeconds / 60} min
+                        Run limit · {describeDuration(automation.budgetSeconds)}
                         {automation.schedule.kind === "cron" && (
                             <>
                                 {" "}

@@ -1,3 +1,4 @@
+import { cronExpressionMaxLength } from "@homelab/contracts/generated/tools";
 import {
     type MiraAutomation,
     type MiraChatSettings,
@@ -7,6 +8,7 @@ import {
 import {
     DateTimePicker,
     dateTimePickerTimestamp,
+    type DateTimePickerValue,
     dateTimePickerValue,
     Fieldset,
     FormField,
@@ -20,6 +22,7 @@ import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { intervalUnit } from "../jobs/scheduleForm";
 import { useOperation } from "../operations/useOperation";
 import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
@@ -60,15 +63,18 @@ export function AutomationEditor({
     const [schedule, setSchedule] = useState<MiraSchedule>(
         automation?.schedule ?? { kind: "daily", time: "07:30" }
     );
-    const [once, setOnce] = useState(() =>
-        dateTimePickerValue(
-            automation?.schedule.kind === "once"
-                ? automation.schedule.at
-                : Date.now() + 3_600_000
-        )
+    const [once, setOnce] = useState<DateTimePickerValue>();
+    const unit = intervalUnit(
+        automation?.schedule.kind === "interval"
+            ? automation.schedule.intervalSeconds
+            : 1800
     );
     const [budget, setBudget] = useState(String(automation?.budgetSeconds ?? 900));
     const save = useOperation(() => {
+        const timestamp =
+            schedule.kind === "once" && once ? dateTimePickerTimestamp(once) : undefined;
+        if (timestamp !== undefined && !Number.isFinite(timestamp))
+            throw new Error("Choose a valid local date and time.");
         const input = {
             title,
             prompt,
@@ -79,12 +85,9 @@ export function AutomationEditor({
             fallbackModels,
             delivery,
             schedule:
-                schedule.kind === "once"
-                    ? {
-                          kind: "once" as const,
-                          at: new Date(dateTimePickerTimestamp(once)).toISOString(),
-                      }
-                    : schedule,
+                timestamp === undefined
+                    ? schedule
+                    : { kind: "once" as const, at: new Date(timestamp).toISOString() },
             budgetSeconds: Number(budget),
             // A conversation review reads the conversation, which only a memory
             // automation may do.
@@ -114,6 +117,7 @@ export function AutomationEditor({
                 className="flex flex-col gap-4"
                 onSubmit={(event) => {
                     event.preventDefault();
+                    if (save.isPending) return;
                     void save
                         .mutateAsync(undefined)
                         .then(onClose)
@@ -182,12 +186,11 @@ export function AutomationEditor({
                                 setSchedule({ kind, intervalSeconds: 1800 });
                             else if (kind === "cron")
                                 setSchedule({ kind, expression: "30 9,18 * * *" });
-                            else if (kind === "once")
-                                setSchedule({
-                                    kind,
-                                    at: new Date(Date.now() + 3_600_000).toISOString(),
-                                });
-                            else setSchedule({ kind, event: "task_due" });
+                            else if (kind === "once") {
+                                const value = dateTimePickerValue(Date.now() + 3_600_000);
+                                setOnce(value);
+                                setSchedule({ kind, at: value.date.toISOString() });
+                            } else setSchedule({ kind, event: "task_due" });
                         }}
                     />
                 </Fieldset>
@@ -199,16 +202,22 @@ export function AutomationEditor({
                     />
                 )}
                 {schedule.kind === "interval" && (
-                    <FormField label="Interval in minutes">
+                    <FormField label={unit.label}>
                         <Input
                             type="number"
-                            min={1}
-                            max={43_200}
-                            value={schedule.intervalSeconds / 60}
+                            required
+                            min={60 / unit.scale}
+                            max={2_592_000 / unit.scale}
+                            value={
+                                schedule.intervalSeconds
+                                    ? schedule.intervalSeconds / unit.scale
+                                    : ""
+                            }
                             onChange={(event) =>
                                 setSchedule({
                                     kind: "interval",
-                                    intervalSeconds: Number(event.target.value) * 60,
+                                    intervalSeconds:
+                                        Number(event.target.value) * unit.scale,
                                 })
                             }
                         />
@@ -218,7 +227,8 @@ export function AutomationEditor({
                     <FormField label="Five-field cron · Europe/Oslo">
                         <Input
                             value={schedule.expression}
-                            maxLength={200}
+                            required
+                            maxLength={cronExpressionMaxLength}
                             onChange={(event) =>
                                 setSchedule({
                                     kind: "cron",
@@ -229,7 +239,11 @@ export function AutomationEditor({
                     </FormField>
                 )}
                 {schedule.kind === "once" && (
-                    <DateTimePicker label="Run at" value={once} onChange={setOnce} />
+                    <DateTimePicker
+                        label="Run at"
+                        value={once ?? dateTimePickerValue(schedule.at)}
+                        onChange={setOnce}
+                    />
                 )}
                 {schedule.kind === "event" && (
                     <Fieldset legend="Event">

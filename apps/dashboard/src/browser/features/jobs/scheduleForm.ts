@@ -4,6 +4,17 @@ import type { ScheduleConfiguration } from "@homelab/contracts/operations";
 import type { FieldDefinition, FormValues } from "@homelab/ui";
 
 /**
+ * Keep an existing schedule in whole units for the lifetime of its editor.
+ * @param seconds - Stored interval in seconds.
+ * @returns Field name, label and number of seconds in one input unit.
+ */
+export function intervalUnit(seconds: number) {
+    return seconds % 60 === 0
+        ? { name: "minutes", label: "Interval in minutes", scale: 60 }
+        : { name: "seconds", label: "Interval in seconds", scale: 1 };
+}
+
+/**
  * Describe the single input relevant to the selected cadence.
  * @param kind - Selected schedule type.
  * @param current - Persisted configuration used when editing its existing type.
@@ -32,23 +43,14 @@ export function scheduleFields(
                 maximum: cronExpressionMaxLength,
             },
         ];
-    if (current.kind === "interval" && current.intervalSeconds % 60 !== 0)
-        return [
-            {
-                name: "seconds",
-                label: "Interval in seconds",
-                initial: String(current.intervalSeconds),
-                maximum: 7,
-            },
-        ];
+    const seconds = current.kind === "interval" ? current.intervalSeconds : 3600;
+    const unit = intervalUnit(seconds);
     return [
         {
-            name: "minutes",
-            label: "Interval in minutes",
-            initial:
-                current.kind === "interval" ? String(current.intervalSeconds / 60) : "60",
-            maximum: 12,
-            placeholder: "For example, 60",
+            name: unit.name,
+            label: unit.label,
+            initial: String(seconds / unit.scale),
+            maximum: unit.scale === 1 ? 7 : 12,
         },
     ];
 }

@@ -3,6 +3,18 @@ export type ScheduleConfiguration =
     ToolContracts["ops_schedules_update"]["input"]["schedule"];
 
 /**
+ * Format a duration without rounding away the seconds or showing decimal minutes.
+ * @param seconds - Whole seconds in the interval or run limit.
+ * @returns Minutes and seconds with zero units omitted.
+ */
+export function describeDuration(seconds: number) {
+    const minutes = Math.floor(seconds / 60);
+    const remainder = seconds % 60;
+    if (!minutes) return `${seconds} s`;
+    return remainder ? `${minutes} min ${remainder} s` : `${minutes} min`;
+}
+
+/**
  * Describe a schedule without duplicating cadence presentation across views.
  * @param schedule - The validated stored configuration.
  * @returns A human-readable description using the shared system clock.
@@ -34,7 +46,7 @@ export function describeSchedule(schedule: ScheduleConfiguration): string {
         return "Cron · " + schedule.expression;
     }
     const minutes = Math.floor(schedule.intervalSeconds / 60);
-    const seconds = schedule.intervalSeconds % 60;
-    if (seconds) return `Every ${minutes} min ${seconds} s`;
+    if (schedule.intervalSeconds % 60)
+        return `Every ${describeDuration(schedule.intervalSeconds)}`;
     return minutes === 1 ? "Every minute" : `Every ${minutes} minutes`;
 }
