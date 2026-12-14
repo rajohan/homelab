@@ -98,7 +98,7 @@ export function LogLine({
                                         <span className="text-primary-400">
                                             {logIdentifierLabels[field]}
                                         </span>
-                                        <span className="truncate font-mono text-accent-200">
+                                        <span className="min-w-0 text-left font-mono text-balance break-all text-accent-200">
                                             {value}
                                         </span>
                                     </button>
