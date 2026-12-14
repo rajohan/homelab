@@ -1,9 +1,10 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { ConfirmDialog } from "@homelab/ui";
+import { ConfirmDialog, Notice } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { type RestartPlan, restartTargetName } from "./restartNavigation";
 
 /**
  * Confirm a specific observed restart with shared security verification and job activity.
@@ -12,16 +13,11 @@ import { useJobOperation } from "../jobs/useJobOperation";
  */
 export function RestartDialog({
     plan,
+    current,
     onClose,
 }: {
-    readonly plan: {
-        target: string;
-        label: string;
-        impact: string;
-        kind: "host" | "service";
-        revision: string;
-        proxmox?: boolean;
-    };
+    readonly plan: RestartPlan;
+    readonly current: boolean;
     readonly onClose: () => void;
 }) {
     const [requestId] = useState(() => crypto.randomUUID());
@@ -31,7 +27,8 @@ export function RestartDialog({
     );
     return (
         <ConfirmDialog
-            title={`${plan.kind === "host" ? "Reboot" : "Restart"} ${plan.label}?`}
+            title={`${plan.kind === "host" ? "Reboot" : "Restart"} ${restartTargetName(plan)}?`}
+            confirmDisabled={!current}
             description={plan.impact}
             confirmLabel={plan.kind === "host" ? "Reboot host" : "Restart service"}
             variant="danger"
@@ -45,6 +42,12 @@ export function RestartDialog({
                 onClose();
             }}
         >
+            {!current && (
+                <Notice tone="warning" urgent>
+                    This restart plan changed or is unavailable. Close the dialog and
+                    review the latest check.
+                </Notice>
+            )}
             <p className="text-sm text-primary-300">
                 {plan.kind === "host"
                     ? "The entire host will be unavailable until it boots again. Once the restart request is accepted, cancelling the job cannot undo it."

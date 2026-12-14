@@ -26,6 +26,7 @@ import {
     type RestartLocationFilter,
     type RestartPlan,
     restartWorkload,
+    sameRestartBatch,
 } from "./restartNavigation";
 import { restartPlansQuery } from "./restartPlansQuery";
 
@@ -51,17 +52,19 @@ export function MaintenancePanel() {
     const [location, setLocation] = useState<RestartLocationFilter>("all");
     const incomplete = workload.incompleteHosts;
     const groups = restartGroups(plans, search, requirement, location);
+    const batchBlocked = !query.isSuccess || !batch.isSuccess || batch.data;
+    const filtered =
+        search.trim() !== "" || location !== "all" || requirement !== "attention";
+    const visible =
+        filtered && bulk
+            ? new Set(groups.flatMap((group) => group.plans.map((plan) => plan.target)))
+            : null;
     const refresh = useJobOperation(
         (input: ToolContracts["ops_jobs_run"]["input"], signal) =>
             api.jobs.run.mutate(input, { signal }),
         true
     );
-    const clear =
-        !query.isError &&
-        plans.length > 0 &&
-        !search.trim() &&
-        location === "all" &&
-        requirement === "attention";
+    const clear = query.isSuccess && plans.length > 0 && !filtered;
     return (
         <SectionPanel
             className="@container/restarts"
@@ -72,17 +75,12 @@ export function MaintenancePanel() {
                 workload.eligible.length > 0 && (
                     <Button
                         variant="secondary"
-                        disabled={
-                            query.isError ||
-                            batch.data ||
-                            batch.isPending ||
-                            batch.isError
-                        }
+                        disabled={batchBlocked}
                         onClick={() => setBulk(workload)}
                     >
                         <RotateCw className="size-4" aria-hidden="true" />
                         {workload.eligible.length === workload.dashboard.length
-                            ? "Restart all services"
+                            ? `Restart all services (${workload.eligible.length})`
                             : `Restart available (${workload.eligible.length})`}
                     </Button>
                 )
@@ -211,10 +209,37 @@ export function MaintenancePanel() {
                 />
             )}
             {selected && (
-                <RestartDialog plan={selected} onClose={() => setSelected(undefined)} />
+                <RestartDialog
+                    plan={selected}
+                    current={
+                        query.isSuccess &&
+                        plans.some(
+                            (plan) =>
+                                plan.target === selected.target &&
+                                plan.revision === selected.revision &&
+                                plan.allowed &&
+                                !plan.external &&
+                                plan.required === selected.required
+                        )
+                    }
+                    onClose={() => setSelected(undefined)}
+                />
             )}
             {bulk && (
-                <RestartBatchDialog workload={bulk} onClose={() => setBulk(undefined)} />
+                <RestartBatchDialog
+                    workload={bulk}
+                    hiddenCount={
+                        visible
+                            ? bulk.eligible.filter((plan) => !visible.has(plan.target))
+                                  .length
+                            : 0
+                    }
+                    current={
+                        !batchBlocked &&
+                        sameRestartBatch(bulk.eligible, workload.eligible)
+                    }
+                    onClose={() => setBulk(undefined)}
+                />
             )}
         </SectionPanel>
     );

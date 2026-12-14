@@ -303,7 +303,10 @@ recipe exists). SSH addresses and trust-file paths are not sent to the browser.
 Hosts with matching required work lead the list, and required targets lead each
 host. Unknown observations remain distinct from a confirmed no-restart result.
 Changing search or filters returns the bounded list to the top; polling preserves
-navigation choices.
+navigation choices. **Restart all services** always covers the eligible fleet
+even when a search or filter hides a host. Its confirmation lists the services
+by host and reports how many are outside the current view. To restart just
+one service, use the action on its row. A changed plan requires a new review.
 
 Worker activity groups restarts by batch and shows the current service and queue
 reason. Its detail distinguishes completed services, failed attempts and work

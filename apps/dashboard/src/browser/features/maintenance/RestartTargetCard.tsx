@@ -12,6 +12,7 @@ import {
     incompleteRestart,
     reportedRestart,
     type RestartPlan,
+    restartTargetName,
 } from "./restartNavigation";
 
 function statusLabel(plan: RestartPlan): string {
@@ -75,18 +76,12 @@ export function RestartTargetCard({
     readonly onRestart: (plan: RestartPlan) => void;
 }) {
     const host = plan.kind === "host";
+    const name = restartTargetName(plan);
     const previous =
         plan.required === null && typeof plan.lastReportedRequired === "boolean";
     const tone = reportedRestart(plan) ? "warning" : "neutral";
     const hint = incompleteNote(plan);
     const reason = !plan.observed && hint && !plan.external ? null : plan.reason;
-    // Most labels already end with the host, as "Nextcloud PHP on Nextcloud" does.
-    const located = plan.label
-        .toLowerCase()
-        .endsWith(` on ${plan.host.label.toLowerCase()}`);
-    const restartLabel = located
-        ? `Restart ${plan.label}`
-        : `Restart ${plan.label} on ${plan.host.label}`;
     return (
         <CatalogRow
             title={host ? "Host reboot" : plan.label}
@@ -112,6 +107,7 @@ export function RestartTargetCard({
                     <RefreshButton
                         size="sm"
                         pending={refreshing}
+                        aria-label={`Refresh restart status for ${name}`}
                         disabled={refreshDisabled}
                         onClick={() => onRefresh(plan)}
                     >
@@ -123,7 +119,7 @@ export function RestartTargetCard({
                             size="sm"
                             variant="secondary"
                             disabled={!plan.allowed || stale || previous}
-                            aria-label={host ? `Reboot ${plan.host.label}` : restartLabel}
+                            aria-label={`${host ? "Reboot" : "Restart"} ${name}`}
                             onClick={() => onRestart(plan)}
                         >
                             {host ? "Reboot host" : "Restart"}
