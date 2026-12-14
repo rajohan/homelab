@@ -179,21 +179,24 @@ and restore. The fingerprint treats only the two known spellings of
 constraint still fails. Investigate any mismatch before starting workers.
 Never update the recorded fingerprint to make a restore pass.
 
-#### Restoring a revision 25 dashboard archive
+#### Restoring a dashboard archive for 1.18.1
 
 The [December restore exercise](2.0.md#selective-pbs-recovery-14-december)
-found a case where the release needed to reach revision 27 rejected
-the restored schema. Prefer a verified backup at revision 27 or later
-when the recovery point allows. The following applies only to a separate,
-disposable PostgreSQL 19 copy at revision 25. Never run it on a live database.
+and the [rollback rehearsal](2.0.md#release-and-rollback-rehearsal-14-december)
+found that 1.18.1 can reject the restored schema at both 25 and 27.
+For a direct upgrade from 27 to 2.0, use the normal 2.0 procedure.
+The following applies only when 1.18.1 must read a separate, disposable
+PostgreSQL 19 restore. Never run it on a live database.
 
-1. Inspect the copy with the 1.18.1 tool. If it accepts the schema,
-   use the normal 1.18.1 upgrade to 27. Skip the repair below.
+1. Inspect the copy with the 1.18.1 tool. If it accepts the schema, skip
+   the repair. Upgrade 25 to 27 with 1.18.1 if needed.
 2. If inspection reports a schema mismatch, keep the original dump.
    In a transaction as the application role, set the local search path
-   to public. Run the [2.0 fingerprint query](../backend/sql/schema-fingerprint.sql)
+   to public. Lock `public.mira_conversations` and
+   `homelab_meta.schema_revision` in access exclusive mode.
+   Run the [2.0 fingerprint query](../backend/sql/schema-fingerprint.sql)
    and compare its digest to the dashboard row in
-   `homelab_meta.schema_revision`. Stop unless the version is 25,
+   `homelab_meta.schema_revision`. Stop unless the version is 25 or 27,
    the digest matches exactly and the validated constraint on
    `public.mira_conversations` has the exact flattened definition
    recognized by that query.
@@ -203,9 +206,10 @@ disposable PostgreSQL 19 copy at revision 25. Never run it on a live database.
    and `CHECK (depth BETWEEN 0 AND 3 AND (depth = 0) = (parent_run_id IS NULL))`.
    PostgreSQL must validate the replacement. Roll back on any error.
 4. Commit the repair on the copy. Require a successful 1.18.1
-   `dashboard inspect`, then `dashboard adopt` and another inspection
-   at 27. Repeat with the 2.0 tool to reach 30. Compare data and grants
-   as above. Discard the copy and investigate any unexpected result.
+   `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
+   again at 27. Compare data and grants as above. For rollback to 1.18.1
+   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 30.
+   Discard the copy and investigate any unexpected result.
 
 ### Extension versions
 
