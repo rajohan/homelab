@@ -89,6 +89,7 @@ export {
     type DropdownMenuAction,
     type DropdownMenuStepper,
 } from "./components/DropdownMenu/DropdownMenu";
+export { sortedListQuery, listContinuation } from "./lib/sortedListQuery";
 export { queryRefresh } from "./lib/queryRefresh";
 export { Toast, type ToastMessage } from "./components/Toast/Toast";
 

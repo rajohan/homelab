@@ -2,17 +2,19 @@ import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     EmptyState,
     ErrorNotice,
+    listContinuation,
     LoadingState,
     queryRefresh,
     SectionPanel,
     Select,
+    sortedListQuery,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { History, ListTodo } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { jobPage, listContinuation, sortedListQuery } from "../../api/sortedListQuery";
+import { jobPage } from "../../api/tablePages";
 import { JobRunTable } from "./JobRunTable";
 import { RunDetailDialog } from "./RunDetailDialog";
 

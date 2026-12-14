@@ -6,21 +6,19 @@ import {
     DetailSection,
     ErrorNotice,
     formatMetric,
+    listContinuation,
     LoadingState,
     Modal,
     queryRefresh,
     SortControl,
+    sortedListQuery,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Archive, Layers } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import {
-    listContinuation,
-    snapshotPage,
-    sortedListQuery,
-} from "../../api/sortedListQuery";
+import { snapshotPage } from "../../api/tablePages";
 import { SnapshotList } from "./SnapshotList";
 
 /**
