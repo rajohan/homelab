@@ -199,6 +199,73 @@ jobs:
             - name: Compile and qualify the Windows package, native worker and PE versions
               if: steps.inputs.outputs.changed != 'false'
               run: cargo xtask-windows release "${{ runner.temp }}/computer-release" "${{ runner.temp }}/mira-inno/portable/ISCC.exe"
+            - name: Exercise installation and repair on the disposable Windows runner
+              if: github.event_name == 'pull_request' && github.head_ref == 'test/v2-windows-lifecycle' && github.event.pull_request.head.repo.full_name == github.repository
+              shell: pwsh
+              timeout-minutes: 5
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Disposable Windows runner required' }
+                  $folder = Join-Path $env:RUNNER_TEMP 'computer-release\release'
+                  $manifest = Get-Content -Raw -LiteralPath (Get-Item "$folder\mira-computer-*-windows-x64.json").FullName | ConvertFrom-Json
+                  $setup = Join-Path $folder $manifest.installer.name
+                  if ((Get-FileHash -LiteralPath $setup).Hash -ne $manifest.installer.sha256) { throw 'Installer digest' }
+                  $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Homelab\MiraComputer'
+                  $version = Join-Path $root "versions\$($manifest.version)"
+                  $desktop = Join-Path $version 'mira-computer-desktop.exe'
+                  $engineVersion = (Get-Content package.json -Raw | ConvertFrom-Json).config.windows.browserRuntime.version
+                  $engine = Join-Path $root "browser-engines\$engineVersion"
+                  $start = Join-Path ([Environment]::GetFolderPath('Programs')) 'Homelab.lnk'
+                  $login = Join-Path ([Environment]::GetFolderPath('Startup')) 'Homelab.lnk'
+                  $template = Join-Path $root 'Homelab startup.lnk'
+                  $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{52017324-6EBD-4BE6-A1EC-833EBDB364F7}_is1'
+                  foreach ($item in $root,$start,$login,$key) {
+                      if (Test-Path -LiteralPath $item) { throw 'Not a clean runner' }
+                  }
+                  $shell = New-Object -ComObject WScript.Shell
+                  function Assert-HomelabLink([string]$Path, [string]$Parameters) {
+                      if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing shortcut $Path" }
+                      $link = $shell.CreateShortcut($Path)
+                      if ($link.TargetPath -ne $desktop -or $link.Arguments -ne $Parameters -or $link.WorkingDirectory -ne $version) { throw "Wrong shortcut $Path" }
+                  }
+                  function Invoke-HomelabSetup([string]$Phase, [string]$Task, [bool]$Enabled) {
+                      $options = @('/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/LOG=$env:RUNNER_TEMP\$Phase.log")
+                      if ($Task) { $options += $Task }
+                      $result = Start-Process -FilePath $setup -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
+                      if ($result.ExitCode -ne 0) {
+                          Get-Content -LiteralPath "$env:RUNNER_TEMP\$Phase.log" -Tail 12
+                          throw "$Phase exited $($result.ExitCode)"
+                      }
+                      if ((Get-ItemProperty -LiteralPath $key).DisplayVersion -ne $manifest.version) { throw 'Uninstall registration' }
+                      Assert-HomelabLink $start ''
+                      Assert-HomelabLink $template '--startup'
+                      if ($Enabled) { Assert-HomelabLink $login '--startup' }
+                      elseif (Test-Path -LiteralPath $login) { throw 'Unexpected login shortcut' }
+                      foreach ($file in $manifest.files) {
+                          $dest = if ($file.path.StartsWith('browser-runtime/')) {
+                              Join-Path $engine $file.path.Substring('browser-runtime/'.Length)
+                          } else { Join-Path $version $file.path }
+                          if ((Get-FileHash -LiteralPath $dest).Hash -ne $file.sha256) { throw "Installed digest $($file.path)" }
+                      }
+                      $check = Start-Process -FilePath $desktop -WorkingDirectory $version -ArgumentList '--check-package' -WindowStyle Hidden -Wait -PassThru
+                      if ($check.ExitCode -ne 0) { throw 'Installed package check failed' }
+                      Write-Output "Passed $Phase with $($manifest.files.Count) matching files and startup=$Enabled"
+                  }
+                  Invoke-HomelabSetup 'fresh' '' $false
+                  Invoke-HomelabSetup 'enable' '/TASKS=startup' $true
+                  $missing = Join-Path $version 'WebView2-LICENSE.txt'
+                  Move-Item -LiteralPath $missing -Destination (Join-Path $env:RUNNER_TEMP 'removed-for-repair.txt')
+                  Invoke-HomelabSetup 'repair' '' $true
+                  Invoke-HomelabSetup 'disable' '/MERGETASKS=!startup' $false
+                  Invoke-HomelabSetup 'restore' '/TASKS=startup' $true
+                  $uninstall = Join-Path $root 'unins000.exe'
+                  $result = Start-Process -FilePath $uninstall -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -WindowStyle Hidden -Wait -PassThru
+                  if ($result.ExitCode -ne 0) { throw "Uninstall exited $($result.ExitCode)" }
+                  foreach ($item in $start,$login,$template,$key,$desktop,$uninstall) {
+                      if (Test-Path -LiteralPath $item) { throw "Uninstall left $item" }
+                  }
+                  if ((Test-Path -LiteralPath $root) -and (Get-ChildItem -LiteralPath $root -File -Recurse -Force)) { throw 'Package files left behind' }
+                  Write-Output 'Passed uninstall including startup shortcut and registration'
 
     verify:
         name: Verify builds and PR title
