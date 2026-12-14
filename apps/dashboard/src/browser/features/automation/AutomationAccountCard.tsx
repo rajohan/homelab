@@ -28,7 +28,7 @@ export function AutomationAccountCard({
     return (
         <section className="space-y-4 p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-semibold">{account.label}</h3>
+                <h3 className="min-w-0 font-semibold wrap-anywhere">{account.label}</h3>
                 <Badge tone={account.disabledAt ? "neutral" : "positive"}>
                     {account.disabledAt ? "Disabled" : "Active"}
                 </Badge>
@@ -45,7 +45,9 @@ export function AutomationAccountCard({
                         className="@container/credential flex flex-wrap items-center justify-between gap-3 p-3"
                     >
                         <div className="min-w-0 grow basis-64 text-sm">
-                            <p className="font-mono">{credential.prefix.slice(0, 13)}…</p>
+                            <p className="text-xs wrap-anywhere">
+                                Token ID <code>{credential.prefix}</code>
+                            </p>
                             <p className="text-primary-400">
                                 Created {formatDateTime(credential.createdAt)}
                             </p>
@@ -66,6 +68,7 @@ export function AutomationAccountCard({
                             !account.disabledAt && (
                                 <Button
                                     icon={KeyRound}
+                                    aria-label={`Revoke token ${credential.prefix} for ${account.label}`}
                                     variant="danger"
                                     size="sm"
                                     className="w-full shrink-0 @min-[32rem]/credential:w-auto"
@@ -84,16 +87,23 @@ export function AutomationAccountCard({
                 <ActionGroup stretch={false}>
                     <Button
                         icon={UserRoundX}
+                        aria-label={`Disable account ${account.label}`}
                         variant="danger"
                         onClick={() => onAction({ kind: "disable", account })}
                     >
                         Disable account
                     </Button>
-                    <Button icon={Settings2} variant="secondary" onClick={onEdit}>
+                    <Button
+                        icon={Settings2}
+                        aria-label={`Edit permissions for ${account.label}`}
+                        variant="secondary"
+                        onClick={onEdit}
+                    >
                         Edit permissions
                     </Button>
                     <Button
                         icon={KeyRound}
+                        aria-label={`Create replacement token for ${account.label}`}
                         onClick={() => onAction({ kind: "rotate", account })}
                     >
                         Create replacement token

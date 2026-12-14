@@ -1,5 +1,5 @@
 import type { AutomationAccount } from "@homelab/contracts/operations";
-import { FieldsForm, Modal } from "@homelab/ui";
+import { DetailFacts, FieldsForm, Modal } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -44,7 +44,10 @@ export function TokenRotationDialog({
                     onToken(result.token);
                 }}
             >
-                <TokenLifetime value={lifetime} onChange={setLifetime} />
+                <div className="space-y-4">
+                    <DetailFacts items={[{ label: "Account", value: account.label }]} />
+                    <TokenLifetime value={lifetime} onChange={setLifetime} />
+                </div>
             </FieldsForm>
         </Modal>
     );
