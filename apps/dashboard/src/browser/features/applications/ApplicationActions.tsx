@@ -3,7 +3,7 @@ import type {
     ApplicationSelection,
 } from "@homelab/contracts/applications";
 import { availableApplicationOperations } from "@homelab/contracts/applications";
-import { ConfirmDialog, DropdownMenu } from "@homelab/ui";
+import { ConfirmDialog, DropdownMenu, Notice } from "@homelab/ui";
 import { Play, RotateCw, Square } from "lucide-react";
 import { useState } from "react";
 
@@ -37,14 +37,24 @@ export function ApplicationActions({
     readonly relatedApplications?: readonly string[];
     readonly disabled?: boolean;
 }) {
-    const [intent, setIntent] = useState<ApplicationIntent>();
+    const [review, setReview] = useState<{
+        intent: ApplicationIntent;
+        name: string;
+        verb: string;
+        related: readonly string[];
+    }>();
     const available = availableApplicationOperations(states);
     const request = useJobOperation((input: ApplicationIntent, signal) =>
         api.applications.request.mutate(input, { signal })
     );
-    const verb =
-        operations.find((operation) => operation.id === intent?.operation)?.label ??
-        "Confirm";
+    const intent = review?.intent;
+    const changed =
+        intent !== undefined &&
+        (host !== intent.host ||
+            selection.kind !== intent.selection.kind ||
+            selection.target !== intent.selection.target ||
+            revision !== intent.revision ||
+            !available.includes(intent.operation));
     return (
         <>
             <DropdownMenu
@@ -58,38 +68,68 @@ export function ApplicationActions({
                     .map((operation) => ({
                         ...operation,
                         onSelect: () =>
-                            setIntent({
-                                host,
-                                selection,
-                                revision,
-                                operation: operation.id,
-                                requestId: crypto.randomUUID(),
+                            setReview({
+                                name,
+                                verb: operation.label,
+                                related: relatedApplications,
+                                intent: {
+                                    host,
+                                    selection,
+                                    revision,
+                                    operation: operation.id,
+                                    requestId: crypto.randomUUID(),
+                                },
                             }),
                     }))}
             />
-            {intent && (
+            {review && intent && (
                 <ConfirmDialog
-                    title={`${verb} ${name}?`}
+                    title={`${review.verb} ${review.name}?`}
                     description={
-                        (intent.operation === "start"
-                            ? "Start the selected existing containers. Configuration and images will not change."
-                            : "This interrupts the selected applications. A partially completed operation is not retried automatically; inspect the run before trying again.") +
-                        (relatedApplications.length > 0
-                            ? ` Shared namespace services are coordinated too: ${relatedApplications.join(", ")}. Restart leaves previously stopped dependent services stopped.`
-                            : "")
+                        intent.operation === "start"
+                            ? "This starts existing containers with their current images and configuration."
+                            : "This interrupts the selected applications."
                     }
                     variant={intent.operation === "start" ? "primary" : "danger"}
-                    confirmLabel={verb}
-                    onClose={() => setIntent(undefined)}
+                    confirmLabel={review.verb}
+                    confirmDisabled={disabled || changed}
+                    onClose={() => setReview(undefined)}
                     onConfirm={async () => {
-                        if (!available.includes(intent.operation))
-                            throw new Error(
-                                "Application state changed. Close this dialog and choose an available action."
-                            );
                         await request.mutateAsync(intent);
-                        setIntent(undefined);
+                        setReview(undefined);
                     }}
-                />
+                >
+                    {!request.isPending && (disabled || changed) ? (
+                        <Notice tone="warning">
+                            {disabled
+                                ? "Controls are unavailable. Wait for a fresh worker report."
+                                : "The selection changed. Close this dialog and review it again."}
+                        </Notice>
+                    ) : (
+                        <>
+                            {intent.selection.kind === "project" &&
+                                intent.operation === "restart" && (
+                                    <Notice tone="warning">
+                                        This also starts any stopped containers in the
+                                        project.
+                                    </Notice>
+                                )}
+                            {review.related.length > 0 && (
+                                <p className="text-sm wrap-anywhere">
+                                    Also affected: {review.related.join(", ")}.
+                                    {intent.operation === "restart" &&
+                                        " Stopped dependent services stay stopped."}
+                                </p>
+                            )}
+                            {intent.operation !== "start" && (
+                                <p className="text-sm text-primary-300">
+                                    Partial changes are never retried automatically. Check
+                                    the run before trying again.
+                                </p>
+                            )}
+                        </>
+                    )}
+                </ConfirmDialog>
             )}
         </>
     );
