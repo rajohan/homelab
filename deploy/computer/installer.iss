@@ -1,6 +1,7 @@
 ; Built only from the exact, qualified Windows payload. No downloads or elevation.
 #define Version "@VERSION@"
 #define Engine "@ENGINE@"
+#define Desktop "{app}\versions\" + Version + "\mira-computer-desktop.exe"
 [Setup]
 AppId={{52017324-6EBD-4BE6-A1EC-833EBDB364F7}
 AppName=Homelab
@@ -16,9 +17,14 @@ SetupArchitecture=x64
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0
-WizardStyle=modern dark polar
+WizardStyle=modern dark includetitlebar hidebevels
+WizardBackColor=#000000
+WizardImageFile=@MARK@
+WizardSmallImageFile=@MARK@
+WizardImageBackColor=#000000
+WizardSmallImageBackColor=#000000
 SetupIconFile=@ICON@
-UninstallDisplayIcon={app}\versions\{#Version}\mira-computer-desktop.exe
+UninstallDisplayIcon={#Desktop}
 UninstallDisplayName=Homelab
 OutputDir=@OUTPUT@
 OutputBaseFilename=mira-computer-{#Version}-windows-x64-setup
@@ -33,6 +39,20 @@ DisableWelcomePage=no
 UsePreviousAppDir=no
 UsePreviousTasks=no
 
+[Messages]
+SetupWindowTitle=%1 Setup
+WelcomeLabel1=Install [name]
+WelcomeLabel2=This installs [name/ver] for your Windows account.%n%nOpen Homelab from the Start menu after installation. Pairing this computer is a separate step.
+ClickNext=
+WizardSelectTasks=Startup
+SelectTasksDesc=Choose how Homelab starts when you sign in to Windows.
+SelectTasksLabel2=You can change this later in Settings.
+WizardReady=Ready to install
+ReadyLabel1=If Homelab is running, exit it from the tray before updating.
+FinishedHeadingLabel=Homelab is installed
+FinishedLabel=Open Homelab from the Start menu.
+ExitSetupMessage=Exit without finishing the installation?
+
 [Tasks]
 Name: "startup"; Description: "Start Homelab in the tray and connect when I sign in"; Flags: unchecked
 
@@ -40,9 +60,9 @@ Name: "startup"; Description: "Start Homelab in the tray and connect when I sign
 #include "@FILES@"
 
 [Icons]
-Name: "{app}\Homelab startup"; Filename: "{app}\versions\{#Version}\mira-computer-desktop.exe"; Parameters: "--startup"; WorkingDir: "{app}\versions\{#Version}"
-Name: "{userprograms}\Homelab"; Filename: "{app}\versions\{#Version}\mira-computer-desktop.exe"; WorkingDir: "{app}\versions\{#Version}"
-Name: "{userstartup}\Homelab"; Filename: "{app}\versions\{#Version}\mira-computer-desktop.exe"; Parameters: "--startup"; WorkingDir: "{app}\versions\{#Version}"; Tasks: startup
+Name: "{app}\Homelab startup"; Filename: "{#Desktop}"; Parameters: "--startup"; WorkingDir: "{app}\versions\{#Version}"
+Name: "{userprograms}\Homelab"; Filename: "{#Desktop}"; IconFilename: "{#Desktop}"; WorkingDir: "{app}\versions\{#Version}"
+Name: "{userstartup}\Homelab"; Filename: "{#Desktop}"; Parameters: "--startup"; WorkingDir: "{app}\versions\{#Version}"; Tasks: startup
 
 [InstallDelete]
 ; Remove only the previous installer's named shortcuts when upgrading an existing PC.
@@ -61,9 +81,90 @@ var
   RollbackVersion: String;
   ExpectedPaths, ExpectedHashes: TArrayOfString;
 
-procedure CurPageChanged(CurPageID: Integer);
-var I: Integer; Arg: String;
+{ Share one logo column and one content column across all standard pages.
+  Derive dimensions from the scaled notebook, never the previously resized image. }
+procedure PlaceMark(Page: TNewNotebookPage; Image: TBitmapImage);
+var Side: Integer;
 begin
+  Side := Page.Width div 5;
+  Image.Parent := Page;
+  Image.SetBounds(Page.Width div 20, (Page.Height - Side) div 2, Side, Side);
+end;
+
+procedure CenterIntro(Page: TNewNotebookPage; Image: TBitmapImage; Heading, Body: TNewStaticText);
+var X, W, Y, Gap: Integer;
+begin
+  PlaceMark(Page, Image);
+  X := Page.Width * 3 div 10;
+  W := Page.Width - X - Page.Width div 20;
+  Heading.Font.Size := 12;
+  Heading.Caption := Trim(Heading.Caption);
+  Heading.SetBounds(X, Heading.Top, W, 1);
+  Body.SetBounds(X, Body.Top, W, 1);
+  Body.Caption := Trim(Body.Caption);
+  WizardForm.AdjustLabelHeight(Heading);
+  WizardForm.AdjustLabelHeight(Body);
+  Gap := ScaleY(12);
+  Y := (Page.Height - Heading.Height - Gap - Body.Height) div 2;
+  if Y < 0 then Y := 0;
+  Heading.Top := Y;
+  Body.Top := Heading.Top + Heading.Height + Gap;
+end;
+
+procedure CenterPage(Page: TNewNotebookPage; Image: TBitmapImage; Panel: TPanel;
+  Heading, Description: TNewStaticText; Pages: TNewNotebook; ContentHeight: Integer);
+var X, W, Gap, Y: Integer;
+begin
+  PlaceMark(Page, Image);
+  X := Page.Width * 3 div 10;
+  W := Page.Width - X - Page.Width div 20;
+  Heading.Font.Size := 12;
+  Heading.SetBounds(X, ScaleY(6), W, ScaleY(24));
+  Description.SetBounds(X, ScaleY(36), W, ScaleY(32));
+  Gap := Pages.Top - Panel.Top;
+  Y := (Page.Height - Gap - ContentHeight) div 2;
+  if (ContentHeight <= 0) or (Y < 0) then Y := 0;
+  Panel.Top := Y;
+  Pages.SetBounds(X, Y + Gap, W, Page.Height - Y - Gap);
+end;
+
+procedure InitializeUninstallProgressForm;
+begin
+  with UninstallProgressForm do
+    CenterPage(InnerPage, WizardSmallBitmapImage, MainPanel, PageNameLabel,
+      PageDescriptionLabel, InnerNotebook, ProgressBar.Top + ProgressBar.Height);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var I, ContentHeight: Integer; Arg: String;
+begin
+  with WizardForm do begin
+    ContentHeight := 0;
+    case CurPageID of
+      wpWelcome: CenterIntro(WelcomePage, WizardBitmapImage, WelcomeLabel1, WelcomeLabel2);
+      wpSelectTasks: ContentHeight := TasksList.Top + ScaleY(24);
+      wpReady: begin
+        { Startup is the only choice. Show both outcomes without a scrolling memo. }
+        ReadyMemo.Visible := False;
+        if WizardIsTaskSelected('startup') then
+          ReadyLabel.Caption := 'Start in the tray and connect at sign-in.'
+        else
+          ReadyLabel.Caption := 'Start manually from the Start menu.';
+        ReadyLabel.Width := InnerPage.Width * 65 div 100;
+        ReadyLabel.Height := 1;
+        AdjustLabelHeight(ReadyLabel);
+        ContentHeight := ReadyLabel.Top + ReadyLabel.Height;
+      end;
+      wpInstalling: ContentHeight := ProgressGauge.Top + ProgressGauge.Height;
+      wpFinished: if YesRadio.Visible then
+        PlaceMark(FinishedPage, WizardBitmapImage2)
+      else
+        CenterIntro(FinishedPage, WizardBitmapImage2, FinishedHeadingLabel, FinishedLabel);
+    end;
+    if (CurPageID <> wpWelcome) and (CurPageID <> wpFinished) then
+      CenterPage(InnerPage, WizardSmallBitmapImage, MainPanel, PageNameLabel,
+        PageDescriptionLabel, InnerNotebook, ContentHeight);
+  end;
   if (CurPageID <> wpSelectTasks) or StartupShown then Exit;
   StartupShown := True;
   { Use the current user's actual shortcut, including changes made in Settings. }

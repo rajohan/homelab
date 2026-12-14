@@ -101,9 +101,9 @@ impl Dashboard {
                 .cast::<ICoreWebView2Controller2>()?
                 .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
                     A: 255,
-                    R: 11,
-                    G: 14,
-                    B: 19,
+                    R: 0,
+                    G: 0,
+                    B: 0,
                 })?;
             let settings = core.Settings()?;
             settings.SetAreHostObjectsAllowed(false)?;

@@ -23,9 +23,9 @@ impl Chrome {
                 .cast::<ICoreWebView2Controller2>()?
                 .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
                     A: 255,
-                    R: 20,
-                    G: 25,
-                    B: 33,
+                    R: 10,
+                    G: 10,
+                    B: 10,
                 })?;
             view.controller
                 .cast::<ICoreWebView2Controller4>()?
