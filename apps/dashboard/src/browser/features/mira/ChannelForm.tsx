@@ -2,12 +2,11 @@ import type { MiraChannel } from "@homelab/contracts/mira";
 import {
     Button,
     Checkbox,
-    ErrorNotice,
     FormField,
     Input,
-    LoadingState,
-    Modal,
+    Inspector,
     Notice,
+    QueryStatus,
     Select,
     Textarea,
 } from "@homelab/ui";
@@ -62,7 +61,9 @@ export function ChannelForm({
         )
     );
     return (
-        <Modal
+        <Inspector
+            editor
+            returnTo="chat history"
             title={channel ? "Edit channel" : "New channel"}
             onClose={onClose}
             dismissible={!save.isPending}
@@ -104,8 +105,7 @@ export function ChannelForm({
                     <legend className="text-sm font-medium text-primary-100">
                         Members
                     </legend>
-                    {agents.isPending && <LoadingState label="Loading agents…" />}
-                    {agents.error && <ErrorNotice error={agents.error} />}
+                    <QueryStatus query={agents} label="Loading agents…" />
                     {agents.isSuccess && available.length === 0 && (
                         <p className="text-sm text-primary-400">
                             Mira answers alone. Add specialists in Settings.
@@ -197,6 +197,6 @@ export function ChannelForm({
                     error={save.error}
                 />
             </form>
-        </Modal>
+        </Inspector>
     );
 }

@@ -1,4 +1,4 @@
-import { IconButton, LoadingState, Modal } from "@homelab/ui";
+import { Inspector, LoadingState } from "@homelab/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useParams, useSearch } from "@tanstack/react-router";
 import { History, PanelLeftOpen } from "lucide-react";
@@ -7,6 +7,7 @@ import * as v from "valibot";
 
 import { api } from "../api/client";
 import { ChatConnectionsMenu } from "../features/mira/ChatConnectionsMenu";
+import { ChatHistoryButton } from "../features/mira/ChatHistoryButton";
 import { ChatPanel } from "../features/mira/ChatPanel";
 import { ChatWelcome } from "../features/mira/ChatWelcome";
 import { ConversationList } from "../features/mira/ConversationList";
@@ -70,19 +71,17 @@ export function Mira() {
     });
     const renderHistoryControl = (workspaceOpen = false) => (
         <>
-            <IconButton
+            <ChatHistoryButton
                 icon={History}
                 label="Open chat history"
-                aria-haspopup="dialog"
                 className={workspaceOpen ? "" : "chat-split:hidden"}
                 onClick={() => setChoosingConversation(true)}
             />
             {!rail && !workspaceOpen && (
-                <IconButton
+                <ChatHistoryButton
                     ref={showHistory}
                     icon={PanelLeftOpen}
                     label="Show chat history"
-                    aria-expanded={false}
                     className="chat-split:inline-flex hidden"
                     onClick={() => setRail(true)}
                 />
@@ -134,7 +133,7 @@ export function Mira() {
         );
     return (
         <div className="@container/chat-workspace flex min-h-0 flex-1">
-            <div className="group/workspace flex min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-panel sm:rounded-xl sm:border sm:border-primary-700">
+            <div className="group/workspace flex min-h-0 min-w-0 flex-1 overflow-clip bg-surface-panel sm:rounded-xl sm:border sm:border-primary-700">
                 {rail && (
                     <aside className="chat-split:flex hidden w-[clamp(16rem,24%,20rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
                         <ConversationList
@@ -147,7 +146,8 @@ export function Mira() {
                 {chat}
             </div>
             {choosingConversation && (
-                <Modal
+                <Inspector
+                    returnTo="chat"
                     title="Chat history"
                     onClose={() => setChoosingConversation(false)}
                 >
@@ -156,7 +156,7 @@ export function Mira() {
                         embedded
                         onSelect={() => setChoosingConversation(false)}
                     />
-                </Modal>
+                </Inspector>
             )}
             {memory && <MemoryLibrary onClose={() => setMemory(false)} />}
         </div>

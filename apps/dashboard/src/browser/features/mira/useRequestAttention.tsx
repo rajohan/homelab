@@ -50,8 +50,8 @@ function firstQuestion(proposal: MiraProposal): string {
 /**
  * The durable requests that wait for the operator: questions, answered in the card, and
  * approvals and action requests, reviewed in their dialogs.
- * @param options - Optional chat, its agent directory, the request selected on Overview and the refresh interval for drafts.
- * @returns The attention items, open dialog and draft query for coordinated retries.
+ * @param options - Optional chat, its agent directory, a linked request and the refresh interval for drafts.
+ * @returns The attention items, open dialog, draft query and the resolved or dismissed link.
  */
 export function useRequestAttention({
     conversationId,
@@ -198,7 +198,7 @@ export function useRequestAttention({
                 },
             ],
         });
-    // Overview identifies the request, never its contents. Resolve the link once
+    // A link identifies the request, never its contents. Resolve the link once
     // against current permissions before showing any question or review controls.
     if (handled && handled !== request) setHandled(undefined);
     if (request && request !== handled) {
@@ -270,5 +270,5 @@ export function useRequestAttention({
                 }}
             />
         );
-    return { items, dialog, actions };
+    return { items, dialog, actions, handled };
 }

@@ -1,14 +1,15 @@
 import type { MiraRun } from "@homelab/contracts/mira";
+import { listContinuation } from "@homelab/ui";
 import {
     type InfiniteData,
     useInfiniteQuery,
     useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { api } from "../../api/client";
 import { ChatActivity } from "./ChatActivity";
 import type { ChatDisplaySettings } from "./chatDisplay";
+import type { WorkPanels, WorkSteps } from "./ChatWork";
 
 type Page = Awaited<ReturnType<typeof api.mira.activity.query>>;
 type Row = Page["rows"][number];
@@ -24,6 +25,12 @@ function pending(row: Row) {
             row.state === "running" ||
             row.state === "awaiting_approval")
     );
+}
+
+// A failed refresh leaves the log readable, but no cached receipt proves a tool is still running.
+function lastKnown(row: Row): Row {
+    if (row.jobStatus === "waiting") return { ...row, jobStatus: "unavailable" };
+    return pending(row) ? { ...row, state: "unknown" } : row;
 }
 
 // Keep the boundary with manually loaded history fixed. Read through a burst of
@@ -75,7 +82,7 @@ function useActivity(
 ) {
     const client = useQueryClient();
     const active = run?.state === "queued" || run?.state === "running";
-    const queryKey = ["operations", "mira", "activity", conversationId];
+    const queryKey = ["operations", "mira", "activity", conversationId, open];
     const activity = useInfiniteQuery({
         queryKey,
         enabled,
@@ -87,17 +94,19 @@ function useActivity(
                 api.mira.activity.query({ conversationId, before }, { signal });
             if (pageParam && previous && !previous.rows.some(pending)) return previous;
             const page =
-                pageParam === null && previous
+                open && pageParam === null && previous
                     ? await refreshLatest(previous, read)
                     : await read(pageParam ?? undefined);
             return { ...page, run: run?.id, active };
         },
         getNextPageParam: (page) => page.nextCursor,
+        placeholderData: (previous, query) =>
+            query?.queryKey[3] === conversationId ? previous : undefined,
         // Read once more when the latest run ends or a whole run elapsed between reads.
         refetchInterval: (query) => {
             const pages = query.state.data?.pages;
             const latest = pages?.[0];
-            if (active || latest?.active) return 1000;
+            if (active || latest?.active || latest?.working) return 1000;
             if (
                 run &&
                 latest &&
@@ -109,21 +118,16 @@ function useActivity(
             return open ? 10_000 : false;
         },
     });
-    const rows = activity.data?.pages.toReversed().flatMap((page) => page.rows) ?? [];
+    const rows = enabled
+        ? (activity.data?.pages.toReversed().flatMap((page) => page.rows) ?? [])
+        : [];
+    // A failed request for older entries does not invalidate the latest page.
+    const stale = activity.isRefetchError;
     return {
-        rows,
-        total: activity.data?.pages[0]?.total ?? rows.length,
-        continuation: {
-            hasMore: activity.hasNextPage,
-            loading: activity.isFetchingNextPage,
-            refreshing: activity.isRefetching,
-            error: activity.error ?? undefined,
-            onLoadMore: () => {
-                if (activity.isRefetchError || activity.isLoadingError)
-                    void activity.refetch();
-                else void activity.fetchNextPage();
-            },
-        },
+        rows: stale ? rows.map((row) => lastKnown(row)) : rows,
+        working: enabled && !stale && !!activity.data?.pages[0]?.working,
+        total: enabled ? (activity.data?.pages[0]?.total ?? rows.length) : 0,
+        continuation: listContinuation(activity, "Loading earlier activity…"),
     };
 }
 
@@ -135,13 +139,17 @@ export function LiveChatActivity({
     conversationId,
     run,
     display,
+    panels,
+    steps,
 }: {
     readonly conversationId: string;
     /** The conversation's latest run, whose status shows while it works. */
     readonly run: MiraRun | null | undefined;
     readonly display: ChatDisplaySettings;
+    readonly panels: WorkPanels;
+    readonly steps: WorkSteps;
 }) {
-    const [open, setOpen] = useState(false);
+    const open = panels.panel === "activity";
     const activity = useActivity(conversationId, run, display.showActivity, open);
     return (
         <ChatActivity
@@ -149,8 +157,10 @@ export function LiveChatActivity({
             rows={activity.rows}
             display={display}
             total={activity.total}
+            working={activity.working}
             continuation={activity.continuation}
-            onOpenChange={setOpen}
+            panels={panels}
+            steps={steps}
         />
     );
 }

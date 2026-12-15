@@ -1,8 +1,5 @@
-import { Accessibility, PointerActivationConstraints } from "@dnd-kit/dom";
-import { DragDropProvider, DragOverlay, PointerSensor } from "@dnd-kit/react";
 import type { MiraChannel, MiraConversationSummary } from "@homelab/contracts/mira";
 import {
-    Badge,
     ChoiceBar,
     ConfirmDialog,
     DropdownMenu,
@@ -13,6 +10,7 @@ import {
     SearchInput,
     Toast,
     type ToastMessage,
+    useClock,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -25,7 +23,7 @@ import {
     Trash2,
     Undo2,
 } from "lucide-react";
-import { type ComponentProps, type Ref, useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -35,7 +33,6 @@ import { AgentPicture } from "./AgentPicture";
 import { ChannelForm } from "./ChannelForm";
 import {
     type Destination,
-    type DropTarget,
     groupOf,
     isAt,
     moveInput,
@@ -43,6 +40,7 @@ import {
     undoMove,
 } from "./conversationMove";
 import { ConversationRows } from "./ConversationRows";
+import { MoveSurface } from "./MoveSurface";
 import { type Sidebar, SidebarContext } from "./sidebarContext";
 import { isSidebarOpen } from "./sidebarOpen";
 import { SidebarSection } from "./SidebarSection";
@@ -54,42 +52,8 @@ import { useMenuPoint } from "./useMenuPoint";
 import { useUnreadSticky } from "./useUnreadSticky";
 import { useUnreadTotals } from "./useUnreadTotals";
 
-/** Only a pointer drags: keyboard users move conversations from their menus. A mouse
- * drags once it moves, so a long press still opens a row or a group; a finger drags after
- * a hold, so it can still scroll the list. */
-const sensors = [
-    PointerSensor.configure({
-        activationConstraints: (event) => [
-            event.pointerType === "touch"
-                ? new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })
-                : new PointerActivationConstraints.Distance({ value: 5 }),
-        ],
-    }),
-];
-
-/** The toast reports what a drop did, so the drag library announces nothing of its own:
- * its announcements read out internal ids. Its instructions, read with each row, give
- * the keyboard's way instead of a keyboard drag the list does not offer.
- * @param defaults - The drag library's own plugins.
- * @returns Them with its accessibility plugin configured so. */
-const plugins: NonNullable<ComponentProps<typeof DragDropProvider>["plugins"]> = (
-    defaults
-) => [
-    ...defaults.filter((plugin) => plugin !== Accessibility),
-    Accessibility.configure({
-        announcements: {},
-        screenReaderInstructions: {
-            draggable:
-                "Drag onto a channel, an agent, Mira or Archived to move it there. From the keyboard, use Move to, Archive, Restore or Restore to in its menu.",
-        },
-    }),
-];
-
 /** How long a request to focus a row waits for the row to show. */
 const FOCUS_WAIT_MS = 3000;
-
-/** How often the rows' times are brought up to date. */
-const MINUTE_MS = 60_000;
 
 function failure(error: unknown) {
     return error instanceof Error ? error.message : "The request failed.";
@@ -140,9 +104,7 @@ export function ConversationList({
     const [focusKey, setFocusKey] = useState<string>();
     const [toast, setToast] = useState<ToastMessage>();
     const toasts = useRef(0);
-    const [dragging, setDragging] = useState<string>();
-    // When the rows' times were last read, so "today" moves on at midnight.
-    const [now, setNow] = useState(() => new Date());
+    const now = useClock("minute");
     const menu = useMenuPoint();
     const channels = useChannels();
     const agents = useAgents();
@@ -189,10 +151,6 @@ export function ConversationList({
         (input: Parameters<typeof api.mira.conversations.file.mutate>[0], signal) =>
             api.mira.conversations.file.mutate(input, { signal })
     );
-    useEffect(() => {
-        const timer = setInterval(() => setNow(new Date()), MINUTE_MS);
-        return () => clearInterval(timer);
-    }, []);
     useEffect(() => {
         if (!focusKey) return;
         const timer = setTimeout(() => setFocusKey(undefined), FOCUS_WAIT_MS);
@@ -400,22 +358,11 @@ export function ConversationList({
                         },
                     ]}
                 />
-                <DragDropProvider
-                    sensors={sensors}
-                    plugins={plugins}
-                    onDragStart={({ operation: drag }) => {
-                        const data = drag.source?.data as
-                            | { chat?: MiraConversationSummary }
-                            | undefined;
-                        setDragging(data?.chat?.title);
-                    }}
-                    onDragEnd={({ canceled, operation: drop }) => {
-                        setDragging(undefined);
-                        const target = drop.target?.data as DropTarget | undefined;
-                        const source = drop.source;
-                        if (canceled || !target || source?.type !== "conversation")
+                <MoveSurface
+                    onFinish={(item, target) => {
+                        if (!target || typeof target === "string" || !("chat" in item))
                             return;
-                        const { chat } = source.data as { chat: MiraConversationSummary };
+                        const { chat } = item;
                         const archived = chat.archivedAt !== null;
                         if ("archive" in target) {
                             if (!archived) void archive(chat).catch(fail);
@@ -444,7 +391,7 @@ export function ConversationList({
                                     : event.currentTarget
                             );
                         }}
-                        // The dialog that embeds the list scrolls it; the rail scrolls its own.
+                        // The compact history view scrolls the list; the rail scrolls its own.
                         className={`space-y-0.5 p-0.5 ${embedded ? "" : "-mr-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-3.5"}`}
                     >
                         {unreadOnly && !searching && unread.isPending && (
@@ -559,12 +506,10 @@ export function ConversationList({
                                         <ThreadGroup
                                             id="mira"
                                             label={MIRA.name}
-                                            leading={<AgentPicture agent="mira" />}
-                                            trailing={
-                                                <Badge className="block min-w-0 truncate">
-                                                    {MIRA.title}
-                                                </Badge>
+                                            leading={
+                                                <AgentPicture size="md" agent="mira" />
                                             }
+                                            subtitle={MIRA.title}
                                             filter={{ mira: true, ...only }}
                                             unread={miraUnread}
                                             target={{
@@ -582,14 +527,10 @@ export function ConversationList({
                                             key={agent.id}
                                             id={`agent:${agent.id}`}
                                             label={agent.name}
-                                            leading={<AgentPicture agent={agent} />}
-                                            trailing={
-                                                agent.title && (
-                                                    <Badge className="block min-w-0 truncate">
-                                                        {agent.title}
-                                                    </Badge>
-                                                )
+                                            leading={
+                                                <AgentPicture size="md" agent={agent} />
                                             }
+                                            subtitle={agent.title}
                                             filter={{ agent: agent.id, ...only }}
                                             unread={agentUnread.get(agent.id) ?? 0}
                                             target={{
@@ -632,17 +573,7 @@ export function ConversationList({
                             </SidebarSection>
                         )}
                     </nav>
-                    <DragOverlay dropAnimation={null}>
-                        {dragging && (
-                            <div
-                                aria-hidden="true"
-                                className="w-max max-w-60 cursor-grabbing truncate rounded-lg border border-accent-400 bg-primary-800 px-2.5 py-1.5 text-sm font-medium text-primary-50 shadow-xl shadow-black/45"
-                            >
-                                {dragging}
-                            </div>
-                        )}
-                    </DragOverlay>
-                </DragDropProvider>
+                </MoveSurface>
                 <Toast
                     toast={toast}
                     onDismiss={() => setToast(undefined)}

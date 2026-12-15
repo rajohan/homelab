@@ -73,12 +73,12 @@ export function ChatModelControl({
                     aria-hidden="true"
                     className={`shrink-0 ${unavailable ? "text-amber-300 @min-[36rem]/chat-tools:text-primary-300" : "text-primary-300"}`}
                 />
-                <span className="hidden truncate @min-[36rem]/chat-tools:inline">
+                <span className="hidden truncate @min-[13rem]/chat-tools:inline">
                     {name}
                 </span>
             </span>
             {thinking && (
-                <span className="hidden max-w-full min-w-0 items-center gap-1 text-primary-300 @min-[36rem]/chat-tools:inline-flex">
+                <span className="hidden max-w-full min-w-0 items-center gap-1 text-primary-300 @min-[23rem]/chat-tools:inline-flex">
                     <Brain size={13} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{thinking}</span>
                 </span>
@@ -110,7 +110,7 @@ export function ChatModelControl({
             controlRef={controlRef}
             triggerStyle="label"
             layout="feed"
-            triggerClassName="min-h-11 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-11 @max-[36rem]/chat-tools:min-w-11 @max-[36rem]/chat-tools:justify-center"
+            triggerClassName="min-h-11 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-11 @max-[36rem]/chat-tools:min-w-11 @max-[13rem]/chat-tools:justify-center"
             trigger={summary}
             disabled={archived}
             label={archived ? label : `Model for this chat. ${label}`}

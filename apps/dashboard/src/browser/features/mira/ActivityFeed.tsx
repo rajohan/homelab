@@ -1,10 +1,11 @@
+import { type InfiniteScrollContinuation, InfiniteScrollTrigger } from "@homelab/ui";
 import {
-    Button,
-    type InfiniteScrollContinuation,
-    InfiniteScrollTrigger,
-} from "@homelab/ui";
-import { ArrowDown } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+    type ReactNode,
+    type Ref,
+    useImperativeHandle,
+    useLayoutEffect,
+    useRef,
+} from "react";
 
 import { chatActivityMaxHeight } from "./chatActivityStyles";
 
@@ -15,16 +16,43 @@ export function ActivityFeed({
     children,
     continuation,
     count,
+    selection,
+    latest,
+    onBehind,
 }: {
+    readonly latest: Ref<() => void>;
+    readonly onBehind: (value: boolean) => void;
     readonly children: ReactNode;
     readonly continuation?: InfiniteScrollContinuation | undefined;
     readonly count: number;
+    readonly selection?: string | undefined;
 }) {
     const viewport = useRef<HTMLDivElement>(null);
     const body = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const anchor = useRef<{ height: number; top: number } | null>(null);
-    const [jump, setJump] = useState(false);
+    useImperativeHandle(latest, () => () => {
+        const node = viewport.current;
+        if (!node) return;
+        following.current = true;
+        anchor.current = null;
+        node.focus({ preventScroll: true });
+        node.scrollTop = node.scrollHeight;
+        onBehind(false);
+    });
+    useLayoutEffect(() => {
+        if (!selection) return;
+        const node = viewport.current;
+        const item = node?.querySelector("[data-selected-activity]")?.closest("li");
+        if (!node || !item) return;
+        // Keep an expanded receipt readable without moving the chat or outer page.
+        const row = item.getBoundingClientRect();
+        const bounds = node.getBoundingClientRect();
+        if (row.top < bounds.top || row.bottom > bounds.bottom) {
+            node.scrollTop += Math.min(row.top - bounds.top, row.bottom - bounds.bottom);
+        }
+        following.current = node.scrollHeight - node.clientHeight - node.scrollTop < 2;
+    }, [selection]);
     useLayoutEffect(() => {
         const node = viewport.current;
         if (!node) return;
@@ -46,18 +74,21 @@ export function ActivityFeed({
         return () => observer.disconnect();
     }, []);
     return (
-        <div className="relative border-t border-primary-700 bg-surface-card text-xs leading-5 text-primary-300">
-            <div
+        <div className="relative text-xs leading-5 text-primary-300">
+            <section
+                tabIndex={0}
+                aria-label="Activity timeline"
                 ref={viewport}
-                className={`${chatActivityMaxHeight} overflow-y-auto overscroll-contain [overflow-anchor:none]`}
+                className={`${chatActivityMaxHeight} relative overflow-y-auto overscroll-contain [overflow-anchor:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300`}
                 onScroll={(event) => {
                     const node = event.currentTarget;
                     following.current =
                         node.scrollHeight - node.clientHeight - node.scrollTop < 40;
-                    setJump(!following.current);
+                    if (following.current) anchor.current = null;
+                    onBehind(!following.current);
                 }}
             >
-                <div ref={body} className="space-y-1 px-2.5 py-1.5">
+                <div ref={body} className="space-y-1 p-1">
                     {continuation && (
                         <InfiniteScrollTrigger
                             {...continuation}
@@ -77,24 +108,7 @@ export function ActivityFeed({
                     )}
                     {children}
                 </div>
-            </div>
-            {jump && (
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    className="absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap shadow-lg"
-                    onClick={() => {
-                        following.current = true;
-                        anchor.current = null;
-                        if (viewport.current)
-                            viewport.current.scrollTop = viewport.current.scrollHeight;
-                        setJump(false);
-                    }}
-                >
-                    <ArrowDown size={14} aria-hidden="true" />
-                    Latest activity
-                </Button>
-            )}
+            </section>
         </div>
     );
 }

@@ -1,17 +1,14 @@
-import { Button, IconButton } from "@homelab/ui";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef, useState } from "react";
+import { Button, IconButton, Popover } from "@homelab/ui";
+import { Check, ChevronDown, ListFilter } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 
-import type { AttentionItem } from "./attention";
+import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionStrip } from "./AttentionStrip";
 
-/** Up to this many items, each has a picture to switch to; more are stepped through. */
-const PICTURES = 5;
-
-/**
- * Everything that needs the operator, as one card on the composer's top edge: the most
- * urgent first, the others a click away, and the card folds to one line.
- * @returns The card, or nothing while nothing needs the operator.
+/** Show one request above the composer. Open the list to switch without losing a draft.
+ * @param props.items - Pending questions, reviews and operational messages.
+ * @param props.preferred - A request opened from Overview or Activity.
+ * @returns The shared request panel or nothing when the queue is empty.
  */
 export function AttentionSlot({
     items,
@@ -44,13 +41,21 @@ export function AttentionSlot({
         queue.findIndex((entry) => entry.id === selected)
     );
     const item = queue[index];
+    const linked = item?.id === preferred ? preferred : undefined;
+    useLayoutEffect(() => {
+        const target = card.current;
+        if (!target || !linked || target.hidden) return;
+        target.focus({ preventScroll: true });
+    }, [linked]);
     if (!item) return null;
-    function step(by: number) {
-        setSelected(queue[(index + by + queue.length) % queue.length]?.id);
-    }
     // Folding hides the card instead of unmounting it, so a half-written answer survives.
     return (
-        <div className="@container/attention">
+        <div
+            data-request={
+                item.priority === ATTENTION_PRIORITY.approval ? "approval" : "message"
+            }
+            className="@container/attention overflow-hidden rounded-2xl border border-white/10 bg-surface-card"
+        >
             {minimized && (
                 <AttentionStrip
                     openRef={expandButton}
@@ -70,58 +75,72 @@ export function AttentionSlot({
                 tabIndex={-1}
                 hidden={minimized}
                 aria-label={item.title}
-                className="border-b border-primary-700 bg-primary-800/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
+                className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
             >
-                <header className="flex min-h-11 items-center gap-2 ps-3 pe-1.5 pt-1.5">
+                <header className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 ps-3 pe-1.5 pt-1.5">
                     {item.picture}
                     <h2
-                        className="min-w-0 truncate text-sm font-semibold text-primary-50"
+                        className="min-w-0 flex-[1_1_8rem] text-sm font-semibold wrap-anywhere text-primary-50"
                         aria-live="polite"
                     >
                         {item.title}
                     </h2>
-                    <div className="ms-auto flex min-w-0 items-center gap-0.5">
-                        {queue.length > PICTURES && (
-                            <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-primary-700 p-0.5">
-                                <IconButton
-                                    icon={ChevronLeft}
-                                    label="Previous"
-                                    className="size-8 min-h-0 sm:min-h-0 pointer-coarse:size-11"
-                                    onClick={() => step(-1)}
-                                />
-                                <span
-                                    className="px-1 text-xs text-primary-300 tabular-nums"
-                                    aria-live="polite"
-                                >
-                                    {index + 1} of {queue.length}
-                                </span>
-                                <IconButton
-                                    icon={ChevronRight}
-                                    label="Next"
-                                    className="size-8 min-h-0 sm:min-h-0 pointer-coarse:size-11"
-                                    onClick={() => step(1)}
-                                />
-                            </div>
-                        )}
-                        {queue.length > 1 && queue.length <= PICTURES && (
-                            <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg border border-primary-700 p-0.5">
-                                <span className="sr-only @min-[30rem]/attention:not-sr-only @min-[30rem]/attention:shrink-0 @min-[30rem]/attention:px-1.5 @min-[30rem]/attention:text-xs @min-[30rem]/attention:text-primary-400">
-                                    {index + 1} of {queue.length}
-                                </span>
-                                {queue.map((entry) => (
-                                    <button
-                                        key={entry.id}
-                                        type="button"
-                                        aria-current={entry.id === item.id}
-                                        aria-label={entry.title}
-                                        title={entry.title}
-                                        onClick={() => setSelected(entry.id)}
-                                        className={`grid size-8 shrink-0 cursor-pointer place-items-center rounded-md transition-colors pointer-coarse:size-11 ${entry.id === item.id ? "bg-primary-600 ring-1 ring-accent-400/70" : "opacity-70 hover:bg-primary-700 hover:opacity-100"}`}
+                    <div className="ms-auto flex max-w-full min-w-0 items-center gap-0.5">
+                        {queue.length > 1 && (
+                            <Popover
+                                focus
+                                triggerStyle="label"
+                                layout="feed"
+                                triggerClassName="gap-1.5 rounded-xl bg-white/5 px-2 text-xs tabular-nums"
+                                label={`Switch request, ${index + 1} of ${queue.length}`}
+                                trigger={
+                                    <>
+                                        <ListFilter size={15} aria-hidden="true" />
+                                        {index + 1} / {queue.length}
+                                    </>
+                                }
+                                panelClassName="w-[min(23rem,calc(100vw-1rem))] rounded-2xl"
+                            >
+                                {({ close }) => (
+                                    <ul
+                                        aria-label="Pending requests"
+                                        className="min-h-0 divide-y divide-white/8 overflow-y-auto overscroll-contain"
                                     >
-                                        {entry.picture}
-                                    </button>
-                                ))}
-                            </div>
+                                        {queue.map((entry) => (
+                                            <li key={entry.id}>
+                                                <button
+                                                    type="button"
+                                                    aria-current={entry.id === item.id}
+                                                    className="flex min-h-11 w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 aria-current:bg-accent-400/10"
+                                                    onClick={() => {
+                                                        close();
+                                                        setSelected(entry.id);
+                                                    }}
+                                                >
+                                                    {entry.picture}
+                                                    <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
+                                                        <span className="text-sm font-medium">
+                                                            {entry.title}
+                                                        </span>
+                                                        {entry.line && (
+                                                            <span className="line-clamp-2 text-xs text-primary-300">
+                                                                {entry.line}
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                    {entry.id === item.id && (
+                                                        <Check
+                                                            size={16}
+                                                            aria-hidden="true"
+                                                            className="mt-0.5 shrink-0 text-accent-300"
+                                                        />
+                                                    )}
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </Popover>
                         )}
                         <IconButton
                             icon={ChevronDown}

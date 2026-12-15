@@ -1,25 +1,28 @@
 import type { MiraRun } from "@homelab/contracts/mira";
-import { toolLabel } from "@homelab/contracts/miraChatCommand";
 import { type InfiniteScrollContinuation, MarkdownText } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, Brain, LoaderCircle } from "lucide-react";
+import { Activity, Brain, CircleAlert } from "lucide-react";
+import { useRef, useState } from "react";
 
 import type { api } from "../../api/client";
 import { jobActivityQuery } from "../jobs/jobActivityQuery";
 import { ActivityFeed } from "./ActivityFeed";
 import { MIRA } from "./agentAppearance";
 import { ChatActivityDisclosure } from "./ChatActivityDisclosure";
+import { describeActivity, liveAction } from "./chatActivityPresentation";
 import { ChatActivityRow } from "./ChatActivityRow";
 import { chatActivityRowHover } from "./chatActivityStyles";
 import type { ChatDisplaySettings } from "./chatDisplay";
-import { jobStatusLabels } from "./statusTone";
+import { ChatSteps } from "./ChatSteps";
+import type { WorkPanels, WorkSteps } from "./ChatWork";
+import { Elapsed } from "./Elapsed";
 
 const phases = {
     thinking: "Thinking…",
     replying: "Writing reply…",
     tool: "Using a tool…",
     starting: "Starting…",
-    connecting: "Connecting to ChatGPT…",
+    connecting: "Connecting…",
     preparing: "Preparing context…",
     compacting: "Compacting context…",
     working: "Working…",
@@ -32,19 +35,29 @@ export function ChatActivity({
     rows,
     display,
     total,
+    working,
     continuation,
-    onOpenChange,
+    panels,
+    steps,
 }: {
     readonly run: MiraRun | undefined;
-    readonly onOpenChange?: ((open: boolean) => void) | undefined;
+    readonly panels: WorkPanels;
+    readonly steps: WorkSteps;
     readonly rows: Awaited<ReturnType<typeof api.mira.activity.query>>["rows"];
     readonly display: ChatDisplaySettings;
     readonly total: number;
+    readonly working: boolean;
     readonly continuation: InfiniteScrollContinuation;
 }) {
+    const latest = useRef<() => void>(null);
+    const [behind, setBehind] = useState(false);
+    const [selectedId, setSelectedId] = useState<string>();
+    const selected = selectedId
+        ? rows.find((row) => row.id === selectedId && row.kind === "tool")
+        : undefined;
     const activity = useQuery({ ...jobActivityQuery, enabled: false });
     const workers = new Map<string, string>();
-    if (activity.isSuccess) {
+    if (display.showActivity && activity.isSuccess) {
         const { runs, restarts } = activity.data;
         for (const job of [...runs, ...restarts]) {
             if (job.finishedAt) continue;
@@ -61,6 +74,8 @@ export function ChatActivity({
     const active = run?.state === "queued" || run?.state === "running";
     const phase = run?.activity?.phase ?? "working";
     let status = phases[phase];
+    if (display.showActivity && phase === "tool" && run?.activity?.tool)
+        status = liveAction(run.activity.tool);
     if (run?.state === "queued")
         status = run.message ?? `Waiting for ${run.agent ?? MIRA.name}…`;
     if (active && run.cancelRequested) status = "Stopping…";
@@ -68,54 +83,127 @@ export function ChatActivity({
         active && display.showActivity && phase === "thinking"
             ? run.activity?.thinking
             : undefined;
-    const last = rows.at(-1);
-    const lastEvent = last?.jobStatus
-        ? `${jobStatusLabels[last.jobStatus]} · ${toolLabel(last.tool)}`
-        : (last?.command?.text ??
-          (last?.kind === "tool"
-              ? (last.filePath ?? toolLabel(last.tool))
-              : last?.message));
-    const worker = rows.map((row) => progress(row)).findLast(Boolean);
-    const summary = worker || liveNote || lastEvent || "";
-    let summaryFormat: "text" | "code" | "path" = "text";
-    if (!worker && !liveNote && !last?.jobStatus && last?.command) summaryFormat = "code";
-    else if (!worker && !liveNote && !last?.jobStatus && last?.filePath)
-        summaryFormat = "path";
-    const show =
-        display.showActivity &&
-        (rows.length > 0 || Boolean(liveNote) || Boolean(continuation.error));
-    if (!active && !run?.message && !show) return null;
-    return (
-        <section aria-label="Conversation activity" className="grid min-w-0 gap-2">
-            {active && (
-                <output className="flex items-center gap-2 text-xs font-medium text-primary-300">
-                    <LoaderCircle
-                        size={14}
-                        aria-hidden="true"
-                        className="text-accent-300 motion-safe:animate-spin"
-                    />
-                    {status}
-                </output>
-            )}
-            {!active && run?.message && (
-                <p className="text-sm text-primary-300">{run.message}</p>
-            )}
-            {show && (
-                <div className="min-w-0 overflow-hidden rounded-lg border border-primary-700 bg-surface-heading">
-                    <ChatActivityDisclosure
-                        label="Activity"
-                        icon={Activity}
-                        count={total || undefined}
-                        summary={summary}
-                        summaryFormat={summaryFormat}
-                        onOpenChange={onOpenChange}
-                    >
-                        <ActivityFeed count={rows.length} continuation={continuation}>
-                            <ol>
-                                {rows.map((row) => (
+    const live =
+        (active || working) && display.showActivity
+            ? rows.findLast((row) => row.state === "running")
+            : undefined;
+    const last = live ?? rows.at(-1);
+    const event = last ? describeActivity(last) : undefined;
+    if (
+        live &&
+        !run?.cancelRequested &&
+        event &&
+        (!active || phase === "tool" || phase === "working")
+    )
+        status = event.title;
+    else if (working && !active) status = "Specialist working…";
+    const job = workers.size > 0 ? rows.findLast((row) => progress(row)) : undefined;
+    const worker = job && progress(job);
+    const unavailable = display.showActivity && !!continuation.error;
+    const show = rows.length > 0 || !!liveNote || unavailable;
+    const flows = display.showActivity ? (run?.flows ?? []) : [];
+    const priority =
+        flows.find((flow) => flow.state === "blocked" || flow.state === "interrupted") ??
+        flows.find((flow) => flow.state === "working" || flow.state === "reviewing") ??
+        flows.at(-1);
+    const plan =
+        display.showActivity && run?.activity?.plan?.length ? run.activity : undefined;
+    const currentStep = plan?.plan?.find((item) => item.status === "inProgress");
+    const attention =
+        !!priority && (priority.state === "blocked" || priority.state === "interrupted");
+    const since = active ? (run.startedAt ?? run.createdAt) : undefined;
+    const hasSteps = !!(priority || plan);
+    const showStatus = active || !!run?.message;
+    const stepSummary = currentStep?.step ?? priority?.steps[priority.current]?.agent;
+    const runNotice = !active &&
+        run?.message &&
+        (!hasSteps || !flows.some((flow) => flow.message === run.message)) && (
+            <p className="p-3 text-sm wrap-anywhere whitespace-pre-wrap text-primary-200">
+                {run.message}
+            </p>
+        );
+    const busy = active || working;
+    const tick = busy ? phase : undefined;
+    const missedHistory = unavailable && continuation.hasMore;
+    let brief = busy ? status : "Activity";
+    if (!busy && unavailable && !missedHistory)
+        brief = rows.length > 0 ? "Stale activity" : "Activity unavailable";
+    const idle = !busy && run?.message;
+    const actor =
+        live?.agent && live.agent !== run?.agent && live.agent !== MIRA.name
+            ? live.agent
+            : undefined;
+    const lastNote =
+        busy && live && status === event?.title
+            ? [actor, event.detail].filter(Boolean).join(" · ")
+            : event?.summary;
+    let summary = worker || liveNote || run?.message || lastNote || stepSummary;
+    if (missedHistory) summary = "Earlier activity unavailable";
+    else if (unavailable) summary = busy ? "Activity unavailable" : undefined;
+
+    const stepButton = hasSteps && run && (
+        <ChatSteps
+            key={run.id}
+            run={run}
+            priority={priority}
+            attention={attention}
+            panels={panels}
+            steps={steps}
+            notice={runNotice}
+        />
+    );
+    const activityButton = (show || (!hasSteps && showStatus)) && (
+        <ChatActivityDisclosure
+            label={brief}
+            onLatest={behind && show ? () => latest.current?.() : undefined}
+            count={
+                busy || (unavailable && !missedHistory) ? undefined : total || undefined
+            }
+            summary={summary}
+            warning={unavailable || !!idle}
+            icon={idle && !hasSteps ? CircleAlert : Activity}
+            open={panels.panel === "activity"}
+            phase={tick}
+            since={since}
+            onToggle={(button) => {
+                setBehind(false);
+                setSelectedId(undefined);
+                panels.toggle("activity", button);
+            }}
+        >
+            {(show || runNotice) && (
+                <>
+                    {!hasSteps && runNotice}
+                    {active && attention && (
+                        <div className="flex min-w-0 items-center justify-between gap-2 px-3 py-2 text-xs text-primary-200">
+                            <span className="min-w-0 wrap-anywhere">{status}</span>
+                            <Elapsed since={since ?? run.createdAt} label="Run started" />
+                        </div>
+                    )}
+                    {show && (
+                        <ActivityFeed
+                            latest={latest}
+                            onBehind={setBehind}
+                            selection={selected?.id}
+                            count={rows.length}
+                            continuation={continuation}
+                        >
+                            <ol className="@container/trail min-w-0">
+                                {rows.map((row, index) => (
                                     <ChatActivityRow
                                         key={row.kind + row.id}
                                         row={row}
+                                        showActor={
+                                            index === 0 ||
+                                            rows[index - 1]?.agent !== row.agent
+                                        }
+                                        agents={steps.agents}
+                                        selected={selected === row}
+                                        onSelect={() =>
+                                            setSelectedId(
+                                                selected === row ? undefined : row.id
+                                            )
+                                        }
                                         progress={progress(row)}
                                     />
                                 ))}
@@ -138,9 +226,16 @@ export function ChatActivity({
                                     )}
                             </ol>
                         </ActivityFeed>
-                    </ChatActivityDisclosure>
-                </div>
+                    )}
+                </>
             )}
-        </section>
+        </ChatActivityDisclosure>
+    );
+    return (
+        <>
+            {attention && stepButton}
+            {activityButton}
+            {!attention && stepButton}
+        </>
     );
 }

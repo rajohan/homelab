@@ -1,4 +1,3 @@
-import { useDroppable } from "@dnd-kit/react";
 import { buttonStyles, DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Plus, SquarePen } from "lucide-react";
@@ -6,6 +5,7 @@ import { type ReactNode, useId } from "react";
 
 import type { Destination } from "./conversationMove";
 import { type ConversationFilter, ConversationRows } from "./ConversationRows";
+import { useDestination } from "./moveGesture";
 import { SIDEBAR_ADD } from "./sidebarColumn";
 import { useSidebar, useSidebarFocus } from "./sidebarContext";
 import { useSidebarOpen } from "./sidebarOpen";
@@ -37,6 +37,7 @@ export function ThreadGroup({
     label,
     leading,
     trailing,
+    subtitle,
     filter,
     start,
     actions = [],
@@ -49,6 +50,7 @@ export function ThreadGroup({
     readonly label: string;
     readonly leading: ReactNode;
     readonly trailing?: ReactNode;
+    readonly subtitle?: string | null | undefined;
     readonly filter: ConversationFilter;
     readonly start: GroupStart;
     /** What the group's menu offers after starting a conversation. */
@@ -68,11 +70,7 @@ export function ThreadGroup({
     );
     const counted = !open && unread > 0;
     const content = useId();
-    const { ref: dropRef, isDropTarget } = useDroppable({
-        id: `drop:${id}`,
-        accept: ["conversation"],
-        data: target,
-    });
+    const { ref: dropRef, isDropTarget } = useDestination(target);
     const Chevron = open ? ChevronDown : ChevronRight;
     const startLink = (content: ReactNode, className?: string, label?: string) => (
         <Link
@@ -110,7 +108,7 @@ export function ThreadGroup({
                     aria-keyshortcuts="Shift+F10"
                     onClick={() => setOpen(!open)}
                     onContextMenu={menu.open}
-                    className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-sm text-primary-200 transition-colors select-none hover:bg-primary-800 hover:text-primary-50 pointer-coarse:min-h-11"
+                    className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-sm text-primary-200 transition-colors select-none hover:bg-primary-800 hover:text-primary-50 pointer-coarse:min-h-11"
                 >
                     <Chevron size={14} aria-hidden="true" className="shrink-0" />
                     <span className="relative flex shrink-0">
@@ -122,13 +120,24 @@ export function ThreadGroup({
                             />
                         )}
                     </span>
-                    <span
-                        className={`truncate ${counted ? "ms-1.5 font-semibold text-primary-50" : "font-medium"}`}
-                    >
-                        {label}
-                        {counted && (
-                            <span className="sr-only">
-                                , {unreadCount(unread)} unread
+                    <span className="min-w-0">
+                        <span
+                            title={label}
+                            className={`block truncate ${counted ? "ms-1.5 font-semibold text-primary-50" : "font-medium"}`}
+                        >
+                            {label}
+                            {counted && (
+                                <span className="sr-only">
+                                    , {unreadCount(unread)} unread
+                                </span>
+                            )}
+                        </span>
+                        {subtitle && (
+                            <span
+                                title={subtitle}
+                                className="block truncate text-xs text-primary-400"
+                            >
+                                {subtitle}
                             </span>
                         )}
                     </span>
