@@ -6,7 +6,7 @@ import {
 } from "@homelab/contracts/generated/httpValidators";
 import { useQuery } from "@tanstack/react-query";
 import { KeyRound, Smartphone } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import {
     ActionGroup,
@@ -41,11 +41,22 @@ export function VerificationMethods({
     const [codeMethod, setCodeMethod] = useState<"totp" | "recovery" | undefined>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<unknown>();
+    const step = useRef<HTMLDivElement>(null);
+    const lastMethod = useRef<typeof codeMethod>(undefined);
+    useLayoutEffect(() => {
+        // Move focus only when switching steps, never on a background session read.
+        const previous = lastMethod.current;
+        lastMethod.current = codeMethod;
+        if (codeMethod === previous) return;
+        const target = codeMethod ? 'input[name="code"]' : `button[value="${previous}"]`;
+        step.current?.querySelector<HTMLElement>(target)?.focus();
+    }, [codeMethod]);
     function frame(
         content: ReactNode,
         description = "Choose a verification method to finish signing in."
     ): ReactNode {
-        return renderFrame ? renderFrame(content, description) : content;
+        const controls = <div ref={step}>{content}</div>;
+        return renderFrame ? renderFrame(controls, description) : controls;
     }
     if (!methods.isSuccess)
         return frame(
@@ -149,6 +160,7 @@ export function VerificationMethods({
                 {available.includes("totp") && (
                     <Button
                         icon={Smartphone}
+                        value="totp"
                         variant={available.includes("webauthn") ? "secondary" : "primary"}
                         disabled={busy}
                         onClick={() => setCodeMethod("totp")}
@@ -159,6 +171,7 @@ export function VerificationMethods({
                 {methods.data.recoveryAvailable && (
                     <Button
                         icon={KeyRound}
+                        value="recovery"
                         variant="ghost"
                         disabled={busy}
                         onClick={() => setCodeMethod("recovery")}
