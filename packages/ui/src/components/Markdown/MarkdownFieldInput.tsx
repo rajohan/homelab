@@ -25,7 +25,6 @@ import {
     useRef,
 } from "react";
 
-import { useOverlayScrollbars } from "../../hooks/useOverlayScrollbars";
 import { cn } from "../../lib/classNames";
 import { usesNativeTouchScroll } from "../../lib/usesNativeTouchScroll";
 import { fieldAppearance } from "../Input/inputStyles";
@@ -77,7 +76,6 @@ export function MarkdownFieldInput({
 }: MarkdownFieldProps) {
     const editorPlugin = useContext(MarkdownEditorPluginContext);
     const [editor] = useLexicalComposerContext();
-    const viewport = useRef<HTMLDivElement>(null);
     const surface = useRef<HTMLDivElement>(null);
     const nativeChat = chat && usesNativeTouchScroll();
     useEditorFrame(surface);
@@ -85,7 +83,6 @@ export function MarkdownFieldInput({
         () => (nativeChat ? registerFieldScroll(editor) : undefined),
         [editor, nativeChat]
     );
-    useOverlayScrollbars(viewport);
     const lastValue = useRef<string | undefined>(undefined);
     const caret = useRef<RangeSelection | null>(null);
     const submit = useEffectEvent(() => {
@@ -260,7 +257,6 @@ export function MarkdownFieldInput({
             <MarkdownToolbar label={label} disabled={disabled} chat={chat} />
             <div className="markdown-field-frame relative min-w-0">
                 <ContentEditable
-                    ref={viewport}
                     data-autofocus={focusOnOpen || undefined}
                     aria-label={label}
                     aria-multiline="true"

@@ -220,8 +220,8 @@ export function AvailabilityTimeline({
             aria-label="Availability timeline"
             className="min-w-0 rounded-lg border border-primary-700 bg-surface-card p-3 sm:p-4"
         >
-            <div className="@container/status flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 whitespace-nowrap sm:gap-x-3.5">
+            <div className="@container/status flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2 whitespace-nowrap @min-[29rem]/status:gap-x-3">
                     <span
                         aria-label={"Current status: " + current.label}
                         className="inline-flex items-center gap-2 text-base leading-none font-medium text-primary-100"
@@ -246,17 +246,20 @@ export function AvailabilityTimeline({
                         <span className="text-sm text-primary-300">uptime</span>
                     </p>
                 </div>
-                <ChoiceBar
-                    label="Status history range"
-                    value={range}
-                    options={ranges}
-                    onChange={(value) => {
-                        setRange(value);
-                        setFocusIndex(null);
-                        setSelected(null);
-                        setHovered(null);
-                    }}
-                />
+                <div className="ms-auto min-w-0 flex-[1_1_11rem] @min-[27rem]/status:max-w-60 [&_button]:px-1">
+                    <ChoiceBar
+                        fullWidth
+                        label="Status history range"
+                        value={range}
+                        options={ranges}
+                        onChange={(value) => {
+                            setRange(value);
+                            setFocusIndex(null);
+                            setSelected(null);
+                            setHovered(null);
+                        }}
+                    />
+                </div>
             </div>
             {active ? (
                 <>
@@ -398,7 +401,7 @@ export function AvailabilityTimeline({
                             downInterval && (
                                 <button
                                     type="button"
-                                    className="rounded text-accent-300 hover:underline"
+                                    className="rounded text-accent-300 hover:text-link-hover"
                                     onClick={() => {
                                         focusInterval(lastDown);
                                         setSelected(lastDown);

@@ -1,6 +1,5 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, type RefObject, type UIEventHandler, useRef } from "react";
 
-import { useOverlayScrollbars } from "../../hooks/useOverlayScrollbars";
 import { cn } from "../../lib/classNames";
 import {
     type InfiniteScrollContinuation,
@@ -14,8 +13,11 @@ import { Virtualizer } from "../Virtualizer/Virtualizer";
  */
 export function ScrollList<T>({
     label,
+    viewportRef,
+    onScroll,
     rows,
     getKey,
+    triggerPrefix,
     renderItem,
     continuation,
     className,
@@ -25,7 +27,12 @@ export function ScrollList<T>({
     bounded = false,
 }: {
     readonly label: string;
+    /** Expose the scrollable section to controls outside a bounded or full-height list. */
+    readonly viewportRef?: RefObject<HTMLElement | null>;
+    readonly onScroll?: UIEventHandler<HTMLElement>;
     readonly rows: readonly T[];
+    /** Prefix of each detail control's ID, followed by a dash and its row key. */
+    readonly triggerPrefix?: string | undefined;
     readonly getKey: (row: T) => string;
     readonly renderItem: (row: T, index: number) => ReactNode;
     readonly continuation?: InfiniteScrollContinuation;
@@ -37,10 +44,10 @@ export function ScrollList<T>({
     /** Give an embedded feed its own viewport outside section and dialog layouts. */
     readonly bounded?: boolean;
 }) {
-    const scrollRef = useRef<HTMLElement>(null);
+    const localRef = useRef<HTMLElement>(null);
+    const scrollRef = viewportRef ?? localRef;
     const listRef = useRef<HTMLUListElement>(null);
     const ownViewport = fill || bounded;
-    useOverlayScrollbars(ownViewport ? scrollRef : null);
     if (
         !ownViewport &&
         rows.length === 0 &&
@@ -57,6 +64,7 @@ export function ScrollList<T>({
         >
             <section
                 ref={scrollRef}
+                onScroll={onScroll}
                 aria-label={label}
                 data-ui={ownViewport ? "list-body" : undefined}
                 tabIndex={ownViewport ? 0 : undefined}
@@ -67,6 +75,8 @@ export function ScrollList<T>({
                     framed &&
                         rows.length > 0 &&
                         "border border-primary-700 bg-surface-card",
+                    // Clip the first and last hover without creating another scroll container.
+                    framed && !ownViewport && "overflow-clip",
                     className
                 )}
             >
@@ -79,7 +89,11 @@ export function ScrollList<T>({
                     }}
                 >
                     {({ items, before, after, measureElement }) => (
-                        <ul ref={listRef} className="[overflow-anchor:none]">
+                        <ul
+                            ref={listRef}
+                            data-row-prefix={triggerPrefix}
+                            className="[overflow-anchor:none]"
+                        >
                             <li aria-hidden="true" style={{ height: before }} />
                             {items.map((item) => {
                                 const row = rows[item.index];
@@ -92,7 +106,7 @@ export function ScrollList<T>({
                                             !framed && "pb-3",
                                             framed &&
                                                 item.index > 0 &&
-                                                "border-t border-primary-700",
+                                                "border-t border-white/9",
                                             itemClassName
                                         )}
                                     >

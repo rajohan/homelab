@@ -26,9 +26,10 @@ export function Notice({
     const [Icon, style] = styles[tone];
     return (
         <div
+            data-ui="notice"
             role={urgent ? "alert" : "status"}
             className={cn(
-                "flex min-w-0 items-start gap-2 rounded-lg border p-3 text-sm wrap-anywhere",
+                "flex min-w-0 items-start gap-2 rounded-xl border p-3 text-sm leading-relaxed wrap-anywhere",
                 style
             )}
         >

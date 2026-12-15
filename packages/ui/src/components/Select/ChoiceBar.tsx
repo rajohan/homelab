@@ -47,7 +47,7 @@ export function ChoiceBar<T extends string>({
                     aria-pressed={item.value === value}
                     onClick={() => onChange(item.value)}
                     className={cn(
-                        "inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 text-sm font-medium",
+                        "inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors motion-reduce:transition-none",
                         size === "field"
                             ? "min-h-[calc(var(--spacing-form-control)-var(--spacing)-2px)]"
                             : "min-h-11 pointer-fine:min-h-8",
@@ -55,7 +55,7 @@ export function ChoiceBar<T extends string>({
                             item.count !== undefined &&
                             "flex-wrap content-center gap-y-0 self-stretch",
                         item.value === value
-                            ? "bg-accent-900 text-accent-100 ring-1 ring-accent-400/40 ring-inset"
+                            ? "bg-accent-400/15 text-accent-300 ring-1 ring-accent-400/20 ring-inset"
                             : "text-primary-400 hover:bg-primary-700 hover:text-primary-50"
                     )}
                 >

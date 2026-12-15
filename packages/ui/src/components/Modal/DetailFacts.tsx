@@ -8,13 +8,17 @@ const layouts = {
         list: "grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-x-5 gap-y-3",
         field: "min-w-0",
     },
+    row: {
+        list: "grid gap-x-4 gap-y-2 @min-[14rem]/facts:grid-cols-[auto_minmax(0,1fr)] @min-[37rem]/facts:grid-flow-col @min-[37rem]/facts:grid-cols-none",
+        field: "col-span-full grid min-w-0 grid-cols-subgrid items-baseline @min-[37rem]/facts:col-span-1 @min-[37rem]/facts:block",
+    },
     inline: {
         list: "flex flex-wrap items-baseline gap-x-4 gap-y-1",
         field: "flex min-w-0 flex-wrap items-baseline gap-x-1.5",
     },
     properties: {
-        list: "grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-4 gap-y-3 @min-[34rem]/properties:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] @min-[34rem]/properties:items-stretch",
-        field: "col-span-full grid min-w-0 grid-cols-subgrid items-center @min-[34rem]/properties:col-span-1 @min-[34rem]/properties:flex @min-[34rem]/properties:flex-col @min-[34rem]/properties:items-start @min-[34rem]/properties:gap-1.5 @min-[34rem]/properties:not-first:border-s @min-[34rem]/properties:not-first:border-primary-700 @min-[34rem]/properties:not-first:ps-4",
+        list: "grid gap-3 @min-[14rem]/properties:grid-cols-[max-content_minmax(0,1fr)] @min-[34rem]/properties:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]",
+        field: "col-span-full grid min-w-0 grid-cols-subgrid items-center gap-y-1.5 rounded-lg border border-primary-700 bg-surface-card p-3 @min-[34rem]/properties:col-span-1 @min-[34rem]/properties:flex @min-[34rem]/properties:flex-col @min-[34rem]/properties:items-start",
     },
 };
 
@@ -25,6 +29,7 @@ export function DetailFacts({
     items,
     layout = "grid",
 }: {
+    /** Use row for a short set of facts that should stay together or stack as label/value pairs. */
     readonly layout?: keyof typeof layouts;
     readonly items: readonly {
         label: string;
@@ -34,8 +39,15 @@ export function DetailFacts({
     }[];
 }) {
     const properties = layout === "properties";
+    const pairs = layout === "grid" && items.length === 4;
     const list = (
-        <dl className={layouts[layout].list}>
+        <dl
+            className={cn(
+                layouts[layout].list,
+                pairs &&
+                    "grid-cols-1 @min-[17.25rem]/facts:grid-cols-2 @min-[35.75rem]/facts:grid-cols-4"
+            )}
+        >
             {items.map(({ label, value, detail, icon: Icon }) => (
                 <div key={label} className={layouts[layout].field}>
                     <dt
@@ -52,15 +64,21 @@ export function DetailFacts({
                     <dd
                         className={cn(
                             "text-sm font-medium wrap-anywhere text-primary-100 tabular-nums",
+
                             properties
-                                ? "min-w-0 @min-[34rem]/properties:text-base @min-[34rem]/properties:font-semibold"
+                                ? "flex min-w-0 items-center @min-[34rem]/properties:text-base @min-[34rem]/properties:font-semibold"
                                 : "mt-0.5"
                         )}
                     >
                         {value}
                     </dd>
                     {detail && (
-                        <dd className="mt-0.5 text-xs leading-relaxed text-primary-400">
+                        <dd
+                            className={cn(
+                                "mt-0.5 text-xs leading-relaxed text-primary-400",
+                                layout === "row" && "@min-[14rem]/facts:col-start-2"
+                            )}
+                        >
                             {detail}
                         </dd>
                     )}
@@ -68,5 +86,6 @@ export function DetailFacts({
             ))}
         </dl>
     );
+    if (layout === "row" || pairs) return <div className="@container/facts">{list}</div>;
     return properties ? <div className="@container/properties">{list}</div> : list;
 }

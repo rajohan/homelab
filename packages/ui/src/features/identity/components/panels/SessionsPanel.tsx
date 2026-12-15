@@ -1,5 +1,6 @@
 import { LogOut, Monitor } from "lucide-react";
 
+import { Timestamp } from "../../../../components/Inventory/Timestamp";
 import { ActionGroup, Badge, Button, SuccessNotice } from "../../../../index";
 import { formatDateTime } from "../../../../lib/formatDateTime";
 import type { AccountPanelProps } from "../../types";
@@ -53,10 +54,10 @@ export function SessionsPanel({ data, onAction, notice }: AccountPanelProps) {
                                 {session.userAgent}
                             </p>
                             <p className="mt-1 text-xs text-primary-400">
-                                Started {formatDateTime(session.createdAt)}
+                                Started <Timestamp value={session.createdAt} />
                             </p>
                             <p className="text-xs text-primary-400">
-                                Last active {formatDateTime(session.lastSeenAt)}
+                                Last active <Timestamp value={session.lastSeenAt} />
                             </p>
                         </div>
                         <Button

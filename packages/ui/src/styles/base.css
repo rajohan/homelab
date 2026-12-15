@@ -1,17 +1,16 @@
 @import "./surfaces.css";
-@import "overlayscrollbars/overlayscrollbars.css" layer(base);
 
 @theme {
     --spacing-form-control: 2.75rem;
     --spacing-scrollbar: 10px;
     --spacing-scrollbar-inset: calc(var(--spacing-scrollbar) + 1.5 * var(--spacing));
-    --color-primary-50: #f5f5f5;
-    --color-primary-100: #e5e5e5;
-    --color-primary-200: #d4d4d4;
-    --color-primary-300: #c2c2c2;
+    --color-primary-50: #fafafa;
+    --color-primary-100: #eaeaed;
+    --color-primary-200: #dcdce0;
+    --color-primary-300: #cacacf;
     --color-primary-400: var(--homelab-muted);
-    --color-primary-500: #858585;
-    --color-primary-600: #525252;
+    --color-primary-500: #85858e;
+    --color-primary-600: #505055;
     --color-primary-700: var(--homelab-line);
     --color-primary-800: var(--homelab-raised);
     --color-primary-900: var(--homelab-panel);
@@ -22,8 +21,9 @@
     --color-accent-300: var(--homelab-link);
     --color-accent-400: #83b3fa;
     --color-accent-500: #6297d1;
-    --color-accent-600: #416c9d;
-    --color-accent-700: #34567f;
+    --color-accent-600: #2563cc;
+    --color-accent-hover: color-mix(in srgb, var(--color-accent-600) 90%, white);
+    --color-accent-700: #2358b6;
     --color-accent-800: #293f59;
     --color-accent-900: #1c3048;
     --color-accent-950: #142234;
@@ -34,11 +34,23 @@
     --color-surface-heading: var(--homelab-heading);
     --color-surface-panel: theme("colors.primary.900");
     --color-surface-card: var(--card-fill, theme("colors.primary.900"));
+    --color-surface-field: color-mix(
+        in srgb,
+        var(--card-fill, var(--homelab-panel)) 91%,
+        var(--homelab-muted)
+    );
     --color-surface-empty: color-mix(
         in srgb,
         var(--card-fill, var(--homelab-raised)) 94%,
         var(--homelab-muted)
     );
+}
+
+/* Button styles also apply to links and focusable actions awaiting a response. */
+@custom-variant actionable (&:where(:not(:disabled, [aria-disabled="true"], [data-disabled])));
+
+@utility active-view {
+    @apply bg-accent-400/15 text-accent-300;
 }
 
 @layer base {
@@ -65,8 +77,8 @@
     :root {
         --scrollbar-thumb: color-mix(
             in srgb,
-            theme("colors.primary.500") 92%,
-            var(--homelab-muted)
+            theme("colors.primary.500") 70%,
+            var(--homelab-line)
         );
         color-scheme: dark;
         font-family:
@@ -75,19 +87,8 @@
         background: theme("colors.primary.950");
         color: theme("colors.primary.50");
         font-synthesis: none;
+        -webkit-font-smoothing: antialiased;
         text-rendering: optimizeLegibility;
-    }
-
-    .os-scrollbar.os-theme-homelab {
-        --os-size: var(--spacing-scrollbar);
-        --os-padding-perpendicular: 1px;
-        --os-padding-axis: 1px;
-        --os-handle-border-radius: 4px;
-        --os-handle-bg: var(--scrollbar-thumb);
-        --os-handle-bg-hover: theme("colors.primary.200");
-        --os-handle-bg-active: theme("colors.primary.200");
-        /* Keep the thumb above rows and below popovers and dialogs. */
-        z-index: 20;
     }
 
     html,
@@ -118,8 +119,8 @@
             }
 
             ::-webkit-scrollbar {
-                width: 8px;
-                height: 8px;
+                width: var(--spacing-scrollbar);
+                height: var(--spacing-scrollbar);
                 background: transparent;
             }
 
@@ -135,12 +136,14 @@
             }
 
             ::-webkit-scrollbar-thumb {
+                border: 2px solid transparent;
                 background: var(--scrollbar-thumb);
-                border-radius: 4px;
+                background-clip: padding-box;
+                border-radius: 8px;
             }
 
             ::-webkit-scrollbar-thumb:hover {
-                background: theme("colors.primary.200");
+                background-color: var(--homelab-muted);
             }
         }
     }
@@ -214,11 +217,6 @@
     border-radius: 0;
 }
 
-.section-frame > .os-scrollbar-vertical {
-    inset-block: calc(2 * var(--spacing));
-    inset-inline-end: calc(0.5 * var(--spacing));
-}
-
 /* Keep anchors inside a nested scrollport local to that scrollport. A change to
    an offscreen row must not also move the document that contains it. */
 @utility scroll-anchor-boundary {
@@ -262,7 +260,7 @@
     --chart-surface: theme("colors.primary.900");
     --chart-border: theme("colors.primary.700");
     --chart-text: theme("colors.primary.400");
-    --chart-accent: theme("colors.accent.400");
+    --chart-accent: #75aeff;
 }
 
 /* The trigger retains its accessible name when only its leading icon fits. */
@@ -275,4 +273,26 @@
     & > svg:last-child {
         display: none;
     }
+}
+
+/* Native top-layer surfaces stay associated with their owning form and dialog. */
+html:has(.dialog-layer:modal) {
+    overflow: hidden;
+}
+[data-ui="popup"][popover] {
+    position: fixed;
+    margin: 0;
+    inset: auto;
+    max-height: min(var(--popup-room, 80dvh), var(--popup-limit, 36rem));
+    color: inherit;
+}
+[data-ui="popup"]:empty {
+    visibility: hidden;
+}
+[data-ui="popup"]:not(:popover-open) {
+    display: none;
+}
+/* Seven touch-sized options fit together when there is room above or below. */
+[data-ui="popup"]:is([role="menu"], [role="listbox"]) {
+    --popup-limit: 20rem;
 }

@@ -10,7 +10,7 @@ function pair(value: number) {
 export function formatDateTimeParts(
     value: string | number | Date
 ): readonly [string, string] {
-    const date = new Date(value);
+    const date = value instanceof Date ? value : new Date(value);
     if (!Number.isFinite(date.getTime())) return ["Unavailable", "—"];
     // Fixed numeric format on hot paths such as live logs and history axes.
     const year = date.getFullYear();

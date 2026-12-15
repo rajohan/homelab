@@ -28,6 +28,7 @@ export function SortControl({
             className={`@container/sort-picker flex-1 ${sort ? "min-w-23" : "min-w-11"}`}
         >
             <fieldset
+                data-sorted={sort?.direction}
                 aria-label={`Order ${label}`}
                 className="flex w-full min-w-0 items-center justify-end gap-1"
             >

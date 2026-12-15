@@ -10,6 +10,7 @@ import { HeadingLabel } from "../SectionHeader/HeadingLabel";
  */
 export function DetailSection({
     title,
+    framed = true,
     icon,
     count,
     anchor,
@@ -19,6 +20,7 @@ export function DetailSection({
 }: {
     readonly icon?: LucideIcon | undefined;
     readonly title: string;
+    readonly framed?: boolean;
     readonly anchor?: string | undefined;
     readonly count?: number;
     readonly description?: string | undefined;
@@ -27,30 +29,27 @@ export function DetailSection({
 }) {
     const generatedId = useId();
     const id = anchor ?? generatedId;
-    return (
-        <Card
-            aria-labelledby={id}
-            className="space-y-3"
-            header={
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                    <h3
-                        id={id}
-                        tabIndex={anchor ? -1 : undefined}
-                        className="flex scroll-mt-4 items-center gap-2 text-lg font-semibold tracking-tight"
-                    >
-                        <HeadingLabel icon={icon} className="gap-2">
-                            {title}
-                        </HeadingLabel>
-                        {count !== undefined && (
-                            <span className="text-xs font-normal text-primary-400 tabular-nums">
-                                {count}
-                            </span>
-                        )}
-                    </h3>
-                    {actions}
-                </div>
-            }
-        >
+    const heading = (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h3
+                id={id}
+                tabIndex={anchor ? -1 : undefined}
+                className="flex scroll-mt-4 items-center gap-2 text-base font-semibold tracking-tight"
+            >
+                <HeadingLabel icon={icon} className="gap-2">
+                    {title}
+                </HeadingLabel>
+                {count !== undefined && (
+                    <span className="text-xs font-normal text-primary-400 tabular-nums">
+                        {count}
+                    </span>
+                )}
+            </h3>
+            {actions}
+        </div>
+    );
+    const content = (
+        <>
             {description && (
                 <p
                     className={cn(
@@ -62,6 +61,16 @@ export function DetailSection({
                 </p>
             )}
             {children}
+        </>
+    );
+    return framed ? (
+        <Card aria-labelledby={id} className="space-y-3" header={heading}>
+            {content}
         </Card>
+    ) : (
+        <section aria-labelledby={id} className="min-w-0 space-y-2">
+            {heading}
+            {content}
+        </section>
     );
 }

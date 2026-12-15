@@ -16,12 +16,14 @@ const minutes = Array.from({ length: 60 }, (_, minute) => {
  */
 export function TimePicker({
     label,
+    hideLabel = false,
     value,
     onChange,
     disabled = false,
     error,
 }: {
     readonly label: string;
+    readonly hideLabel?: boolean;
     readonly value: string;
     readonly onChange: (value: string) => void;
     readonly disabled?: boolean;
@@ -32,12 +34,14 @@ export function TimePicker({
     return (
         <Fieldset
             legend={label}
+            hideLegend={hideLabel}
             disabled={disabled}
             {...(error === undefined ? {} : { error })}
         >
-            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
                 <Select
-                    label={`${label}, hour`}
+                    label={`${label}, hour ${hour}`}
+                    className="gap-1 px-2 tabular-nums"
                     options={hours}
                     value={hour}
                     onChange={(next) => onChange(`${next}:${minute}`)}
@@ -46,7 +50,8 @@ export function TimePicker({
                     :
                 </span>
                 <Select
-                    label={`${label}, minute`}
+                    label={`${label}, minute ${minute}`}
+                    className="gap-1 px-2 tabular-nums"
                     options={minutes}
                     value={minute}
                     onChange={(next) => onChange(`${hour}:${next}`)}

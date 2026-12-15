@@ -6,14 +6,16 @@ import type { InfiniteScrollContinuation } from "../InfiniteScrollTrigger/Infini
 import { ScrollList } from "../ScrollList/ScrollList";
 import { BreakableName } from "./BreakableName";
 
-type EventTone = "positive" | "warning" | "danger" | "neutral";
+type EventTone = "info" | "positive" | "warning" | "danger" | "neutral";
 const marks = {
+    info: "border-accent-300 bg-accent-300",
     positive: "border-emerald-300 bg-emerald-300",
     warning: "border-amber-300 bg-amber-300",
     danger: "border-rose-400 bg-rose-400",
     neutral: "border-primary-400 bg-primary-900",
 };
 const feedMarks = {
+    info: { icon: Info, color: "text-accent-300" },
     positive: { icon: Check, color: "text-emerald-300" },
     warning: { icon: TriangleAlert, color: "text-amber-300" },
     danger: { icon: CircleAlert, color: "text-rose-300" },
@@ -34,7 +36,11 @@ export function EventTimeline({
     presentation = "timeline",
     scroll,
 }: {
-    readonly scroll?: { label: string; continuation: InfiniteScrollContinuation };
+    readonly scroll?: {
+        label: string;
+        triggerPrefix?: string;
+        continuation: InfiniteScrollContinuation;
+    };
     readonly presentation?: "timeline" | "feed";
     readonly events: readonly {
         id: string;
@@ -70,13 +76,13 @@ export function EventTimeline({
                 <div
                     className={
                         feed
-                            ? "relative ml-2 grid min-w-0 grid-cols-1 items-baseline gap-x-2 border-l border-primary-700 py-1 pl-5 @min-[23rem]/events:grid-cols-[auto_minmax(0,1fr)]"
+                            ? "relative ml-2.5 grid min-w-0 grid-cols-1 items-baseline gap-x-3 border-l border-primary-700 py-2 pl-5 @min-[23rem]/events:grid-cols-[auto_minmax(0,1fr)]"
                             : "relative ml-1 grid min-w-0 grid-cols-1 gap-x-2 border-l border-primary-700 py-2 pl-4 @min-[23rem]/events:grid-cols-[3.8rem_minmax(0,1fr)]"
                     }
                 >
                     <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-0 left-0 row-start-1 grid h-lh -translate-x-1/2 place-items-center text-sm"
+                        className="pointer-events-none absolute top-2 left-0 grid h-lh -translate-x-1/2 place-items-center text-sm"
                     >
                         {feed ? (
                             <span
@@ -90,30 +96,24 @@ export function EventTimeline({
                             />
                         )}
                     </span>
-                    <span className="inline-flex items-baseline gap-2 text-xs leading-5 text-primary-400">
+                    <span className="inline-flex items-baseline text-xs leading-5 text-primary-400">
                         <time dateTime={event.time} className="tabular-nums">
                             {time}
                         </time>
-                        {feed && (
-                            <span
-                                className="hidden @min-[23rem]/events:inline"
-                                aria-hidden="true"
-                            >
-                                ·
-                            </span>
-                        )}
                     </span>
                     <div className="min-w-0 text-sm">
-                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
                             <div className="min-w-0 font-medium wrap-anywhere text-primary-50">
                                 <BreakableName>{event.title}</BreakableName>
                             </div>
                             {event.badge && (
-                                <div className="max-w-full shrink-0">{event.badge}</div>
+                                <div className="max-w-full shrink-0 @min-[23rem]/events:ms-auto">
+                                    {event.badge}
+                                </div>
                             )}
                         </div>
                         <div
-                            className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-relaxed wrap-anywhere text-primary-400 ${feed ? "pb-1" : "mt-0.5 empty:hidden"}`}
+                            className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-relaxed wrap-anywhere text-primary-400 ${feed ? "mt-1 empty:hidden" : "mt-0.5 empty:hidden"}`}
                         >
                             {event.label && (
                                 <span className={marker.color}>{event.label}</span>
@@ -132,6 +132,7 @@ export function EventTimeline({
         return (
             <ScrollList
                 label={scroll.label}
+                triggerPrefix={scroll.triggerPrefix}
                 rows={events}
                 getKey={(event) => event.id}
                 renderItem={renderEvent}

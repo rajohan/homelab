@@ -1,13 +1,15 @@
-import { Input as HeadlessInput } from "@headlessui/react";
 import { type ComponentProps, useContext } from "react";
 
 import { cn } from "../../lib/classNames";
-import { FormFieldInvalidContext } from "../../lib/formFieldContext";
+import {
+    FormFieldInvalidContext,
+    FormFieldLabelContext,
+} from "../../lib/formFieldContext";
 import { inputStyles } from "./inputStyles";
 
 /**
  * A label-independent input; callers supply a visible label or an accessible name.
- * @returns A styled Headless UI input.
+ * @returns A styled native input.
  */
 export function Input({
     className,
@@ -17,12 +19,15 @@ export function Input({
     type = "text",
     ...props
 }: Omit<ComponentProps<"input">, "autoFocus"> & { readonly invalid?: boolean }) {
+    const field = useContext(FormFieldLabelContext);
     const inheritedInvalid = useContext(FormFieldInvalidContext);
     return (
-        <HeadlessInput
+        <input
             {...props}
-            {...(disabled === undefined ? {} : { disabled })}
-            invalid={
+            id={props.id ?? field?.id}
+            aria-describedby={props["aria-describedby"] ?? field?.describedBy}
+            disabled={disabled ?? field?.disabled}
+            aria-invalid={
                 invalid ??
                 (props["aria-invalid"] === true ||
                     props["aria-invalid"] === "true" ||

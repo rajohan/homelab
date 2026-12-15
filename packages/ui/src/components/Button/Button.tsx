@@ -1,4 +1,3 @@
-import { Button as HeadlessButton } from "@headlessui/react";
 import { LoaderCircle, type LucideIcon } from "lucide-react";
 import type { ComponentProps, MouseEvent } from "react";
 
@@ -44,7 +43,7 @@ export function Button({
         </>
     );
     return (
-        <HeadlessButton
+        <button
             {...props}
             disabled={disabled || (busy && !pendingAction)}
             aria-disabled={pendingAction || props["aria-disabled"]}
@@ -80,6 +79,6 @@ export function Button({
             ) : (
                 content
             )}
-        </HeadlessButton>
+        </button>
     );
 }

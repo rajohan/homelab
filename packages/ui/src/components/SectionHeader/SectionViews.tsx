@@ -37,6 +37,8 @@ export function SectionViews({
     }[];
 }) {
     const fragment = useSyncExternalStore(subscribe, readSection);
+    // Leave enough room for every section name on one line.
+    const wide = sections.length > 6;
     const current =
         sections.find((section) => section.id === (fragment || defaultSection)) ??
         sections[0];
@@ -48,11 +50,18 @@ export function SectionViews({
         >
             {current && sections.length > 1 && (
                 <nav
+                    data-ui="section-links"
                     aria-label={label}
                     id={current.id}
-                    className="min-w-0 shrink-0 @min-[48rem]/section-views:border-b @min-[48rem]/section-views:border-primary-700 @min-[48rem]/section-views:pb-2"
+                    className="min-w-0 shrink-0 scroll-mt-48"
                 >
-                    <div className="@min-[48rem]/section-views:hidden">
+                    <div
+                        className={
+                            wide
+                                ? "@min-[56rem]/section-views:hidden"
+                                : "@min-[48rem]/section-views:hidden"
+                        }
+                    >
                         <Select
                             label={`${label}, ${current.label}`}
                             value={current.id}
@@ -65,7 +74,9 @@ export function SectionViews({
                             }}
                         />
                     </div>
-                    <div className="hidden gap-1 @min-[48rem]/section-views:flex">
+                    <div
+                        className={`hidden gap-1 border-b border-primary-700 pb-2 whitespace-nowrap ${wide ? "@min-[56rem]/section-views:flex" : "@min-[48rem]/section-views:flex"}`}
+                    >
                         {sections.map((section) => (
                             <a
                                 key={section.id}
@@ -93,7 +104,7 @@ export function SectionViews({
                                 aria-current={
                                     section === current ? "location" : undefined
                                 }
-                                className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-primary-300 hover:bg-primary-800 hover:text-primary-100 focus-visible:outline-2 focus-visible:outline-accent-300 aria-[current=location]:bg-accent-400/15 aria-[current=location]:text-accent-300"
+                                className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-primary-300 transition-colors hover:bg-primary-800 hover:text-primary-100 focus-visible:outline-2 focus-visible:outline-accent-300 aria-[current=location]:active-view motion-reduce:transition-none pointer-fine:min-h-9"
                             >
                                 {section.label}
                             </a>

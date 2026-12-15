@@ -3,9 +3,8 @@ import {
     Button,
     type InfiniteScrollContinuation,
     InfiniteScrollTrigger,
-    useOverlayScrollbars,
+    useClock,
 } from "@homelab/ui";
-import { startOfTomorrow } from "date-fns";
 import { ArrowDown } from "lucide-react";
 import {
     type ReactNode,
@@ -17,6 +16,41 @@ import {
 } from "react";
 
 import { ChatMessage } from "./ChatMessage";
+
+// Reveal a step without scrolling an outer panel. A resize can run after
+// React commits, so use the same target when the bottom follower wakes up.
+function showStep(log: HTMLElement, header: HTMLElement) {
+    const panel = header.closest("[data-chat-work]");
+    if (
+        !panel ||
+        !log.contains(header) ||
+        header.getAttribute("aria-expanded") !== "true"
+    )
+        return false;
+    const bounds = log.getBoundingClientRect();
+    const area = panel.getBoundingClientRect();
+    const start = bounds.top + 4;
+    const bar =
+        header.offsetHeight +
+        (panel.querySelector<HTMLElement>("[data-step-tabs]")?.offsetHeight ?? 0);
+    const room = bounds.height - bar - 8;
+    const step = panel.querySelector<HTMLElement>('[aria-current="step"],[data-stopped]');
+    if (area.height <= bounds.height - 8) {
+        if (area.top < start) log.scrollTop += area.top - start;
+        else if (area.bottom > bounds.bottom - 4)
+            log.scrollTop += area.bottom - bounds.bottom + 4;
+    } else if (step && room >= 24) {
+        const rect = step.getBoundingClientRect();
+        const top = start + bar;
+        if (rect.top < top || rect.bottom > bounds.bottom - 4 || area.top > start) {
+            log.scrollTop += Math.max(
+                area.top - start,
+                rect.top - top - Math.min(24, Math.max(0, room - rect.height))
+            );
+        }
+    } else log.scrollTop += area.top - start;
+    return true;
+}
 
 const NO_REACTIONS: readonly MiraReaction[] = [];
 
@@ -36,6 +70,7 @@ export function ChatTranscript({
     onReact,
     continuation,
     activity,
+    replyId,
     onReadAloud,
     readingId,
     to = "Mira",
@@ -51,7 +86,8 @@ export function ChatTranscript({
     readonly to?: string;
     /** The channel's name in a thread, whose agents all take part. */
     readonly channel?: string | undefined;
-    /** The conversation's one Activity and Files and changes, below every message. */
+    /** One row with run details, activity, files and Git. */
+    readonly replyId?: string | undefined;
     readonly activity?: ReactNode;
     readonly messages: MiraMessage[];
     readonly agents: readonly MiraAgent[] | undefined;
@@ -72,20 +108,12 @@ export function ChatTranscript({
 }) {
     const byName = new Map(agents?.map((agent) => [agent.name.toLowerCase(), agent]));
     const viewport = useRef<HTMLDivElement>(null);
-    useOverlayScrollbars(viewport);
+    const readingSteps = useRef<HTMLButtonElement | null>(null);
     const content = useRef<HTMLDivElement>(null);
     const end = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const [showJump, setShowJump] = useState(false);
-    // The day the messages' times are read against, which moves on at midnight.
-    const [today, setToday] = useState(() => new Date());
-    useEffect(() => {
-        const timer = setTimeout(
-            () => setToday(new Date()),
-            startOfTomorrow().getTime() - Date.now()
-        );
-        return () => clearTimeout(timer);
-    }, [today]);
+    const today = useClock("day");
     const anchor = useRef<{
         element: HTMLElement;
         top: number;
@@ -106,7 +134,9 @@ export function ChatTranscript({
         const node = viewport.current;
         if (!node) return;
         following.current = true;
+        readingSteps.current = null;
         anchor.current = null;
+        node.focus({ preventScroll: true });
         node.scrollTop = node.scrollHeight;
         setShowJump(false);
     };
@@ -114,7 +144,8 @@ export function ChatTranscript({
         const saved = anchor.current;
         const node = viewport.current;
         if (!node) return;
-        if (following.current) node.scrollTop = node.scrollHeight;
+        if (following.current && !readingSteps.current)
+            node.scrollTop = node.scrollHeight;
         else if (saved && saved.first !== messages[0]?.id) {
             node.scrollTop +=
                 saved.element.getBoundingClientRect().top + node.scrollTop - saved.top;
@@ -138,6 +169,7 @@ export function ChatTranscript({
         );
         if (element) {
             search.found = true;
+            readingSteps.current = null;
             following.current = false;
             element.scrollIntoView({ block: "center" });
         } else if (
@@ -157,6 +189,9 @@ export function ChatTranscript({
         // Streaming text, images and viewport resizing can change the height
         // independently of message arrival. Only follow an already-following reader.
         const resize = new ResizeObserver(() => {
+            const reader = readingSteps.current;
+            if (reader && showStep(node, reader)) return;
+            readingSteps.current = null;
             if (following.current) node.scrollTop = node.scrollHeight;
         });
         resize.observe(node);
@@ -170,6 +205,9 @@ export function ChatTranscript({
             message.attachmentIds.length > 0
     );
     const newest = shown.at(-1)?.id;
+    // Guidance can arrive after a reply. Keep the controls attached to
+    // the corresponding reply without counting them as an unread message.
+    const workAt = replyId && shown.some((m) => m.id === replyId) ? replyId : newest;
     const endInView = useEffectEvent((inView: boolean) => onEndInView?.(inView));
     const readerScroll = useEffectEvent(() => onReaderScroll?.());
     useEffect(() => {
@@ -187,7 +225,10 @@ export function ChatTranscript({
     useEffect(() => {
         const node = viewport.current;
         if (!node) return;
-        const scrolled = () => readerScroll();
+        const scrolled = () => {
+            readingSteps.current = null;
+            readerScroll();
+        };
         for (const type of READER_SCROLL)
             node.addEventListener(type, scrolled, { passive: true });
         return () => {
@@ -197,14 +238,46 @@ export function ChatTranscript({
     // The divider goes above the first unread message shown, which may follow a hidden one.
     const divider = newFrom && shown.find((message) => message.id >= newFrom)?.id;
     return (
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="@container-size relative flex min-h-0 flex-1 flex-col">
             <div
                 ref={viewport}
-                className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none]"
+                className="relative min-h-0 flex-1 scroll-pb-16 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
                 role="log"
+                tabIndex={0}
                 aria-label="Conversation messages"
                 aria-live="polite"
                 aria-relevant="additions text"
+                onClickCapture={(event) => {
+                    if (!(event.target instanceof Element)) return;
+                    const tab = event.target.closest("[data-step-tabs]");
+                    const header = tab
+                        ? tab
+                              .closest("[data-chat-work]")
+                              ?.querySelector<HTMLButtonElement>("button[data-steps]")
+                        : event.target.closest<HTMLButtonElement>(
+                              "button[data-work-action]"
+                          );
+                    if (!header) return;
+                    const log = event.currentTarget;
+                    const expand =
+                        !!tab ||
+                        (header.dataset.steps !== undefined &&
+                            header.getAttribute("aria-expanded") !== "true");
+                    readingSteps.current = expand ? header : null;
+                    if (expand)
+                        requestAnimationFrame(() => {
+                            if (
+                                readingSteps.current === header &&
+                                showStep(log, header)
+                            ) {
+                                const near =
+                                    log.scrollHeight - log.clientHeight - log.scrollTop <
+                                    80;
+                                following.current = near;
+                                setShowJump(!near);
+                            }
+                        });
+                }}
                 onScroll={(event) => {
                     const node = event.currentTarget;
                     following.current =
@@ -214,7 +287,7 @@ export function ChatTranscript({
             >
                 <div
                     ref={content}
-                    className="chat-column space-y-6 py-5 sm:space-y-8 sm:py-8"
+                    className="chat-column space-y-5 py-4 sm:space-y-6 sm:py-6 [@media(max-height:28rem)]:py-2"
                 >
                     <InfiniteScrollTrigger
                         {...continuation}
@@ -230,7 +303,7 @@ export function ChatTranscript({
                                 : `Start a conversation with ${to}.`}
                         </p>
                     )}
-                    {shown.map((message) => (
+                    {shown.flatMap((message) => [
                         <div
                             key={message.id}
                             data-message-id={message.id}
@@ -266,16 +339,24 @@ export function ChatTranscript({
                             {message.id === newest && (
                                 <div ref={end} aria-hidden="true" />
                             )}
-                        </div>
-                    ))}
-                    {activity}
+                        </div>,
+                        message.id === workAt && activity ? (
+                            <div
+                                key="work"
+                                className="-mt-3 empty:hidden has-[.chat-work:empty]:hidden sm:-mt-4"
+                            >
+                                {activity}
+                            </div>
+                        ) : null,
+                    ])}
+                    {!workAt && activity}
                 </div>
             </div>
             {showJump && (
                 <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
                     <Button
-                        className="pointer-events-auto shadow-lg"
-                        variant="secondary"
+                        className="motion-safe:animate-jump-in pointer-events-auto rounded-full px-4"
+                        variant="floating"
                         size="sm"
                         onClick={scrollToBottom}
                     >

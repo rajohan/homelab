@@ -1,8 +1,8 @@
 import { oidcScopeDescriptions } from "@homelab/contracts";
 import { AppWindow, Trash2 } from "lucide-react";
 
-import { IconButton, SuccessNotice } from "../../../../index";
-import { formatDateTime } from "../../../../lib/formatDateTime";
+import { Timestamp } from "../../../../components/Inventory/Timestamp";
+import { EmptyState, IconButton, SuccessNotice } from "../../../../index";
 import type { AccountPanelProps } from "../../types";
 import { SettingsSection } from "./SettingsSection";
 
@@ -20,7 +20,7 @@ export function ApprovedApplicationsPanel({ data, onAction, notice }: AccountPan
             icon={AppWindow}
         >
             {applications.length === 0 ? (
-                <p className="text-sm text-primary-400">No applications approved.</p>
+                <EmptyState message="No applications approved." />
             ) : (
                 <ul aria-label="Approved applications" className="space-y-2">
                     {applications.map((app) => (
@@ -31,7 +31,7 @@ export function ApprovedApplicationsPanel({ data, onAction, notice }: AccountPan
                             <div className="min-w-0 flex-1">
                                 <p className="font-medium wrap-anywhere">{app.name}</p>
                                 <p className="mt-1 text-xs text-primary-400">
-                                    Approved {formatDateTime(app.approvedAt)}
+                                    Approved <Timestamp value={app.approvedAt} />
                                 </p>
                                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-primary-300">
                                     {app.scopes.map((scope) => (

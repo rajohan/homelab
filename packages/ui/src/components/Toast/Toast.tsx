@@ -66,6 +66,7 @@ export function Toast({
         >
             {toast && (
                 <div
+                    data-ui="toast"
                     className={cn(
                         "relative flex min-h-11 flex-wrap items-center gap-1 rounded-lg border bg-primary-800 px-3 py-1 text-sm shadow-xl shadow-black/35",
                         tone

@@ -1,9 +1,9 @@
 :root {
     --homelab-canvas: #000;
-    --homelab-panel: #141414;
-    --homelab-raised: #222;
-    --homelab-line: #383838;
-    --homelab-muted: #b3b3b3;
-    --homelab-link: #a2c8ff;
-    --homelab-heading: color-mix(in srgb, var(--homelab-canvas), var(--homelab-panel));
+    --homelab-panel: #121213;
+    --homelab-raised: #202022;
+    --homelab-line: #303033;
+    --homelab-muted: #adadb4;
+    --homelab-link: #a4caff;
+    --homelab-heading: #0b0b0c;
 }

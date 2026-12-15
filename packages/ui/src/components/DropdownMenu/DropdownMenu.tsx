@@ -1,14 +1,6 @@
-import {
-    Menu,
-    MenuButton,
-    MenuHeading,
-    MenuItem,
-    MenuItems,
-    MenuSection,
-    MenuSeparator,
-} from "@headlessui/react";
 import { EllipsisVertical, type LucideIcon, Minus, Plus } from "lucide-react";
 import {
+    cloneElement,
     Fragment,
     type ReactElement,
     type ReactNode,
@@ -19,7 +11,7 @@ import {
 
 import { cn } from "../../lib/classNames";
 import { buttonStyles } from "../Button/buttonStyles";
-import { MenuDismissal } from "./MenuDismissal";
+import { usePopup } from "../Popover/usePopup";
 
 /** One end of a value the menu steps in place. `onSelect` is absent at that end. */
 type DropdownMenuStep = {
@@ -83,8 +75,9 @@ function sections(actions: readonly Entry[]) {
  */
 function step(id: string, end: DropdownMenuStep, Icon: LucideIcon) {
     return (
-        <MenuItem
-            as="button"
+        <button
+            role="menuitem"
+            tabIndex={-1}
             type="button"
             key={id}
             aria-label={end.label}
@@ -99,11 +92,11 @@ function step(id: string, end: DropdownMenuStep, Icon: LucideIcon) {
                 variant: "ghost",
                 size: "sm",
                 className:
-                    "size-8 shrink-0 rounded-md p-0 data-focus:bg-primary-700 data-focus:text-primary-50",
+                    "size-8 shrink-0 rounded-md p-0 focus:bg-white/10 focus:text-primary-50",
             })}
         >
             <Icon size={16} aria-hidden="true" />
-        </MenuItem>
+        </button>
     );
 }
 
@@ -138,6 +131,16 @@ export function DropdownMenu({
 }) {
     const ownTrigger = useRef<HTMLButtonElement>(null);
     const trigger = triggerRef ?? ownTrigger;
+    const popup = usePopup(
+        trigger,
+        point || align === "start" ? "bottom start" : "bottom end",
+        "menu",
+        closeOnWindowBlur
+    );
+    const { close } = popup;
+    useLayoutEffect(() => {
+        if (disabled && popup.open) close();
+    }, [close, disabled, popup.open]);
     useLayoutEffect(() => {
         if (point && trigger.current?.getAttribute("aria-expanded") !== "true")
             trigger.current?.click();
@@ -172,115 +175,115 @@ export function DropdownMenu({
                 {action.label}
             </>
         );
+        const style = buttonStyles({
+            variant: "ghost",
+            size: "sm",
+            className: cn(
+                "flex w-full justify-start rounded-md text-left font-medium whitespace-normal focus:bg-white/10 focus:text-primary-50",
+                action.danger && "text-red-300 focus:bg-red-950/50 focus:text-red-100"
+            ),
+        });
+        if (action.renderLink) {
+            const link = action.renderLink(content) as ReactElement<
+                React.ComponentProps<"a">
+            >;
+            return cloneElement(link, {
+                key: action.id,
+                role: "menuitem",
+                tabIndex: -1,
+                "aria-disabled": action.disabled,
+                className: cn(style, link.props.className),
+                onClick: (e) => {
+                    if (action.disabled) {
+                        e.preventDefault();
+                        return;
+                    }
+                    close();
+                    link.props.onClick?.(e);
+                },
+            });
+        }
         return (
-            <MenuItem
+            <button
                 key={action.id}
-                as={action.renderLink ? Fragment : "button"}
-                {...(action.renderLink
-                    ? {}
-                    : {
-                          type: "button" as const,
-                          onClick: action.onSelect,
-                      })}
-                disabled={action.disabled ?? false}
-                className={buttonStyles({
-                    variant: "ghost",
-                    size: "sm",
-                    className: cn(
-                        "flex w-full justify-start rounded-md text-left font-medium whitespace-normal data-focus:bg-primary-700 data-focus:text-primary-50",
-                        action.danger &&
-                            "text-red-300 data-focus:bg-red-950/50 data-focus:text-red-100"
-                    ),
-                })}
+                role="menuitem"
+                type="button"
+                tabIndex={-1}
+                disabled={action.disabled}
+                className={style}
+                onClick={() => {
+                    close();
+                    action.onSelect();
+                }}
             >
-                {action.renderLink ? action.renderLink(content) : content}
-            </MenuItem>
+                {content}
+            </button>
         );
     };
     return (
-        // A menu opened at a point is anchored to an invisible fixed trigger, so it takes
-        // no room where it is rendered.
-        <Menu as="div" className={point ? "absolute size-0" : "relative inline-flex"}>
-            {({ close }) => (
-                <>
-                    <MenuButton
-                        ref={trigger}
-                        type="button"
-                        // Restore focus after expiry. Headless UI would also cancel Tab.
-                        aria-disabled={disabled || undefined}
-                        onKeyDownCapture={(event) => {
-                            if (disabled && event.key === "Tab") event.stopPropagation();
-                        }}
-                        aria-label={label}
-                        title={label}
-                        tabIndex={point || disabled ? -1 : undefined}
-                        onFocus={() => {
-                            if (
-                                point &&
-                                trigger.current?.getAttribute("aria-expanded") === "false"
-                            )
-                                point.restoreFocus();
-                        }}
-                        style={point ? { left: point.x, top: point.y } : undefined}
-                        className={
-                            point
-                                ? "pointer-events-none fixed size-px opacity-0"
-                                : buttonStyles({
-                                      variant: "ghost",
-                                      size: "sm",
-                                      className: cn(
-                                          triggerText
-                                              ? "border border-primary-700"
-                                              : "size-11 shrink-0 p-0",
-                                          disabled && "opacity-50",
-                                          triggerClassName
-                                      ),
-                                  })
-                        }
-                    >
-                        {!point && (
-                            <TriggerIcon
-                                aria-hidden="true"
-                                size={triggerText ? 16 : 20}
-                            />
-                        )}
-                        {triggerText}
-                    </MenuButton>
-                    <MenuItems
-                        modal={false}
-                        anchor={{
-                            to: point ? "bottom start" : `bottom ${align}`,
-                            gap: 4,
-                            padding: 8,
-                        }}
-                        className="z-60 max-h-80 w-max max-w-[min(22rem,calc(100vw-1rem))] min-w-28 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-primary-900 p-1 shadow-xl shadow-black/35 outline-none"
-                    >
-                        <MenuDismissal
-                            close={close}
-                            disabled={disabled}
-                            closeOnWindowBlur={closeOnWindowBlur}
-                            trigger={trigger}
-                        />
-                        {sections(actions).map((group, index) =>
-                            group.section === undefined ? (
-                                <Fragment key={group.actions[0]?.id}>
-                                    {group.actions.map((action) => item(action))}
-                                </Fragment>
-                            ) : (
-                                <MenuSection key={group.actions[0]?.id}>
-                                    {index > 0 && (
-                                        <MenuSeparator className="my-1 h-px bg-primary-700" />
-                                    )}
-                                    <MenuHeading className="px-3 pt-1.5 pb-1 text-xs font-semibold text-primary-400">
-                                        {group.section}
-                                    </MenuHeading>
-                                    {group.actions.map((action) => item(action))}
-                                </MenuSection>
-                            )
-                        )}
-                    </MenuItems>
-                </>
-            )}
-        </Menu>
+        <div className={point ? "absolute size-0" : "relative inline-flex"}>
+            <button
+                {...popup.button}
+                aria-haspopup="menu"
+                onClick={(event) => {
+                    if (disabled) event.preventDefault();
+                }}
+                type="button"
+
+                aria-disabled={disabled || undefined}
+                onKeyDownCapture={(event) => {
+                    if (disabled && event.key === "Tab") event.stopPropagation();
+                }}
+                aria-label={label}
+                title={label}
+                tabIndex={point || disabled ? -1 : undefined}
+                onFocus={() => {
+                    if (point && !popup.panel.ref.current?.matches(":popover-open"))
+                        point.restoreFocus();
+                }}
+                style={point ? { left: point.x, top: point.y } : undefined}
+                className={
+                    point
+                        ? "pointer-events-none fixed size-px opacity-0"
+                        : buttonStyles({
+                              variant: triggerText ? "secondary" : "ghost",
+                              size: "sm",
+                              className: cn(
+                                  !triggerText && "size-11 shrink-0 p-0",
+                                  disabled && "opacity-50",
+                                  triggerClassName
+                              ),
+                          })
+                }
+            >
+                {!point && (
+                    <TriggerIcon aria-hidden="true" size={triggerText ? 16 : 20} />
+                )}
+                {triggerText && <span>{triggerText}</span>}
+            </button>
+            <div
+                {...popup.panel}
+                role="menu"
+                aria-label={label}
+                className="z-60 w-max max-w-[min(22rem,calc(100vw-1rem))] min-w-28 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field p-1 shadow-xl shadow-black/35 outline-none"
+            >
+                {popup.open &&
+                    sections(actions).map((group, index) =>
+                        group.section === undefined ? (
+                            <Fragment key={group.actions[0]?.id}>
+                                {group.actions.map((action) => item(action))}
+                            </Fragment>
+                        ) : (
+                            <div key={group.actions[0]?.id}>
+                                {index > 0 && <hr className="my-1 h-px bg-white/12" />}
+                                <div className="px-3 pt-1.5 pb-1 text-xs font-semibold text-primary-400">
+                                    {group.section}
+                                </div>
+                                {group.actions.map((action) => item(action))}
+                            </div>
+                        )
+                    )}
+            </div>
+        </div>
     );
 }

@@ -1,6 +1,4 @@
-import { type ReactNode, useRef } from "react";
-
-import { useOverlayScrollbars } from "../../hooks/useOverlayScrollbars";
+import type { ReactNode } from "react";
 
 /** Keep one scroll position per section while its navigation remains in reach.
  * @returns The keyboard-scrollable space left below the section selector.
@@ -15,16 +13,13 @@ export function SectionContent({
     readonly embedded?: boolean;
     readonly children: ReactNode;
 }) {
-    const viewport = useRef<HTMLElement>(null);
-    useOverlayScrollbars(viewport);
     return (
         <div className="section-frame relative grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)]">
             <section
-                ref={viewport}
                 data-ui="section-body"
                 aria-label={label}
                 tabIndex={0}
-                className={`${embedded ? "max-h-[min(40rem,75dvh)]" : "max-h-full overscroll-contain"} min-h-0 min-w-0 self-start overflow-y-auto rounded-xl border border-primary-700 bg-primary-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400`}
+                className={`${embedded ? "max-h-[min(40rem,75dvh)]" : "max-h-full overscroll-contain"} scroll-anchor-boundary self-start overflow-y-auto rounded-xl border border-primary-700 bg-primary-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400`}
             >
                 {children}
             </section>

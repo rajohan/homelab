@@ -51,18 +51,3 @@ export function validateFields(
     }
     return Object.keys(fields).length > 0 ? { fields } : undefined;
 }
-
-/**
- * Avoids errors on untouched fields until submit validation runs.
- * @param metadata TanStack field interaction and validation state.
- * @returns The first error that should be shown beside the field.
- */
-export function touchedFieldError(metadata: {
-    readonly errors: readonly unknown[];
-    readonly isTouched: boolean;
-}): string | undefined {
-    const errors = metadata.isTouched ? metadata.errors : [];
-    return errors.find(
-        (error): error is string => typeof error === "string" && error.length > 0
-    );
-}

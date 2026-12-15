@@ -1,5 +1,5 @@
 import { Search, X } from "lucide-react";
-import { useRef } from "react";
+import { type KeyboardEventHandler, useRef } from "react";
 
 import { cn } from "../../lib/classNames";
 import { IconButton } from "../Button/IconButton";
@@ -13,6 +13,7 @@ interface SearchInputProps {
     readonly maxLength?: number;
     readonly onChange: (value: string) => void;
     readonly placeholder?: string;
+    readonly onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
     readonly value: string;
 }
 
@@ -28,6 +29,7 @@ export function SearchInput({
     maxLength,
     onChange,
     placeholder,
+    onKeyDown,
     value,
 }: SearchInputProps) {
     const input = useRef<HTMLInputElement>(null);
@@ -40,6 +42,7 @@ export function SearchInput({
             />
             <Input
                 ref={input}
+                onKeyDown={onKeyDown}
                 aria-label={label}
                 className={cn(
                     "pl-10 [&::-webkit-search-cancel-button]:appearance-none",

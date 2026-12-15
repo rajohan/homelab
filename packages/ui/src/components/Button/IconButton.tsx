@@ -20,14 +20,15 @@ export function IconButton({
 }) {
     return (
         <Button
-            variant={variant}
+            variant={variant === "danger" ? "ghost" : variant}
             {...props}
             aria-label={label}
             title={label}
             className={cn(
-                "size-11 shrink-0 p-0",
+                // The icon target sets both dimensions, including at the text button breakpoint.
+                "size-11 min-h-0 shrink-0 p-0 sm:min-h-0",
                 variant === "danger" &&
-                    "bg-transparent text-red-300 hover:bg-red-500/15 hover:text-red-200 active:bg-red-500/25",
+                    "text-red-300 actionable:hover:bg-red-500/15 actionable:hover:text-red-200 actionable:active:bg-red-500/25",
                 className
             )}
         >

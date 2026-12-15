@@ -1,8 +1,10 @@
-import { Textarea as HeadlessTextarea } from "@headlessui/react";
 import { type ComponentProps, useContext } from "react";
 
 import { cn } from "../../lib/classNames";
-import { FormFieldInvalidContext } from "../../lib/formFieldContext";
+import {
+    FormFieldInvalidContext,
+    FormFieldLabelContext,
+} from "../../lib/formFieldContext";
 import { fieldAppearance } from "./inputStyles";
 
 /**
@@ -16,13 +18,16 @@ export function Textarea({
     ref = null,
     ...props
 }: Omit<ComponentProps<"textarea">, "autoFocus"> & { readonly invalid?: boolean }) {
+    const field = useContext(FormFieldLabelContext);
     const inheritedInvalid = useContext(FormFieldInvalidContext);
     return (
-        <HeadlessTextarea
+        <textarea
             {...props}
             ref={ref}
-            {...(disabled === undefined ? {} : { disabled })}
-            invalid={invalid ?? inheritedInvalid}
+            id={props.id ?? field?.id}
+            aria-describedby={props["aria-describedby"] ?? field?.describedBy}
+            disabled={disabled ?? field?.disabled}
+            aria-invalid={invalid ?? inheritedInvalid}
             className={cn(fieldAppearance, "max-h-[40dvh] min-h-20 resize-y", className)}
         />
     );

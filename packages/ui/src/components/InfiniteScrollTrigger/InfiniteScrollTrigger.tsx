@@ -1,9 +1,8 @@
-import { RotateCw } from "lucide-react";
 import { type RefObject, useEffect, useEffectEvent, useRef } from "react";
 
 import { scrollViewport } from "../../lib/scrollViewport";
 import { ErrorNotice } from "../Alert/ErrorNotice";
-import { Button } from "../Button/Button";
+import { RetryNotice } from "../Alert/RetryNotice";
 
 export interface InfiniteScrollContinuation {
     readonly hasMore: boolean;
@@ -12,7 +11,6 @@ export interface InfiniteScrollContinuation {
     readonly error?: unknown;
     readonly onLoadMore: () => void;
     readonly loadingLabel?: string;
-    readonly retryLabel?: string;
 }
 
 /**
@@ -28,7 +26,6 @@ export function InfiniteScrollTrigger({
     error,
     onLoadMore,
     loadingLabel = "Loading more…",
-    retryLabel = "Try again",
 }: InfiniteScrollContinuation & {
     readonly rootRef?: RefObject<HTMLElement | null>;
     readonly itemCount: number;
@@ -60,20 +57,12 @@ export function InfiniteScrollTrigger({
     return (
         <div ref={sentinel} className="min-h-px min-w-0 space-y-2">
             <output className="block text-sm leading-6 wrap-anywhere text-primary-400 empty:hidden">
-                {loading ? loadingLabel : null}
+                {loading && !error ? loadingLabel : null}
             </output>
-            {!loading && error !== undefined && (
-                <>
+            {error !== undefined && error !== null && (
+                <RetryNotice busy={refreshing || loading} onRetry={onLoadMore}>
                     <ErrorNotice error={error} />
-                    <Button
-                        icon={RotateCw}
-                        size="sm"
-                        variant="secondary"
-                        onClick={onLoadMore}
-                    >
-                        {retryLabel}
-                    </Button>
-                </>
+                </RetryNotice>
             )}
         </div>
     );

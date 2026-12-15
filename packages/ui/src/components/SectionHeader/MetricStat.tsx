@@ -34,7 +34,7 @@ export function MetricStat({
     readonly attention?: boolean;
     readonly label: string;
     readonly value: ReactNode;
-    readonly detail?: string;
+    readonly detail?: ReactNode;
 }) {
     const summary = appearance === "summary";
     const quiet = summary && (value === 0 || value === "0" || value === "—");
@@ -56,7 +56,7 @@ export function MetricStat({
                         ? "text-xs text-primary-400"
                         : "text-xs font-semibold text-primary-300",
                     summary &&
-                        "col-span-full row-start-2 min-w-0 text-xs leading-4 font-medium text-pretty wrap-anywhere @min-[12rem]/metric:col-span-1 @min-[12rem]/metric:col-start-2 @min-[12rem]/metric:row-start-1 @min-[12rem]/metric:text-sm"
+                        "col-span-full row-start-2 min-w-0 text-xs leading-4 font-medium text-pretty wrap-anywhere @max-[4.5rem]/metric:text-[0.6875rem] @max-[4.5rem]/metric:tracking-tight @min-[12rem]/metric:col-span-1 @min-[12rem]/metric:col-start-2 @min-[12rem]/metric:row-start-1 @min-[12rem]/metric:text-sm"
                 )}
             >
                 {toggle ? (
@@ -65,7 +65,7 @@ export function MetricStat({
                         aria-label={toggle.label}
                         aria-pressed={toggle.pressed}
                         onClick={toggle.onClick}
-                        className="cursor-pointer text-left text-accent-300 underline decoration-accent-300/55 underline-offset-4 after:absolute after:inset-0 after:rounded-md hover:decoration-current focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent-300"
+                        className="cursor-pointer text-left text-accent-300 after:absolute after:inset-0 after:rounded-md hover:text-link-hover focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent-300"
                     >
                         {label}
                     </button>

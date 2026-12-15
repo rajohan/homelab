@@ -1,12 +1,8 @@
-import {
-    Popover as HeadlessPopover,
-    PopoverButton,
-    PopoverPanel,
-} from "@headlessui/react";
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from "react";
 
 import { cn } from "../../lib/classNames";
 import { buttonStyles } from "../Button/buttonStyles";
+import { usePopup } from "./usePopup";
 
 export interface PopoverControl {
     /** Open the panel after an explicit user action, without toggling an already open panel. */
@@ -44,17 +40,17 @@ export function Popover({
     readonly controlRef?: Ref<PopoverControl> | undefined;
 }) {
     const triggerRef = useRef<HTMLButtonElement>(null);
+    const popup = usePopup(triggerRef, anchor, focus ? "form" : undefined);
     useImperativeHandle(controlRef, () => ({
         open: () => {
-            // Headless UI owns disclosure state; use its public trigger rather than duplicating it.
             if (triggerRef.current?.getAttribute("aria-expanded") === "false")
                 triggerRef.current.click();
         },
     }));
     return (
-        <HeadlessPopover>
-            <PopoverButton
-                ref={triggerRef}
+        <div className="inline-flex min-w-0">
+            <button
+                {...popup.button}
                 disabled={disabled}
                 type="button"
                 aria-label={label}
@@ -69,21 +65,20 @@ export function Popover({
                 })}
             >
                 {trigger}
-            </PopoverButton>
-            <PopoverPanel
-                focus={focus}
-                anchor={{ to: anchor, gap: 8, padding: 8 }}
-                transition
+            </button>
+            <div
+                {...popup.panel}
                 className={cn(
-                    "z-40 flex w-[min(34rem,calc(100vw-1rem))] flex-col overflow-hidden! rounded-xl border border-primary-700 bg-surface-panel p-4 text-primary-50 shadow-2xl shadow-black/50 transition duration-150 data-closed:opacity-0 motion-reduce:transition-none sm:p-5",
+                    "z-40 flex w-[min(34rem,calc(100vw-1rem))] flex-col overflow-hidden! rounded-xl border border-primary-700 bg-surface-panel p-4 text-primary-50 shadow-2xl shadow-black/50 sm:p-5",
                     layout === "feed" && "w-[min(31rem,calc(100vw-1rem))] p-0 sm:p-0",
                     panelClassName
                 )}
             >
-                {({ close }) => (
-                    <>{typeof children === "function" ? children({ close }) : children}</>
-                )}
-            </PopoverPanel>
-        </HeadlessPopover>
+                {popup.open &&
+                    (typeof children === "function"
+                        ? children({ close: popup.close })
+                        : children)}
+            </div>
+        </div>
     );
 }

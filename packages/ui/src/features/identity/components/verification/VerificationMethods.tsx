@@ -5,7 +5,7 @@ import {
     authProveTotp,
 } from "@homelab/contracts/generated/httpValidators";
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, RotateCw, Smartphone } from "lucide-react";
+import { KeyRound, Smartphone } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -14,6 +14,8 @@ import {
     ErrorNotice,
     FieldsForm,
     LoadingState,
+    readFailed,
+    RetryNotice,
 } from "../../../../index";
 import type { IdentityClient } from "../../api/IdentityClient";
 
@@ -45,21 +47,13 @@ export function VerificationMethods({
     ): ReactNode {
         return renderFrame ? renderFrame(content, description) : content;
     }
-    if (methods.isPending)
-        return frame(<LoadingState label="Loading verification methods…" size="sm" />);
-    if (methods.isError)
+    if (!methods.isSuccess)
         return frame(
-            <div className="space-y-3">
-                <ErrorNotice error={methods.error} />
-                <Button
-                    icon={RotateCw}
-                    fullWidth
-                    busy={methods.isFetching}
-                    onClick={() => void methods.refetch()}
-                >
-                    Try again
-                </Button>
-            </div>
+            readFailed(methods) ? (
+                <RetryNotice query={methods} />
+            ) : (
+                <LoadingState label="Loading verification methods…" size="sm" />
+            )
         );
     const available = methods.data.methods;
     if (available.length === 0)
