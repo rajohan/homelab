@@ -21,6 +21,23 @@ Cancellation, stale leases, task stop, archive/deletion or revocation prevent la
 
 In an interactive dashboard chat Mira can delegate investigation, review and implementation to the operator's specialist agents, or to helpers that only read, with `mira_agents_delegate`. An agent the operator lets edit code works in the checkout Mira has open, while she works. She inspects the combined diff, runs checks and handles any authorized publication. Assignments stop when the operator stops the run that gave them. An answer that arrives after the asking turn has ended starts the conversation's next turn as the agent's message. The answer is not the operator's, so that turn works within the assignment's permissions: it reads and changes no more than the agent may, opens no code workspace, gives no assignments of its own and passes the conversation to no one. A recovery of that turn keeps those limits, and archiving or deleting the assignment's conversation stops the turn and an answer still waiting. Every call an assignment makes checks each run above it, so once the operator stops, archives or deletes any of them, no assignment below it can make another call, at any depth. Work an assignment passes on may do no more than every agent above it: work that passed through a helper or an agent that may not change records only reads, and editing code needs every agent on the way to be allowed to edit it. Such work edits the checkout of the operator's conversation it came from, while every run on the way still works. Memory or history turned off in any conversation above an assignment holds for it too, also after it started, and deleting a conversation deletes the work it delegated at every depth. Scheduled reports retain their read access.
 
+## Specialist flows
+
+A [flow](mira.md#specialist-flows) can narrow what a specialist does.
+Work runs under the existing delegation rules. At dispatch the coordinator
+records which work specialists may edit code. Only the current work step
+can use the original checkout, and only while every live profile in the
+chain still allows editing. A newly enabled profile has to wait for a new
+flow. Restoring permission to an originally eligible editor can restore
+access during its own step. Review steps have no tools.
+
+A reviewer evaluates the actual evidence for a particular version.
+A changed edit plan needs a new review. The coordinator checks ownership
+and the deadline again after waiting for locks. A stopped or expired run
+cannot mark a review as passed. A review outcome grants no additional
+rights to publish, approve or deploy. Only the operator can change the
+saved routes and defaults.
+
 ## Delivery
 
 Deploy dashboard and Mira together. This source change does not provision credentials, change active grants, send pending drafts or start paused automations. Tested task branches are published as normal PRs; merge, release and deployment keep their existing requirements.

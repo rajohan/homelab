@@ -13,7 +13,17 @@ does not automatically mark the task complete.
 
 ## Shared calendar
 
-Open **Calendar** to select a day, add an appointment, or edit an existing event.
+**Calendar** keeps the selected date when switching between **Month** and
+**Week**. Select a day to see its agenda, then open an event to edit it.
+When a title fits, the number underneath counts the other appointments.
+Compact dates show a dot for one event and the total for several. On
+small screens, **Expand week schedule** restores all seven previews.
+Each strip represents one local day. The marker on today's strip follows
+the current minute, including on days with a clock change.
+
+A new timed event suggests an end one hour after its start until you
+choose an end. Changing the start of an existing appointment keeps the
+saved end. Correct an invalid interval before saving.
 Timed appointments appear in the viewer's local time zone. All-day appointments
 keep their dates across time zones. For a multi-day event, **Last day** is inclusive
 in the editor. The API stores the following midnight as its exclusive end.
@@ -53,10 +63,10 @@ completion criteria and task reference, and records verified progress through th
 same product tools used in Chat. An existing task conversation is reused; an
 archived conversation must be restored before work can continue.
 
-The **Work** section shows only this task's runs, with the shared responsive table,
-stop action, conversation links and bounded history continuation. **Continue work**
-opens another turn in the same conversation. Mobile actions occupy the available
-width and task details scroll inside the viewport-bounded shared dialog.
+**Work** lists runs for this task with actions to inspect, stop or open
+the linked conversation. Scroll for older results. **Continue work** opens
+another turn in the same conversation. **Link PR** connects the task to
+an existing pull request. Open **Git** to inspect the associated changes.
 
 A stable request ID prevents a lost response or double submission from creating
 another run. Manual and due-task starts share one task admission lock; a task can
@@ -105,6 +115,26 @@ These runs can read tasks, progress, run outcomes, reports and pause reasons, an
 
 Each assessment automation has its own pause and notification policy. Results use the existing Reports and notification components. Ordinary task execution and automatic assessments share task admission, so they cannot run on the same task simultaneously.
 
+## Correcting progress comments
+
+In **Progress**, use **Edit comment** or **Delete comment** on your own
+editable notes. Edits keep the author and position and show **Edited**.
+Deletion requires confirmation. A version check prevents one tab from
+overwriting or deleting a newer edit. A stale editor keeps the draft so
+you can compare it with the current note.
+
+Mira and a specialist can correct their own notes. A later manual turn
+needs the same open conversation and specialist identity. A delegated
+assignment cannot edit a parent's note or another assignment's note.
+Outcome records that put work in **Blocked** or **Done**, job receipts
+and scheduler updates stay read-only.
+
+The active task receives corrections through the same delivery mechanism
+as other task edits. Agent corrections are context for the work. They
+grant no authority and cannot trigger a new operator turn. Deleting a
+comment does not start idle work. It cannot recall a message already
+delivered to a provider or undo a completed action.
+
 ## Steering ongoing work
 
 Codex and Claude receive coalesced edits and progress notes from the same queue.
@@ -116,6 +146,8 @@ continues the same conversation once after the previous run completes.
 
 An operator progress note on a started, in-progress task also continues its linked
 conversation after a run finishes. Several pending notes can be read together.
+Deleting one pending comment leaves other new or corrected comments eligible.
+Only their current text is read.
 An explicit stop stands until the operator resumes work or adds a new progress note.
 
 If Mira loses the final confirmation of an operator request, the scheduler can
@@ -140,8 +172,10 @@ prevents new tool calls immediately and requests interruption at the next lease 
 Moving **Blocked → In progress** requests continued
 work only if this owned task already has a user-started run in its linked conversation.
 In Run mode it never starts a new, previously unstarted task; automatic-start tasks can start when the operator makes them ready. A rapid unblock waits for the old
-run to stop. Archived/deleted conversations, reassignment, completion and a newer explicit
-Run or Stop prevent stale continuation. A new operator progress note on an in-progress task
+run to stop. A pending resume must be newer than the last task stop. Moving
+a closed task back to In progress or assigning it back to Mira cannot revive
+an older resume. An archived or deleted conversation and a newer explicit
+Run or Stop also prevent stale continuation. A new operator progress note on an in-progress task
 can start a fresh assessment after interruption or failure. Earlier actions retain their recorded outcomes.
 Global automatic-work
 pause applies both when queuing and claiming continuations. An already queued

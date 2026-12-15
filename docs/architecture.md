@@ -35,8 +35,8 @@ never imports auth persistence.
 
 ## UI and behavior
 
-React, Tailwind, Headless UI and TanStack Form/Query/Router provide the shell, keyboard-friendly
-forms and dialogs. A shared coordinator resumes only explicitly rejected stale-proof actions.
+React, Tailwind and TanStack Query/Router provide the shell. Shared controls use native
+forms, dialogs and popovers. A shared coordinator resumes only explicitly rejected stale-proof actions.
 It binds replay to the current user/session, keeps original form input, and cancels on unmount,
 logout, user change or cancellation. It never retries an ambiguous network outcome.
 
@@ -51,16 +51,17 @@ in `backend/src/web`. The dashboard and MCP use the same operations in
 `backend/src/ops` and agent services in `backend/src/mira`. Auth keeps its
 HTTP and issuer modules in `backend/auth/src/http` and `backend/auth/src/oidc`.
 
-Both apps import the same stylesheet from `packages/ui/src/styles/index.css`. The shared UI stylesheet owns the Mira dark base,
-focus indicators, scrollbar styling and Tailwind setup. The root `tailwind.config.ts` owns
-the primary/accent palettes; app CSS entrypoints only register each app's browser source.
-Do not introduce app-specific copies of global styling or hardcoded replacements for these
-tokens. The shared `PageHeader` and UI primitives own repeated presentation.
+Auth and Dashboard share colors, focus indicators, scrollbar styling and interaction
+patterns through [the UI stylesheet](../packages/ui/src/styles/index.css). Keep repeated
+presentation in shared components. See [shared configuration](foundation-configuration.md#shared-theme-and-tooling)
+for the app-specific build inputs.
 
 Rspack compiles the TypeScript and React entry points with SWC and builds the
 stylesheets with Tailwind's Rspack-compatible loader. The dashboard enables SWC's
 React Compiler for its client code and imported shared components. The import rules
-reserve memoization for the compiler. Auth renders the
+reserve memoization for the compiler. Overview loads with the navigation. The router
+loads the other pages on demand. Markdown inputs supply their own reference tools so
+the navigation does not need an editor. Auth renders the
 shared React sign-out view at build time and bundles the exact inline style and script
 hashes for the Rust issuer.
 

@@ -200,6 +200,11 @@ Home Assistant separately on its VM host. Guarded files require individual revie
 
 `programs` includes absolute executable paths for service startup, reload and
 shutdown, including pre- and post-commands. It omits command arguments.
+It also covers the PVE configuration database and storage tools, archive
+creation on PVE and PBS, validation on Sentinel and Nextcloud's switch to
+the web service account. Restore Sentinel's PBS token separately. Main's
+mail tunnel skips startup while its token is absent. Leave it disconnected
+on isolated replacements. Both paths appear in `externalPaths`.
 `unitInputs` identifies the unit or drop-in declaring each ordering rule,
 dependency, conflict, timer target and install target. It includes mounts,
 state, runtime and working directories, file-backed credential paths and
@@ -390,7 +395,7 @@ Queue checks exercise each of the five scheduled automation kinds with its switc
 
 A Windows browser check used the manual chat tools, a private PostgreSQL database and a real WebView2 page. The page counted one click. Reusing the observation and attempting more input after human takeover both failed. In a separate WebView2 fixture Mira opened a dialog, entered text, selected an option and submitted the form. The HTTP receiver verified both values. Dragging moved a card between columns, and scrolling one pane left its neighbour stationary.
 
-On a React board using the project's dnd-kit version, Mira moved a card from Ready to Finished through the handle's advertised keyboard controls. The site's drag-end event and the card's new column agreed. Taking control after pickup cancelled the move and left the card in Ready.
+On a React board using the then-current dnd-kit version, Mira moved a card from Ready to Finished through the handle's advertised keyboard controls. The site's drag-end event and the card's new column agreed. Taking control after pickup cancelled the move and left the card in Ready.
 
 For a temporary public task, the server selected its isolated guest and dispatched navigation without operator input. A separate run of the released Linux guest rendered two synthetic pages and confirmed the result of a button click in Chromium.
 

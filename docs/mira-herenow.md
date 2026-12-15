@@ -14,7 +14,15 @@ See the [here.now documentation](https://here.now/docs) and [OpenAPI contract](h
 
 ## Reviewed public publication
 
-Saving a draft does not authorize publication. For a saved draft the operator reviews the title, destination, visibility, file paths and source files in Chat and selects **Publish publicly**. In a manual conversation, an explicit request to publish can also queue the exact files directly through `mira_herenow_publish` when permitted. This tool is limited to files shared in that conversation. A draft-only request does not authorize it. Check `mira_herenow_publications` for delivery.
+When asked for a draft, Mira can prepare text or files in Chat. In a
+manual conversation an explicit request to publish can queue the exact
+files through `mira_herenow_publish` when permitted. Only files shared
+with that conversation qualify. Check `mira_herenow_publications` for
+the outcome.
+
+When a request needs a decision, review the title, destination, visibility,
+file paths and source files in Chat before selecting **Publish publicly**.
+A draft-only request gives no permission to publish.
 
 Both paths verify file hashes before queueing. An update replaces the entire site and requires its slug and reviewed `baseVersionId`. A changed version or pending update returns the draft for fresh review.
 

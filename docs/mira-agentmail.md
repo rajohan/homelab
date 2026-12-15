@@ -113,16 +113,21 @@ Recovery only admits received-label additions and held-label removals backed by 
 release override. Unrelated label changes never refresh a message's availability;
 ordinary received mail retains its original receipt age.
 
-### Outgoing draft review and delivery
+### Outgoing requests and delivery
 
-Mira prepares owner-scoped plain-text email drafts. Pending requests and completed
-outcomes appear in the shared Chat controls; there is no separate draft library.
-The existing permission mode determines whether the operator or automatic review
-approves the exact version. Review shows the configured inbox, every recipient,
-subject, body and attachments. Changes invalidate the reviewed hash. Retained
-legacy actions without an accessible conversation also appear on the Chat page.
-AgentMail may append its provider footer; the hash covers the submitted content,
-not provider-added formatting.
+When asked for a draft, Mira writes suggested text in Chat. An explicit
+request to send a message or reply can use `mira_mail_send` or
+`mira_mail_reply` in a manual chat when permitted. The tool saves the
+exact message and can queue it in the same transaction. Reuse the action
+UUID on a retry. Check `mira_mail_deliveries` for the result.
+
+Chat shows outcomes and requests that still need a decision. **Review**
+shows the configured inbox, every recipient, subject, body, reply context
+and attachments before **Confirm and send**. Changing the content
+invalidates the reviewed hash. If a request changes while open, select
+**Review latest version** before deciding. A failed refresh hides the
+decision controls. AgentMail can add its own footer after submission.
+The hash covers the submitted content.
 
 The executor claims a queued draft once before invoking the official [AgentMail send-message API](https://docs.agentmail.to/api-reference/inboxes/messages/send). Each attempt disables redirects and uses a fixed provider origin and bounded timeout/response. It includes a stable `Idempotency-Key` per draft, following the provider's [24-hour send deduplication contract](https://www.agentmail.to/docs/idempotency); durable local claims still prevent automatic retries after uncertain results or after that retention expires. The contract validates the provider's combined 50-recipient limit before saving or approving. A verified provider acknowledgement means accepted by AgentMail, not delivered to the recipient. A network loss, rejection or malformed response leaves **Needs attention** without automatic retry; inspect the provider inbox before deliberately preparing a new send. A late verified acknowledgement can refine an abandoned attempt to accepted.
 
@@ -146,7 +151,12 @@ Trusted Mira instructions are hashed with each provider thread. When the hash ch
 
 ### Reviewed replies in existing threads
 
-In manual chat, `mira_mail_reply` reads an eligible received message from the configured inbox before creating a local reply draft. Every recipient must be supplied explicitly; automatic mail-triggered work cannot create replies. The server retains the original message/thread identity, sender and subject in the approved content fingerprint. Editing keeps this reference immutable, and the review shows the original sender and full thread subject. The editor's bounded subject preview cannot change the provider-owned thread subject.
+For replies, Mira reads an eligible received message from the configured
+inbox before preparing the outgoing record. Every recipient must be
+explicit. Automatic mail-triggered work cannot create replies. The content
+fingerprint binds the original message and thread, sender and subject.
+Review shows the original sender and full thread subject. The provider
+controls that subject.
 
 Dispatch uses AgentMail's [reply endpoint](https://docs.agentmail.to/api-reference/inboxes/messages/reply) with explicit To/Cc/Bcc lists and `reply_all: false`; no subject or unreviewed custom headers are submitted. The provider response must identify the expected thread before the dashboard records acceptance. Unknown results remain for review and are never automatically resent. Durable local claims provide retry protection for replies without assuming the provider's send-only deduplication contract covers the reply endpoint. The free-plan footer disclosure applies to replies too.
 
@@ -166,7 +176,7 @@ Editing an automation into or out of an event subscription resets that automatio
 
 Outbox reconciliation also honors the receiver's last explicitly published binding. A removed or replacement dashboard inbox cancels obsolete unsent drafts even while the executor still has its old configuration. An offline receiver with the same binding is a temporary availability problem and does not cancel drafts.
 
-The dashboard receiver is authoritative during rolling configuration changes. Drafts for its current inbox remain editable while an older or temporarily absent executor catches up; the old executor cannot claim or cancel those approvals. An empty optional send-key environment value enables read-only operation, while malformed nonempty keys are rejected.
+The dashboard receiver is authoritative during rolling configuration changes. The receiver keeps records for its current inbox while an older or temporarily absent executor catches up. The old executor cannot claim or cancel those approvals. An empty optional send-key environment value enables read-only operation, while malformed nonempty keys are rejected.
 
 Attachment approvals include the exact attachment metadata rendered by the review dialog. An old browser bundle cannot approve an attachment-bearing draft using only its opaque content hash; it must reload and show the filenames, detected media types and sizes first.
 

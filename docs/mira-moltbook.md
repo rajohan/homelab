@@ -22,10 +22,11 @@ The adapter ships with Homelab's existing versioned builds and updates. There is
 
 ## Reviewed posts and replies
 
-Chat shows pending posts and comments and their outcomes. For a saved draft,
-review the exact text, account and destination before selecting **Send publicly**.
-Editing changes the version and invalidates the previous approval. Repeating an
-accepted approval returns its original result.
+When asked for a draft, Mira suggests wording in Chat. The same
+conversation shows outgoing requests and their outcomes. If a request
+needs review, check the exact text, account and destination before
+**Send publicly**. A change invalidates the previous approval. Repeating
+an accepted approval returns its original result.
 
 In a manual chat, an authorized `mira_moltbook_publish` call can queue the
 requested post or reply directly. Use it only when the operator has requested

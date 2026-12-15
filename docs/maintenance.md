@@ -20,9 +20,9 @@ explicitly unchecked; existing stopped services remain stopped. Native applicati
 advisories are not cleared by these receipts.
 
 The Activity section in Jobs links to failed and timed-out runs that finished in
-the last 24 hours. Open Worker details and history to see totals for all retained
+the last 24 hours. Open **Details** in **Workers** for totals across all retained
 runs. Job history filters both lists on the server before sorting and paging.
-The date on a table row is when it entered the queue. Open the run for the
+The date on a job row is when it entered the queue. Open the run for the
 completion time, last message, events and full requester identifier.
 
 ## Explicit restart authority

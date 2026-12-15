@@ -53,9 +53,9 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
 **Before installation or upgrade**, check the database with the binaries for its
-current release. The 2.0 baseline requires versioned identity revision 1 and
-dashboard revision 27 for an existing installation. A 1.18.0 database already
-meets these starting revisions. Back up both databases before a coordinated cutover.
+current release. The development build accepts versioned identity revision 1
+and dashboard revisions 27 through 36 after verifying their schemas. A 1.18.0
+installation already has identity revision 1 and dashboard revision 27. Back up both databases before a coordinated cutover.
 Drain browser sessions. During the write pause, `homelab-db dashboard adopt`
 allows operator tab and file management while Mira works (revision 28), then
 drops the old conversation model cache, task run review table and the
@@ -63,7 +63,20 @@ drops the old conversation model cache, task run review table and the
 Revision 30 replaces four exact system notices about the retired review
 workflow on affected runs and tool receipts. It keeps their states and all
 operator and assistant messages. Conversation settings, run settings, usage
-and task progress remain. Verify revision 30 with `inspect` before starting 2.0.
+and task progress remain. Revision 31 stores the selected plan step on a
+targeted chat message. Existing messages keep their delivery rules.
+Revision 32 adds specialist flows and their run records.
+Revision 33 adds pull request links and temporary pages for GitHub inspection.
+Revision 34 adds versioned progress comments and extends operator feedback indexes. Existing operator notes become editable only with matching add-comment audit evidence.
+Revision 35 lets the existing chat journal distinguish public milestones from streamed work notes. Deleting a conversation still removes both.
+Revision 36 separates specialist handoffs and the selected public review excerpt
+from the operator’s message in `mira_messages.work_context`. Existing messages keep
+their text and have no work context.
+
+For this development build, verify dashboard revision 36 and identity revision 1
+using `inspect` with the corresponding database roles. See the
+[release checks](2.0.md#release-checks-outside-the-local-preview) for the final
+baselines and upgrade rehearsal required before 2.0.
 Recovering the retired fields or rolling back to 1.18 requires the matching
 pre-upgrade backup.
 For earlier revisions or unversioned installations, use the [1.18.0 procedures](https://github.com/rajohan/homelab/blob/v1.18.0/docs/operations.md)
@@ -107,7 +120,8 @@ available.
 
 To change a schema:
 
-1. Add the next file, for example `backend/sql/migrations/dashboard/0031-add-index.sql`.
+1. Add a file under `backend/sql/migrations/<component>/` with the next four-digit
+   revision number and a short description, such as `0037-add-index.sql`.
    Write plain SQL for a database at the previous revision. It runs inside the upgrade
    transaction, so it cannot use `CREATE INDEX CONCURRENTLY`.
 2. List the file with its revision in `MIGRATIONS` in `backend/database/src/main.rs`.
@@ -415,8 +429,8 @@ Compose overlay mounts the host's `/etc/localtime` read-only into both processes
 Intervals retain their anchor when missed rather than drifting with scheduler ticks.
 
 Each job has a description, work size, manual **Run now**, schedule editor and its own
-paginated history. Activity shows active work and recent problems. Open **Worker details and history**
-for state totals, worker heartbeat, capacity and version.
+paginated history. Activity shows active work and recent problems. Open **Details**
+in **Workers** for state totals, process start times, heartbeats, capacity and version.
 Run details show execution policy, attempts and a bounded event history without payloads.
 
 The worker exports each attempt in `homelab_worker_jobs_total`. The
