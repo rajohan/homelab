@@ -52,31 +52,27 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
-**Before installation or upgrade**, check the database with the binaries for its
-current release. The development build accepts versioned identity revision 1
-and dashboard revisions 27 through 36 after verifying their schemas. A 1.18.0
-installation already has identity revision 1 and dashboard revision 27. Back up both databases before a coordinated cutover.
-Drain browser sessions. During the write pause, `homelab-db dashboard adopt`
-allows operator tab and file management while Mira works (revision 28), then
-drops the old conversation model cache, task run review table and the
-`reviewed_run_id` and `followup_resolution` markers on runs (revision 29).
-Revision 30 replaces four exact system notices about the retired review
-workflow on affected runs and tool receipts. It keeps their states and all
-operator and assistant messages. Conversation settings, run settings, usage
-and task progress remain. Revision 31 stores the selected plan step on a
-targeted chat message. Existing messages keep their delivery rules.
-Revision 32 adds specialist flows and their run records.
-Revision 33 adds pull request links and temporary pages for GitHub inspection.
-Revision 34 adds versioned progress comments and extends operator feedback indexes. Existing operator notes become editable only with matching add-comment audit evidence.
-Revision 35 lets the existing chat journal distinguish public milestones from streamed work notes. Deleting a conversation still removes both.
-Revision 36 separates specialist handoffs and the selected public review excerpt
-from the operator’s message in `mira_messages.work_context`. Existing messages keep
-their text and have no work context.
+**Before installation or upgrade**, inspect each database with the tool
+from its current release and back up both databases. The 2.0 tool supports
+identity revision 1 and dashboard revisions 27 and 36. Homelab 1.18.0 and
+1.18.1 use revision 27. A fresh dashboard starts at 36.
 
-For this development build, verify dashboard revision 36 and identity revision 1
-using `inspect` with the corresponding database roles. See the
-[release checks](2.0.md#release-checks-outside-the-local-preview) for the final
-baselines and upgrade rehearsal required before 2.0.
+Drain browser sessions and pause writes. For the dashboard, the
+[upgrade from 1.18](../backend/sql/migrations/dashboard/0036-from-1.18.sql)
+runs once in a transaction. It retires the conversation model cache, task run
+review table, `reviewed_run_id` and `followup_resolution`. It replaces four
+exact system notices about the former review process. Conversation and run
+settings, usage, progress, operator messages and agent replies remain.
+Existing messages have no new work context. Existing progress notes become
+editable only with matching operator and audit evidence. The upgrade also
+adds shared browser commands, plan guidance, specialist flows, Git links
+and public activity events.
+
+Run `inspect` as the respective application roles. Require dashboard 36
+and identity 1 before starting services. Revisions 28–35 were development
+snapshots. To keep one, first upgrade a **copy** with the
+[development tool containing the full chain](https://github.com/rajohan/homelab/tree/b15bc3eb153a315bfb666ed5f5248bb5d7be290d/backend/database)
+and verify revision 36 with the 2.0 tool. Never relabel a schema by hand.
 Recovering the retired fields or rolling back to 1.18 requires the matching
 pre-upgrade backup.
 For earlier revisions or unversioned installations, use the [1.18.0 procedures](https://github.com/rajohan/homelab/blob/v1.18.0/docs/operations.md)
@@ -109,43 +105,44 @@ The dashboard image contains `homelab-backend` and `homelab-db`. Start its worke
 
 ## Schema migrations
 
-Each database has one baseline file in `backend/sql/baseline/` and any later migrations in
-`backend/sql/migrations/<component>/`. `homelab-db <component> init` creates a new database
-from the baseline and then applies every later migration. `homelab-db <component> adopt`,
-which a release runs during its write pause, applies the migrations an existing database
-lacks. Both run in one transaction, check the schema fingerprint after each step and roll
-back if a step fails or gives an unexpected schema. A new installation and an upgraded one
-end at the same revision. `inspect` changes nothing and reports whether a newer revision is
-available.
+Each database has a [baseline](../backend/sql/baseline/) for new
+installations. For upgrades, `homelab-db` follows the ordered revisions in
+[signatures.json](../backend/sql/baseline/signatures.json). Each supported
+revision after the oldest has one SQL transition from its predecessor.
+`init` creates the baseline and applies only later transitions. `adopt`
+verifies an existing installation and applies the transitions it lacks.
+`inspect` is read-only.
 
-To change a schema:
+Each transition has a digest of the objects it adds, changes or removes.
+The tool checks that digest even for a converted 1.x database with a distinct
+recorded schema. Any recorded fingerprint must agree with the current schema.
+A known fingerprint for a different revision is never accepted as a converted
+schema. Unknown revisions and failed checks abort the transaction. If another
+writer changes the revision or recorded fingerprint during an upgrade,
+the tool rolls its own work back. Keep writes paused while investigating.
 
-1. Add a file under `backend/sql/migrations/<component>/` with the next four-digit
-   revision number and a short description, such as `0037-add-index.sql`.
-   Write plain SQL for a database at the previous revision. It runs inside the upgrade
-   transaction, so it cannot use `CREATE INDEX CONCURRENTLY`.
-2. List the file with its revision in `MIGRATIONS` in `backend/database/src/main.rs`.
-3. Raise that component's `revision` in `backend/sql/baseline/signatures.json`. Leave
-   `baseline` alone. It names the revision the baseline file creates.
-4. Run `homelab-db <component> init` on an empty database. It fails and prints the new
-   fingerprint and step. Add the fingerprint under `migrated` and the step under `steps`,
-   both keyed by the revision, and run `init` again.
+To change a schema during development, write the next SQL file under
+`backend/sql/migrations/<component>/`, for example `0037-add-index.sql`.
+Register the target in `MIGRATIONS` in
+[the database tool](../backend/database/src/main.rs). Use transactional SQL.
+Update the component's `revision` and add the target number under both
+`fingerprints` and `steps`. Use empty strings for the two new digests
+during local measurement. Keep the current `baseline` while developing.
+Run `init` on a disposable empty database. The tool rolls back and reports
+the computed fingerprint and step. Review the schema changes, record both
+digests and run the check again.
 
-The step is a digest of the schema objects the migration adds, removes or changes. Every
-database must change by exactly that step, whether it was created from the baseline or
-converted from the pre-1.0 schema.
+Before publishing a new baseline, compare a clean install with an upgrade
+from every supported release. Verify the data, roles, grants, recovery path
+and refusal of drift. Fold development steps into the new baseline and
+retain a verified transition from the previous release. Measure its combined
+change digest on a disposable copy of the previous schema.
 
-CI runs `init` and `inspect` for both databases. A fresh installation executes
-the entire chain after the baseline. Verify upgrades separately on a restored
-database before rollout. The services read the revision from the same manifest.
-A changed baseline or migration changes the release schema identity and requires
-manual deployment review even when the final revision stays the same.
-
-The dashboard baseline was built from an empty 1.18.0 installation. It preserves
-the revision 27 fingerprint. A database originally converted from an older system
-can have a different exact schema. The tool also accepts its matching fingerprint
-recorded at the last verified migration. Later steps must match the committed
-change digest. Unexpected changes fail verification.
+CI checks fresh initialization and inspection for both databases. An
+upgrade that ends at the baseline requires a separate restore rehearsal.
+The services read the required revision from the same manifest. A baseline
+or upgrade change alters the release schema identity and requires manual
+deployment review even when the revision stays the same.
 
 ### Restore rehearsal before 2.0
 
@@ -222,7 +219,7 @@ PostgreSQL 19 restore. Never run it on a live database.
 4. Commit the repair on the copy. Require a successful 1.18.1
    `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
    again at 27. Compare data and grants as above. For rollback to 1.18.1
-   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 30.
+   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 36.
    Discard the copy and investigate any unexpected result.
 
 ### Extension versions

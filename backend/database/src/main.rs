@@ -5,80 +5,47 @@ type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 const FINGERPRINT: &str = include_str!("../../sql/schema-fingerprint.sql");
 const SIGNATURES: &str = include_str!("../../sql/baseline/signatures.json");
 
-/// One schema change. Applying it to a database at `revision - 1` produces `revision`.
+/// One transition between supported revisions, including upgrades to a new baseline.
 struct Migration {
     component: &'static str,
     revision: i32,
     sql: &'static str,
 }
 
-/// Register only the steps after the baseline, in revision order per component.
-const MIGRATIONS: &[Migration] = &[
-    Migration {
-        component: "dashboard",
-        revision: 28,
-        sql: include_str!("../../sql/migrations/dashboard/0028-shared-browser.sql"),
-    },
-    Migration {
-        component: "dashboard",
-        revision: 29,
-        sql: include_str!("../../sql/migrations/dashboard/0029-retire-run-review.sql"),
-    },
-    Migration {
-        component: "dashboard",
-        revision: 30,
-        sql: include_str!(
-            "../../sql/migrations/dashboard/0030-retire-review-instructions.sql"
-        ),
-    },
-    Migration {
-        component: "dashboard",
-        revision: 31,
-        sql: include_str!("../../sql/migrations/dashboard/0031-plan-guidance.sql"),
-    },
-    Migration {
-        component: "dashboard",
-        revision: 32,
-        sql: include_str!("../../sql/migrations/dashboard/0032-specialist-flows.sql"),
-    },
-    Migration {
-        component: "dashboard",
-        revision: 33,
-        sql: include_str!("../../sql/migrations/dashboard/0033-git-links.sql"),
-    },
-    Migration {
-        component: "dashboard",
-        revision: 34,
-        sql: include_str!("../../sql/migrations/dashboard/0034-progress-comments.sql"),
-    },
-    Migration {
-        component: "dashboard",
-        revision: 35,
-        sql: include_str!("../../sql/migrations/dashboard/0035-chat-activity.sql"),
-    },
-    Migration {
-        component: "dashboard",
-        revision: 36,
-        sql: include_str!("../../sql/migrations/dashboard/0036-work-context.sql"),
-    },
-];
+// Revision 27 is the last shipped 1.x schema. Revisions 28–35 were development only.
+const MIGRATIONS: &[Migration] = &[Migration {
+    component: "dashboard",
+    revision: 36,
+    sql: include_str!("../../sql/migrations/dashboard/0036-from-1.18.sql"),
+}];
 
 #[derive(Deserialize)]
 struct Signature {
-    revision: i32,
     baseline: i32,
-    fresh: String,
-    migrated: BTreeMap<String, String>,
-    steps: BTreeMap<String, String>,
+    revision: i32,
+    fingerprints: BTreeMap<i32, String>,
+    steps: BTreeMap<i32, String>,
 }
 
 impl Signature {
-    fn fresh_at(&self, revision: i32) -> Option<&str> {
-        if revision == self.baseline {
-            Some(&self.fresh)
-        } else {
-            self.migrated.get(&revision.to_string()).map(String::as_str)
+    /// Every supported revision after the oldest has one ordered transition.
+    /// Fresh installs start at the baseline and skip earlier transitions.
+    fn validate(&self, kind: &str) -> Result<()> {
+        let targets = self.fingerprints.keys().skip(1);
+        let migrations = MIGRATIONS
+            .iter()
+            .filter(|migration| migration.component == kind)
+            .map(|migration| &migration.revision);
+        if !self.fingerprints.contains_key(&self.baseline)
+            || self.fingerprints.keys().next_back() != Some(&self.revision)
+            || self.steps.keys().ne(targets.clone())
+            || migrations.ne(targets)
+        {
+            return Err(
+                "signatures.json and the migration list name different revisions.".into(),
+            );
         }
+        Ok(())
     }
 }
 
@@ -140,7 +107,7 @@ async fn migrate(
     mut hash: String,
     db: &mut PgConnection,
 ) -> Result<(i32, String)> {
-    let fresh = sig.fresh_at(revision) == Some(hash.as_str());
+    let fresh = sig.fingerprints.get(&revision) == Some(&hash);
     let from = revision;
     for migration in MIGRATIONS
         .iter()
@@ -151,8 +118,8 @@ async fn migrate(
         revision = migration.revision;
         hash = fingerprint(db).await?;
         let step = change(db).await?;
-        if sig.steps.get(&revision.to_string()) != Some(&step)
-            || (fresh && sig.fresh_at(revision) != Some(hash.as_str()))
+        if sig.steps.get(&revision) != Some(&step)
+            || (fresh && sig.fingerprints.get(&revision) != Some(&hash))
         {
             return Err(format!(
                 "Revision {revision} failed verification with fingerprint {hash} and step {step}. The transaction was rolled back."
@@ -193,18 +160,7 @@ async fn update(kind: &str, action: &str, tx: &mut PgConnection) -> Result<Strin
     let sig = signatures
         .get(kind)
         .ok_or("Choose identity or dashboard.")?;
-    let mut last = sig.baseline;
-    for migration in MIGRATIONS.iter().filter(|entry| entry.component == kind) {
-        if migration.revision != last + 1 {
-            return Err("The migration list must continue from the baseline.".into());
-        }
-        last = migration.revision;
-    }
-    if last != sig.revision {
-        return Err(
-            "signatures.json and the migration list name different revisions.".into(),
-        );
-    }
+    sig.validate(kind)?;
     if action == "inspect" {
         sqlx::query("SET TRANSACTION READ ONLY")
             .execute(&mut *tx)
@@ -220,23 +176,27 @@ async fn update(kind: &str, action: &str, tx: &mut PgConnection) -> Result<Strin
             .await?;
     }
     let versioned = has_revision(tx).await?;
-    let (revision, start) = if versioned {
+    let (revision, start, recorded) = if versioned {
         // Older identity databases at revision 1 have no fingerprint column.
         let (revision, recorded): (i32, Option<String>) = sqlx::query_as(
             "SELECT version, to_jsonb(r)->>'fingerprint' FROM homelab_meta.schema_revision r
              WHERE singleton AND component=$1"
         ).bind(kind).fetch_optional(&mut *tx).await?
             .ok_or("Unexpected database component or missing revision.")?;
-        if revision < sig.baseline {
-            return Err(format!("Revision {revision} predates the {kind} baseline {}. Upgrade with Homelab 1.18.0 before continuing.", sig.baseline).into());
-        }
+        let expected = sig.fingerprints.get(&revision).ok_or_else(|| {
+            format!("Unsupported {kind} schema revision {revision}. Check the upgrade path in docs/operations.md.")
+        })?;
         let hash = fingerprint(tx).await?;
-        // A converted 1.x dashboard can differ from a fresh install. Preserve its
-        // exact recorded fingerprint without accepting an unverified older revision.
-        let converted = kind == "dashboard" && recorded.as_deref() == Some(hash.as_str());
-        if revision > sig.revision
-            || (sig.fresh_at(revision) != Some(hash.as_str()) && !converted)
-        {
+        // A recorded digest must agree with the schema. A converted 1.x dashboard
+        // can have a distinct digest, but never one known to belong to another revision.
+        let valid = if &hash == expected {
+            recorded.as_ref().is_none_or(|saved| saved == &hash)
+        } else {
+            kind == "dashboard"
+                && recorded.as_ref() == Some(&hash)
+                && !sig.fingerprints.values().any(|known| known == &hash)
+        };
+        if !valid {
             return Err("Unexpected database revision, schema or component.".into());
         }
         if kind == "dashboard" {
@@ -260,7 +220,7 @@ async fn update(kind: &str, action: &str, tx: &mut PgConnection) -> Result<Strin
             )
             .into());
         }
-        (revision, hash)
+        (revision, hash, recorded)
     } else {
         if action == "inspect" {
             return Ok(format!(
@@ -290,12 +250,12 @@ async fn update(kind: &str, action: &str, tx: &mut PgConnection) -> Result<Strin
         };
         sqlx::raw_sql(baseline).execute(&mut *tx).await?;
         let created = fingerprint(tx).await?;
-        if sig.fresh != created {
+        if sig.fingerprints.get(&sig.baseline) != Some(&created) {
             return Err(
                 format!("Unexpected {kind} baseline fingerprint {created}.").into()
             );
         }
-        (sig.baseline, created)
+        (sig.baseline, created, None)
     };
     let (reached, after) = migrate(kind, sig, revision, start, tx).await?;
     if versioned {
@@ -304,8 +264,21 @@ async fn update(kind: &str, action: &str, tx: &mut PgConnection) -> Result<Strin
         )
         .execute(&mut *tx)
         .await?;
-        sqlx::query("UPDATE homelab_meta.schema_revision SET version=$1,fingerprint=$3,applied_at=now() WHERE singleton AND component=$2 AND version=$4")
-            .bind(reached).bind(kind).bind(&after).bind(revision).execute(&mut *tx).await?;
+        // An external writer may not use the upgrade tool's advisory lock.
+        let updated = sqlx::query(
+            "UPDATE homelab_meta.schema_revision SET version=$1, fingerprint=$2, applied_at=now()
+             WHERE singleton AND component=$3 AND version=$4 AND fingerprint IS NOT DISTINCT FROM $5",
+        )
+        .bind(reached)
+        .bind(&after)
+        .bind(kind)
+        .bind(revision)
+        .bind(recorded)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err("Schema revision changed during upgrade. Rolling back.".into());
+        }
         return Ok(format!("{kind}: upgraded to revision {reached}"));
     }
     sqlx::raw_sql("CREATE SCHEMA homelab_meta;
