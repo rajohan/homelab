@@ -1,5 +1,5 @@
 import type { JobSummary } from "@homelab/contracts/operations";
-import { Badge, formatDateTime, IconButton } from "@homelab/ui";
+import { IconButton, OpenArrow, Timestamp } from "@homelab/ui";
 import { CheckCircle2, CircleAlert, Clock3, LoaderCircle, X } from "lucide-react";
 
 import { JobStatus } from "./JobStatus";
@@ -33,7 +33,10 @@ export function JobActivityItem({
         "label" | "state" | "message" | "createdAt" | "finishedAt"
     > &
         Partial<
-            Pick<JobSummary, "startedAt" | "cancelRequested" | "hasWarnings" | "action">
+            Pick<
+                JobSummary,
+                "startedAt" | "cancelRequested" | "hasWarnings" | "action" | "attempt"
+            >
         >;
     readonly unavailable: boolean;
     readonly onSelect: () => void;
@@ -42,16 +45,16 @@ export function JobActivityItem({
     const active = run.state === "queued" || run.state === "running";
     const detail = run.message ?? descriptions[run.state];
     const { icon: Icon, color } =
-        unavailable || (run.state === "succeeded" && run.hasWarnings)
+        (unavailable && active) || (run.state === "succeeded" && run.hasWarnings)
             ? { icon: CircleAlert, color: "text-amber-400" }
             : presentation[run.state];
     return (
-        <div className="relative flex items-center gap-1 border-t border-primary-700 pe-scrollbar-inset transition-colors hover:bg-primary-800">
+        <div className="action-row items-center border-t border-primary-700">
             <button
                 type="button"
                 aria-label={`View ${run.label}`}
                 onClick={onSelect}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-1 py-3 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent-500"
+                className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
             >
                 <Icon size={18} aria-hidden="true" className={`shrink-0 ${color}`} />
                 <span className="min-w-0 flex-1">
@@ -59,11 +62,7 @@ export function JobActivityItem({
                         <span className="text-sm font-semibold wrap-anywhere">
                             {run.label}
                         </span>
-                        {unavailable ? (
-                            <Badge tone="warning">Status unavailable</Badge>
-                        ) : (
-                            <JobStatus run={run} />
-                        )}
+                        <JobStatus run={run} stale={unavailable} />
                     </span>
                     {detail && (
                         <span
@@ -75,17 +74,15 @@ export function JobActivityItem({
                         </span>
                     )}
                     <span className="mt-1 block text-xs text-primary-400 tabular-nums">
-                        {formatDateTime(run.finishedAt ?? run.startedAt ?? run.createdAt)}
+                        <Timestamp
+                            value={run.finishedAt ?? run.startedAt ?? run.createdAt}
+                        />
                     </span>
                 </span>
+                <OpenArrow className="text-primary-400 group-hover:text-accent-300 group-focus-visible:text-accent-300" />
             </button>
             {!active && (
-                <IconButton
-                    icon={X}
-                    label={`Dismiss ${run.label}`}
-                    onClick={onDismiss}
-                    className="relative z-10"
-                />
+                <IconButton icon={X} label={`Dismiss ${run.label}`} onClick={onDismiss} />
             )}
         </div>
     );

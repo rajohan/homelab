@@ -24,7 +24,8 @@ export function UpdateAction({
         <>
             <Button
                 variant="secondary"
-                className="w-full"
+                size="sm"
+                aria-label={`Update ${item.name}`}
                 disabled={disabled || !control.allowed}
                 title={control.reason ?? undefined}
                 onClick={() => setOpen(true)}

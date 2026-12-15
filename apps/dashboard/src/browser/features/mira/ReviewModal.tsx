@@ -1,5 +1,11 @@
-import { ErrorNotice, Modal } from "@homelab/ui";
+import { Inspector, Modal, RetryNotice } from "@homelab/ui";
+import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+
+export interface ReviewControls {
+    readonly current: Pick<UseQueryResult, "error" | "isFetching" | "refetch">;
+    readonly onClose: () => void;
+}
 
 /**
  * Hide stale controls on a failed refresh without losing a pending decision or typed answer.
@@ -7,20 +13,24 @@ import type { ReactNode } from "react";
  */
 export function ReviewModal({
     title,
+    inline = false,
     busy,
-    refreshError,
+    current,
     onClose,
     children,
-}: {
+}: ReviewControls & {
     readonly title: string;
+    readonly inline?: boolean;
     readonly busy: boolean;
-    readonly refreshError: Error | null;
-    readonly onClose: () => void;
     readonly children: ReactNode;
 }) {
-    return (
-        <Modal title={title} size="wide" onClose={onClose} dismissible={!busy}>
-            {refreshError ? <ErrorNotice error={refreshError} /> : children}
+    const body = current.error ? <RetryNotice query={current} /> : children;
+    const options = { title, onClose, dismissible: !busy };
+    return inline ? (
+        <Inspector {...options}>{body}</Inspector>
+    ) : (
+        <Modal {...options} size="wide">
+            {body}
         </Modal>
     );
 }

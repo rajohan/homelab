@@ -10,12 +10,13 @@ import {
     Badge,
     Button,
     ConfirmDialog,
-    DataTable,
     ErrorNotice,
-    LoadingState,
     Notice,
+    QueryStatus,
     RefreshButton,
     SectionPanel,
+    SortedList,
+    VersionEntry,
 } from "@homelab/ui";
 import { ExternalLink, GitPullRequest, PackageSearch } from "lucide-react";
 import { useState } from "react";
@@ -86,7 +87,7 @@ export function BuildDependencies() {
     const tone = !fresh || unknown > 0 ? "warning" : freshTone;
     return (
         <SectionPanel
-            tableSort
+            listSort
             title="Source dependencies"
             icon={PackageSearch}
             badge={
@@ -129,99 +130,80 @@ export function BuildDependencies() {
             }
         >
             {prepare.data && <SourcePreparationResult task={prepare.data} />}
-            {query.isPending && <LoadingState label="Loading dependency updates…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading dependency updates…" />
             {refresh.isError && <ErrorNotice error={refresh.error} />}
             {items.length > 0 && (
-                <DataTable
+                <SortedList
                     label="Source dependencies"
-                    className="@max-3xl:[&_[data-slot=status]]:justify-self-start"
-                    compact
+                    framed
                     rows={
                         fresh
                             ? items.toSorted((a, b) => priority(a) - priority(b))
                             : items
                     }
                     getKey={(item) => item.id}
-                    columns={[
+                    fields={[
+                        { value: "name", label: "Dependency", by: (item) => item.name },
                         {
-                            id: "name",
-                            label: "Dependency",
-                            mobile: "title",
-                            sortValue: (item) => item.name,
-                            render: (item) => (
-                                <a
-                                    className="inline-flex max-w-full items-center gap-1.5 rounded-sm font-semibold text-primary-100 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent-400"
-                                    href={item.url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                >
-                                    <span className="min-w-0 wrap-anywhere">
-                                        {item.name}
-                                    </span>
-                                    <ExternalLink
-                                        aria-hidden="true"
-                                        className="size-3 shrink-0 text-primary-400"
-                                    />
-                                </a>
-                            ),
-                        },
-                        {
-                            id: "pinned",
+                            value: "pinned",
                             label: "In this release",
-                            sortValue: (item) => item.pinned,
-                            render: (item) => item.pinned,
+                            by: (item) => item.pinned,
                         },
                         {
-                            id: "available",
+                            value: "available",
                             label: "Upstream",
-                            sortValue: (item) => item.available,
-                            render: (item) =>
-                                fresh ? (item.available ?? "Unavailable") : "Unknown",
+                            by: (item) => item.available,
                         },
                         {
-                            id: "status",
+                            value: "status",
                             label: "Status",
-                            mobile: "status",
-                            sortValue: (item) => statuses[statusFor(item)].label,
-                            render: statusBadge,
+                            by: (item) => statuses[statusFor(item)].label,
                         },
-                        ...(available.length > 0
-                            ? [
-                                  {
-                                      id: "review",
-                                      label: "Prepare update",
-                                      hideLabel: true,
-                                      mobile: "footer-actions" as const,
-                                      render: (item: (typeof items)[number]) => {
-                                          const update = available.find(
-                                              (row) => row.dependency === item.id
-                                          );
-                                          return (
-                                              update && (
-                                                  <Button
-                                                      icon={GitPullRequest}
-                                                      disabled={
-                                                          refresh.isPending ||
-                                                          prepare.isPending
-                                                      }
-                                                      size="sm"
-                                                      variant="secondary"
-                                                      className="@max-3xl:w-full"
-                                                      aria-label={`Prepare ${item.name} ${update.available}`}
-                                                      onClick={() =>
-                                                          review([update], false)
-                                                      }
-                                                  >
-                                                      Prepare
-                                                  </Button>
-                                              )
-                                          );
-                                      },
-                                  },
-                              ]
-                            : []),
                     ]}
+                    renderItem={(item) => {
+                        const update = available.find(
+                            (row) => row.dependency === item.id
+                        );
+                        return (
+                            <VersionEntry
+                                name={
+                                    <a
+                                        className="arrow-link inline-block max-w-full rounded-sm font-semibold text-pretty wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                                        href={item.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                    >
+                                        {item.name}
+                                        <ExternalLink aria-hidden="true" size={16} />
+                                    </a>
+                                }
+                                current={{ label: "In this release", value: item.pinned }}
+                                candidate={
+                                    fresh && item.available
+                                        ? { label: "Upstream", value: item.available }
+                                        : undefined
+                                }
+                                status={statusBadge(item)}
+                                reserveAction={available.length > 0}
+                                action={
+                                    update && (
+                                        <Button
+                                            icon={GitPullRequest}
+                                            disabled={
+                                                refresh.isPending || prepare.isPending
+                                            }
+                                            size="sm"
+                                            variant="secondary"
+                                            aria-label={`Prepare ${item.name} ${update.available}`}
+                                            onClick={() => review([update], false)}
+                                        >
+                                            Prepare
+                                        </Button>
+                                    )
+                                }
+                            />
+                        );
+                    }}
                 />
             )}
             {selection && (

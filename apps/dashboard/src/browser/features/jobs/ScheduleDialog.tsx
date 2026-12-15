@@ -2,7 +2,7 @@ import type {
     ScheduleConfiguration,
     ScheduleSummary,
 } from "@homelab/contracts/operations";
-import { FieldsForm, FormField, Modal, Select } from "@homelab/ui";
+import { FieldsForm, FormField, Inspector, Select } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -38,7 +38,9 @@ export function ScheduleDialog({
         )
     );
     return (
-        <Modal
+        <Inspector
+            editor
+            returnTo="schedules"
             title="Edit schedule"
             description={schedule.label}
             onClose={onClose}
@@ -71,6 +73,6 @@ export function ScheduleDialog({
                     <p className="text-xs text-primary-400">{descriptions[kind]}</p>
                 </FieldsForm>
             </div>
-        </Modal>
+        </Inspector>
     );
 }

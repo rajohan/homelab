@@ -1,12 +1,10 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     EmptyState,
-    ErrorNotice,
     listContinuation,
-    LoadingState,
     queryRefresh,
+    QueryStatus,
     SectionPanel,
-    Select,
     sortedListQuery,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -15,7 +13,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { jobPage } from "../../api/tablePages";
-import { JobRunTable } from "./JobRunTable";
+import { JobRunList } from "./JobRunList";
 import { RunDetailDialog } from "./RunDetailDialog";
 
 const emptyMessages = {
@@ -35,11 +33,9 @@ export function JobHistory({
     view = "recent",
     title = "Job history",
     embedded = false,
-    onHistoryChange,
 }: {
     readonly action?: string;
     readonly view?: "all" | "active" | "recent" | "failures" | "failures24h";
-    readonly onHistoryChange?: (view: "recent" | "failures" | "failures24h") => void;
     readonly title?: string;
     readonly embedded?: boolean;
 }) {
@@ -60,30 +56,13 @@ export function JobHistory({
         retry: false,
     });
     const rows = query.data?.pages.flatMap((page) => page.runs) ?? [];
-    const filter = onHistoryChange && view !== "active" && view !== "all" && (
-        <div className="w-full @min-[35rem]/section-header:w-64">
-            <Select
-                label="Job history filter"
-                value={view}
-                options={[
-                    { value: "recent", label: "All completed runs" },
-                    {
-                        value: "failures24h",
-                        label: "Failures and timeouts · 24h",
-                    },
-                    { value: "failures", label: "All failures and timeouts" },
-                ]}
-                onChange={onHistoryChange}
-            />
-        </div>
-    );
     const content = (
         <>
-            {query.isPending && <LoadingState label="Loading jobs…" />}
-            {query.isError && rows.length === 0 && <ErrorNotice error={query.error} />}
+            {rows.length === 0 && <QueryStatus query={query} label="Loading jobs…" />}
             {rows.length > 0 && (
-                <JobRunTable
+                <JobRunList
                     rows={rows}
+                    stale={query.isRefetchError}
                     sort={sort}
                     onSortChange={setSort}
                     onSelect={setSelected}
@@ -94,22 +73,21 @@ export function JobHistory({
                 <EmptyState message={emptyMessages[view]} />
             )}
             {selected && (
-                <RunDetailDialog id={selected} onClose={() => setSelected(undefined)} />
+                <RunDetailDialog
+                    key={selected}
+                    id={selected}
+                    onClose={() => setSelected(undefined)}
+                />
             )}
         </>
     );
     return embedded ? (
-        <section className="space-y-4">
-            {filter}
-            {content}
-        </section>
+        <section className="space-y-4">{content}</section>
     ) : (
         <SectionPanel
-            tableSort
+            listSort
             title={title}
             icon={view === "active" ? ListTodo : History}
-            actions={filter}
-            {...(view === "active" ? { description: "Includes pending retries." } : {})}
         >
             {content}
         </SectionPanel>

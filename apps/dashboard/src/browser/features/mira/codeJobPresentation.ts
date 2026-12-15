@@ -1,7 +1,7 @@
 import type { MiraCodeJob } from "@homelab/contracts/miraCodeJobs";
 
-export const codeJobLabels = {
-    draft: "Draft",
+const codeJobLabels = {
+    draft: "Awaiting review",
     queued: "Queued",
     running: "Running",
     completed: "Completed",
@@ -14,12 +14,6 @@ export const codeJobCleanupLabels = {
     pending: "Pending",
     not_needed: "No sandbox requested",
 } as const;
-export const codeJobCleanupDescriptions = {
-    confirmed: "Sandbox cleanup confirmed",
-    pending: "Sandbox cleanup pending",
-    not_needed: "No sandbox requested",
-} as const;
-
 const phases: Record<string, string> = {
     idle: "Awaiting review",
     admitted: "Preparing job",
@@ -35,7 +29,7 @@ const phases: Record<string, string> = {
  * @param job - Stored state and phase of one code job.
  * @returns A progress label, falling back to the known job state for unfamiliar phases.
  */
-export function codeJobPhase(job: MiraCodeJob) {
+export function codeJobPhase(job: Pick<MiraCodeJob, "phase" | "state">) {
     if (job.phase === "idle" && job.state !== "draft")
         return job.state === "queued" ? "Waiting for worker" : codeJobLabels[job.state];
     return Object.hasOwn(phases, job.phase)

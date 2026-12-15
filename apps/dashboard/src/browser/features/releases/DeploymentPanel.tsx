@@ -3,8 +3,8 @@ import {
     Badge,
     Button,
     ErrorNotice,
-    LoadingState,
     queryRefresh,
+    QueryStatus,
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -62,8 +62,7 @@ export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string
     if (query.data?.targets.length === 0 && query.data.history.length === 0) return null;
     return (
         <div className="space-y-3">
-            {query.isPending && <LoadingState label="Loading deployment status…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading deployment status…" />
             {cancel.isError && <ErrorNotice error={cancel.error} />}
             {query.data?.targets.map((target) => (
                 <div

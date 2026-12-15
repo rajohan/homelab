@@ -2,15 +2,18 @@ import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import { reportPreviews } from "@homelab/markdown/preview";
 import {
     Badge,
+    BreakableName,
     Button,
     DatePicker,
     EmptyState,
     EventTimeline,
     FilterBar,
     InfiniteScrollTrigger,
-    LoadingState,
+    listContinuation,
     Notice,
+    OpenArrow,
     PageHeader,
+    QueryStatus,
     SearchInput,
     SectionContent,
     SectionPanel,
@@ -19,13 +22,7 @@ import {
 } from "@homelab/ui";
 import { type InfiniteData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useParams } from "@tanstack/react-router";
-import {
-    ArrowUpRight,
-    FileText,
-    FilterX,
-    History,
-    MessageCircleQuestion,
-} from "lucide-react";
+import { FileText, FilterX, History, MessageCircleQuestion } from "lucide-react";
 import { useState } from "react";
 import * as v from "valibot";
 
@@ -214,28 +211,28 @@ export function Reports() {
                             Could not check for requests in linked chats.
                         </Notice>
                     )}
-                    {query.isPending && <LoadingState label="Loading reports…" />}
+                    {!query.isFetchNextPageError && (
+                        <QueryStatus query={query} label="Loading reports…" />
+                    )}
                     {rows.length > 0 && (
                         <EventTimeline
                             presentation="feed"
                             events={rows.map((report) => ({
                                 id: report.id,
                                 time: report.createdAt,
-                                tone: "neutral",
+                                tone: report.outcome
+                                    ? miraStatusTone(report.outcome)
+                                    : "neutral",
                                 title: (
                                     <Link
                                         id={`report-${report.id}`}
                                         to="/reports/$reportId"
                                         resetScroll={false}
                                         params={{ reportId: report.id }}
-                                        className="inline-flex items-baseline gap-2 rounded text-base leading-snug font-semibold tracking-tight wrap-anywhere text-primary-50 hover:text-accent-300"
+                                        className="arrow-link inline-block max-w-full rounded text-base leading-snug font-semibold tracking-tight text-pretty wrap-anywhere text-primary-50 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300"
                                     >
-                                        {report.title}
-                                        <ArrowUpRight
-                                            size={15}
-                                            className="shrink-0 self-center text-accent-300"
-                                            aria-hidden="true"
-                                        />
+                                        <BreakableName>{report.title}</BreakableName>
+                                        <OpenArrow className="text-accent-300" />
                                     </Link>
                                 ),
                                 badge: report.outcome && (
@@ -253,7 +250,7 @@ export function Reports() {
                                                         conversationId:
                                                             report.conversationId,
                                                     }}
-                                                    className="inline-flex min-h-11 items-center gap-2 rounded text-sm font-medium text-amber-300 hover:underline focus-visible:outline-2 focus-visible:outline-accent-300"
+                                                    className="inline-flex min-h-11 items-center gap-2 rounded text-sm font-medium text-amber-300 hover:text-amber-100 focus-visible:outline-2 focus-visible:outline-accent-300"
                                                 >
                                                     <MessageCircleQuestion
                                                         size={16}
@@ -263,9 +260,11 @@ export function Reports() {
                                                     Review request in linked chat
                                                 </Link>
                                             )}
-                                        <div className="mt-1 line-clamp-3 max-w-prose text-sm leading-6 wrap-anywhere text-primary-300">
-                                            {report.preview}
-                                        </div>
+                                        {report.preview && (
+                                            <p className="line-clamp-2 max-w-prose text-sm leading-relaxed wrap-anywhere text-primary-300">
+                                                {report.preview}
+                                            </p>
+                                        )}
                                         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-primary-400">
                                             <span className="capitalize">
                                                 {report.kind}
@@ -309,15 +308,7 @@ export function Reports() {
                     )}
                     <InfiniteScrollTrigger
                         itemCount={query.data?.pages.length ?? 0}
-                        hasMore={query.hasNextPage}
-                        loading={query.isFetchingNextPage}
-                        refreshing={query.isRefetching}
-                        error={query.isError ? query.error : undefined}
-                        onLoadMore={() =>
-                            void (query.isRefetchError
-                                ? query.refetch()
-                                : query.fetchNextPage())
-                        }
+                        {...listContinuation(query, "Loading more reports…", "next")}
                     />
                 </SectionPanel>
             </SectionContent>

@@ -1,23 +1,22 @@
 import type { MiraSocialDraft } from "@homelab/contracts/miraSocial";
 import {
     ActionGroup,
-    Badge,
     Button,
     buttonStyles,
     Card,
     ErrorNotice,
-    formatDateTime,
     FormField,
     Input,
     SectionHeader,
+    Timestamp,
 } from "@homelab/ui";
 import { CircleX, ExternalLink, MessageSquare, Send } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { ReviewModal } from "./ReviewModal";
-import { miraStatusTone } from "./statusTone";
+import { ActionStatus } from "./ActionStatus";
+import { type ReviewControls, ReviewModal } from "./ReviewModal";
 
 /**
  * Display immutable text/target approval and a separate operator-only provider challenge.
@@ -25,12 +24,10 @@ import { miraStatusTone } from "./statusTone";
  */
 export function SocialReview({
     draft,
-    refreshError,
+    current,
     onClose,
-}: {
+}: ReviewControls & {
     readonly draft: MiraSocialDraft;
-    readonly refreshError: Error | null;
-    readonly onClose: () => void;
 }) {
     const [answer, setAnswer] = useState("");
     const cancel = useOperation(() =>
@@ -58,9 +55,11 @@ export function SocialReview({
         draft.content.kind === "post" ? draft.providerId : draft.content.postId;
     return (
         <ReviewModal
-            refreshError={refreshError}
+            current={current}
             title={
-                draft.state === "draft" ? "Review Moltbook draft" : "Moltbook submission"
+                draft.state === "draft"
+                    ? "Review Moltbook submission"
+                    : "Moltbook submission"
             }
             onClose={onClose}
             busy={busy}
@@ -70,11 +69,7 @@ export function SocialReview({
                     <SectionHeader
                         title={title}
                         icon={MessageSquare}
-                        badge={
-                            <Badge tone={miraStatusTone(draft.state)}>
-                                {draft.state.replaceAll("_", " ")}
-                            </Badge>
-                        }
+                        badge={<ActionStatus state={draft.state} />}
                     />
                     <p className="text-sm wrap-anywhere text-primary-300">
                         Posting as {draft.agentName} ·{" "}
@@ -112,7 +107,7 @@ export function SocialReview({
                         </p>
                         {draft.expiresAt && (
                             <p className="text-xs text-primary-400">
-                                Expires {formatDateTime(draft.expiresAt)}
+                                Expires <Timestamp value={draft.expiresAt} />
                             </p>
                         )}
                         <FormField

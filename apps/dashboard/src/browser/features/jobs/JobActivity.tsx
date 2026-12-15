@@ -1,11 +1,13 @@
 import {
     ActivityPanel,
     EmptyState,
-    ErrorNotice,
     LoadingState,
+    Notice,
     Popover,
     type PopoverControl,
     queryRefresh,
+    readFailed,
+    RetryNotice,
     ScrollList,
     SummaryStrip,
 } from "@homelab/ui";
@@ -108,6 +110,7 @@ export function JobActivity({
     const running = runs.filter((run) => run.state === "running").length;
     const queued = runs.filter((run) => run.state === "queued").length;
     const active = running + queued;
+    const failed = readFailed(query);
     const summary = query.isPending ? "Checking queue…" : undefined;
     const label = query.isPending
         ? "Worker activity, loading"
@@ -118,7 +121,7 @@ export function JobActivity({
                 controlRef={controlRef}
                 layout="feed"
                 panelClassName="shell-feed"
-                label={query.isError ? "Worker activity, status unavailable" : label}
+                label={failed ? "Worker activity, status unavailable" : label}
                 trigger={
                     <>
                         <Cog
@@ -138,7 +141,7 @@ export function JobActivity({
                                 {active > 99 ? "99+" : active}
                             </span>
                         )}
-                        {query.isError && (
+                        {failed && (
                             <span
                                 aria-hidden="true"
                                 className="absolute top-1 right-1 size-2 rounded-full bg-amber-400"
@@ -152,7 +155,7 @@ export function JobActivity({
                         title="Worker activity"
                         icon={Cog}
                         onClose={close}
-                        summary={query.isError ? "Status unavailable" : summary}
+                        summary={failed ? "Status unavailable" : summary}
                     >
                         {query.data && !query.isError && active > 0 && (
                             <SummaryStrip
@@ -163,17 +166,17 @@ export function JobActivity({
                                 ]}
                             />
                         )}
-                        {query.isPending && (
+                        {query.isPending && !failed && (
                             <LoadingState label="Loading job activity…" />
                         )}
-                        {query.isError && (
-                            <ErrorNotice
-                                error={
-                                    new Error(
-                                        "Job activity is unavailable. Last reported states may be out of date."
-                                    )
-                                }
-                            />
+                        {failed && (
+                            <RetryNotice query={query}>
+                                <Notice tone={query.data ? "warning" : "danger"}>
+                                    {query.data
+                                        ? "Job activity may be out of date."
+                                        : "Could not load job activity."}
+                                </Notice>
+                            </RetryNotice>
                         )}
                         {!query.isPending && !query.isError && runs.length === 0 && (
                             <EmptyState compact icon={Cog} title="No active jobs" />

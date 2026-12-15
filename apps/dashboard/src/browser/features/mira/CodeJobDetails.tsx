@@ -1,21 +1,20 @@
 import type { MiraCodeJob } from "@homelab/contracts/miraCodeJobs";
 import {
     ActionGroup,
-    Badge,
     Button,
     Card,
     ErrorNotice,
-    formatDateTime,
     SectionHeader,
+    Timestamp,
 } from "@homelab/ui";
 import { File, Play, ScrollText, Server, Square } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { codeJobCleanupLabels, codeJobLabels, codeJobPhase } from "./codeJobPresentation";
+import { ActionStatus } from "./ActionStatus";
+import { codeJobCleanupLabels, codeJobPhase } from "./codeJobPresentation";
 import { MessageAttachments } from "./MessageAttachments";
-import { ReviewModal } from "./ReviewModal";
-import { miraStatusTone } from "./statusTone";
+import { type ReviewControls, ReviewModal } from "./ReviewModal";
 
 /**
  * Review exact code execution or follow its durable status after reconnecting.
@@ -23,12 +22,10 @@ import { miraStatusTone } from "./statusTone";
  */
 export function CodeJobDetails({
     job,
-    refreshError,
+    current,
     onClose,
-}: {
+}: ReviewControls & {
     readonly job: MiraCodeJob;
-    readonly refreshError: Error | null;
-    readonly onClose: () => void;
 }) {
     const approve = useOperation(() =>
         api.mira.codeJobs.approve.mutate({
@@ -52,7 +49,8 @@ export function CodeJobDetails({
         ["draft", "queued", "running", "needs_attention"].includes(job.state);
     return (
         <ReviewModal
-            refreshError={refreshError}
+            inline
+            current={current}
             title={
                 job.state === "draft"
                     ? "Approve code execution"
@@ -62,19 +60,20 @@ export function CodeJobDetails({
             busy={busy}
         >
             <div className="space-y-4">
-                <Card className="space-y-4">
+                <Card className="@container/job space-y-4">
                     <SectionHeader
                         title={job.content.title}
                         icon={Server}
                         badge={
-                            <Badge tone={miraStatusTone(job.state)}>
-                                {codeJobLabels[job.state]}
-                            </Badge>
+                            <ActionStatus
+                                state={job.state}
+                                cleaning={job.cleanup === "pending"}
+                            />
                         }
                     />
-                    <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                    <dl className="grid gap-x-4 gap-y-2 text-sm wrap-anywhere @min-[17rem]/job:grid-cols-2 [&_dt]:mb-0.5 [&_dt]:text-xs">
                         <div>
-                            <dt className="text-primary-400">Code execution</dt>
+                            <dt className="text-primary-400">Host</dt>
                             <dd>Main · local</dd>
                         </div>
                         <div>
@@ -93,7 +92,9 @@ export function CodeJobDetails({
                         )}
                         <div>
                             <dt className="text-primary-400">Created</dt>
-                            <dd>{formatDateTime(job.createdAt)}</dd>
+                            <dd>
+                                <Timestamp value={job.createdAt} />
+                            </dd>
                         </div>
                     </dl>
                     {job.cancelRequested && job.cleanup === "pending" && (
@@ -106,7 +107,7 @@ export function CodeJobDetails({
                             {job.message}
                         </p>
                     )}
-                    <pre className="max-h-72 overflow-auto rounded-lg border border-primary-700 bg-surface-card p-3 text-sm wrap-anywhere whitespace-pre-wrap">
+                    <pre className="max-h-72 overflow-auto rounded-lg border border-primary-700 bg-surface-heading p-3 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
                         {job.content.command}
                     </pre>
                 </Card>
@@ -154,7 +155,7 @@ export function CodeJobDetails({
                                     <p className="mb-2 text-xs text-primary-400">
                                         {label}
                                     </p>
-                                    <pre className="max-h-72 overflow-auto rounded-lg border border-primary-700 bg-surface-card p-3 text-xs wrap-anywhere whitespace-pre-wrap">
+                                    <pre className="max-h-72 overflow-auto rounded-lg border border-primary-700 bg-surface-heading p-3 text-xs wrap-anywhere whitespace-pre-wrap">
                                         {text}
                                     </pre>
                                 </div>

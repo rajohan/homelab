@@ -1,5 +1,5 @@
 import type { DeploymentPolicySummary } from "@homelab/contracts/deployment";
-import { Badge, Button, ErrorNotice, formatDateTime } from "@homelab/ui";
+import { Badge, Button, ErrorNotice, Timestamp } from "@homelab/ui";
 import { Pause, Play, Settings2 } from "lucide-react";
 import { useState } from "react";
 
@@ -76,7 +76,10 @@ export function DeploymentPolicyControl({
                         <p className="wrap-break-word text-primary-300">
                             {policy.reason}
                             {policy.until !== null && (
-                                <> · Resumes {formatDateTime(policy.until)}</>
+                                <>
+                                    {" "}
+                                    · Resumes <Timestamp value={policy.until} />
+                                </>
                             )}
                         </p>
                     )}

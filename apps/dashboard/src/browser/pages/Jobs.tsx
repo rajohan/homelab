@@ -1,6 +1,12 @@
-import { PageHeader, SectionContent, SectionViews } from "@homelab/ui";
+import {
+    PageHeader,
+    SectionContent,
+    SectionPanel,
+    SectionViews,
+    Select,
+} from "@homelab/ui";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { ListChecks } from "lucide-react";
+import { History, ListChecks } from "lucide-react";
 import * as v from "valibot";
 
 import { JobHistory } from "../features/jobs/JobHistory";
@@ -8,8 +14,8 @@ import { jobLocation } from "../features/jobs/jobLocation";
 import { RunDetailDialog } from "../features/jobs/RunDetailDialog";
 import { SchedulesPanel } from "../features/jobs/SchedulesPanel";
 import { WorkerPanel } from "../features/jobs/WorkerPanel";
-import { CodeJobs } from "../features/mira/CodeJobs";
-import { CodeLibrary } from "../features/mira/CodeLibrary";
+import { ActionReview } from "../features/mira/ActionReview";
+import { CodeHistory } from "../features/mira/CodeHistory";
 import { MiraRunDetails } from "../features/mira/MiraRunDetails";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
@@ -19,8 +25,16 @@ import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
  * @returns The jobs workspace within the shared dashboard shell.
  */
 export function Jobs() {
-    const { run, agentRun, history } = v.parse(jobLocation, useSearch({ from: "/jobs" }));
-    useLinkedDialogFocus(run ?? agentRun);
+    const { run, agentRun, history, check, change } = v.parse(
+        jobLocation,
+        useSearch({ from: "/jobs" })
+    );
+    const codeRecord = (check && "job:" + check) || (change && "code:" + change);
+    const runKind = agentRun ? "agent-run" : "job";
+    useLinkedDialogFocus(
+        agentRun ?? run ?? codeRecord,
+        agentRun || run ? runKind : "code-record"
+    );
     const navigate = useNavigate({ from: "/jobs" });
     function closeRun() {
         void navigate({
@@ -69,19 +83,55 @@ export function Jobs() {
                         list: true,
                         label: "Job history",
                         content: (
-                            <JobHistory
-                                view={history ?? "recent"}
-                                onHistoryChange={(view) =>
-                                    void navigate({
-                                        to: "/jobs",
-                                        search:
-                                            view === "recent" ? {} : { history: view },
-                                        hash: "history",
-                                        hashScrollIntoView: false,
-                                        resetScroll: false,
-                                    })
+                            <SectionPanel
+                                title="Job history"
+                                icon={History}
+                                listSort
+                                actions={
+                                    <div className="w-full @min-[35rem]/section-header:w-64">
+                                        <Select
+                                            label="Job history filter"
+                                            value={history ?? "recent"}
+                                            options={[
+                                                {
+                                                    value: "recent",
+                                                    label: "All completed jobs",
+                                                },
+                                                {
+                                                    value: "failures24h",
+                                                    label: "Failures and timeouts · 24h",
+                                                },
+                                                {
+                                                    value: "failures",
+                                                    label: "All failures and timeouts",
+                                                },
+                                                {
+                                                    value: "code",
+                                                    label: "Code runs and PRs",
+                                                },
+                                            ]}
+                                            onChange={(view) =>
+                                                void navigate({
+                                                    to: "/jobs",
+                                                    search:
+                                                        view === "recent"
+                                                            ? {}
+                                                            : { history: view },
+                                                    hash: "history",
+                                                    hashScrollIntoView: false,
+                                                    resetScroll: false,
+                                                })
+                                            }
+                                        />
+                                    </div>
                                 }
-                            />
+                            >
+                                {history === "code" ? (
+                                    <CodeHistory />
+                                ) : (
+                                    <JobHistory embedded view={history ?? "recent"} />
+                                )}
+                            </SectionPanel>
                         ),
                     },
                     {
@@ -90,20 +140,17 @@ export function Jobs() {
                         label: "Agent runs",
                         content: <MiraRunHistory />,
                     },
-                    {
-                        id: "code-jobs",
-                        list: true,
-                        label: "Code jobs",
-                        content: <CodeJobs />,
-                    },
-                    {
-                        id: "code-changes",
-                        list: true,
-                        label: "Code changes",
-                        content: <CodeLibrary />,
-                    },
                 ]}
             />
+            {!run && !agentRun && (check || change) && (
+                <ActionReview
+                    key={check ? "job" + check : "code" + change}
+                    action={
+                        check ? { kind: "job", id: check } : { kind: "code", id: change! }
+                    }
+                    onClose={closeRun}
+                />
+            )}
             {agentRun ? (
                 <MiraRunDetails id={agentRun} onClose={closeRun} />
             ) : (

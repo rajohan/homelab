@@ -1,22 +1,22 @@
 import {
     DetailFacts,
     DetailSection,
-    ErrorNotice,
-    formatDateTime,
-    LoadingState,
-    Modal,
+    EmptyState,
+    EventTimeline,
+    Inspector,
+    listContinuation,
     queryRefresh,
-    ScrollList,
+    QueryStatus,
+    Timestamp,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { History, Play } from "lucide-react";
+import { ChevronRight, History, Logs, Play } from "lucide-react";
 
 import { api } from "../../api/client";
-import { formatJobActor } from "./jobPresentation";
+import { formatJobActor, jobEvent } from "./jobPresentation";
 import { JobStatus } from "./JobStatus";
 import { MaintenanceResults } from "./MaintenanceResults";
-import { RunEvent } from "./RunEvent";
 import { RunProgress } from "./RunProgress";
 
 /**
@@ -49,112 +49,127 @@ export function RunDetailDialog({
         retry: false,
     });
     const run = query.data?.pages[0]?.run;
+    const events = query.data?.pages.flatMap((page) => page.events.map(jobEvent)) ?? [];
+    const stale = query.isRefetchError;
+    function runTime(time: string | null, pending: string) {
+        if (time) return <Timestamp value={time} />;
+        return stale ? "Unknown" : pending;
+    }
     const pendingStart =
         run?.state === "queued" && run.attempt > 0 ? "Waiting to retry" : "Not started";
     return (
-        <Modal
+        <Inspector
             title={run?.label ?? "Run details"}
-            titleAccessory={run && <JobStatus run={run} />}
-            keepTitleAccessoryInline
-            size="detail"
+            titleAccessory={run && <JobStatus run={run} stale={stale} />}
             onClose={onClose}
         >
             <div className="space-y-4">
-                {query.isPending && <LoadingState label="Loading run…" />}
-                {query.isError && !query.isFetchNextPageError && (
-                    <ErrorNotice error={query.error} />
+                {!query.isFetchNextPageError && (
+                    <QueryStatus query={query} label="Loading run…" />
                 )}
                 {run && (
                     <>
-                        <RunProgress run={run} />
+                        <RunProgress run={run} stale={stale} />
                         <MaintenanceResults
                             succeeded={run.state === "succeeded"}
                             results={run.results}
                         />
-                        <DetailSection icon={Play} title="Execution">
+                        <DetailSection
+                            icon={Play}
+                            title="Execution"
+                            framed={false}
+                            actions={
+                                <Link
+                                    to="/logs"
+                                    search={{
+                                        field: "jobId",
+                                        value: run.id,
+                                        range: "7d",
+                                    }}
+                                    className="text-workspace-accent flex min-h-10 items-center gap-1.5 rounded px-1 text-sm font-medium hover:text-link-hover"
+                                >
+                                    <Logs aria-hidden="true" size={15} />
+                                    View logs
+                                </Link>
+                            }
+                        >
                             <DetailFacts
                                 items={[
-                                    { label: "Run ID", value: run.id },
-                                    {
-                                        label: "Logs",
-                                        value: (
-                                            <Link
-                                                to="/logs"
-                                                search={{
-                                                    field: "jobId",
-                                                    value: run.id,
-                                                    range: "7d",
-                                                }}
-                                                className="text-workspace-accent rounded font-medium hover:underline"
-                                            >
-                                                Show log lines for this run
-                                            </Link>
-                                        ),
-                                    },
                                     {
                                         label: "Requested by",
                                         value: formatJobActor(run.requestedBy),
                                     },
-                                    { label: "Work size", value: run.resourceClass },
                                     {
                                         label: "Attempt",
                                         value: `${run.attempt} / ${run.attemptLimit}`,
                                     },
                                     {
-                                        label: "Timeout",
-                                        value: `${run.timeoutMs / 1000} seconds`,
-                                    },
-                                    {
-                                        label: "Safe to retry",
-                                        value: run.retrySafe ? "Yes" : "No",
-                                    },
-                                    {
-                                        label: "Queued",
-                                        value: formatDateTime(run.createdAt),
-                                    },
-                                    {
                                         label: "Started",
-                                        value: run.startedAt
-                                            ? formatDateTime(run.startedAt)
-                                            : pendingStart,
+                                        value: runTime(run.startedAt, pendingStart),
                                     },
                                     {
                                         label: "Finished",
-                                        value: run.finishedAt
-                                            ? formatDateTime(run.finishedAt)
-                                            : "Not finished",
+                                        value: runTime(run.finishedAt, "Not finished"),
                                     },
                                 ]}
                             />
+                            <details className="group/policy rounded-xl border border-primary-700 bg-surface-card">
+                                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-medium text-primary-200 hover:bg-white/5 [&::-webkit-details-marker]:hidden">
+                                    Run ID and policy
+                                    <ChevronRight
+                                        size={15}
+                                        aria-hidden="true"
+                                        className="shrink-0 group-open/policy:rotate-90 motion-safe:transition-transform"
+                                    />
+                                </summary>
+                                <div className="p-3 pt-1">
+                                    <DetailFacts
+                                        layout="row"
+                                        items={[
+                                            { label: "Run ID", value: run.id },
+                                            {
+                                                label: "Queued",
+                                                value: (
+                                                    <Timestamp value={run.createdAt} />
+                                                ),
+                                            },
+                                            {
+                                                label: "Work size",
+                                                value: run.resourceClass,
+                                            },
+                                            {
+                                                label: "Timeout",
+                                                value: `${run.timeoutMs / 1000} seconds`,
+                                            },
+                                            {
+                                                label: "Safe to retry",
+                                                value: run.retrySafe ? "Yes" : "No",
+                                            },
+                                        ]}
+                                    />
+                                </div>
+                            </details>
                         </DetailSection>
-
-                        <DetailSection icon={History} title="Run events">
-                            <ScrollList
-                                label="Run events"
-                                className="space-y-3 text-sm"
-                                rows={
-                                    query.data?.pages.flatMap((page) => page.events) ?? []
-                                }
-                                getKey={(event) => event.id}
-                                continuation={{
-                                    hasMore: query.hasNextPage,
-                                    loading: query.isFetchingNextPage,
-                                    refreshing: query.isRefetching,
-                                    error: query.isFetchNextPageError
-                                        ? query.error
-                                        : undefined,
-                                    loadingLabel: "Loading older events…",
-                                    onLoadMore: () =>
-                                        void (query.isRefetchError
-                                            ? query.refetch()
-                                            : query.fetchNextPage()),
-                                }}
-                                renderItem={(event) => <RunEvent event={event} />}
-                            />
+                        <DetailSection icon={History} title="Run events" framed={false}>
+                            {events.length === 0 && !query.hasNextPage ? (
+                                <EmptyState message="No events recorded for this run." />
+                            ) : (
+                                <EventTimeline
+                                    events={events}
+                                    scroll={{
+                                        label: "Run events",
+                                        continuation: listContinuation(
+                                            query,
+                                            "Loading older events…",
+                                            "next"
+                                        ),
+                                    }}
+                                />
+                            )}
                         </DetailSection>
                     </>
                 )}
             </div>
-        </Modal>
+        </Inspector>
     );
 }

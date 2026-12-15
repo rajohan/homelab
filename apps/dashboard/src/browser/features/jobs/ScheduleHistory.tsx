@@ -1,11 +1,12 @@
 import type { ScheduleSummary } from "@homelab/contracts/operations";
-import { Modal } from "@homelab/ui";
+import { describeSchedule } from "@homelab/contracts/schedules";
+import { Inspector } from "@homelab/ui";
 
 import { JobHistory } from "./JobHistory";
 
 /**
- * Inspect one schedule's run history in the shared, scrollable table.
- * @returns A wide history modal without duplicate schedule details or nested scroll regions.
+ * Inspect one schedule's run history alongside the current cadence.
+ * @returns The selected schedule and a single scrolling region for its runs.
  */
 export function ScheduleHistory({
     schedule,
@@ -15,8 +16,14 @@ export function ScheduleHistory({
     readonly onClose: () => void;
 }) {
     return (
-        <Modal tableSort title={schedule.label} onClose={onClose} size="detail">
+        <Inspector
+            returnTo="schedules"
+            description={describeSchedule(schedule.schedule)}
+            listSort
+            title={schedule.label}
+            onClose={onClose}
+        >
             <JobHistory action={schedule.action} view="all" embedded />
-        </Modal>
+        </Inspector>
     );
 }

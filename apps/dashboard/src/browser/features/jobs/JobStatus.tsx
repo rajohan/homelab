@@ -13,22 +13,29 @@ const tones = {
 } as const;
 
 /**
- * Keep run state presentation consistent across tables and details.
+ * Keep run state presentation consistent across lists and details.
  * @returns A compact semantic status badge that never stretches in mobile rows.
  */
 export function JobStatus({
     run,
+    stale = false,
 }: {
+    readonly stale?: boolean;
     readonly run: {
         readonly state: JobState;
         readonly cancelRequested?: boolean;
         readonly hasWarnings?: boolean;
         readonly action?: string;
+        readonly attempt?: number;
     };
 }) {
     const { state, hasWarnings } = run;
+    if (stale && (state === "queued" || state === "running"))
+        return <Badge tone="warning">Stale</Badge>;
     if (run.cancelRequested && (state === "running" || state === "queued"))
         return <Badge tone="warning">Stopping</Badge>;
+    if (state === "queued" && (run.attempt ?? 0) > 0)
+        return <Badge tone="info">Retry queued</Badge>;
     if (state === "succeeded" && hasWarnings)
         return (
             <Badge tone="warning">

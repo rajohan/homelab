@@ -1,5 +1,12 @@
-import { ErrorNotice, LoadingState, queryRefresh, ScrollList } from "@homelab/ui";
+import {
+    EmptyState,
+    HeadingLabel,
+    queryRefresh,
+    QueryStatus,
+    ScrollList,
+} from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
 
 import { api } from "../../api/client";
 import { PolicyGroupControl } from "./PolicyGroupControl";
@@ -29,17 +36,14 @@ export function AutomaticUpdates({
     const local = policies.filter((policy) => policy.source === source);
     const targets = local.filter((policy) => policy.category === category);
     const hosts = Map.groupBy(local, (policy) => policy.host);
-    if (query.isSuccess && policies.length === 0)
-        return (
-            <p className="text-sm text-primary-400">
-                Automatic updates are not configured.
-            </p>
-        );
     return (
         <section className="space-y-3" aria-label="Automatic updates">
-            <h3 className="text-sm font-semibold text-primary-100">Automatic updates</h3>
-            {query.isPending && <LoadingState label="Loading update policies…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <h3 className="text-sm font-semibold text-primary-100">
+                <HeadingLabel icon={RefreshCw} size={18}>
+                    Automatic updates
+                </HeadingLabel>
+            </h3>
+            <QueryStatus query={query} label="Loading update policies…" />
             {policies.length > 0 && (
                 <div className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card px-4">
                     <PolicyGroupControl
@@ -75,9 +79,13 @@ export function AutomaticUpdates({
                 />
             )}
             {query.isSuccess && targets.length === 0 && (
-                <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
-                    No automatic update targets for this selection.
-                </p>
+                <EmptyState
+                    message={
+                        policies.length > 0
+                            ? "No automatic update targets for this selection."
+                            : "Automatic updates are not configured."
+                    }
+                />
             )}
         </section>
     );

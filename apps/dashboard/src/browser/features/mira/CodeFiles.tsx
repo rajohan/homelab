@@ -32,15 +32,15 @@ export function CodeFiles({ files }: { readonly files: readonly FileEdit[] }) {
                     <section
                         key={file.path}
                         aria-label={`Changes to ${file.path}`}
-                        className="min-w-0 overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
+                        className="@container/code-file min-w-0 overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
                     >
-                        <div className="flex flex-wrap items-center gap-2 border-b border-primary-700 bg-surface-heading px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-primary-700 bg-surface-heading px-3 py-2 @min-[24rem]/code-file:flex-nowrap">
                             <Icon
                                 size={16}
                                 aria-hidden="true"
                                 className="shrink-0 text-primary-400"
                             />
-                            <p className="min-w-0 flex-1 font-mono text-xs wrap-anywhere text-primary-200">
+                            <p className="order-last w-full min-w-0 font-mono text-xs leading-relaxed wrap-anywhere text-primary-200 @min-[24rem]/code-file:order-0 @min-[24rem]/code-file:flex-1">
                                 <BreakableName>{file.path}</BreakableName>
                             </p>
                             <Badge
@@ -56,6 +56,7 @@ export function CodeFiles({ files }: { readonly files: readonly FileEdit[] }) {
                                 <CopyTextButton
                                     text={file.content}
                                     label={`Copy ${file.path}`}
+                                    className="ms-auto size-8 pointer-coarse:size-11"
                                     iconOnly
                                 />
                             )}
