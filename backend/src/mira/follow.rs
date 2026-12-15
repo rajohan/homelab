@@ -106,7 +106,7 @@ fn outcome(rows: &[Value], expired: bool) -> (JobStatus, &'static str) {
             continue;
         };
         for item in proof {
-            if item["rebootRequired"] == true
+            if item["rebootRequired"] != false
                 || item["warnings"].as_array().is_some_and(|a| !a.is_empty())
             {
                 return (

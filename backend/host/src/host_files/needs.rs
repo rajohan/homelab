@@ -290,18 +290,30 @@ pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/sbin/upssched", &["sentinel"]),
     ("/usr/sbin/qm", &["pve"]),
     ("/usr/bin/proxmox-backup-client", &["pve"]),
+    // The PVE export snapshots pmxcfs and records storage and boot metadata.
+    ("/usr/bin/mountpoint", &["pve"]),
+    ("/usr/bin/sqlite3", &["pve"]),
+    ("/usr/bin/pveversion", &["pve"]),
+    ("/usr/sbin/proxmox-boot-tool", &["pve"]),
+    ("/usr/bin/lsblk", &["pve"]),
+    ("/usr/sbin/zpool", &["pve"]),
+    ("/usr/sbin/zfs", &["pve"]),
+    ("/usr/bin/dpkg", &["pve"]),
+    // Sentinel checks each compressed export before accepting it.
+    ("/usr/bin/tar", &["pbs", "pve", "sentinel"]),
+    ("/usr/bin/gzip", &["pbs", "pve", "sentinel"]),
     ("/usr/bin/docker", &["edge", "main"]),
     ("/usr/bin/psql", &["db"]),
     ("/usr/bin/pg_dump", &["db", "edge", "main", "nextcloud"]),
     ("/usr/bin/pg_dumpall", &["db"]),
     ("/usr/bin/pg_restore", &["db", "edge", "main", "nextcloud"]),
     ("/usr/lib/postgresql/19/bin/postgres", &["db"]),
-    ("/usr/sbin/runuser", &["db"]),
+    ("/usr/sbin/runuser", &["db", "nextcloud"]),
     (
         "/usr/bin/openssl",
         &["db", "adguard", "main", "monitor", "pbs", "pve", "sentinel"],
     ),
-    ("/usr/bin/ssh", &["edge"]),
+    ("/usr/bin/ssh", &["edge", "pbs", "pve"]),
     ("/usr/local/bin/gh", &["main"]),
 ];
 
@@ -334,6 +346,7 @@ pub(super) const SECRETS: &[(&str, &[&str])] = &[
     ("/etc/homelab-terminal/terminal.json", &["main"]),
     ("/etc/homelab-terminal/keys", &["main"]),
     ("/etc/code-server/config.yaml", &["main"]),
+    ("/etc/cloudflared/mira.token", &["main"]),
     // The account's home is application data, restored from a backup with its content.
     ("/srv/appdata/code-server", &["main"]),
     ("/etc/homelab-edge/secrets/cloudflare-dns-token", &["edge"]),
@@ -348,6 +361,7 @@ pub(super) const SECRETS: &[(&str, &[&str])] = &[
         &["adguard", "db", "main", "monitor", "pbs", "pve", "sentinel"],
     ),
     ("/etc/proxmox-backup/pve-token", &["pve"]),
+    ("/etc/proxmox-backup/sentinel-token", &["sentinel"]),
     ("/root/.ssh/id_ed25519_pve_recovery", &["pve"]),
     // The recovery export checks Sentinel's host key against root's own file.
     ("/root/.ssh/known_hosts", &["pve"]),

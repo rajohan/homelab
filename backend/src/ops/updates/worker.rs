@@ -269,11 +269,9 @@ async fn record(
                 row["available"] = version.into();
                 row["status"] = "current".into();
             }
-            if reboot.is_some() {
-                data["rebootRequired"] = json!(source_reboot);
-                data["rebootObservedAt"] =
-                    observed.to_rfc3339_opts(SecondsFormat::Millis, true).into();
-            }
+            data["rebootRequired"] = json!(source_reboot);
+            data["rebootObservedAt"] =
+                observed.to_rfc3339_opts(SecondsFormat::Millis, true).into();
             sqlx::query("UPDATE operation_snapshots SET value=$2,captured_at=greatest(captured_at,$3) WHERE key=$1").bind(key).bind(data).bind(observed).execute(&mut *tx).await?;
         }
     }
@@ -321,9 +319,8 @@ async fn record(
             "Could not record the installed version. Review the host before retrying.",
         ));
     }
-    if reboot.is_some() {
-        report::restart(&mut tx, source, json!(source_reboot), observed).await?;
-    }
+    // A failed observation invalidates the previous answer, even if it was recent.
+    report::restart(&mut tx, source, json!(source_reboot), observed).await?;
     if reboot == Some(true)
         && matches!(target.driver, Driver::Apt | Driver::HomeAssistant { .. })
     {
