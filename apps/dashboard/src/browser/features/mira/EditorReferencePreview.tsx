@@ -16,10 +16,14 @@ export function EditorReferencePreview({ mentions }: { mentions: EditorReference
     const [root, setRoot] = useState<HTMLElement | null>(null);
     useLayoutEffect(() => editor.registerRootListener(setRoot), [editor]);
     useReferencePosition(root, floating, shown?.range ?? "link");
+    const insidePreview = useEffectEvent(
+        (event: Event) => floating !== null && event.composedPath().includes(floating)
+    );
     const hitTest = useEffectEvent((e: PointerEvent) => {
+        // Dragging the preview's scrollbar must not start the leave timer.
+        if (insidePreview(e)) return shown;
         if (e.pointerType !== "mouse" || e.buttons || !(e.target instanceof Element))
             return null;
-        if (floating?.contains(e.target)) return shown;
         const target = e.target;
         if (!root?.contains(target)) return null;
         return (
@@ -54,21 +58,24 @@ export function EditorReferencePreview({ mentions }: { mentions: EditorReference
             over = null;
             setActive(null);
         }
+        function outside(event: Event) {
+            if (!insidePreview(event)) close();
+        }
         function key(e: KeyboardEvent) {
             if (!e.isComposing) close();
         }
         const doc = root.ownerDocument;
         doc.addEventListener("pointermove", move, { passive: true });
-        doc.addEventListener("pointerdown", close);
+        doc.addEventListener("pointerdown", outside);
         doc.addEventListener("keydown", key);
-        doc.addEventListener("scroll", close, true);
+        doc.addEventListener("scroll", outside, true);
         doc.documentElement.addEventListener("pointerleave", close);
         return () => {
             clearTimeout(timer);
             doc.removeEventListener("pointermove", move);
-            doc.removeEventListener("pointerdown", close);
+            doc.removeEventListener("pointerdown", outside);
             doc.removeEventListener("keydown", key);
-            doc.removeEventListener("scroll", close, true);
+            doc.removeEventListener("scroll", outside, true);
             doc.documentElement.removeEventListener("pointerleave", close);
         };
     }, [root, enabled]);
