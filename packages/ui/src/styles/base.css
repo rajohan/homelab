@@ -30,6 +30,7 @@
 }
 
 @theme inline {
+    --color-link-hover: #c4ddff;
     --color-surface-heading: var(--homelab-heading);
     --color-surface-panel: theme("colors.primary.900");
     --color-surface-card: var(--card-fill, theme("colors.primary.900"));

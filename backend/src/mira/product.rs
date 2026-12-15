@@ -16,6 +16,7 @@ pub(crate) fn change(op: &str) -> bool {
                 | "tasks.create"
                 | "tasks.update"
                 | "tasks.addProgress"
+                | "tasks.changeProgress"
                 | "calendar.create"
                 | "calendar.update"
                 | "calendar.delete"
@@ -72,6 +73,7 @@ async fn write_reviewed(
     } else if op == "mira_code_workspace_snapshot" {
         let (body, paths, commit) =
             super::runtime::workspace::capture(run, &input).await?;
+        super::flows::verify_snapshot(pool, run, &body, &commit).await?;
         Some((body, json!({"paths":paths,"commit":commit})))
     } else {
         None
@@ -89,6 +91,11 @@ async fn write_reviewed(
         )
     } else if op == "mira_file_create" {
         Some(files::prepare_generated(reservations, run, &input).await?)
+    } else {
+        None
+    };
+    let handoff = if op == "mira_agents_delegate" {
+        Some(agents::prepare(pool, run, &input).await?)
     } else {
         None
     };
@@ -158,8 +165,8 @@ async fn write_reviewed(
             .await?
     } else if op == "mira_improvement_submit" {
         improvements::automatic::submit(&mut tx, run, input.clone()).await?
-    } else if op == "mira_agents_delegate" {
-        agents::delegate(&mut tx, run, input.clone()).await?
+    } else if let Some(handoff) = handoff {
+        agents::delegate(&mut tx, run, handoff).await?
     } else if op == "mira_agents_pass" {
         agents::pass(&mut tx, run, input.clone()).await?
     } else if op == "mira_workspace_show" {
@@ -203,15 +210,24 @@ async fn write_reviewed(
     let activity = run.manual_activity().then(|| {
         super::activity::evidence::summarize(&op.replace('.', "_"), &input, &result)
     });
-    let saved=sqlx::query("UPDATE mira_tool_receipts t SET state='succeeded',command_record=$2,finished_at=clock_timestamp()
+    let snapshot = (op == "mira_code_workspace_snapshot").then_some(&result);
+    let saved=sqlx::query("UPDATE mira_tool_receipts t SET state='succeeded',command_record=$2,file_change=$3,finished_at=clock_timestamp()
         FROM mira_runs r WHERE t.id=$1 AND r.id=t.run_id AND r.lease_expires_at>clock_timestamp()")
-        .bind(receipt).bind(activity).execute(&mut *tx).await?;
+        .bind(receipt).bind(activity).bind(snapshot).execute(&mut *tx).await?;
     if saved.rows_affected() != 1 {
         return Err(Error::conflict(
             "The tool lease expired before the change was saved.",
         ));
     }
     tx.commit().await?;
+    if op == "mira_agents_delegate"
+        && let Some(flow) = result.get("flow").and_then(Value::as_str)
+    {
+        super::flows::notify(
+            Uuid::parse_str(flow)
+                .map_err(|_| Error::conflict("Invalid assignment identifier."))?,
+        )?;
+    }
     Ok(result)
 }
 
@@ -222,7 +238,10 @@ async fn apply(
     input: Value,
 ) -> Result<Value, Error> {
     match op {
-        "tasks.create" | "tasks.update" | "tasks.addProgress" => {
+        "tasks.create"
+        | "tasks.update"
+        | "tasks.addProgress"
+        | "tasks.changeProgress" => {
             if input.get("autoStart").is_some() {
                 return Err(Error::bad(
                     "Automatic task start can only be changed in the dashboard.",

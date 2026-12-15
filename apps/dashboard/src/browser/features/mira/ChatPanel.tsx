@@ -819,6 +819,9 @@ export function ChatPanel({
                             browserPane
                         ) : (
                             <AssignmentPanel
+                                agents={agents.data}
+                                currentFlows={run?.flows}
+                                onDiscuss={undefined}
                                 conversationId={id}
                                 active={active}
                                 runId={run?.id}

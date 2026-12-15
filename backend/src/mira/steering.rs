@@ -11,9 +11,50 @@ pub(super) const OPS: &[Operation] = &[Operation::operator::<Send>(
     "Send a verified operator message or steer their active chat.",
 )];
 
+/// A reference to an agent's public plan, separate from the operator's own words.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StepReference {
+    /// Position in the plan the operator saw, starting at one.
+    #[schemars(range(min = 1, max = 32))]
+    pub number: i16,
+    #[schemars(length(min = 1, max = 240))]
+    pub label: String,
+}
+
+impl StepReference {
+    /// Both callers hold the run lock. A rename, move or completion invalidates the
+    /// reference. A step can start while the operator is typing.
+    pub(super) async fn current(
+        &self,
+        tx: &mut Tx<'_>,
+        owner: &str,
+        run: Uuid,
+    ) -> Result<bool, Error> {
+        Ok(sqlx::query_scalar(
+            "SELECT COALESCE(step->>'step'=$4 AND step->>'status' IN ('pending','inProgress'),false)
+             FROM (SELECT activity->'plan'->($3::smallint - 1) AS step
+                   FROM mira_runs WHERE id=$1 AND owner=$2 AND state='running' AND manual
+                   AND automation_id IS NULL AND NOT cancel_requested AND $3 BETWEEN 1 AND 32) target"
+        ).bind(run).bind(owner).bind(self.number).bind(&self.label)
+            .fetch_optional(&mut **tx).await?.unwrap_or(false))
+    }
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct StepTarget {
+    run_id: Uuid,
+    step: StepReference,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Send {
+    /// Optional guidance scoped to one unfinished step of the current manual run.
+    target: Option<StepTarget>,
+    /// Point to a stopped flow from the last turn. The server supplies its public findings.
+    follow_up: Option<flows::FollowUp>,
     conversation_id: Uuid,
     request_id: Uuid,
     #[schemars(length(min = 1, max = 32000))]
@@ -50,7 +91,11 @@ fn hash(chat: Uuid, request: Uuid, text: &str, ids: &[Uuid]) -> Result<String, E
     })
 }
 
-async fn stop_input(tx: &mut Tx<'_>, owner: &str, id: Uuid) -> Result<(), Error> {
+pub(super) async fn stop_input(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: Uuid,
+) -> Result<(), Error> {
     sqlx::query("UPDATE mira_chat_inputs SET state='stopped',lease_token=NULL WHERE id=$1 AND owner=$2")
         .bind(id).bind(owner).execute(&mut **tx).await?;
     sqlx::query("UPDATE mira_messages SET state='interrupted' WHERE id=$1")
@@ -68,7 +113,7 @@ async fn continue_input(
 ) -> Result<Option<Uuid>, Error> {
     // A message that holds questions is the operator's answer to them, and its question
     // parts name the agent that asked, none for Mira.
-    let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,i.ceiling_conversation_id,
+    let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,i.ceiling_conversation_id,i.step_number IS NOT NULL AS targeted,
         m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL
             AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.owner=r.owner AND t.id=r.task_id
                 AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))) AS available,
@@ -86,7 +131,9 @@ async fn continue_input(
     }
     // Pending messages have never been sent to a provider. A sending message may already
     // have been delivered when the earlier run lost its acknowledgement.
-    if !row.try_get::<bool, _>("available")?
+    // Advice scoped to an earlier plan must never start a new turn.
+    if row.try_get::<bool, _>("targeted")?
+        || !row.try_get::<bool, _>("available")?
         || row.try_get::<bool, _>("cancel_requested")?
         || !matches!(state.as_str(), "completed" | "failed" | "needs_attention")
         || row.try_get::<String, _>("input_state")? == "sending"
@@ -344,6 +391,8 @@ pub(super) async fn send_response(
         tx,
         owner,
         Send {
+            target: None,
+            follow_up: None,
             conversation_id,
             request_id,
             text,
@@ -468,6 +517,28 @@ async fn queue(
     }
     let key = format!("{owner}:{}", q.request_id);
     let mut hash = hash(q.conversation_id, q.request_id, text, files)?;
+    if let Some(target) = &q.target {
+        if q.start_goal
+            || q.initial_settings.is_some()
+            || !files.is_empty()
+            || asker.is_some()
+        {
+            return Err(Error::bad("Send a plain message to this plan step."));
+        }
+        hash = turns::fingerprint(&("step", &hash, target))?;
+    }
+    if let Some(reference) = &q.follow_up {
+        if q.start_goal
+            || q.target.is_some()
+            || q.initial_settings.is_some()
+            || asker.is_some()
+        {
+            return Err(Error::bad(
+                "Send a review follow-up as a new message in its conversation.",
+            ));
+        }
+        hash = turns::fingerprint(&("review", &hash, reference))?;
+    }
     if q.start_goal {
         hash = turns::fingerprint(&("goal", &hash))?;
     }
@@ -495,6 +566,7 @@ async fn queue(
         ceiling: None,
     };
     if let Some(settings) = q.initial_settings {
+        settings.validate_flow(tx, owner).await?;
         let mut options = super::settings::validate(tx, &settings, false).await?;
         settings.fallbacks().validate(tx, None).await?;
         if let Some(channel) = q.channel_id {
@@ -543,6 +615,14 @@ async fn queue(
     let mut active=sqlx::query_as::<_,(Uuid,bool)>("SELECT id,(manual AND automation_id IS NULL AND NOT cancel_requested) FROM mira_runs
         WHERE conversation_id=$1 AND owner=$2 AND state IN ('queued','running') FOR UPDATE")
         .bind(q.conversation_id).bind(owner).fetch_optional(&mut **tx).await?;
+    if let Some(target) = &q.target
+        && (active != Some((target.run_id, true))
+            || !target.step.current(tx, owner, target.run_id).await?)
+    {
+        return Err(Error::conflict(
+            "This step is no longer active. Check the plan before sending.",
+        ));
+    }
     // An agent the last message addressed answers before anything sent since.
     if active.is_none()
         && let Some(run) = next_addressee(tx, owner, q.conversation_id).await?
@@ -569,9 +649,23 @@ async fn queue(
         if q.start_goal {
             crate::tasks::start_goal(tx, owner, q.conversation_id, text).await?;
         }
+        let context = match &q.follow_up {
+            Some(reference) => {
+                Some(reference.resolve(tx, owner, q.conversation_id).await?)
+            }
+            None => None,
+        };
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
+        if let Some(context) = context {
+            context.attach(tx, owner, id, text).await?;
+        }
         return Ok(json!(Record { id }));
     };
+    if q.follow_up.is_some() {
+        return Err(Error::conflict(
+            "A newer run has started. Check the latest findings before sending.",
+        ));
+    }
     if q.start_goal {
         return Err(Error::conflict(
             "Finish or stop the current run before starting a goal.",
@@ -614,8 +708,10 @@ async fn queue(
     let id = Uuid::now_v7();
     sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids) VALUES($1,$2,'user',$3,'queued',$4)")
         .bind(id).bind(q.conversation_id).bind(text).bind(json!(files)).execute(&mut **tx).await?;
-    sqlx::query("INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,source_computer,handoff) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
-        .bind(id).bind(owner).bind(q.conversation_id).bind(follows).bind(&key).bind(hash).bind(q.source_computer).bind(apart).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,source_computer,handoff,step_number,step_label) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+        .bind(id).bind(owner).bind(q.conversation_id).bind(follows).bind(&key).bind(hash).bind(q.source_computer).bind(apart)
+        .bind(q.target.as_ref().map(|t|t.step.number))
+        .bind(q.target.as_ref().map(|t| &t.step.label)).execute(&mut **tx).await?;
     sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(q.conversation_id).execute(&mut **tx).await?;
     crate::event(tx, owner, "chat.guidance_queued", &id.to_string()).await?;
 

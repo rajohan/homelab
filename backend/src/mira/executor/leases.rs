@@ -13,6 +13,7 @@ pub(in crate::mira) struct Claim {
     pub task: Option<Uuid>,
     pub assistant: Uuid,
     pub prompt: String,
+    pub context: Option<crate::mira::flows::Context>,
     pub files: Vec<Uuid>,
     pub images: bool,
     pub model: String,
@@ -39,6 +40,7 @@ pub(in crate::mira) struct Claim {
     pub(super) fallback: fallback::Fallback,
 }
 pub(in crate::mira) enum Outcome {
+    NeedsAttention(String),
     Completed,
     TimedOut,
     Stopped,
@@ -165,7 +167,7 @@ pub(super) async fn claim(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:claim',0))")
         .execute(&mut *tx)
         .await?;
-    let r=sqlx::query(concat!("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,a.delivery,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,f.fallbacks,
+    let r=sqlx::query(concat!("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,a.delivery,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,m.work_context,r.budget_seconds,f.fallbacks,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
       COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,m.sender,
       CASE WHEN s.model=s.chosen_model THEN s.chosen_effort END AS default_effort FROM mira_runs r
@@ -206,6 +208,14 @@ pub(super) async fn claim(
     }
     // Read before the claim is committed: a failure after it would leave a claimed run that
     // recovery returns to the queue, only to fail the same way again.
+    let context = r
+        .get::<Option<Value>, _>("work_context")
+        .map(serde_json::from_value)
+        .transpose()
+        .unwrap_or_else(|_| {
+            interrupted = Some("The context for this work could not be read.");
+            None
+        });
     let files: Vec<Uuid> = serde_json::from_value(r.get("attachment_ids"))
         .unwrap_or_else(|_| {
             interrupted = Some("The attachments of this run could not be read.");
@@ -333,6 +343,7 @@ pub(super) async fn claim(
         crate::mira::channels::brief(&mut tx, &owner, r.get("conversation_id")).await?;
     let effective = choice.fallback.effective(
         &model,
+        &choice.provider,
         settings["effort"].as_str(),
         settings["serviceTier"].as_str(),
     );
@@ -363,6 +374,7 @@ pub(super) async fn claim(
         title: r.get("title"),
         kind,
         prompt: r.get("content"),
+        context,
         files,
         images: choice.images,
         provider: choice.provider,
@@ -528,6 +540,9 @@ impl Claim {
                     "needs_attention",
                     Some("Mira could not confirm the final reply."),
                 ),
+                Outcome::NeedsAttention(message) => {
+                    ("needs_attention", Some(message.as_str()))
+                }
                 Outcome::Unavailable(message) => ("failed", Some(message.as_str())),
             }
         };

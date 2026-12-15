@@ -1,5 +1,6 @@
 use super::leases::Claim;
 use crate::Error;
+use crate::mira::steering::{StepReference, stop_input};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -12,7 +13,7 @@ impl Claim {
         &self,
         pool: &PgPool,
         turn: &str,
-    ) -> Result<Option<(Uuid, String)>, Error> {
+    ) -> Result<Option<(Uuid, String, Option<StepReference>)>, Error> {
         let mut tx = pool.begin().await?;
         let live = sqlx::query_scalar::<_, Uuid>(
             "SELECT r.id FROM mira_runs r JOIN mira_conversations c
@@ -27,7 +28,7 @@ impl Claim {
         if live.is_none() {
             return Ok(None);
         }
-        let message = sqlx::query_as::<_, (Uuid, String)>(
+        let message = sqlx::query_as::<_, (Uuid, String, Option<i16>, Option<String>)>(
             "WITH oldest AS (
                 SELECT i.id,i.state,i.run_id FROM mira_chat_inputs i
                 WHERE i.owner=$1 AND i.conversation_id=$2 AND i.state IN ('pending','sending')
@@ -39,17 +40,34 @@ impl Claim {
              WHERE i.id=o.id AND o.state='pending' AND m.id=i.id AND m.conversation_id=$2
                 AND m.role='user' AND m.state='queued' AND jsonb_array_length(m.attachment_ids)=0
                 AND prior.id=o.run_id AND prior.owner=i.owner AND prior.conversation_id=i.conversation_id
-                AND (prior.id=$3 OR (prior.state IN ('completed','failed','needs_attention')
+                AND (prior.id=$3 OR (i.step_number IS NULL AND prior.state IN ('completed','failed','needs_attention')
                     AND NOT prior.cancel_requested AND prior.approval_revoked_at IS NULL
                     AND NOT EXISTS(SELECT FROM mira_tasks t WHERE t.id=prior.task_id AND t.owner=prior.owner
                         AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=prior.created_at))
                     AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(m.parts) part
                         WHERE part->>'role'='assistant')))
-             RETURNING i.id,m.content"
+             RETURNING i.id,m.content,i.step_number,i.step_label"
         ).bind(&self.owner).bind(self.chat).bind(self.id).bind(self.token)
             .fetch_optional(&mut *tx).await?;
+        let Some((id, text, number, label)) = message else {
+            tx.commit().await?;
+            return Ok(None);
+        };
+        // The plan can change while a note waits behind an earlier message.
+        // Retire an obsolete note without handing it to the provider.
+        let step = if let (Some(number), Some(label)) = (number, label) {
+            let step = StepReference { number, label };
+            if !step.current(&mut tx, &self.owner, self.id).await? {
+                stop_input(&mut tx, &self.owner, id).await?;
+                tx.commit().await?;
+                return Ok(None);
+            }
+            Some(step)
+        } else {
+            None
+        };
         tx.commit().await?;
-        Ok(message)
+        Ok(Some((id, text, step)))
     }
 
     pub(in crate::mira) async fn ack_message(
@@ -78,6 +96,8 @@ impl Claim {
         .await?;
         sqlx::query("UPDATE mira_messages SET state='completed' WHERE id=$1 AND conversation_id=$2")
             .bind(id).bind(self.chat).execute(&mut *tx).await?;
+        crate::mira::activity::milestone(&mut tx, self.id, "guidance_received", "")
+            .await?;
         tx.commit().await?;
         Ok(())
     }

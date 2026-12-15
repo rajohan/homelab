@@ -157,9 +157,31 @@ impl ResultLines {
     }
 }
 
+/// Keep the target of an in-flight read visible without storing the input
+/// or the returned text. The settled receipt replaces this temporary label.
+pub(in crate::mira) fn reading(tool: &str, input: &Value) -> Option<String> {
+    let target = match tool {
+        "mira_checkout_read" | "mira_github_file" => scalar(&input["path"])?,
+        "mira_checkout_search" => scalar(&input["pattern"])?,
+        "mira_skills_read" | "mira_skill_read" => {
+            scalar(&input["file"]).or_else(|| scalar(&input["id"]))?
+        }
+        "mira_browser_observe" => origin(&input["url"])?,
+        _ => return None,
+    };
+    let saved = record::command("", &target, "", None);
+    if saved["withheld"] == true {
+        return Some("Sensitive operation".into());
+    }
+    saved["text"].as_str().map(str::to_owned)
+}
+
 pub(in crate::mira) fn summarize(tool: &str, input: &Value, result: &Value) -> Value {
     let mut lines = Vec::new();
     fields(&mut lines, input, &DISPLAY.request_fields);
+    if tool == "mira_checkout_search" {
+        fields(&mut lines, input, &["glob", "ignoreCase"]);
+    }
     if let Some(s) = origin(&input["url"]) {
         lines.push(format!("Website: {s}"));
     }
@@ -187,6 +209,15 @@ pub(in crate::mira) fn summarize(tool: &str, input: &Value, result: &Value) -> V
         )),
         Value::Object(_) => {
             detail.metadata(tool, result);
+            if tool == "mira_checkout_search"
+                && let Some(matches) = result["matches"].as_str()
+            {
+                detail.lines.push(format!(
+                    "Matching lines returned: {}",
+                    matches.lines().count()
+                ));
+                detail.truncated |= result["truncated"] == true;
+            }
             if tool == "mira_skill_update_plan"
                 && let Some(releases) = result["releases"].as_array()
             {
@@ -238,13 +269,22 @@ pub(in crate::mira) fn summarize(tool: &str, input: &Value, result: &Value) -> V
         .get(tool)
         .cloned()
         .unwrap_or_else(|| label(tool.strip_prefix("mira_").unwrap_or(tool)));
-    let resource = [
-        "title", "subject", "action", "path", "search", "query", "name", "view",
-        "target", "start",
-    ]
-    .into_iter()
-    .find_map(|key| scalar(&input[key]))
-    .or_else(|| origin(&input["url"]));
+    let resource = reading(tool, input)
+        .or_else(|| match tool {
+            "mira_attachment_read" => scalar(&result["name"]),
+            "mira_agents_delegate" => scalar(&result["agent"]),
+            "mira_checkout_exec" => scalar(&input["cwd"]),
+            _ => None,
+        })
+        .or_else(|| {
+            [
+                "title", "subject", "action", "path", "search", "query", "name", "view",
+                "target", "start",
+            ]
+            .into_iter()
+            .find_map(|key| scalar(&input[key]))
+        })
+        .or_else(|| origin(&input["url"]));
     let title = resource.map_or_else(|| action.clone(), |s| format!("{action} · {s}"));
     lines.extend(detail.lines);
     record::tool("tool", &title, "", &lines.join("\n"), detail.truncated)

@@ -110,7 +110,7 @@ impl Browser {
                 input["assignee"] == "mira"
                     && !matches!(input["status"].as_str(), Some("done" | "blocked"))
             }
-            "tasks.addProgress" => true,
+            "tasks.addProgress" | "tasks.changeProgress" => true,
             "tasks.list" | "tasks.read" | "tasks.delete" | "tasks.references"
             | "tasks.progress" | "calendar.list" | "calendar.get" | "calendar.create"
             | "calendar.update" | "calendar.delete" => false,

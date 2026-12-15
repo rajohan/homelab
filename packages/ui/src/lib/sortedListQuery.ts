@@ -31,16 +31,27 @@ export function sortedListQuery<Cursor extends TableCursor | string = TableCurso
  * Pause automatic continuation during refresh and sort changes.
  * @param query - Server-paged results with their current loading state.
  * @param loadingLabel - Accessible feedback while older rows are requested.
+ * @param errors - Use "next" when the initial read and refresh have a separate notice.
  * @returns Scroll controls that retry the specific read that failed.
  */
-export function listContinuation(query: UseInfiniteQueryResult, loadingLabel: string) {
+export function listContinuation(
+    query: UseInfiniteQueryResult,
+    loadingLabel: string,
+    errors: "all" | "next" = "all"
+) {
+    const restart = query.isError && !query.isFetchNextPageError;
     return {
-        hasMore: query.hasNextPage,
+        hasMore: query.hasNextPage && !restart,
         loading: query.isFetchingNextPage,
         refreshing: query.isRefetching || query.isPlaceholderData,
-        error: query.isError ? query.error : undefined,
+        error:
+            query.isFetchNextPageError || (restart && errors === "all")
+                ? query.error
+                : undefined,
         loadingLabel,
         onLoadMore: () =>
-            void (query.isRefetchError ? query.refetch() : query.fetchNextPage()),
+            void (restart
+                ? query.refetch({ cancelRefetch: false })
+                : query.fetchNextPage({ cancelRefetch: false })),
     };
 }

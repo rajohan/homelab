@@ -36,14 +36,21 @@ pub(super) struct Details {
     /// messages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     assignment: Option<Assignment>,
+    /// Work exists in the Assignments pane. Load the tree only when it is opened.
+    has_assignments: bool,
+    /// A shortcut only. The detailed Git query checks ownership independently.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    has_git: bool,
 }
 
 /// The run that gave a conversation its assignment.
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Assignment {
     /// The agent that run answers as, by name. None for Mira.
     by: Option<String>,
+    /// The immediate parent conversation when still available to this owner.
+    asked_in: Option<Uuid>,
 }
 
 /// The unread messages in one group of conversations.
@@ -101,6 +108,25 @@ enum MessageState {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum DeliveryState {
+    Pending,
+    Sending,
+    Delivered,
+    Continued,
+    Stopped,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Delivery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    step: Option<crate::mira::steering::StepReference>,
+    run_id: Uuid,
+    state: DeliveryState,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Message {
     pub id: Uuid,
@@ -109,6 +135,12 @@ pub(super) struct Message {
     content: String,
     created_at: String,
     attachment_ids: Vec<Uuid>,
+    /// Review evidence attached by the operator to a new message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    follow_up: Option<crate::mira::flows::Reference>,
+    /// A follow-up sent during a run. Delivered means the provider acknowledged input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delivery: Option<Delivery>,
     /// The specialist or delegated helper that wrote the reply. Absent for Mira.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent: Option<String>,
@@ -208,6 +240,12 @@ enum Phase {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::mira) struct RunActivity {
     phase: Phase,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    plan: Vec<crate::mira::runtime::progress::Step>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_change: Option<crate::mira::runtime::progress::PlanChange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step_started_at: Option<String>,
     tool: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
@@ -230,12 +268,18 @@ pub(in crate::mira) struct RunActivity {
 enum Workspace {
     Browser { id: Uuid, access_id: Uuid },
     Assignments { id: Uuid },
+    Git { id: Uuid },
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Run {
     pub id: Uuid,
+    /// Anchor working controls to this reply when later guidance has arrived.
+    reply_id: Uuid,
+    /// The public steps and outcomes of this lead's flows. Never include private briefs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    flows: Vec<super::super::flows::Trace>,
     manual: bool,
     workspace_request: Option<Workspace>,
     model: Option<String>,
@@ -273,8 +317,17 @@ pub(super) struct Transcript {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Context {
+    /// Identifies the measurement even if the operator has switched models.
+    run_id: Uuid,
+    model: Option<String>,
+    reported_at: Option<String>,
+    /// The override sent to the provider at the start of this run, if any.
+    compact_at: Option<i64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    cached_input_tokens: Option<i64>,
     /// Tokens the conversation held in the last model request.
     tokens: i64,
     /// The model's context window in tokens, when the runtime reports one.

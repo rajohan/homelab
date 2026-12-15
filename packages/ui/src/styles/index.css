@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @import "./base.css";
+@import "./interaction.css";
 @import "./markdown-input.css";
 @config "../../../../tailwind.config.ts";
 @source "../";

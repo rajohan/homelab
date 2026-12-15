@@ -133,6 +133,26 @@ choices!(WorkStatus { InProgress => "in_progress", Blocked => "blocked", Done =>
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ChangeProgress {
+    pub task_id: Uuid,
+    pub id: Uuid,
+    /// The current revision from tasks_progress.
+    pub revision: Uuid,
+    pub change: Correction,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Correction {
+    Edit {
+        #[schemars(length(min = 1, max = MAX_PROGRESS))]
+        text: String,
+    },
+    Delete,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Edit {
     #[schemars(length(min = 1, max = MAX_TITLE))]
     pub title: String,
@@ -211,6 +231,9 @@ pub(super) struct Task {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Progress {
+    /// Non-null only for comments the current caller may change.
+    revision: Option<Uuid>,
+    edited_at: Option<Timestamp>,
     pub id: Uuid,
     actor: String,
     /// The agent on the writing run, independent of later task reassignment.

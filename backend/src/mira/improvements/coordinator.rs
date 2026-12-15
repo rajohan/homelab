@@ -92,8 +92,37 @@ impl Attempt {
                 )
             })
             .unwrap_or_default();
-        let report=reports::create_as(tx,&self.owner,json!({"title":format!("Automatic code change: {}",state.replace('_'," ")),"kind":"improvement","taskId":null,
-            "markdown":format!("{message}\n\n[Code jobs](/jobs#code-jobs) · [Code changes](/jobs#code-changes){link}")}),Some(self.run),&self.actor()).await?;
+        // A source check may fail before a proposal, or even a job, exists.
+        let (job, proposal): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS(SELECT FROM mira_code_jobs WHERE owner=$1 AND id=$2),
+                    EXISTS(SELECT FROM mira_code_publications WHERE owner=$1 AND id=$2)",
+        )
+        .bind(&self.owner)
+        .bind(self.id)
+        .fetch_one(&mut **tx)
+        .await?;
+        let related = if proposal {
+            format!(
+                "[View change](/jobs?history=code&change={}#history)",
+                self.id
+            )
+        } else if job {
+            format!("[View check](/jobs?history=code&check={}#history)", self.id)
+        } else {
+            "[Code history](/jobs?history=code#history)".into()
+        };
+        let report = reports::create_as(
+            tx,
+            &self.owner,
+            json!({
+                "title":format!("Automatic code change: {}",state.replace('_'," ")),
+                "kind":"improvement", "taskId":null,
+                "markdown":format!("{message}\n\n{related}{link}")
+            }),
+            Some(self.run),
+            &self.actor(),
+        )
+        .await?;
         let report: Uuid = serde_json::from_value(report["id"].clone())?;
         sqlx::query("UPDATE mira_improvements SET state=$2,message=$3,report_id=$4,updated_at=clock_timestamp() WHERE id=$1")
             .bind(self.id).bind(state).bind(message).bind(report).execute(&mut **tx).await?;
@@ -346,9 +375,8 @@ impl Attempt {
             review,
         )
         .await?;
-        let message = review.then_some(
-            "Review the checked workflow or local action in Jobs before publishing.",
-        );
+        let message = review
+            .then_some("Review the checked workflow or local action before publishing.");
         sqlx::query("UPDATE mira_improvements SET state='publishing',publication_hash=$2,message=$3,updated_at=now() WHERE id=$1").bind(self.id).bind(hash).bind(message).execute(&mut *tx).await?;
         let topic = if review {
             "improvement.review_required"

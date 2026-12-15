@@ -229,6 +229,10 @@ pub(super) struct InboxEntry {
     title: String,
     agent: Option<String>,
     question: bool,
+    /// Opaque key of the first matching request in the chat. Navigation only.
+    request: String,
+    /// Decisions grouped under this agent, conversation and request type.
+    count: i64,
 }
 
 /// Return only routing metadata. Payloads and the actual review stay in the chat.
@@ -244,18 +248,23 @@ pub(super) async fn inbox(
             "#,
         agent_name!(),
         r#",
-            t.tool='mira_request_user_input' AS question, t.created_at
+            t.tool='mira_request_user_input' AS question, t.created_at,
+            'proposal:'||t.id AS request, t.id AS proposal, NULL::text AS kind, NULL::uuid AS draft
          "#,
         pending_requests!(),
         r#" UNION ALL
-             SELECT c.id, c.title, "#,agent_name!(),r#", false, d.created_at
+             SELECT c.id, c.title, "#,agent_name!(),r#", false, d.created_at,
+                 'action:'||d.kind||':'||d.id, NULL, d.kind, d.id
              FROM owned d JOIN mira_conversations c ON c.id=d.chat
              LEFT JOIN mira_tool_receipts t ON t.id=d.receipt
              LEFT JOIN mira_runs r ON r.id=t.run_id AND r.owner=c.owner AND r.conversation_id=c.id
              WHERE c.archived_at IS NULL
          )
          SELECT to_jsonb(q) FROM (
-             SELECT "conversationId",title,agent,question FROM waiting
+             -- Match the chat's proposal order, then the newest page of drafts.
+             SELECT "conversationId",title,agent,question,count(*) AS count,
+                 (array_agg(request ORDER BY proposal ASC NULLS LAST,created_at DESC,draft DESC,kind DESC))[1] AS request
+             FROM waiting
              GROUP BY "conversationId",title,agent,question
              ORDER BY min(created_at),"conversationId",agent,question) q"#
     ))

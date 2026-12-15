@@ -131,7 +131,8 @@ fn policy(op: &str) -> Policy {
         "mira_request_user_input" | operations::PROPOSE => Policy::Transaction,
         _ if product::change(op) => Policy::Transaction,
         // A wait that consumes answers promotes its receipt in the same transaction.
-        "mira_wait"
+        "mira_flows_available"
+        | "mira_wait"
         | "mira_browser_observe"
         | "mira_checkout_read"
         | "mira_checkout_search"
@@ -218,8 +219,13 @@ pub(in crate::mira) async fn call(
     let rid = Uuid::now_v7();
     let policy = policy(operation);
     let read_only = policy.read_only(input);
-    let saved=sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,read_only) SELECT $1,id,$4,$5,encode(sha256(convert_to($6,'UTF8')),'hex'),'running',$8 FROM mira_runs WHERE id=$2 AND lease_token=$3 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND provider_turn=$7 ON CONFLICT(run_id,call_id) DO NOTHING")
-      .bind(rid).bind(claim.id).bind(claim.token).bind(call).bind(tool).bind(serde_json::to_string(input)?).bind(turn).bind(read_only).execute(pool).await?;
+    let reading = if read_only && principal.manual_activity() {
+        crate::mira::activity::evidence::reading(tool, input)
+    } else {
+        None
+    };
+    let saved=sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,read_only,message) SELECT $1,id,$4,$5,encode(sha256(convert_to($6,'UTF8')),'hex'),'running',$8,$9 FROM mira_runs WHERE id=$2 AND lease_token=$3 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND provider_turn=$7 ON CONFLICT(run_id,call_id) DO NOTHING")
+      .bind(rid).bind(claim.id).bind(claim.token).bind(call).bind(tool).bind(serde_json::to_string(input)?).bind(turn).bind(read_only).bind(reading).execute(pool).await?;
     if saved.rows_affected() != 1 {
         return Err(Error::conflict(
             "This receipt is already recorded or the run is no longer active.",
@@ -279,10 +285,19 @@ pub(in crate::mira) async fn call(
         } else {
             message
         };
-        let saved=sqlx::query("UPDATE mira_tool_receipts t SET state=$2,message=$3,command_record=COALESCE(command_record,$5),proposal=COALESCE($7,proposal),finished_at=clock_timestamp()
+        let change = result
+            .as_ref()
+            .ok()
+            .filter(|_| {
+                allowed
+                    && matches!(operation, "mira_checkout_write" | "mira_checkout_edit")
+            })
+            .and_then(|v| v["path"].as_str())
+            .map(|path| json!({"path":path}));
+        let saved=sqlx::query("UPDATE mira_tool_receipts t SET state=$2,message=$3,file_change=$8,command_record=COALESCE(command_record,$5),proposal=COALESCE($7,proposal),finished_at=clock_timestamp()
             FROM mira_runs r WHERE t.id=$1 AND t.run_id=r.id AND t.state='running' AND r.state='running'
                AND NOT r.cancel_requested AND r.lease_token=$4 AND r.lease_expires_at>clock_timestamp() AND r.provider_turn=$6")
-            .bind(rid).bind(state).bind(message).bind(claim.token).bind(detail).bind(turn).bind(follow).execute(pool).await?;
+            .bind(rid).bind(state).bind(message).bind(claim.token).bind(detail).bind(turn).bind(follow).bind(change).execute(pool).await?;
         if saved.rows_affected() != 1 {
             if policy.may_settle_error()
                 && let Err(err) = result
@@ -318,10 +333,10 @@ pub(in crate::mira) async fn call(
 
 /// A tool call the provider ran itself, such as its own web search.
 pub(in crate::mira) struct Native<'a> {
-    /// Identifies the call within the run.
-    pub hash: &'a str,
+    /// Identifies the call within this provider turn.
+    pub id: &'a str,
     pub tool: &'a str,
-    /// `succeeded`, `failed` or `rejected`.
+    /// `running`, `succeeded`, `failed` or `rejected`.
     pub state: &'a str,
     /// What the run's activity shows of it.
     pub record: Value,
@@ -335,14 +350,22 @@ pub(in crate::mira) async fn receipt(
     turn: &str,
     call: Native<'_>,
 ) -> Result<(), Error> {
-    sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,read_only,input_hash,state,command_record,finished_at)
-        SELECT $1,r.id,'provider:'||$2,$8,$8='web_search',$2,$9,$3,clock_timestamp()
+    let hash = crate::mira::turns::fingerprint(&[turn, call.id])?;
+    // A completion can stand alone. A late start or replay can never replace a
+    // terminal result. Match the native input hash as well as the call id.
+    sqlx::query("INSERT INTO mira_tool_receipts AS t(id,run_id,call_id,tool,read_only,input_hash,state,command_record,finished_at)
+        SELECT $1,r.id,'provider:'||$2,$8,$8 IN ('web_search','web_open','web_find','image_view'),$2,$9,$3,CASE WHEN $9<>'running' THEN clock_timestamp() END
         FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
         WHERE r.id=$4 AND r.owner=$5 AND r.manual AND r.automation_id IS NULL AND r.state='running'
             AND NOT r.cancel_requested AND r.provider_turn=$6 AND r.lease_token=$7 AND r.lease_expires_at>clock_timestamp()
             AND c.deleted_at IS NULL AND c.archived_at IS NULL FOR SHARE OF c,r
-        ON CONFLICT(run_id,call_id) DO NOTHING")
-        .bind(Uuid::now_v7()).bind(call.hash).bind(call.record).bind(claim.id).bind(&claim.owner).bind(turn)
+        ON CONFLICT(run_id,call_id) DO UPDATE SET state=excluded.state,tool=excluded.tool,
+            command_record=excluded.command_record,finished_at=excluded.finished_at
+        WHERE t.input_hash=excluded.input_hash AND t.state='running'
+          AND t.tool IN ('web_search','web_open','web_find','image_view')
+          AND (excluded.tool=t.tool OR (t.tool='web_search' AND excluded.tool IN ('web_open','web_find')))
+          AND (excluded.state<>'running' OR t.command_record->>'text'='Web search')")
+        .bind(Uuid::now_v7()).bind(hash).bind(call.record).bind(claim.id).bind(&claim.owner).bind(turn)
         .bind(claim.token).bind(call.tool).bind(call.state).execute(pool).await?;
     Ok(())
 }

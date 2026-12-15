@@ -159,7 +159,10 @@ pub(super) async fn progress(
     // This single snapshot verifies ownership and paginates progress for the same live task.
     let query = concat!(
         r#"SELECT coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id DESC) FROM
-            (SELECT n.id, n.actor, n.content, n.created_at AS "createdAt",
+            (SELECT n.id, n.actor, n.content, n.created_at AS "createdAt", n.edited_at AS "editedAt",
+                CASE WHEN "#,
+        include_str!("editable.sql"),
+        r#" THEN n.revision END AS revision,
                 n.actor='human:'||t.owner AS "operatorAuthored",
                 (SELECT "#,
         crate::mira::run_agent_name!(),
@@ -173,10 +176,13 @@ pub(super) async fn progress(
              ORDER BY n.id DESC LIMIT 31) p), '[]'::jsonb)
         FROM mira_tasks t WHERE t.id=$1 AND t.owner=$2 AND t.deleted_at IS NULL"#
     );
+    let (actor, run) = super::write::editor();
     let page: Option<Json<Vec<Progress>>> = sqlx::query_scalar(query)
         .bind(input.id)
         .bind(owner)
         .bind(input.before)
+        .bind(actor)
+        .bind(run)
         .fetch_optional(pool)
         .await?;
     let Json(mut rows) = page.ok_or_else(|| Error::missing("Task not found."))?;

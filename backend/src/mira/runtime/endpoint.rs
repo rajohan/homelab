@@ -1,7 +1,7 @@
 //! A private MCP endpoint for one run. A provider process that speaks MCP is pointed
 //! at it and finds exactly the tools the run may use. Every call is handed back to the
-//! run, which executes it through `tools::call` like any other tool call, so receipts and
-//! authority do not depend on which provider asked.
+//! run. It handles its own plan notifications locally and sends operations through
+//! `tools::call` so receipts and authority do not depend on the provider.
 use super::tools::Content;
 use crate::Error;
 use axum::{

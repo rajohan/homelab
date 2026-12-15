@@ -8,7 +8,7 @@ SELECT EXISTS (
             OR (e.kind='task_changed' AND EXISTS (
                 SELECT FROM LATERAL (
                     SELECT a.id FROM mira_audit a WHERE a.owner=t.owner AND a.target=t.id::text
-                        AND a.actor='human:'||a.owner AND a.action IN ('task.created','task.updated','task.progress_added')
+                        AND a.actor='human:'||a.owner AND a.action IN ('task.created','task.updated','task.progress_added','task.progress_edited','task.progress_deleted')
                     ORDER BY a.created_at DESC NULLS LAST,a.id DESC NULLS LAST LIMIT 1
                 ) latest
                 WHERE latest.id::text=e.source_key AND NOT EXISTS (

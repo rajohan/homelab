@@ -45,11 +45,6 @@ impl Runtime {
         })
         .await
         .map_err(|_| super::invalid_skills())??;
-        // A run that may change code works in the Main checkout through Mira's checkout
-        // tools, which Codex is offered while the run has one.
-        let workspace =
-            crate::mira::runtime::workspace::Worktree::for_run(pool, claim, &principal)
-                .await?;
         let (mut rpc, skills) = match self.connect_with(&installed).await {
             Ok(connected) => connected,
             Err(error) => {
@@ -65,14 +60,10 @@ impl Runtime {
             catalog: catalog.as_deref(),
             selections: &skills,
         };
-        let outcome = crate::mira::runtime::workspace::CURRENT
-            .scope(
-                workspace.clone(),
-                continuation::scope(
-                    self.run_turn(&mut rpc, pool, claim, &principal, &skills, reply),
-                ),
-            )
-            .await;
+        let outcome = continuation::scope(
+            self.run_turn(&mut rpc, pool, claim, &principal, &skills, reply),
+        )
+        .await;
         // Codex refusing the account, or its connection failing, is the provider's doing
         // rather than the work's.
         if outcome.as_ref().is_err_and(|error| {
@@ -87,11 +78,6 @@ impl Runtime {
         }
         if rpc.close().await.is_err() {
             tracing::warn!("Codex did not shut down cleanly after the run");
-        }
-        if let Some(w) = workspace
-            && w.release().await.is_err()
-        {
-            tracing::warn!("Main did not confirm workspace cleanup for the run");
         }
         outcome
     }
@@ -123,6 +109,7 @@ impl Runtime {
             instructions.push('\n');
             instructions.push_str(continuation::ASSISTANCE_POLICY);
         }
+        let compact_at = crate::mira::runtime::input::context_limit(pool, claim).await?;
         let spec = super::threads::Spec::new(
             self,
             claim,
@@ -130,7 +117,7 @@ impl Runtime {
             &instructions,
             skills,
             tools,
-            crate::mira::runtime::input::context_limit(pool, claim).await?,
+            compact_at,
         )?;
         let resumed = session.resume(rpc, &spec).await?;
         // A thread that starts from the dashboard's record gets the same compaction as
@@ -141,7 +128,14 @@ impl Runtime {
                 pool,
                 claim,
                 principal,
-                async |request: &str| self.summarize(&claim.model, request).await,
+                async |request: &str| {
+                    self.isolated(
+                        &claim.model,
+                        crate::mira::runtime::input::COMPACTION,
+                        request,
+                    )
+                    .await
+                },
             )
             .await?;
         }
@@ -199,6 +193,7 @@ impl Runtime {
             let turn = field(&started["turn"], "id")?;
             claim.started(pool, turn).await?;
             let outcome = ActiveTurn {
+                compact_at,
                 thread: &thread,
                 home: &self.config.codex_home,
                 skills,
@@ -243,6 +238,7 @@ struct Skills<'a> {
 }
 
 struct ActiveTurn<'a> {
+    compact_at: Option<u64>,
     home: &'a std::path::Path,
     thread: &'a str,
     skills: &'a super::Selections,
@@ -262,7 +258,7 @@ impl ActiveTurn<'_> {
         let Self { thread, turn, .. } = self;
         let start_part = reply.parts_len();
         let mut ledger = tools::Ledger::default();
-        let mut provider_items = 0;
+        let mut provider_items = HashSet::new();
         let mut generated = HashSet::new();
         let mut progress = Progress::default();
         let mut checkpoint = Instant::now();
@@ -306,8 +302,16 @@ impl ActiveTurn<'_> {
                 && p["threadId"] == thread
                 && p["turnId"] == turn
             {
-                super::progress::observe(&mut progress, pool, claim, turn, method, p)
-                    .await?;
+                super::progress::observe(
+                    &mut progress,
+                    pool,
+                    claim,
+                    turn,
+                    method,
+                    p,
+                    self.compact_at,
+                )
+                .await?;
             }
             if let Some(id) = frame.get("id") {
                 if !id.is_string() && !id.is_number() {
@@ -392,13 +396,23 @@ impl ActiveTurn<'_> {
                 .await?;
             } else if finished.is_none()
                 && interactive
-                && method == "item/completed"
+                && matches!(method, "item/started" | "item/completed")
                 && p["threadId"] == thread
                 && p["turnId"] == turn
-                && provider_items < 16_384
-                && super::activity::save(pool, claim, turn, &p["item"]).await?
+                && matches!(
+                    p["item"]["type"].as_str(),
+                    Some("webSearch" | "imageView" | "fileChange" | "commandExecution")
+                )
             {
-                provider_items += 1;
+                super::activity::save(
+                    pool,
+                    claim,
+                    turn,
+                    &p["item"],
+                    method == "item/completed",
+                    &mut provider_items,
+                )
+                .await?;
             } else if finished.is_none()
                 && let Some(outcome) =
                     notification(reply, start_part, thread, turn, method, p)?

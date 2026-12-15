@@ -24,7 +24,9 @@ SELECT
         SELECT FROM mira_runs r WHERE r.owner=$1 AND r.task_id=$2
         AND r.manual AND r.automation_id IS NULL AND r.state IN ('queued','running')
         AND EXISTS (SELECT FROM mira_audit a WHERE a.owner=r.owner AND a.target=r.task_id::text
-            AND a.actor='human:'||r.owner AND a.action IN ('task.updated','task.progress_added')
+            AND ((a.actor='human:'||r.owner AND a.action IN ('task.updated','task.progress_added','task.progress_edited','task.progress_deleted'))
+                OR (a.actor LIKE 'mira:%' AND a.actor<>'mira:'||r.id::text AND a.created_at>=r.started_at
+                    AND a.action IN ('task.progress_edited','task.progress_deleted')))
             AND (r.task_change_id IS NULL OR a.id>r.task_change_id)))
     OR EXISTS (
         SELECT FROM mira_chat_inputs i JOIN mira_runs r ON r.id=i.run_id

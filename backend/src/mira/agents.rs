@@ -1,4 +1,5 @@
 mod starters;
+pub(super) use starters::ensure;
 
 use super::*;
 use sqlx::PgConnection;
@@ -25,14 +26,14 @@ pub(super) const OPS: &[Operation] = &[
         "mira_agents_delete",
         "Delete a particular version of a specialist agent.",
     ),
-    Operation::new::<Record>(
+    Operation::new::<Assignments>(
         "mira_agents_assignments",
-        "List the work one conversation delegated, with the assignments those gave in turn, and their answers.",
+        "List delegated work and subtasks, read one work attempt or page through a flow’s earlier attempts.",
         "mira:conversations:read",
     ),
     Operation::operator::<Delegate>(
         "mira_agents_delegate",
-        "Give a bounded assignment to one of the operator's specialist agents, or to a helper on a model and thinking level you choose. It starts at once and you carry on; several can work at the same time. Call mira_wait when you need the answers. An answer you did not wait for comes to this conversation once your turn has ended. The assignment starts without this conversation, so state everything it needs. It can read. An agent the operator lets change things can also create and update tasks, appointments and reports. An agent the operator lets edit code works in the code workspace you have open: open it with mira_code_workspace_open first, and wait for that agent before you finish, because the workspace closes with your turn. A helper only reads. Neither can ask the operator, publish or send anything, so capture and publish edits yourself. Find agents with mira_agents_list.",
+        "Give a bounded assignment to a specialist or helper. To hand off several steps, choose a saved flow from mira_flows_available or supply a temporary sequence of work and read-only review. Leave flow out to follow the selected agent's default. In a temporary flow, leave required review briefs empty to inherit them. Required reviews run automatically after corrections. Wait for the final result. It starts at once and you carry on; several can work at the same time. Call mira_wait when you need the answers. An answer you did not wait for comes to this conversation once your turn has ended. The assignment starts without this conversation, so state everything it needs. It can read. An agent the operator lets change things can also create and update tasks, appointments and reports. For code work the lead's permitted checkout is prepared automatically. No agent gains access from a flow. Wait before finishing because that checkout closes with the lead's turn. A helper only reads. Neither can ask the operator, publish or send anything, so capture and publish edits yourself. Find agents with mira_agents_list.",
     ),
     Operation::operator::<Wait>(
         "mira_wait",
@@ -216,6 +217,9 @@ fn unnamed<'a>(message: &'a str, name: &str) -> &'a str {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Delegate {
+    /// Run a saved flow by id and version from mira_flows_available, or a temporary ordered sequence.
+    /// A flow starts with a named work step. Leave agent and model out to use its first specialist.
+    flow: Option<flows::Choice>,
     /// The specialist agent's name, as mira_agents_list gives it. Leave out to give the
     /// assignment to a helper.
     #[schemars(length(min = 1, max = 32))]
@@ -233,6 +237,9 @@ struct Delegate {
 #[derive(serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Delegated {
+    /// A flow's first assignment. Wait for all work and reviews before using its answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow: Option<Uuid>,
     /// Who works on the assignment: the agent, or `Helper`.
     agent: String,
     /// The conversation the assignment is worked on in.
@@ -304,14 +311,92 @@ pub(super) struct Working {
     state: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Assignments {
+    /// The conversation that delegated the work.
+    id: Uuid,
+    /// Load older rows using the preceding page's nextCursor.
+    before: Option<Uuid>,
+    /// Earlier attempts of this flow, excluding work still shown on a step.
+    history: Option<Uuid>,
+    /// One work conversation in the tree, including its answer.
+    attempt: Option<Uuid>,
+    /// Skip answer bodies while refreshing the board.
+    #[serde(default)]
+    summaries_only: bool,
+}
+
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct AssignmentPage {
+    /// Newest first. Ancestors and active assignments can repeat across pages.
+    rows: Vec<Assignment>,
+    next_cursor: Option<Uuid>,
+}
+
+impl Assignments {
+    async fn page(self, pool: &PgPool, owner: &str) -> Result<AssignmentPage, Error> {
+        if self.attempt.is_some()
+            && (self.history.is_some() || self.before.is_some() || self.summaries_only)
+        {
+            return Err(Error::bad("Read one attempt or a page of assignments."));
+        }
+        let entries = sqlx::query_as::<_, (sqlx::types::Json<Value>, Option<Uuid>)>(
+            include_str!("agents/assignments.sql"),
+        )
+        .bind(owner)
+        .bind(self.id)
+        .bind(self.before)
+        .bind(self.history)
+        .bind(self.attempt)
+        .bind(if self.history.is_some() {
+            8_i64
+        } else {
+            20_i64
+        })
+        .bind(self.summaries_only)
+        .fetch_all(pool)
+        .await?;
+        let next_cursor = entries.first().and_then(|entry| entry.1);
+        let mut rows = Vec::with_capacity(entries.len());
+        for (sqlx::types::Json(mut row), _) in entries {
+            let parts = row
+                .as_object_mut()
+                .and_then(|obj| obj.remove("parts"))
+                .unwrap_or_default();
+            // Give the same final answer as mira_wait, without progress updates.
+            if let Some(content) = row["reply"].as_str() {
+                row["reply"] = json!(
+                    answer(content, &parts)
+                        .chars()
+                        .take(ANSWER)
+                        .collect::<String>()
+                );
+            }
+            rows.push(serde_json::from_value(row)?);
+        }
+        Ok(AssignmentPage { rows, next_cursor })
+    }
+}
+
 /// One assignment of a conversation's delegated work, as its pane shows it.
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Assignment {
+    /// One logical assignment, even while a later specialist is working.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow: Option<flows::Trace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow_run_id: Option<Uuid>,
     /// The conversation the assignment was worked on in.
     conversation_id: Uuid,
     /// The conversation that gave it: the one asked about, or an assignment's.
     asked_in: Uuid,
+    /// Work specialist who delegated this subtask on behalf of the flow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    requested_by: Option<String>,
+    earlier_attempts: i64,
     /// 1 for work the conversation gave, 2 and 3 for what that work gave in turn.
     depth: i16,
     /// The agent, or `Helper`.
@@ -325,7 +410,16 @@ pub(super) struct Assignment {
     state: super::conversations::output::RunState,
     /// Whether the worker has been asked to stop this run.
     cancel_requested: bool,
-    reply: String,
+    /// Public action labels only. Each specialist owns its own plan.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    plan: Vec<super::runtime::progress::Step>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_change: Option<super::runtime::progress::PlanChange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step_started_at: Option<String>,
+    started_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply: Option<String>,
     message: Option<String>,
     created_at: String,
     finished_at: Option<String>,
@@ -354,6 +448,15 @@ const HELPER: &str = "Helper";
 ///
 /// @param pool Database the runs are recorded in.
 pub(super) async fn recall(pool: &PgPool) -> Result<(), Error> {
+    // A lost lead cannot leave a review pending forever or release work
+    // that was never checked. Ordinary asynchronous helpers still finish.
+    sqlx::query("UPDATE mira_flow_runs f SET state='interrupted',edits_sha256=NULL,updated_at=now(),
+        details=jsonb_set(jsonb_set(details,'{trace,state}',to_jsonb('interrupted'::text)),
+        '{trace,message}',to_jsonb('The lead stopped before the flow finished.'::text))
+        FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+        WHERE f.parent_run_id=r.id AND f.owner=r.owner AND f.state IN ('working','reviewing')
+        AND (r.state<>'running' OR r.cancel_requested OR r.approval_revoked_at IS NOT NULL OR
+        c.archived_at IS NOT NULL OR c.deleted_at IS NOT NULL)").execute(pool).await?;
     // The executor claims an assignment, and a run keeps its permissions, on the same
     // condition about the run that asked.
     sqlx::query(
@@ -362,11 +465,12 @@ pub(super) async fn recall(pool: &PgPool) -> Result<(), Error> {
             JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE c.parent_run_id IS NOT NULL AND r.state IN ('queued','running')
                 AND NOT r.cancel_requested
-                AND NOT EXISTS(SELECT 1 FROM mira_runs p
+                AND (EXISTS(SELECT FROM mira_flow_runs f WHERE f.id=c.flow_run_id AND f.owner=c.owner AND f.state IN ('blocked','interrupted'))
+                OR NOT EXISTS(SELECT 1 FROM mira_runs p
                     JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
                     WHERE p.id=c.parent_run_id AND p.owner=r.owner AND ", live_parent!(), " AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
                         AND (p.state='running' OR (pc.depth=0
-                            AND p.state IN ('completed','failed','needs_attention'))))
+                            AND p.state IN ('completed','failed','needs_attention')))))
             UNION
             SELECT r.id,r.owner FROM stopped p
             JOIN mira_conversations c ON c.parent_run_id=p.id AND c.owner=p.owner
@@ -405,7 +509,7 @@ pub(super) async fn recall(pool: &PgPool) -> Result<(), Error> {
 
 /// The agent's answer without what it said while working. A stored reply is its parts
 /// joined by a blank line, each part recorded with the character it starts at.
-fn answer(content: &str, parts: &Value) -> String {
+pub(super) fn answer(content: &str, parts: &Value) -> String {
     let parts = parts.as_array().map(Vec::as_slice).unwrap_or_default();
     if !parts.iter().any(|part| part["commentary"] == true) {
         return content.to_owned();
@@ -469,12 +573,15 @@ async fn collect(
     );
     let rows = sqlx::query_as::<_, Row>(
         concat!("WITH done AS (
-            SELECT c.id,c.parent_run_id FROM mira_conversations c
+            SELECT c.id,c.parent_run_id,f.details->>'workId' AS work_id,f.state AS flow_state,
+                f.details->'trace'->>'message' AS flow_message FROM mira_conversations c
+            LEFT JOIN mira_flow_runs f ON f.id=c.id AND f.owner=c.owner
             JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
             WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
                 AND c.deleted_at IS NULL AND c.archived_at IS NULL
                 AND ", live_parent!(), "
                 AND p.state IN ('running','completed','failed','needs_attention')
+                AND (f.state IS NULL OR f.state NOT IN ('working','reviewing'))
                 AND NOT EXISTS(SELECT 1 FROM mira_runs x WHERE x.conversation_id=c.id
                     AND x.owner=c.owner AND x.state IN ('queued','running'))
             ORDER BY c.id LIMIT $3 FOR UPDATE OF c SKIP LOCKED)
@@ -482,10 +589,11 @@ async fn collect(
              t.parent_run_id,
              coalesce((SELECT g.name FROM mira_agents g WHERE g.owner=p.owner
                  AND g.id::text=p.settings->>'agent'),'Mira'),
-             r.state,r.message,m.content,m.parts,left(u.content,120)
+             CASE WHEN t.flow_state IN ('blocked','interrupted') THEN 'needs_attention' ELSE r.state END,
+             coalesce(t.flow_message,r.message),m.content,m.parts,left(u.content,120)
          FROM done t
          JOIN mira_runs p ON p.id=t.parent_run_id
-         JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=t.id AND r.owner=$1
+         JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=coalesce(t.work_id::uuid,t.id) AND r.owner=$1
              ORDER BY r.id DESC LIMIT 1) r ON true
          JOIN mira_messages u ON u.id=r.user_message_id
          JOIN mira_messages m ON m.id=r.assistant_message_id
@@ -544,11 +652,13 @@ async fn working(
     chat: Uuid,
 ) -> Result<Vec<Working>, Error> {
     let rows = sqlx::query_as::<_, (Uuid, String, String)>(
-        concat!("SELECT c.id,coalesce(a.name,CASE WHEN r.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Former specialist' END),r.state
+        concat!("SELECT c.id,coalesce(a.name,CASE WHEN r.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Former specialist' END),
+            CASE WHEN f.state IN ('working','reviewing') THEN 'running' ELSE r.state END
          FROM mira_conversations c
+         LEFT JOIN mira_flow_runs f ON f.id=c.id AND f.owner=c.owner
          JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
          JOIN mira_runs r ON r.conversation_id=c.id AND r.owner=c.owner
-             AND r.state IN ('queued','running')
+             AND (r.state IN ('queued','running') OR f.state IN ('working','reviewing'))
          LEFT JOIN mira_agents a ON a.owner=c.owner AND a.id::text=r.settings->>'agent'
          WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
              AND ", live_parent!(), "
@@ -569,53 +679,220 @@ async fn working(
         .collect())
 }
 
-/// Starts one assignment, for an agent or a helper, in a conversation of its own. It runs
-/// on its own, and its answer goes to the conversation that gave it.
-///
-/// @param tx The product transaction holding the conversation, run and receipt.
-/// @param who The run that delegates.
-/// @param input Who works on the assignment, and the assignment.
-/// @returns Who works on it and where.
+#[derive(PartialEq)]
+struct Selection {
+    agent: Option<Uuid>,
+    saved: Option<(Uuid, i32)>,
+}
+
+/// The broker may wait for a checkout. Select before the write transaction,
+/// then recheck the same specialist, version and review rules under lock.
+pub(super) struct Handoff {
+    request: Delegate,
+    expected: Option<Selection>,
+}
+
+impl Delegate {
+    async fn select(
+        &self,
+        db: &mut PgConnection,
+        owner: &str,
+    ) -> Result<(Selection, Option<flows::Flow>), Error> {
+        if (self.flow.is_some() || self.agent.is_some())
+            && (self.effort.is_some() || self.model.is_some())
+        {
+            return Err(Error::bad(
+                "A specialist uses its own model. Choose a model only for a helper.",
+            ));
+        }
+        let agent = if let Some(name) = &self.agent {
+            Some(sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2) FOR SHARE")
+                .bind(owner).bind(name.trim()).fetch_optional(&mut *db).await?
+                .ok_or_else(||Error::missing("No agent has this name. Read mira_agents_list."))?)
+        } else {
+            None
+        };
+        let flow = flows::select(db, owner, agent, self.flow.clone()).await?;
+        let saved = flow
+            .as_ref()
+            .filter(|f| f.version > 0)
+            .map(|f| (f.id, f.version));
+        Ok((Selection { agent, saved }, flow))
+    }
+}
+
+pub(super) async fn prepare(
+    pool: &PgPool,
+    who: &authority::RunPrincipal,
+    input: &Value,
+) -> Result<Handoff, Error> {
+    let request = Delegate::deserialize(input)?;
+    bounded(&request.assignment, 1, 16000)?;
+    let expected = if (request.flow.is_some() || request.agent.is_some())
+        && !who.delegated()
+        && who.allows("mira_agents_delegate")
+        && who.allows("mira_code_workspace_open")
+    {
+        let (selection, flow) = request
+            .select(&mut *pool.acquire().await?, who.owner())
+            .await?;
+        flows::prepare(pool, who, selection.agent, flow.as_ref()).await?;
+        Some(selection)
+    } else {
+        None
+    };
+    Ok(Handoff { request, expected })
+}
+
 pub(super) async fn delegate(
     tx: &mut turns::Tx<'_>,
     who: &authority::RunPrincipal,
-    input: Value,
+    handoff: Handoff,
 ) -> Result<Value, Error> {
-    let q: Delegate = serde_json::from_value(input)?;
-    let assignment = bounded(&q.assignment, 1, 16000)?;
+    Ok(json!(
+        launch(tx, who, handoff.request, Source::Tool(handoff.expected)).await?
+    ))
+}
+
+enum Source<'a> {
+    Tool(Option<Selection>),
+    Direct(FlowStart<'a>),
+    Part {
+        flow: Uuid,
+        agent: Uuid,
+        context: flows::Context,
+        files: &'a [Uuid],
+    },
+}
+pub(super) struct FlowStart<'a> {
+    pub definition: flows::Flow,
+    pub reference: Option<flows::Reference>,
+    pub files: &'a [Uuid],
+}
+
+pub(super) async fn flow_start(
+    tx: &mut turns::Tx<'_>,
+    who: &authority::RunPrincipal,
+    text: &str,
+    start: FlowStart<'_>,
+) -> Result<Uuid, Error> {
+    let q = Delegate {
+        agent: None,
+        model: None,
+        effort: None,
+        flow: None,
+        assignment: text.to_owned(),
+    };
+    Ok(launch(tx, who, q, Source::Direct(start))
+        .await?
+        .conversation_id)
+}
+
+pub(super) async fn flow_part(
+    tx: &mut turns::Tx<'_>,
+    who: &authority::RunPrincipal,
+    flow: Uuid,
+    agent: Uuid,
+    assignment: String,
+    context: flows::Context,
+    files: &[Uuid],
+) -> Result<Uuid, Error> {
+    let q = Delegate {
+        agent: None,
+        model: None,
+        effort: None,
+        flow: None,
+        assignment,
+    };
+    Ok(launch(
+        tx,
+        who,
+        q,
+        Source::Part {
+            flow,
+            agent,
+            files,
+            context,
+        },
+    )
+    .await?
+    .conversation_id)
+}
+
+async fn launch(
+    tx: &mut turns::Tx<'_>,
+    who: &authority::RunPrincipal,
+    q: Delegate,
+    source: Source<'_>,
+) -> Result<Delegated, Error> {
+    if !who.allows("mira_agents_delegate") {
+        return Err(Error::forbidden("This run cannot delegate."));
+    }
+    let direct = matches!(&source, Source::Direct(_));
+    let internal = !matches!(&source, Source::Tool(_));
+    let assignment = bounded(&q.assignment, 1, if internal { 32000 } else { 16000 })?;
     if q.effort.is_some() && q.model.is_none() {
         return Err(Error::bad("Choose a model with the thinking level."));
     }
     let owner = who.owner();
-    let (agent, name, own_model) = match q.agent.as_deref().map(str::trim) {
-        Some(wanted) => {
-            if q.model.is_some() {
-                return Err(Error::bad(
-                    "An agent works on its own model. Leave out the model, or the agent to give the assignment to a helper.",
+    let mut context = flows::Context::default();
+    let (flow, previous, agent, files) = match source {
+        Source::Tool(expected) => {
+            let (selection, flow) = q.select(tx, owner).await?;
+            if expected.is_some_and(|target| target != selection) {
+                return Err(Error::conflict(
+                    "The specialist or flow changed while preparing the assignment.",
                 ));
             }
-            let (id, name, model) = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
-                "SELECT id,name,model FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
-            )
-            .bind(owner)
-            .bind(wanted)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(|| {
-                Error::missing("No agent has this name. Read mira_agents_list.")
-            })?;
-            (Some(id), name, model)
+            (flow, None, selection.agent, &[][..])
         }
-        None => (None, HELPER.to_owned(), None),
+        Source::Direct(start) => {
+            context.reference = start.reference;
+            (Some(start.definition), None, None, start.files)
+        }
+        Source::Part {
+            flow,
+            agent,
+            files,
+            context: handoff,
+        } => {
+            context = handoff;
+            (None, Some((flow, agent)), None, files)
+        }
     };
+    if (flow.is_some() || previous.is_some()) && who.delegated() {
+        return Err(Error::precondition(
+            "Ask the lead to run a flow. A flow step cannot start another flow.",
+        ));
+    }
+    let agent = flow
+        .as_ref()
+        .map(|route| route.steps[0].agent_id)
+        .or(previous.map(|(_, agent)| agent))
+        .or(agent);
+    let (name, own_model) = if let Some(id) = agent {
+        sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT name,model FROM mira_agents WHERE owner=$1 AND id=$2 FOR SHARE",
+        )
+        .bind(owner)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| Error::conflict("The assigned specialist was removed."))?
+    } else {
+        (HELPER.to_owned(), None)
+    };
+    if let Some(route) = &flow {
+        context.brief.clone_from(&route.steps[0].brief);
+    }
     let given = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM mira_conversations WHERE owner=$1 AND parent_run_id=$2",
+        "SELECT count(*) FROM mira_conversations WHERE owner=$1 AND parent_run_id=$2 AND (flow_run_id IS NULL OR flow_run_id=id)",
     )
     .bind(owner)
     .bind(who.id())
     .fetch_one(&mut **tx)
     .await?;
-    if given >= ASSIGNMENTS {
+    if previous.is_none() && given >= ASSIGNMENTS {
         return Err(Error::precondition(
             "This run has delegated as much as one run may. Continue with what the assignments returned.",
         ));
@@ -671,10 +948,13 @@ pub(super) async fn delegate(
         }
     }
     let chat = Uuid::now_v7();
+    let group = previous
+        .map(|(id, _)| id)
+        .or_else(|| flow.as_ref().map(|_| chat));
     let title: String = assignment.chars().take(80).collect();
     sqlx::query(
-        "INSERT INTO mira_conversations(id,owner,title,settings,parent_run_id,depth)
-         VALUES($1,$2,$3,$4,$5,$6)",
+        "INSERT INTO mira_conversations(id,owner,title,settings,parent_run_id,depth,flow_run_id,reported_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8 THEN now() END)",
     )
     .bind(chat)
     .bind(owner)
@@ -682,11 +962,12 @@ pub(super) async fn delegate(
     .bind(settings)
     .bind(who.id())
     .bind(depth + 1)
+    .bind(group).bind(internal)
     .execute(&mut **tx)
     .await?;
     let request = Uuid::now_v7();
     let hash = turns::fingerprint(&(chat, request, assignment))?;
-    turns::enqueue(
+    let run = turns::enqueue(
         tx,
         owner,
         &format!("mira:{}", who.id()),
@@ -695,7 +976,7 @@ pub(super) async fn delegate(
             request,
             hash: &hash,
             text: assignment,
-            files: &[],
+            files,
             device: None,
             manual: true,
             task: None,
@@ -705,6 +986,11 @@ pub(super) async fn delegate(
         },
     )
     .await?;
+    context.attach(tx, owner, run, assignment).await?;
+    let started = flow.as_ref().map(|_| chat);
+    if let Some(flow) = flow {
+        flows::register(tx, who, chat, flow, direct).await?;
+    }
     let outstanding = sqlx::query_scalar::<_, i64>(concat!(
         "SELECT count(*) FROM mira_conversations c
          JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
@@ -718,11 +1004,12 @@ pub(super) async fn delegate(
     .bind(who.chat())
     .fetch_one(&mut **tx)
     .await?;
-    Ok(json!(Delegated {
+    Ok(Delegated {
+        flow: started,
         agent: name,
         conversation_id: chat,
         outstanding,
-    }))
+    })
 }
 
 /// Waits until an assignment the run's conversation gave finishes, the operator writes,
@@ -1015,6 +1302,9 @@ pub(super) async fn report(pool: &PgPool) -> Result<(), Error> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct AgentProfile {
+    /// The flow that starts with this specialist on new assignments and chats.
+    #[serde(rename = "flowId")]
+    flow_id: Option<Uuid>,
     /// The agent to update. Leave out to create one.
     id: Option<Uuid>,
     /// The version being replaced. Required with `id`.
@@ -1107,6 +1397,8 @@ fn title(value: Option<&str>) -> Result<Option<&str>, Error> {
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Agent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow_id: Option<Uuid>,
     id: Uuid,
     name: String,
     /// A short title shown with the name.
@@ -1133,6 +1425,8 @@ pub(super) struct Agent {
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Profile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow_id: Option<Uuid>,
     id: Uuid,
     name: String,
     title: Option<String>,
@@ -1455,20 +1749,19 @@ pub(in crate::mira) async fn ceiling(
         return Ok(());
     };
     let (changes, code) = sqlx::query_as::<_, (bool, bool)>(
-        "WITH RECURSIVE chain AS (
-            SELECT c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_conversations c
+        concat!("WITH RECURSIVE chain AS (
+            SELECT c.id,c.owner,c.parent_run_id,c.flow_run_id,c.settings,0 AS level FROM mira_conversations c
             WHERE c.id=$2 AND c.owner=$1
             UNION ALL
-            SELECT pc.owner,pc.parent_run_id,pc.settings,chain.level+1 FROM chain
+            SELECT pc.id,pc.owner,pc.parent_run_id,pc.flow_run_id,pc.settings,chain.level+1 FROM chain
             JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
             JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
             WHERE chain.level<3)
          SELECT NOT EXISTS(SELECT 1 FROM chain WHERE level>0 AND parent_run_id IS NOT NULL
                 AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner
                     AND g.id::text=chain.settings->>'agent' AND g.may_change)),
-             NOT EXISTS(SELECT 1 FROM chain WHERE level>0 AND parent_run_id IS NOT NULL
-                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner
-                    AND g.id::text=chain.settings->>'agent' AND g.may_edit_code))",
+             NOT EXISTS(SELECT FROM chain c WHERE c.parent_run_id IS NOT NULL AND NOT ",
+             assigned_editor!(), ")"),
     )
     .bind(owner)
     .bind(conversation)
@@ -1527,7 +1820,7 @@ pub(super) async fn call(
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Agent>>(
                 r#"
                 SELECT to_jsonb(a) FROM (
-                    SELECT id,name,title,role,color,icon,may_change AS changes,
+                    SELECT id,name,title,role,color,icon,flow_id AS "flowId",may_change AS changes,
                         may_edit_code AS code,model,effort,fallback_models AS "fallbackModels",
                         version,updated_at::text AS "updatedAt"
                     FROM mira_agents WHERE owner=$1 ORDER BY lower(name)
@@ -1539,76 +1832,14 @@ pub(super) async fn call(
             Ok(json!(rows.into_iter().map(|row| row.0).collect::<Vec<_>>()))
         }
         "mira_agents_assignments" => {
-            let q: Record = serde_json::from_value(input)?;
-            // The work the conversation gave, and what that work gave in turn, which nests
-            // no more than three deep.
-            let rows = sqlx::query_scalar::<_, sqlx::types::Json<Value>>(
-                r#"
-                WITH RECURSIVE tree AS (
-                    SELECT c.id,p.conversation_id AS asked_in,c.depth,c.created_at,
-                        c.id AS root
-                    FROM mira_conversations c
-                    JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
-                    WHERE c.owner=$1 AND p.conversation_id=$2 AND c.deleted_at IS NULL
-                    UNION ALL
-                    SELECT c.id,t.id,c.depth,c.created_at,t.root
-                    FROM tree t
-                    JOIN mira_runs p ON p.conversation_id=t.id AND p.owner=$1
-                    JOIN mira_conversations c ON c.parent_run_id=p.id AND c.owner=$1
-                        AND c.deleted_at IS NULL
-                ),
-                -- The newest assignments the conversation gave, each with all the work it
-                -- gave in turn, up to about 100 in all.
-                kept AS (
-                    SELECT root FROM (
-                        SELECT root,count(*) AS n,
-                            sum(count(*)) OVER (ORDER BY root DESC) AS upto
-                        FROM tree GROUP BY root
-                    ) sizes WHERE upto-n<100
-                )
-                SELECT to_jsonb(s) FROM (
-                    SELECT t.id AS "conversationId",t.asked_in AS "askedIn",t.depth,
-                        coalesce(a.name,CASE WHEN r.settings->>'agent' IS NULL
-                            THEN 'Helper' ELSE 'Former specialist' END) AS agent,
-                        r.settings->>'agent' IS NULL AS helper,
-                        CASE WHEN r.state<>'queued' THEN r.settings->>'model' END AS model,
-                        left(u.content,4000) AS assignment,r.state,r.cancel_requested AS "cancelRequested",
-                        m.content AS reply,m.parts,r.message,
-                        t.created_at::text AS "createdAt",r.finished_at::text AS "finishedAt"
-                    FROM tree t
-                    JOIN kept ON kept.root=t.root
-                    JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=t.id
-                        AND r.owner=$1 ORDER BY r.id DESC LIMIT 1) r ON true
-                    JOIN mira_messages u ON u.id=r.user_message_id
-                    JOIN mira_messages m ON m.id=r.assistant_message_id
-                    LEFT JOIN mira_agents a ON a.owner=$1
-                        AND a.id::text=r.settings->>'agent'
-                    ORDER BY t.id DESC
-                ) s"#,
-            )
-            .bind(owner)
-            .bind(q.id)
-            .fetch_all(pool)
-            .await?;
-            // The answer is what the asking run was given: without what the agent
-            // said while working, then capped.
-            let mut out = Vec::with_capacity(rows.len());
-            for sqlx::types::Json(mut row) in rows {
-                let parts = row["parts"].take();
-                let reply = answer(row["reply"].as_str().unwrap_or_default(), &parts);
-                row["reply"] = json!(reply.chars().take(ANSWER).collect::<String>());
-                if let Some(fields) = row.as_object_mut() {
-                    fields.remove("parts");
-                }
-                out.push(serde_json::from_value::<Assignment>(row)?);
-            }
-            Ok(json!(out))
+            let q: Assignments = serde_json::from_value(input)?;
+            Ok(json!(q.page(pool, owner).await?))
         }
         "mira_agents_read" => {
             let q: Record = serde_json::from_value(input)?;
             let row = sqlx::query_scalar::<_, sqlx::types::Json<Profile>>(
                 r#"SELECT to_jsonb(a) FROM (
-                    SELECT id,name,title,role,color,icon,instructions,model,effort,
+                    SELECT id,name,title,role,color,icon,instructions,model,effort,flow_id AS "flowId",
                         fallback_models AS "fallbackModels",
                         may_change AS changes,may_edit_code AS code,version
                     FROM mira_agents WHERE owner=$1 AND id=$2
@@ -1632,12 +1863,19 @@ pub(super) async fn call(
                 return Err(Error::bad("Choose a model with the thinking level."));
             }
             let mut tx = pool.begin().await?;
-            sqlx::query(
-                "SELECT pg_advisory_xact_lock(hashtextextended('mira:agents:' || $1,0))",
-            )
-            .bind(owner)
-            .execute(&mut *tx)
-            .await?;
+            flows::lock(&mut tx, owner).await?;
+            if let Some(flow) = q.flow_id
+                && flows::read(&mut tx, owner, flow)
+                    .await?
+                    .steps
+                    .first()
+                    .map(|step| step.agent_id)
+                    != q.id
+            {
+                return Err(Error::bad(
+                    "Choose a flow that starts with this specialist.",
+                ));
+            }
             // A model already saved stays valid to keep: the name, role and instructions
             // can be edited while Mira is disconnected or the model is unavailable.
             let saved = match q.id {
@@ -1681,7 +1919,7 @@ pub(super) async fn call(
                 let changed = sqlx::query(
                     "UPDATE mira_agents SET name=$4,role=$5,instructions=$6,model=$7,effort=$8,
                          may_change=$9,may_edit_code=$10,title=$11,color=$12,icon=$13,
-                         fallback_models=$14,version=version+1,updated_at=now()
+                         fallback_models=$14,flow_id=$15,version=version+1,updated_at=now()
                      WHERE id=$1 AND owner=$2 AND version=$3",
                 )
                 .bind(id)
@@ -1698,6 +1936,7 @@ pub(super) async fn call(
                 .bind(&color)
                 .bind(&icon)
                 .bind(json!(q.fallback_models))
+                .bind(q.flow_id)
                 .execute(&mut *tx)
                 .await?;
                 require_changed(changed.rows_affected())?;
@@ -1744,6 +1983,11 @@ pub(super) async fn call(
         "mira_agents_delete" => {
             let q: Versioned = serde_json::from_value(input)?;
             let mut tx = pool.begin().await?;
+            flows::lock(&mut tx, owner).await?;
+            if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_flows WHERE owner=$1 AND steps @> jsonb_build_array(jsonb_build_object('agentId',$2::uuid)))")
+                .bind(owner).bind(q.id).fetch_one(&mut *tx).await? {
+                return Err(Error::conflict("Remove the specialist from flows before deleting it."));
+            }
             let changed = sqlx::query(
                 "DELETE FROM mira_agents WHERE id=$1 AND owner=$2 AND version=$3",
             )

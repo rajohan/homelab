@@ -119,32 +119,56 @@ pub(in crate::mira) trait Runtime {
         claim: &Claim,
         reply: &mut Reply,
     ) -> Result<Outcome, Error>;
+    /// Run one isolated review with no tools, session or permission to change the work.
+    async fn review(
+        &self,
+        provider: &str,
+        model: &str,
+        instructions: &str,
+        request: &str,
+    ) -> Result<String, Error>;
     /// Remove provider state that no conversation or run refers to any longer.
     async fn cleanup(&self, pool: &PgPool) -> Result<(), Error>;
 }
 
-/// Record how full the model's context was in a run's latest model request. `window` is
-/// the model's context window and `thread` the provider's running total, when it reports
-/// them.
-pub(in crate::mira) async fn usage(
-    pool: &PgPool,
-    claim: &Claim,
-    context: i64,
-    window: Option<i64>,
-    thread: Option<i64>,
-) -> Result<(), Error> {
-    sqlx::query(
-        "UPDATE mira_runs SET usage=$1 WHERE id=$2 AND owner=$3 AND lease_token=$4
-         AND state='running'",
-    )
-    .bind(
-        json!({"contextTokens":context,"contextWindow":window,"threadTokens":thread,
-        "model":claim.model}),
-    )
-    .bind(claim.id)
-    .bind(&claim.owner)
-    .bind(claim.token)
-    .execute(pool)
-    .await?;
-    Ok(())
+/// A single model request. Cached input is part of input and never counted twice.
+#[derive(Clone, Copy)]
+pub(in crate::mira) struct Usage {
+    pub total: i64,
+    pub input: Option<i64>,
+    pub output: Option<i64>,
+    pub cached: Option<i64>,
+}
+
+impl Usage {
+    /// Keep the same bounded observation per run. Do not infer a breakdown from a
+    /// thread total, or expose inconsistent counters as disjoint slices.
+    pub(in crate::mira) async fn save(
+        self,
+        pool: &PgPool,
+        claim: &Claim,
+        turn: &str,
+        window: Option<i64>,
+        thread: Option<i64>,
+        compact_at: Option<u64>,
+    ) -> Result<(), Error> {
+        let mut value = json!({"contextTokens":self.total,"contextWindow":window,
+            "threadTokens":thread,"model":claim.model,"reportedAt":Utc::now().to_rfc3339(),
+            "compactAt":compact_at});
+        if let (Some(input), Some(output)) = (self.input, self.output)
+            && input >= 0
+            && output >= 0
+            && input.checked_add(output) == Some(self.total)
+        {
+            value["inputTokens"] = json!(input);
+            value["outputTokens"] = json!(output);
+            value["cachedInputTokens"] =
+                json!(self.cached.filter(|v| (0..=input).contains(v)));
+        }
+        sqlx::query("UPDATE mira_runs SET usage=$1 WHERE id=$2 AND owner=$3 AND lease_token=$4
+            AND state='running' AND provider_turn=$5 AND NOT cancel_requested AND lease_expires_at>clock_timestamp()")
+            .bind(value).bind(claim.id).bind(&claim.owner).bind(claim.token).bind(turn)
+            .execute(pool).await?;
+        Ok(())
+    }
 }

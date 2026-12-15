@@ -13,7 +13,16 @@ static PRIVATE: LazyLock<RegexSet> = LazyLock::new(|| {
 ]).expect("valid sensitive transcript patterns")
 });
 
-fn clean(value: &str) -> String {
+pub(in crate::mira) fn private(text: &str) -> bool {
+    PRIVATE.is_match(text)
+}
+
+pub(in crate::mira) fn withheld(kind: &str) -> Value {
+    json!({"kind":kind, "text":"Sensitive operation","target":"","exitCode":null,
+        "hasOutput":false,"truncated":false,"withheld":true,"log":"","stdout":"","stderr":""})
+}
+
+pub(in crate::mira) fn clean(value: &str) -> String {
     static ESCAPES: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
             r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|[\p{Cf}]",
@@ -40,14 +49,16 @@ pub(crate) fn tool(
 ) -> Value {
     let title = clean(title);
     let output = clean(output);
-    let withheld = [&title, &output].into_iter().any(|s| PRIVATE.is_match(s));
+    if private(&title) || private(&output) {
+        return withheld(kind);
+    }
     let (title, long_title) = TextPage::prefix(&title, 512);
     let (output, long_output) = TextPage::prefix(&output, 4096);
     json!({
-        "kind":kind, "text":if withheld { "Sensitive operation" } else { title }, "target":target,
-        "exitCode":null, "hasOutput":!withheld && !output.is_empty(), "withheld":withheld,
+        "kind":kind, "text":title, "target":target,
+        "exitCode":null, "hasOutput":!output.is_empty(), "withheld":false,
         "truncated":truncated || long_title || long_output,
-        "log":if withheld { "" } else { output }, "stdout":"", "stderr":""
+        "log":output, "stdout":"", "stderr":""
     })
 }
 

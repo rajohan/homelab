@@ -34,7 +34,8 @@ pub(super) fn schema(op: &str) -> Option<Value> {
         });
     }
     match op {
-        "mira_agents_delete"
+        "mira_flows_delete"
+        | "mira_agents_delete"
         | "mira_automations_delete"
         | "mira_channels_delete"
         | "mira_chatgpt_cancel"

@@ -2,6 +2,7 @@ use super::*;
 pub(super) mod actions;
 pub(super) mod code;
 pub(super) mod execution;
+mod history;
 pub(super) mod mail;
 pub(super) mod management;
 mod output;
@@ -21,6 +22,11 @@ struct Filter {
     conversation_id: Option<Uuid>,
 }
 pub(super) const OPS: &[Operation] = &[
+    Operation::new::<history::Query>(
+        "mira_code_history",
+        "List your code runs with their resulting pull requests, without fetching logs or patches.",
+        "mira:code:read",
+    ),
     Operation::new::<Filter>(
         "mira_code_jobs_list",
         "Read your code execution jobs, output, and selected results.",
@@ -179,6 +185,9 @@ pub(super) async fn call(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
+    if op == "mira_code_history" {
+        return history::read(pool, owner, input).await;
+    }
     if op == "mira_code_jobs_input" {
         let record: Record = serde_json::from_value(input)?;
         return sqlx::query_scalar("SELECT to_jsonb(f) FROM (SELECT id,name,sha256 FROM mira_attachments WHERE owner=$1 AND id=$2 AND ready_at IS NOT NULL AND deleted_at IS NULL AND bytes BETWEEN 1 AND 1048576) f")

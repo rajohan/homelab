@@ -9,7 +9,7 @@ const WRITE: &str = "mira:conversations:write";
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<ShowPane>(
         "mira_workspace_show",
-        "Show Browser or Assignments, the work this conversation delegated, beside this chat when the operator asks to see it or needs to interact. Open the requested browser first if needed. Leave the pane alone during background work. Showing a pane does not start the browser or grant control.",
+        "Show Browser, Assignments or Git (linked pull requests, checks and file changes) beside this chat when the operator asks to see it or needs to interact. Open the requested browser first if needed. Leave the pane alone during background work. Showing a pane does not start the browser or grant control.",
     ),
     Operation::new::<List>(
         "mira_conversations_list",
@@ -70,6 +70,7 @@ pub(super) const OPS: &[Operation] = &[
 enum Pane {
     Browser,
     Assignments,
+    Git,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -87,6 +88,7 @@ pub(super) async fn show(
     let tab = match q.tab {
         Pane::Browser => "browser",
         Pane::Assignments => "assignments",
+        Pane::Git => "git",
     };
     let shown = sqlx::query("WITH access AS (
         SELECT id FROM mira_browser_access WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','active')
@@ -94,7 +96,7 @@ pub(super) async fn show(
     ) UPDATE mira_runs SET workspace_request=jsonb_strip_nulls(jsonb_build_object('id',$4::uuid,'tab',$5::text,
         'accessId',CASE WHEN $5='browser' THEN (SELECT id FROM access) END))
       WHERE id=$3 AND owner=$1 AND conversation_id=$2 AND manual AND automation_id IS NULL
-        AND ($5='assignments' OR EXISTS(SELECT FROM access))")
+        AND ($5 IN ('assignments','git') OR EXISTS(SELECT FROM access))")
         .bind(run.owner()).bind(run.chat()).bind(run.id()).bind(receipt).bind(tab).execute(&mut **tx).await?;
     if shown.rows_affected() != 1 {
         return Err(Error::conflict(
@@ -380,12 +382,23 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
             r#" AS "agentId",c.archived_at::text AS "archivedAt",
                 c.created_at::text AS "createdAt",c.updated_at::text AS "updatedAt",
                 c.read_through AS "readThrough",
-                CASE WHEN c.parent_run_id IS NOT NULL THEN jsonb_build_object('by',
-                    (SELECT coalesce(a.name,CASE WHEN p.settings->>'agent' IS NOT NULL THEN 'Former specialist'
-                            WHEN parent.parent_run_id IS NOT NULL THEN 'Helper' END)
-                     FROM mira_runs p JOIN mira_conversations parent ON parent.id=p.conversation_id AND parent.owner=p.owner
+                CASE WHEN c.parent_run_id IS NOT NULL THEN coalesce(
+                    (SELECT jsonb_build_object('askedIn',parent.id,'by',coalesce(a.name,
+                        CASE WHEN p.settings->>'agent' IS NOT NULL THEN 'Former specialist'
+                             WHEN parent.parent_run_id IS NOT NULL THEN 'Helper' END))
+                     FROM mira_runs p JOIN mira_conversations parent ON parent.id=p.conversation_id
+                        AND parent.owner=p.owner AND parent.deleted_at IS NULL
                      LEFT JOIN mira_agents a ON a.owner=p.owner AND a.id::text=p.settings->>'agent'
-                     WHERE p.id=c.parent_run_id AND p.owner=c.owner)) END AS assignment,"#,
+                     WHERE p.id=c.parent_run_id AND p.owner=c.owner),
+                    jsonb_build_object('by','Unavailable')) END AS assignment,
+                (EXISTS(SELECT FROM mira_git_links l WHERE l.owner=c.owner AND l.conversation_id=c.id)
+                  OR EXISTS(SELECT FROM mira_code_publications p WHERE p.owner=c.owner AND p.conversation_id=c.id)
+                  OR EXISTS(SELECT FROM mira_code_jobs j WHERE j.owner=c.owner AND j.conversation_id=c.id)
+                  OR EXISTS(SELECT FROM mira_runs r JOIN mira_tool_receipts t ON t.run_id=r.id
+                    WHERE r.conversation_id=c.id AND r.owner=c.owner AND t.file_change IS NOT NULL AND t.state='succeeded')) AS "hasGit",
+                EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations child
+                    ON child.parent_run_id=p.id AND child.owner=p.owner AND child.deleted_at IS NULL
+                    WHERE p.conversation_id=c.id AND p.owner=c.owner) AS "hasAssignments","#,
             unread_count!(),
             r#" AS unread
             FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL
@@ -424,7 +437,12 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     // the reply names the model that answered.
     let run=sqlx::query_scalar::<_,Json<output::Run>>(concat!(r#"
         SELECT to_jsonb(latest) FROM (
-            SELECT r.id,r.manual,r.workspace_request AS "workspaceRequest",coalesce(k.chosen->>'model',r.settings->>'model') AS model,
+            SELECT r.id,r.manual,coalesce((SELECT p.id FROM mira_message_replies p
+          WHERE p.message_id=r.assistant_message_id AND p.conversation_id=r.conversation_id
+          ORDER BY p."offset" DESC,p.id DESC LIMIT 1),r.assistant_message_id) AS "replyId",
+                coalesce((SELECT jsonb_agg(f.details->'trace' ORDER BY f.id) FROM mira_flow_runs f
+                    WHERE f.owner=r.owner AND f.parent_run_id=r.id AND f.details ? 'trace'),'[]'::jsonb) AS flows,
+                r.workspace_request AS "workspaceRequest",coalesce(k.chosen->>'model',r.settings->>'model') AS model,
                 k.chosen->>'effort' AS effort,k.chosen->>'serviceTier' AS "serviceTier",
                 r.effective_settings IS NOT NULL AS "settingsResolved",r.conversation_id AS "conversationId",r.automation_id AS "automationId",
                 r.task_id AS "taskId","#, super::runs::agent_name!("NULL"), r#",r.activity,r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
@@ -448,7 +466,9 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     tools.reverse();
     let context = sqlx::query_scalar::<_, Json<output::Context>>(
         "SELECT jsonb_build_object('tokens',(usage->>'contextTokens')::bigint,
-             'window',(usage->>'contextWindow')::bigint)
+             'window',usage->'contextWindow','runId',id,'model',usage->'model','reportedAt',usage->'reportedAt',
+             'inputTokens',usage->'inputTokens','outputTokens',usage->'outputTokens',
+             'cachedInputTokens',usage->'cachedInputTokens','compactAt',usage->'compactAt')
          FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND usage IS NOT NULL
          ORDER BY id DESC LIMIT 1",
     )

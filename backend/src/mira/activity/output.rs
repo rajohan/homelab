@@ -7,6 +7,7 @@ use uuid::Uuid;
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Kind {
+    Event,
     Note,
     Tool,
 }
@@ -44,24 +45,42 @@ struct Entry {
     #[schemars(with = "crate::mira::follow::JobStatus")]
     job_status: Option<crate::mira::follow::JobStatus>,
     message: Option<String>,
+    agent: Option<String>,
     created_at: String,
+    finished_at: Option<String>,
     file_path: Option<String>,
     command: Option<Command>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "super::super::proposals::MaintenanceReceipt")]
     maintenance_receipt: Option<super::super::proposals::MaintenanceReceipt>,
+    /// The code execution produced by this receipt, if still accessible.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Uuid")]
+    code_job_id: Option<Uuid>,
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Timeline {
     total: i32,
+    working: bool,
     next_cursor: Option<Uuid>,
     rows: Vec<Entry>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct Source {
+    title: String,
+    url: String,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Streams {
+    /// Only explicitly returned public web sources, without URL parameters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<Source>")]
+    sources: Option<Vec<Source>>,
     stdout: Option<String>,
     stderr: Option<String>,
     log: Option<String>,

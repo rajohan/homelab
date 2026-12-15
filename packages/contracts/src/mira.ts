@@ -16,9 +16,21 @@ export const miraDefaultChatSettings = {
 } satisfies MiraChatSettings;
 
 type Transcript = ToolContracts["mira_conversations_read"]["output"];
+export type GitTarget = ToolContracts["mira_git_history"]["input"]["target"];
+export type GitHistory = ToolContracts["mira_git_history"]["output"];
+export type GitEntry = GitHistory["rows"][number];
+export type GitPull = NonNullable<ToolContracts["mira_git_result"]["output"]["data"]>;
 export type MiraChatSettings = Transcript["conversation"]["settings"];
+export type MiraStepTarget = NonNullable<
+    ToolContracts["mira_chat_send"]["input"]["target"]
+>;
 export type MiraMessage = Transcript["messages"][number];
+export type MiraReviewReference = NonNullable<MiraMessage["followUp"]>;
+export type MiraReviewTarget = NonNullable<
+    ToolContracts["mira_chat_send"]["input"]["followUp"]
+>;
 export type MiraReaction = Transcript["reactions"][number];
+export type MiraContext = NonNullable<Transcript["context"]>;
 export type MiraRun = NonNullable<Transcript["run"]>;
 export type MiraWorkspaceRequest = NonNullable<MiraRun["workspaceRequest"]>;
 export type MiraWorkspaceTab = MiraWorkspaceRequest["tab"];
@@ -32,11 +44,13 @@ export type MiraProposal = ToolContracts["mira_proposals_list"]["output"][number
 export type MiraActionCursor = NonNullable<
     ToolContracts["mira_proposals_actions"]["output"]["nextCursor"]
 >;
+export type TaskProgressNote = ToolContracts["tasks_progress"]["output"]["rows"][number];
 export type MiraTaskInput = ToolContracts["tasks_create"]["input"];
 export type MiraTask = ToolContracts["tasks_read"]["output"];
 export type MiraTaskCursor = NonNullable<
     ToolContracts["tasks_list"]["output"]["nextCursor"]
 >;
+export type MiraFlow = ToolContracts["mira_flows_list"]["output"][number];
 export type MiraAgent = ToolContracts["mira_agents_list"]["output"][number];
 export type MiraAgentProfile = ToolContracts["mira_agents_read"]["output"];
 export type MiraAgentColor = NonNullable<MiraAgent["color"]>;

@@ -1,0 +1,104 @@
+/* Semantic selectors let every client share the same visual feedback. */
+@layer base {
+    :root {
+        --ease-panel: cubic-bezier(.2,.8,.2,1);
+        --motion-fast: 130ms;
+        --motion-panel: 185ms;
+    }
+    :where(button, a[href], summary, [role="option"], [role="menuitem"]) {
+        transition:
+            color var(--motion-fast),
+            background-color var(--motion-fast),
+            border-color var(--motion-fast);
+    }
+    [data-ui="popup"] {
+        box-shadow:
+            0 12px 40px #0007,
+            0 2px 8px #0004;
+    }
+}
+
+/* Keep the arrow on the same edge whether a row has its own secondary
+   action or not. Only the final strip belongs to the primary button. */
+@layer components {
+    .action-row {
+        --arrow-inset: .5rem;
+        position: relative;
+        display: flex;
+        gap: 0.5rem;
+        padding-inline-end: calc(1rem + 2 * var(--arrow-inset));
+        transition: background-color var(--motion-fast);
+    }
+    .action-row:has(> :first-child:hover) {
+        background-color: rgb(255 255 255 / 6%);
+    }
+    .action-row > :first-child::after {
+        content: "";
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+        width: calc(1rem + 2 * var(--arrow-inset));
+    }
+    .action-row > :first-child > [data-ui="open-arrow"] {
+        position: absolute;
+        inset-inline-end: var(--arrow-inset);
+    }
+}
+
+.dialog-layer:has([data-drawer="end"])::backdrop {
+    background: rgb(0 0 0 / 40%);
+}
+@media (prefers-reduced-motion: no-preference) {
+    [data-ui="open-arrow"] {
+        transition: translate var(--motion-panel) var(--ease-panel);
+    }
+    :is(a, button):is(:hover, :focus-visible) > [data-ui="open-arrow"] {
+        translate: 2px;
+    }
+    details[open] > :not(summary),
+    [data-ui="auth-frame"] > div {
+        animation: panel-in var(--motion-panel) var(--ease-panel);
+    }
+    .dialog-layer[open]::backdrop {
+        animation: reveal var(--motion-panel) ease-out;
+    }
+    .dialog-layer[open] [data-ui="dialog-panel"]:not([data-drawer]) {
+        animation: panel-in var(--motion-panel) var(--ease-panel);
+    }
+    [data-ui="popup"]:popover-open,
+    [data-ui="toast"],
+    [data-ui="notice"] {
+        animation: reveal var(--motion-fast) ease-out;
+    }
+    [data-drawer] {
+        animation: drawer-in 210ms var(--ease-panel);
+    }
+    [data-ui="section-links"] a[aria-current="location"] {
+        animation: reveal var(--motion-fast) ease-out;
+    }
+    [data-drawer="end"] {
+        --drawer-origin: 2rem;
+    }
+    @keyframes reveal {
+        from {
+            opacity: 0;
+        }
+    }
+    @keyframes panel-in {
+        from {
+            opacity: 0;
+            translate: 0 5px;
+            scale: 0.993;
+        }
+    }
+    @keyframes drawer-in {
+        from {
+            translate: var(--drawer-origin, -100%) 0;
+        }
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    :where(button, a[href], input, textarea, select, summary, [data-ui], .action-row) {
+        transition-duration: 0s;
+    }
+}

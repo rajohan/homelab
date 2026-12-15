@@ -31,6 +31,36 @@ const MIGRATIONS: &[Migration] = &[
             "../../sql/migrations/dashboard/0030-retire-review-instructions.sql"
         ),
     },
+    Migration {
+        component: "dashboard",
+        revision: 31,
+        sql: include_str!("../../sql/migrations/dashboard/0031-plan-guidance.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 32,
+        sql: include_str!("../../sql/migrations/dashboard/0032-specialist-flows.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 33,
+        sql: include_str!("../../sql/migrations/dashboard/0033-git-links.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 34,
+        sql: include_str!("../../sql/migrations/dashboard/0034-progress-comments.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 35,
+        sql: include_str!("../../sql/migrations/dashboard/0035-chat-activity.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 36,
+        sql: include_str!("../../sql/migrations/dashboard/0036-work-context.sql"),
+    },
 ];
 
 #[derive(Deserialize)]

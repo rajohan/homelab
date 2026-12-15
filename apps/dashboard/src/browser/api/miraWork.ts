@@ -22,12 +22,18 @@ export const miraWork = {
         delete: mutation("tasks_delete"),
         progress: query("tasks_progress"),
         addProgress: mutation("tasks_addProgress"),
+        changeProgress: mutation("tasks_changeProgress"),
     },
     reports: {
         list: query("mira_reports_list"),
         read: query("mira_reports_read"),
         create: mutation("mira_reports_create"),
         change: mutation("mira_reports_change"),
+    },
+    flows: {
+        list: query("mira_flows_list"),
+        save: mutation("mira_flows_save"),
+        delete: mutation("mira_flows_delete"),
     },
     agents: {
         list: query("mira_agents_list"),

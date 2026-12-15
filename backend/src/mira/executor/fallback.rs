@@ -217,10 +217,11 @@ impl Fallback {
     pub(super) fn effective(
         &self,
         model: &str,
+        provider: &str,
         effort: Option<&str>,
         tier: Option<&str>,
     ) -> Value {
-        json!({"model":model,"name":self.name,"effort":effort,"serviceTier":tier,
+        json!({"model":model,"provider":provider,"name":self.name,"effort":effort,"serviceTier":tier,
             "unavailable":self.unavailable})
     }
 }
@@ -289,6 +290,7 @@ pub(super) async fn next(
             .bind(claim.id)
             .bind(fallback.effective(
                 &claim.model,
+                &claim.provider,
                 claim.settings["effort"].as_str(),
                 claim.settings["serviceTier"].as_str(),
             ))
@@ -303,7 +305,12 @@ pub(super) async fn next(
     fallback.name = chosen.name;
     sqlx::query("UPDATE mira_runs SET effective_settings=$2 WHERE id=$1")
         .bind(claim.id)
-        .bind(fallback.effective(&chosen.model, effort.as_deref(), tier.as_deref()))
+        .bind(fallback.effective(
+            &chosen.model,
+            &chosen.provider,
+            effort.as_deref(),
+            tier.as_deref(),
+        ))
         .execute(&mut *tx)
         .await?;
     note(&mut tx, claim.id, &skipped, &fallback.name).await?;

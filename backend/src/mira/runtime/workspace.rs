@@ -377,6 +377,53 @@ pub(in crate::mira) async fn capture(
     Ok((bytes, paths, q.commit))
 }
 
+/// All bytes that inform a code verdict come from the lead's authorized
+/// checkout. Read the edit plan again after obtaining the context: if another
+/// writer raced the diff, neither generation can be signed off here.
+pub(in crate::mira) async fn evidence(
+    p: &RunPrincipal,
+    base: Option<&str>,
+) -> Result<Option<(Vec<u8>, String)>, Error> {
+    if !offered(p.id()) {
+        return Ok(None);
+    }
+    if p.delegated() || !p.allows("mira_code_workspace_snapshot") {
+        return Err(Error::forbidden(
+            "Only the lead can collect review evidence.",
+        ));
+    }
+    let tree = Worktree::current(p)?;
+    let opened = tree.prepare(p).await?;
+    let commit = base
+        .or_else(|| opened["commit"].as_str())
+        .filter(|id| homelab_workspace::commit_id(id))
+        .ok_or_else(unavailable)?;
+    let (plan, _) = match tree.snapshot(commit).await {
+        Err(error)
+            if error.1 == "The workspace has no changes relative to this commit." =>
+        {
+            return Ok(None);
+        }
+        result => result?,
+    };
+    let result=tree.tool(&tool::Request::Exec(tool::Exec{
+        command:format!("git --no-pager diff --no-color --no-textconv --no-ext-diff --no-renames --unified=4 {commit} --"),
+        cwd:None,timeout_seconds:Some(60),
+    })).await?;
+    let diff: tool::Ran = serde_json::from_value(result)?;
+    if diff.exit_code != Some(0) || diff.truncated || diff.timed_out {
+        return Err(Error::precondition(
+            "The full diff was unavailable. Check the workspace and split large changes before retrying.",
+        ));
+    }
+    if tree.snapshot(commit).await?.0 != plan {
+        return Err(Error::conflict(
+            "The workspace changed during review. Capture the current changes again.",
+        ));
+    }
+    Ok(Some((plan, diff.output)))
+}
+
 /// Run one of Mira's workspace tools in the run's open checkout.
 pub(in crate::mira) async fn call(
     p: &RunPrincipal,

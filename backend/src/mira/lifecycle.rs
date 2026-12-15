@@ -177,6 +177,12 @@ async fn scrub(
     id: Uuid,
 ) -> Result<(), Error> {
     for statement in [
+        // Remove briefs, reviewer replies and findings with their conversation.
+        // Keep the state and digest so an old check cannot bypass a required review.
+        "UPDATE mira_flow_runs f SET details='{}'::jsonb,updated_at=clock_timestamp(),
+            state=CASE WHEN state IN ('working','reviewing') THEN 'interrupted' ELSE state END
+            FROM mira_runs r WHERE f.owner=$1 AND r.owner=f.owner AND r.id=f.parent_run_id AND r.conversation_id=$2",
+        "DELETE FROM mira_git_links WHERE owner=$1 AND conversation_id=$2",
         "DELETE FROM mira_browser_workspaces WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE id=$2 AND owner=$1)",
         "WITH retired AS (
             UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
@@ -201,7 +207,7 @@ async fn scrub(
         "UPDATE mira_runs SET activity=NULL WHERE owner=$1 AND conversation_id=$2 AND activity IS NOT NULL",
         "DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "DELETE FROM mira_message_reactions WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
-        "UPDATE mira_messages SET content='',sender=NULL,suggestion=NULL,parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
+        "UPDATE mira_messages SET content='',work_context=NULL,sender=NULL,suggestion=NULL,parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
         "UPDATE mira_conversations SET summary=NULL,summary_through=NULL WHERE owner=$1 AND id=$2",
         "UPDATE mira_tasks SET conversation_id=NULL,version=version+1,updated_at=now() WHERE owner=$1 AND conversation_id=$2",
     ] {

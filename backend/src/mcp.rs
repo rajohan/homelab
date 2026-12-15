@@ -44,7 +44,14 @@ const TOOLS: &[(&str, &str)] = &[
         "Update a task or move it to a different column.",
     ),
     ("tasks.delete", "Delete the selected version of a task."),
-    ("tasks.progress", "Read progress notes for a task."),
+    (
+        "tasks.progress",
+        "Read task progress. Only comments you can change have a non-null revision.",
+    ),
+    (
+        "tasks.changeProgress",
+        "Edit or delete your own comment using its current revision from tasks_progress. Task outcomes and system receipts are permanent.",
+    ),
     (
         "tasks.addProgress",
         "Add a progress note to an operator-owned task.",

@@ -141,3 +141,245 @@ body:has(header.h-shell-header) > .os-scrollbar-vertical {
         padding-block-end: max(0px, calc(100dvh - var(--visual-height, 100dvh)));
     }
 }
+
+/* Reserve the arrow's width so it follows the last character without wrapping alone. */
+@utility arrow-link {
+    @apply pe-5;
+
+    & > svg {
+        @apply ms-1 -me-5 inline-block size-4;
+        vertical-align: calc(0.5cap - 0.5rem);
+    }
+}
+
+.agent-signal {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 12px;
+    margin-inline-end: 6px;
+}
+.agent-signal i {
+    height: 100%;
+    width: 2px;
+    border-radius: 2px;
+    background: currentColor;
+}
+.agent-signal i:first-child {
+    height: 50%;
+}
+.agent-signal i:nth-child(3) {
+    height: 75%;
+}
+.agent-signal i:last-child {
+    height: 42%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .agent-signal i {
+        animation: activity-level 0.65s ease-in-out infinite alternate;
+    }
+    .agent-signal i:nth-child(2) {
+        animation-delay: -0.5s;
+    }
+    .agent-signal i:nth-child(3) {
+        animation-delay: -0.9s;
+    }
+    .agent-signal i:nth-child(4) {
+        animation-delay: -0.3s;
+    }
+    @keyframes activity-level {
+        from {
+            transform: scaleY(0.35);
+        }
+        to {
+            transform: scaleY(1);
+        }
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .assignment-detail {
+        animation: panel-in var(--motion-panel) var(--ease-panel);
+    }
+}
+
+/* The visible step is a status, independent of the provider’s tool activity. */
+.run-plan {
+    background:
+        linear-gradient(
+            110deg,
+            color-mix(in srgb, var(--color-accent-500) 5%, transparent),
+            transparent 60%
+        ),
+        var(--color-surface-card);
+}
+.run-plan > button {
+    background: inherit;
+}
+.assignment-detail > .run-plan {
+    margin-bottom: 0.5rem;
+}
+.run-steps {
+    & > li[data-guide] {
+        min-height: 2rem;
+        @media (pointer: coarse) {
+            min-height: 2.75rem;
+            padding-top: 0.6875rem;
+            & > button {
+                padding-top: 0.875rem;
+            }
+            &:not(:last-child)::before {
+                inset-block: 1.9375rem -0.6875rem;
+            }
+        }
+    }
+    & li:not(:last-child)::before {
+        position: absolute;
+        content: "";
+        left: 0.84375rem;
+        inset-block: 1.5rem -0.25rem;
+        width: 1px;
+        background: var(--color-primary-600);
+    }
+    & [data-stage="done"]::before {
+        background: color-mix(in srgb, var(--color-accent-400) 48%, transparent);
+    }
+    & [data-stage="done"] .step-mark {
+        background: var(--color-accent-300);
+        color: var(--color-primary-950);
+    }
+    & [data-stage="current"] {
+        background: linear-gradient(
+            98deg,
+            color-mix(in srgb, var(--color-accent-400) 11%, transparent),
+            transparent
+        );
+    }
+    & [data-stage="current"] .step-mark {
+        color: var(--color-accent-300);
+        background: radial-gradient(circle, currentColor 2px, transparent 3px);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        animation: plan-in 0.18s var(--ease-panel);
+        & [data-stage="current"] .step-mark {
+            animation: step-ring 2s ease-in-out infinite;
+        }
+        & [data-stage="done"] .step-mark {
+            animation: mark-in 0.24s var(--ease-panel);
+        }
+    }
+}
+@keyframes plan-in {
+    from {
+        transform: translateY(-3px);
+        opacity: 0;
+    }
+}
+@keyframes mark-in {
+    from {
+        transform: scale(0.72);
+    }
+    75% {
+        transform: scale(1.12);
+    }
+}
+@keyframes step-ring {
+    0%,
+    100% {
+        box-shadow: 0 0 0 1px transparent;
+    }
+    45% {
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent-400) 15%, transparent);
+    }
+}
+/* Plan and flow tabs share a row rhythm. A narrow flow puts the
+   model on a second line. Give the corresponding plan a larger touch target. */
+[data-step-tabs] ~ [role="tabpanel"] {
+    --step-height: 2rem;
+    @media (pointer: coarse) {
+        --step-height: 2.75rem;
+    }
+    @container work (width < 33.625rem) {
+        --step-height: 3.25rem;
+    }
+}
+[data-step-tabs] ~ [role="tabpanel"] .run-steps > li {
+    --step-padding: calc((var(--step-height) - 1.25rem) / 2);
+    min-height: var(--step-height);
+    padding-block: var(--step-padding) 0.25rem;
+    & > button {
+        padding-top: calc(var(--step-padding) + 0.1875rem);
+    }
+    &:not(:last-child)::before {
+        inset-block: calc(var(--step-padding) + 1.25rem) calc(-1 * var(--step-padding));
+    }
+}
+.flow-visits {
+    --visit-indent: 2.75rem;
+    --visit-center: 1.375rem;
+    --visit-end: 2.5rem;
+}
+.flow-visits[data-compact] {
+    --visit-indent: 2.125rem;
+    --visit-center: 1rem;
+    --visit-end: 1.8125rem;
+}
+.flow-visits[data-compact] > li {
+    min-height: var(--step-height, 2rem);
+}
+.flow-visit:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    inset-block: var(--visit-end) -0.1875rem;
+    inset-inline-start: var(--visit-center);
+    border-inline-start: 1px solid var(--color-primary-600);
+    pointer-events: none;
+}
+
+/* Branches stay visible when a parent answer is collapsed. */
+.assignment-branch {
+    --indent: clamp(0.625rem, 4vw, 1.5rem);
+    margin-inline-start: var(--indent);
+    padding-inline-start: var(--indent);
+    position: relative;
+}
+.assignment-branch > summary::before,
+.assignment-branch > ul > li::before,
+.assignment-branch > ul > li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: calc(-1 * var(--indent));
+    border-inline-start: 1px solid var(--color-primary-600);
+    pointer-events: none;
+}
+.assignment-branch > summary::before {
+    inset-inline-start: 0;
+    top: 0;
+    height: 2.75rem;
+}
+.assignment-branch:not([open]) > summary::before {
+    height: 1.375rem;
+    width: var(--indent);
+    border-bottom: 1px solid var(--color-primary-600);
+    border-end-start-radius: 0.625rem;
+}
+.assignment-branch:not([open]) > summary svg:last-child {
+    transform: rotate(-90deg);
+}
+.assignment-branch > ul > li {
+    position: relative;
+}
+.assignment-branch > ul > li::before {
+    top: 0;
+    height: 1.625rem;
+    width: var(--indent);
+    border-bottom: 1px solid var(--color-primary-600);
+    border-end-start-radius: 0.625rem;
+}
+.assignment-branch > ul > li:not(:last-child)::after {
+    top: 0;
+    bottom: -0.5rem;
+}
+.assignment[data-active] > div {
+    background-image: linear-gradient(105deg, #83b3fa10, transparent 75%);
+}

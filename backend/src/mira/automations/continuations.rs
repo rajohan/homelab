@@ -19,6 +19,9 @@ pub(in crate::mira) async fn request_continuation(
             AND previous.action='run.recovery_queued' AND previous.actor='mira:scheduler'
         WHERE r.id=$1 AND r.manual AND r.automation_id IS NULL AND r.provider_turn IS NOT NULL
         AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
+        -- A blocked review needs the operator's decision. It is distinct from
+        -- an interrupted provider turn that can safely be recovered automatically.
+        AND NOT EXISTS(SELECT FROM mira_flow_runs f WHERE f.parent_run_id=r.id AND f.owner=r.owner AND f.state='blocked')
         AND ((r.state='needs_attention' AND (previous.id IS NULL OR r.task_id IS NOT NULL))
              OR (r.state='completed' AND r.task_id IS NOT NULL AND (
                 EXISTS (SELECT FROM mira_code_jobs j JOIN mira_tool_receipts t ON t.id=j.source_receipt_id AND t.run_id=r.id
@@ -150,15 +153,19 @@ pub(super) async fn dispatch(
                     "The operator moved the task from Blocked to In progress."
                 }
                 "task.progress_added" => "The operator added a progress note.",
+                "task.progress_edited" => {
+                    "The operator corrected a progress note. Use the latest version."
+                }
+                "task.progress_deleted" => {
+                    "The operator removed a progress note during the last turn. Disregard the removed comment."
+                }
                 _ => "The operator edited the task while the previous run was finishing.",
             };
-            let mut text = format!(
+            // The note may change again between enqueue and lease acquisition.
+            // Read it from the task instead of copying stale text into chat.
+            let text = format!(
                 "Continue task #{number}. {reason} Read the current task and progress. Reconcile existing results before continuing. Existing approvals still apply."
             );
-            if let Some(note) = current.get::<Option<String>, _>("note") {
-                text.push_str("\n\nLatest operator progress note:\n");
-                text.push_str(&note);
-            }
             (text, Vec::new())
         };
         let hash = turns::fingerprint(&(chat, edit, &text))?;
