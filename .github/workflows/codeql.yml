@@ -31,7 +31,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  fetch-depth: 2
+                  fetch-depth: 3
                   persist-credentials: false
             - id: metadata
               if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'mira-release[bot]' && github.base_ref == github.event.repository.default_branch && github.head_ref == 'release-please--branches--main--components--homelab')
@@ -62,10 +62,14 @@ jobs:
                           RELEASE_ONLY=false
                       fi
                   fi
+                  # On a GitHub stack the previous test merge can wrap the base commit.
+                  # Require its second parent and the entire file tree to match the base.
                   if [[ "$RELEASE_ONLY" == true ]]; then
                       linux=false
                       windows=false
-                  elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse --verify 'HEAD^1')" == "$BASE" ]] &&
+                  elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$BASE" =~ ^[a-f0-9]{40}$ ]] &&
+                      [[ "$BASE" == "$(git rev-parse --verify HEAD^1)" || "$BASE" == "$(git rev-parse --quiet --verify HEAD^1^2)" ]] &&
+                      git diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$BASE" HEAD^1 -- &&
                       git diff --no-ext-diff --no-renames --ignore-submodules=none --name-only -z "$BASE" HEAD -- > "$changes"; then
                       linux=false
                       windows=false
