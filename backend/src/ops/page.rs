@@ -17,7 +17,7 @@ fn compare_value(left: &Value, right: &Value, direction: Direction) -> Ordering 
     }
     static SORT: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
     let collator = SORT.get_or_init(|| {
-        let mut pref: CollatorPreferences = icu_locale::locale!("en").into();
+        let mut pref: CollatorPreferences = icu_locale_core::locale!("en").into();
         pref.numeric_ordering = Some(CollationNumericOrdering::True);
         let mut options = CollatorOptions::default();
         options.strength = Some(Strength::Primary);
