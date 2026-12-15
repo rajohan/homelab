@@ -42,11 +42,11 @@ export function Sidebar({
                 )}
             </div>
             <nav
-                className="min-h-0 flex-1 divide-y divide-primary-700 overflow-y-auto px-3"
+                className={`min-h-0 flex-1 divide-y divide-primary-700/70 overflow-y-auto ${compact ? "px-2" : "px-3"}`}
                 aria-label="Main navigation"
             >
                 {navigationGroups.map((group) => (
-                    <div className="grid gap-0.5 py-3" key={group[0][0]}>
+                    <div className="navigation-group grid" key={group[0][0]}>
                         {group.map(([to, label, icon]) => (
                             <NavigationLink
                                 key={to}

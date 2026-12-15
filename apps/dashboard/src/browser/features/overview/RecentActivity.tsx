@@ -4,6 +4,7 @@ import {
     ErrorNotice,
     EventTimeline,
     LoadingState,
+    OpenArrow,
     SectionPanel,
 } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
@@ -49,10 +50,12 @@ export function RecentActivity({
                         title: target ? (
                             <Link
                                 title={n.title}
-                                className="rounded-sm py-1 text-primary-50 decoration-accent-300 underline-offset-4 hover:text-accent-300 hover:underline focus-visible:outline-2 focus-visible:outline-accent-300"
+                                className="arrow-link -my-1 inline-block max-w-full rounded-sm py-1 text-pretty text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                                 {...target}
+                                hashScrollIntoView={false}
                             >
                                 {title}
+                                <OpenArrow />
                             </Link>
                         ) : (
                             title

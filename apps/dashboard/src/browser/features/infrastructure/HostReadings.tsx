@@ -2,7 +2,7 @@ import type {
     FilesystemMetric,
     InfrastructureHost,
 } from "@homelab/contracts/infrastructure";
-import { formatMetric, ResourceReadings } from "@homelab/ui";
+import { EmptyState, formatMetric, ResourceReadings } from "@homelab/ui";
 
 import { systemFilesystem } from "./systemFilesystem";
 
@@ -28,7 +28,7 @@ export function HostReadings({
     if (!stale) readings.push(host.memoryTotal, volume?.size ?? null);
     if (detailed && !stale) readings.push(host.uptime, ...host.load);
     if (!readings.some((value) => Number.isFinite(value))) {
-        return <p className="text-sm text-primary-400">No current resource readings.</p>;
+        return <EmptyState message="No current resource readings." />;
     }
     const loads =
         detailed && !stale

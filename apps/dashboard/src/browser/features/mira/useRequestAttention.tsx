@@ -1,21 +1,24 @@
 import { checkProposalQuestionsInput } from "@homelab/contracts/generated/httpValidators";
-import type { MiraActionCursor, MiraProposal } from "@homelab/contracts/mira";
-import { Modal } from "@homelab/ui";
+import type { MiraActionCursor, MiraAgent, MiraProposal } from "@homelab/contracts/mira";
+import { formatDateTime, Modal, Timestamp } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
     AlertCircle,
     ChevronsDown,
     ClipboardCheck,
+    Clock3,
     MessageCircleQuestion,
     Reply,
     RotateCcw,
     ShieldCheck,
+    X,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { api } from "../../api/client";
 import { type ActionRequest, ActionReview } from "./ActionReview";
-import { MIRA } from "./agentAppearance";
+import { MIRA, namedAgent } from "./agentAppearance";
+import { AgentPicture } from "./AgentPicture";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
 import { ProposalReview } from "./ProposalReview";
@@ -47,11 +50,21 @@ function firstQuestion(proposal: MiraProposal): string {
 /**
  * The durable requests that wait for the operator: questions, answered in the card, and
  * approvals and action requests, reviewed in their dialogs.
- * @param conversationId - Scope questions and approvals to this conversation. Omit for global drafts.
- * @param actionInterval - How often the current view needs fresh draft status.
+ * @param options - Optional chat, its agent directory, the request selected on Overview and the refresh interval for drafts.
  * @returns The attention items, open dialog and draft query for coordinated retries.
  */
-export function useRequestAttention(conversationId?: string, actionInterval = 5000) {
+export function useRequestAttention({
+    conversationId,
+    agents,
+    request,
+    actionInterval = 5000,
+}: {
+    readonly conversationId?: string;
+    readonly agents?: readonly MiraAgent[] | undefined;
+    readonly request?: string | undefined;
+    readonly actionInterval?: number;
+} = {}) {
+    const [handled, setHandled] = useState<string>();
     const [review, setReview] = useState<
         | { readonly kind: "proposal"; readonly proposal: MiraProposal }
         | { readonly kind: "action"; readonly action: ActionRequest }
@@ -79,18 +92,24 @@ export function useRequestAttention(conversationId?: string, actionInterval = 50
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: actionInterval,
     });
-    const items: AttentionItem[] = (proposals.data ?? []).map((proposal) => {
-        if (proposal.tool === "mira_request_user_input")
+    let items: AttentionItem[] = (proposals.data ?? []).map((proposal) => {
+        if (proposal.tool === "mira_request_user_input") {
+            const sender = namedAgent(proposal.agent ?? MIRA.name, agents);
             return {
                 id: `proposal:${proposal.id}`,
                 priority: ATTENTION_PRIORITY.question,
                 title: `${proposal.agent ?? MIRA.name} needs your input`,
                 line: firstQuestion(proposal),
-                picture: <AttentionIcon icon={MessageCircleQuestion} tone="info" />,
+                picture: sender ? (
+                    <AgentPicture agent={sender} />
+                ) : (
+                    <AttentionIcon icon={MessageCircleQuestion} tone="info" />
+                ),
                 body: <QuestionReview proposal={proposal} />,
                 actions: [],
                 open: { label: "Answer", icon: Reply },
             };
+        }
         const unavailable = proposal.decision?.kind === "unavailable";
         const line = proposal.message ?? "Review the proposed change.";
         return {
@@ -122,10 +141,14 @@ export function useRequestAttention(conversationId?: string, actionInterval = 50
         items.push({
             id: `action:${key}`,
             priority: ATTENTION_PRIORITY.approval,
-            title: "Approval needed",
-            line: kind,
+            title: `${kind} approval`,
+            line: formatDateTime(action.createdAt),
             picture: <AttentionIcon icon={ShieldCheck} tone="warning" />,
-            body: <p className={text}>{kind} waiting for your approval.</p>,
+            body: (
+                <p className={text}>
+                    Requested <Timestamp value={action.createdAt} />
+                </p>
+            ),
             actions: [
                 {
                     label: "Review",
@@ -175,6 +198,55 @@ export function useRequestAttention(conversationId?: string, actionInterval = 50
                 },
             ],
         });
+    // Overview identifies the request, never its contents. Resolve the link once
+    // against current permissions before showing any question or review controls.
+    if (handled && handled !== request) setHandled(undefined);
+    if (request && request !== handled) {
+        const draft = request.startsWith("action:");
+        const source = draft ? actions : proposals;
+        const loaded = source.isFetchedAfterMount && source.isSuccess;
+        if (loaded && items.some((item) => item.id === request)) {
+            setHandled(request);
+        } else {
+            const fallbackId = source.isError ? "requests:error" : "action:more";
+            const fallback =
+                source.isError || (loaded && draft)
+                    ? items.find((item) => item.id === fallbackId)
+                    : undefined;
+            const loading = !loaded && !source.isError && !source.isPaused;
+            const line = source.isPaused
+                ? "Reconnect to check the selected request."
+                : "The selected request is no longer pending in this chat.";
+            // Reuse the retry or pagination action in place, without a second card.
+            items = items.filter((item) => item.id !== request && item !== fallback);
+            items.push({
+                id: request,
+                priority: fallback?.priority ?? ATTENTION_PRIORITY.approval,
+                title:
+                    fallback?.title ??
+                    (loading ? "Loading request…" : "Request unavailable"),
+                line: fallback?.line ?? (loading ? "" : line),
+                picture: fallback?.picture ?? (
+                    <AttentionIcon
+                        icon={loading ? Clock3 : AlertCircle}
+                        tone={loading ? "info" : "warning"}
+                    />
+                ),
+                body: fallback?.body ?? (!loading && <p className={text}>{line}</p>),
+                actions: loading
+                    ? []
+                    : [
+                          {
+                              label: "Dismiss",
+                              icon: X,
+                              variant: "secondary",
+                              onClick: () => setHandled(request),
+                          },
+                          ...(fallback?.actions ?? []),
+                      ],
+            });
+        }
+    }
     let dialog: ReactNode = null;
     if (review?.kind === "proposal")
         dialog = (

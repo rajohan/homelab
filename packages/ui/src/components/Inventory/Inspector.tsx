@@ -1,0 +1,254 @@
+import { ArrowLeft, Expand, type LucideIcon, Shrink, X } from "lucide-react";
+import {
+    createContext,
+    type ReactNode,
+    type Ref,
+    useContext,
+    useEffectEvent,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
+import { createPortal } from "react-dom";
+
+import { InspectorTarget } from "../../lib/inspectorTarget";
+import { ListSortTarget } from "../../lib/listSortTarget";
+import { scrollViewport } from "../../lib/scrollViewport";
+import { IconButton } from "../Button/IconButton";
+import { BreakableName } from "../Inventory/BreakableName";
+
+const ParentTitle = createContext<string | undefined>(undefined);
+
+// A selection can replace the portal in one React commit. Capture the new
+// row before the old column is removed, while both still have their real size.
+const switching = new WeakMap<HTMLElement, () => void>();
+
+function rememberPosition(trigger: HTMLElement) {
+    const viewport = trigger.closest<HTMLElement>(scrollViewport);
+    const y = trigger.getBoundingClientRect().top;
+    const inset = y - (viewport?.getBoundingClientRect().top ?? 0);
+    return () => {
+        // Virtualized lists already anchor their first visible record on resize.
+        if (
+            !trigger.isConnected ||
+            trigger.closest("[data-index]") ||
+            trigger.getClientRects().length === 0
+        )
+            return;
+        // A task can move with its entire lane AND inside its lane.
+        const top = () => trigger.getBoundingClientRect().top;
+        if (viewport) {
+            const rect = viewport.getBoundingClientRect();
+            const target = y >= rect.top && y < rect.bottom ? y : rect.top + inset;
+            viewport.scrollTop += top() - target;
+        }
+        const delta = top() - y;
+        if (Math.abs(delta) >= 0.5) {
+            globalThis.scrollBy({ top: delta, behavior: "instant" });
+        }
+    };
+}
+
+/** Present details beside the caller, using the full available width in a compact layout.
+ * @param props - Header, content and return action for one selected record.
+ * @returns A named region with its own scrolling area, independent of the original list.
+ */
+export function Inspector({
+    title,
+    returnTo = "list",
+    triggerId,
+    editor = false,
+    icon: Icon,
+    titleAccessory,
+    description,
+    navigation,
+    listSort = false,
+    contentRef,
+    onClose,
+    dismissible = true,
+    children,
+}: {
+    readonly title: string;
+    readonly returnTo?: string;
+    /** The current row when one panel can show several records without remounting. */
+    readonly triggerId?: string | undefined;
+    /** Show the form as the page's main content, without simultaneous selection in the list. */
+    readonly editor?: boolean;
+    readonly icon?: LucideIcon | undefined;
+    readonly titleAccessory?: ReactNode;
+    readonly description?: string | undefined;
+    readonly navigation?: ReactNode;
+    readonly listSort?: boolean;
+    readonly contentRef?: Ref<HTMLElement>;
+    readonly onClose: () => void;
+    readonly dismissible?: boolean;
+    readonly children: ReactNode;
+}) {
+    const host = useContext(InspectorTarget);
+    const parent = useContext(ParentTitle);
+    const section = useRef<HTMLElement>(null);
+    const heading = useRef<HTMLHeadingElement>(null);
+    const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
+    const [expanded, setExpanded] = useState(false);
+    const id = useId();
+    const escape = useEffectEvent((event: KeyboardEvent) => {
+        if (
+            event.key !== "Escape" ||
+            event.defaultPrevented ||
+            !dismissible ||
+            event.isComposing
+        )
+            return;
+        if (
+            !(event.target instanceof Element) ||
+            event.target.closest("dialog,[popover],[contenteditable=true]") ||
+            event.target.closest('[data-ui="inspector"]') !== section.current
+        )
+            return;
+        event.preventDefault();
+        onClose();
+    });
+    useLayoutEffect(() => {
+        const node = section.current;
+        if (!node) return;
+        const origin =
+            (triggerId &&
+                document.querySelector<HTMLElement>("#" + CSS.escape(triggerId))) ||
+            document.activeElement;
+        const trigger =
+            origin instanceof HTMLElement && origin !== document.body ? origin : null;
+        const restorePosition =
+            trigger && host && !parent
+                ? (switching.get(trigger) ?? rememberPosition(trigger))
+                : undefined;
+        // Hidden Activity sections disconnect effects but retain their portal nodes.
+        node.dataset.inspecting = "";
+        trigger?.toggleAttribute("data-inspected", true);
+        restorePosition?.();
+        const onKeyDown = (event: KeyboardEvent) => escape(event);
+        globalThis.addEventListener("keydown", onKeyDown);
+        const initial =
+            node.querySelector<HTMLElement>("[data-autofocus]") ?? heading.current;
+        initial?.focus({ preventScroll: true });
+        return () => {
+            const restore =
+                node.contains(document.activeElement) ||
+                document.activeElement === document.body;
+            const next = document.activeElement;
+            if (!restore && host && next instanceof HTMLElement && !host.contains(next)) {
+                switching.set(next, rememberPosition(next));
+                queueMicrotask(() => switching.delete(next));
+            }
+            delete node.dataset.inspecting;
+            trigger?.toggleAttribute("data-inspected", false);
+            globalThis.removeEventListener("keydown", onKeyDown);
+            // Restore before a replacement panel mounts so it can inherit the
+            // original row even when a loading screen gives way to the result.
+            if (restore) restorePosition?.();
+            if (restore && trigger?.isConnected)
+                trigger.focus({ preventScroll: !triggerId });
+        };
+    }, [host, parent, triggerId]);
+    useLayoutEffect(() => {
+        const node = section.current;
+        if (!node || !expanded) return;
+        const top = globalThis.scrollY;
+        node.dataset.expanded = "";
+        return () => {
+            delete node.dataset.expanded;
+            if (top && node.dataset.inspecting !== undefined)
+                globalThis.scrollTo({ top, behavior: "instant" });
+        };
+    }, [expanded]);
+    if (host === null) return null;
+    const view = (
+        <section
+            ref={section}
+            aria-labelledby={id}
+            data-ui="inspector"
+            data-expanded={editor || undefined}
+            data-editor={editor || undefined}
+            className="@container/inspector flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-primary-700 bg-surface-panel text-primary-50 data-editor:h-auto data-editor:max-h-full"
+        >
+            <header className="@container/section-header relative flex max-h-[42dvh] shrink-0 flex-wrap items-start gap-2 overflow-y-auto border-b border-primary-700 bg-surface-heading p-3">
+                <IconButton
+                    icon={ArrowLeft}
+                    label={`Back to ${parent ?? returnTo}`}
+                    size="sm"
+                    onClick={onClose}
+                    disabled={!dismissible}
+                    className={parent || editor ? "" : "inspector-back"}
+                />
+                <div className="flex min-w-0 flex-1 gap-2 self-center">
+                    {Icon && (
+                        <span className="grid h-lh shrink-0 place-items-center text-base leading-snug text-accent-300 @max-[26rem]/inspector:hidden">
+                            <Icon size={19} aria-hidden="true" />
+                        </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <h2
+                                ref={heading}
+                                id={id}
+                                tabIndex={-1}
+                                className="min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none"
+                            >
+                                <BreakableName>{title}</BreakableName>
+                            </h2>
+                            {titleAccessory}
+                        </div>
+                        {description && (
+                            <p className="mt-1 text-sm wrap-anywhere text-primary-400">
+                                {description}
+                            </p>
+                        )}
+                    </div>
+                </div>
+                {listSort && (
+                    <div
+                        ref={setSortTarget}
+                        className="w-11 shrink-0 empty:hidden has-[button+button]:w-23 @min-[32rem]/inspector:w-44"
+                    />
+                )}
+                {navigation && (
+                    <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end self-center">
+                        {navigation}
+                    </div>
+                )}
+                {!editor && (
+                    <div className="inspector-controls flex shrink-0 items-center gap-1">
+                        <IconButton
+                            size="sm"
+                            icon={expanded ? Shrink : Expand}
+                            label={expanded ? `Show ${returnTo}` : "Expand details"}
+                            aria-pressed={expanded}
+                            onClick={() => setExpanded(!expanded)}
+                        />
+                        {!parent && (
+                            <IconButton
+                                size="sm"
+                                icon={X}
+                                label="Close details"
+                                disabled={!dismissible}
+                                onClick={onClose}
+                            />
+                        )}
+                    </div>
+                )}
+            </header>
+            <section
+                ref={contentRef}
+                aria-label={`${title} content`}
+                data-ui="overlay-body"
+                tabIndex={0}
+                className="relative scroll-anchor-boundary flex-auto overflow-y-auto overscroll-contain p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 @min-[32rem]/inspector:p-5"
+            >
+                <ParentTitle value={title}>
+                    <ListSortTarget value={sortTarget}>{children}</ListSortTarget>
+                </ParentTitle>
+            </section>
+        </section>
+    );
+    return host ? createPortal(view, host) : view;
+}

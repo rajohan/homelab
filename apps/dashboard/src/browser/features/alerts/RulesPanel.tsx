@@ -2,16 +2,15 @@ import {
     DetailEntry,
     DetailFacts,
     EmptyState,
-    ErrorNotice,
     FilterBar,
-    formatDateTime,
-    LoadingState,
     queryRefresh,
+    QueryStatus,
     ScrollList,
     SearchInput,
     SectionPanel,
     Select,
     SortControl,
+    Timestamp,
     useInventorySort,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -74,8 +73,7 @@ export function RulesPanel() {
             }
             order={<SortControl label="monitoring rules" {...control} />}
         >
-            {query.isPending && <LoadingState label="Loading monitoring rules…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading monitoring rules…" />
             <FilterBar
                 search={
                     <SearchInput
@@ -120,9 +118,11 @@ export function RulesPanel() {
                                     },
                                     {
                                         label: "Last evaluated",
-                                        value: row.lastEvaluationAt
-                                            ? formatDateTime(row.lastEvaluationAt)
-                                            : "Not reported",
+                                        value: row.lastEvaluationAt ? (
+                                            <Timestamp value={row.lastEvaluationAt} />
+                                        ) : (
+                                            "Not reported"
+                                        ),
                                     },
                                 ]}
                             />

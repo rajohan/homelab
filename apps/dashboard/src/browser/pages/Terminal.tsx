@@ -1,4 +1,10 @@
-import { EmptyState, ErrorNotice, LoadingState, PageHeader } from "@homelab/ui";
+import {
+    EmptyState,
+    LoadingState,
+    PageHeader,
+    readFailed,
+    RetryNotice,
+} from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ShieldAlert, SquareTerminal } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
@@ -153,8 +159,8 @@ export function Terminal() {
     // Until a catalog read on this page arrives, the tabs are not known. After that, a
     // failed refresh keeps the last host list, so open shells stay mounted.
     if (synced === undefined)
-        content = catalog.isError ? (
-            <ErrorNotice error={catalog.error} />
+        content = readFailed(catalog) ? (
+            <RetryNotice query={catalog} />
         ) : (
             <LoadingState label="Loading terminal hosts…" />
         );
@@ -163,10 +169,7 @@ export function Terminal() {
             <>
                 {/* The shells take the height left beside the header, page title and
                     footer, so the page does not scroll unless the window is very low. */}
-                <section
-                    aria-label="Shells"
-                    className="flex h-[max(20rem,calc(100dvh-16.75rem))] flex-col"
-                >
+                <section aria-label="Shells" className="flex min-h-80 flex-1 flex-col">
                     <TerminalTabs
                         tabs={tabs}
                         selected={active?.key}
@@ -270,16 +273,8 @@ export function Terminal() {
             />
         );
     return (
-        <div className="flex min-w-0 flex-col gap-4">
-            <PageHeader
-                icon={SquareTerminal}
-                title="Terminal"
-                description={
-                    granted
-                        ? "Reach containers and guests from their host's shell."
-                        : undefined
-                }
-            />
+        <div className="flex min-w-0 flex-1 flex-col">
+            <PageHeader icon={SquareTerminal} title="Terminal" />
             {content}
         </div>
     );

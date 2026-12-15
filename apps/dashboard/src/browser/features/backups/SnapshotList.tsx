@@ -2,10 +2,10 @@ import type { BackupSnapshot } from "@homelab/contracts/backups";
 import {
     DetailEntry,
     DetailFacts,
-    formatDateTime,
     formatMetric,
     type InfiniteScrollContinuation,
     ScrollList,
+    Timestamp,
 } from "@homelab/ui";
 
 import { SnapshotStatus } from "./SnapshotStatus";
@@ -38,7 +38,7 @@ export function SnapshotList({
             itemClassName="p-3 sm:px-4"
             renderItem={(row) => (
                 <DetailEntry
-                    name={formatDateTime(row.createdAt)}
+                    name={<Timestamp value={row.createdAt} />}
                     accessory={<SnapshotStatus snapshot={row} stale={unavailable} />}
                 >
                     <DetailFacts

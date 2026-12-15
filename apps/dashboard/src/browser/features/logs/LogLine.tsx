@@ -55,7 +55,7 @@ export function LogLine({
                     type="button"
                     title={`Show only ${entry.service} on ${entry.host}`}
                     onClick={() => onSource(entry.host, entry.service)}
-                    className="min-w-0 cursor-pointer truncate rounded text-left text-primary-300 hover:text-accent-200 focus-visible:outline-2 focus-visible:outline-accent-300"
+                    className="min-w-0 cursor-pointer truncate rounded text-left text-primary-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                 >
                     <span className="text-primary-400">{entry.host}</span>
                     <span className="text-primary-500"> / </span>

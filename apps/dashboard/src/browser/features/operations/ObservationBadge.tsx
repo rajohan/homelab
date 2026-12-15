@@ -17,6 +17,11 @@ export function ObservationBadge({
 }) {
     if (!configured) return <Badge tone="neutral">{unconfiguredLabel}</Badge>;
     if (!available) return <Badge tone="warning">Awaiting data</Badge>;
-    if (stale) return <Badge tone="warning">Stale data</Badge>;
+    if (stale)
+        return (
+            <Badge tone="warning">
+                Stale<span className="sr-only"> data</span>
+            </Badge>
+        );
     return null;
 }

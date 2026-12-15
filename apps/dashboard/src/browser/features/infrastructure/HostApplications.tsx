@@ -4,9 +4,10 @@ import {
     DetailFacts,
     DetailList,
     formatMetric,
+    OpenArrow,
     SearchInput,
 } from "@homelab/ui";
-import { ArrowUpRight, Boxes } from "lucide-react";
+import { Boxes } from "lucide-react";
 import { useState } from "react";
 
 import { ResourceStatus } from "./ResourceStatus";
@@ -72,10 +73,10 @@ export function HostApplications({
                             type="button"
                             aria-label={`Inspect ${row.name}`}
                             onClick={() => onSelect(row)}
-                            className="inline-flex min-h-8 items-center gap-1 rounded text-left text-accent-200 hover:underline focus-visible:outline-2 focus-visible:outline-accent-300"
+                            className="arrow-link min-h-8 max-w-full rounded text-left text-pretty wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                         >
                             {row.name}
-                            <ArrowUpRight size={14} aria-hidden="true" />
+                            <OpenArrow />
                         </button>
                     }
                     description={[row.project, row.host].filter(Boolean).join(" · ")}

@@ -5,21 +5,23 @@ import {
     type CalendarInput,
 } from "@homelab/contracts/miraCalendar";
 import {
-    ActionGroup,
     Button,
+    ConfirmDialog,
     DatePicker,
     DateTimePicker,
     dateTimePickerTimestamp,
+    dateTimePickerValue,
     ErrorNotice,
     Fieldset,
     FormField,
     Input,
-    Modal,
+    Inspector,
     Notice,
+    RecordActions,
     Switch,
     Textarea,
 } from "@homelab/ui";
-import { CalendarCheck, CalendarDays, CircleX, Save, Trash2 } from "lucide-react";
+import { CalendarDays, CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -53,9 +55,15 @@ export function CalendarEditor({
     const [notes, setNotes] = useState(draft.notes);
     const [allDay, setAllDay] = useState(draft.allDay);
     const [start, setStart] = useState(draft.start);
-    const [end, setEnd] = useState(draft.end);
+    const [chosenEnd, setEnd] = useState(target ? draft.end : undefined);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const from = allDay ? floatingDay(start.date) : dateTimePickerTimestamp(start);
+    // New events follow their start until the operator chooses an end.
+    // Existing end instants keep their original precision and DST offset.
+    const suggestedEnd = Number.isFinite(from)
+        ? dateTimePickerValue(from + 3_600_000)
+        : draft.end;
+    const end = chosenEnd ?? (allDay ? { ...draft.end, date: start.date } : suggestedEnd);
     const until = allDay
         ? floatingDay(end.date) + 86_400_000
         : dateTimePickerTimestamp(end);
@@ -104,197 +112,170 @@ export function CalendarEditor({
                 : api.mira.calendar.create.mutate(input, { signal }),
         onClose
     );
-    const remove = useOperation(
-        (saved: NonNullable<typeof target>, signal) =>
-            api.mira.calendar.delete.mutate(saved, { signal }),
-        onClose
+    const remove = useOperation((saved: NonNullable<typeof target>, signal) =>
+        api.mira.calendar.delete.mutate(saved, { signal })
     );
     const pending = save.isPending || remove.isPending;
     const editorTitle = target ? "Edit event" : "New event";
     return (
-        <Modal
-            title={confirmDelete ? "Delete event" : editorTitle}
-            {...(confirmDelete
-                ? {}
-                : {
-                      description:
-                          viewerTimeZone === draft.timeZone
-                              ? `Times shown in ${viewerTimeZone}.`
-                              : `Times shown in ${viewerTimeZone}. Event time zone: ${draft.timeZone}.`,
-                  })}
+        <Inspector
+            editor
+            returnTo="calendar"
+            title={editorTitle}
             icon={CalendarDays}
-            size={confirmDelete ? "md" : "wide"}
+            description={
+                viewerTimeZone === draft.timeZone
+                    ? `Times shown in ${viewerTimeZone}.`
+                    : `Times shown in ${viewerTimeZone}. Event time zone: ${draft.timeZone}.`
+            }
             onClose={onClose}
             dismissible={!pending}
         >
-            {confirmDelete && target ? (
-                <div className="space-y-4">
-                    <p className="text-sm wrap-anywhere text-primary-200">
-                        Remove <strong>{draft.title}</strong> from the shared calendar?
-                    </p>
-                    {remove.error && <ErrorNotice error={remove.error} />}
-                    <ActionGroup>
-                        <Button
-                            icon={CalendarCheck}
-                            variant="secondary"
-                            disabled={pending}
-                            onClick={() => setConfirmDelete(false)}
-                        >
-                            Keep event
-                        </Button>
-                        <Button
-                            icon={Trash2}
-                            variant="danger"
-                            busy={remove.isPending}
-                            onClick={() => remove.mutate(target)}
-                        >
-                            Delete event
-                        </Button>
-                    </ActionGroup>
-                </div>
-            ) : (
-                <form
-                    className="flex flex-col gap-4"
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        const now = Date.now();
-                        if (
-                            reminderError(operatorAt, "operator", now) ||
-                            reminderError(miraAt, "mira", now)
-                        ) {
-                            setCheckedAt(now);
-                            return;
-                        }
-                        if (valid && title.trim())
-                            save.mutate({
-                                title,
-                                location,
-                                notes,
-                                allDay,
-                                timeZone: draft.timeZone,
-                                startsAt: new Date(from).toISOString(),
-                                endsAt: new Date(until).toISOString(),
-                                operatorReminderAt:
-                                    operatorAt === null
-                                        ? null
-                                        : new Date(operatorAt).toISOString(),
-                                miraReminderAt:
-                                    miraAt === null
-                                        ? null
-                                        : new Date(miraAt).toISOString(),
-                            });
-                    }}
-                >
-                    <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                        <FormField label="Event title">
-                            <Input
-                                required
-                                maxLength={calendarFields.title.maxLength}
-                                value={title}
-                                onChange={(e) => setTitle(e.target.value)}
-                            />
-                        </FormField>
-                        <div className="flex min-h-10 items-center">
-                            <Switch
-                                label="All day"
-                                checked={allDay}
-                                onChange={setAllDay}
-                            />
-                        </div>
-                    </div>
-                    {allDay ? (
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <DatePicker
-                                label="First day"
-                                value={start.date}
-                                onChange={(date) => setStart({ ...start, date })}
-                            />
-                            <DatePicker
-                                label="Last day"
-                                minimumDate={start.date}
-                                value={end.date}
-                                onChange={(date) => setEnd({ ...end, date })}
-                            />
-                        </div>
-                    ) : (
-                        <div className="grid gap-4 lg:grid-cols-2">
-                            <DateTimePicker
-                                label="Starts"
-                                value={start}
-                                onChange={setStart}
-                            />
-                            <DateTimePicker label="Ends" value={end} onChange={setEnd} />
-                        </div>
-                    )}
-                    {!validInterval && (
-                        <Notice tone="danger" urgent>
-                            Choose an end after the start.
-                        </Notice>
-                    )}
-                    <Fieldset legend="Reminders">
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <CalendarReminderField
-                                label="Notify me"
-                                description="Sends a dashboard notification."
-                                selection={operator}
-                                onChange={setOperator}
-                                error={operatorError ?? undefined}
-                            />
-                            <CalendarReminderField
-                                label="Wake Mira"
-                                description="Starts a chat when automatic work is enabled."
-                                selection={mira}
-                                onChange={setMira}
-                                error={miraError ?? undefined}
-                            />
-                        </div>
-                    </Fieldset>
-                    <FormField label="Location">
+            <form
+                className="flex flex-col gap-4"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    const now = Date.now();
+                    if (
+                        reminderError(operatorAt, "operator", now) ||
+                        reminderError(miraAt, "mira", now)
+                    ) {
+                        setCheckedAt(now);
+                        return;
+                    }
+                    if (valid && title.trim())
+                        save.mutate({
+                            title,
+                            location,
+                            notes,
+                            allDay,
+                            timeZone: draft.timeZone,
+                            startsAt: new Date(from).toISOString(),
+                            endsAt: new Date(until).toISOString(),
+                            operatorReminderAt:
+                                operatorAt === null
+                                    ? null
+                                    : new Date(operatorAt).toISOString(),
+                            miraReminderAt:
+                                miraAt === null ? null : new Date(miraAt).toISOString(),
+                        });
+                }}
+            >
+                <div className="grid items-end gap-3 @min-[34rem]/inspector:grid-cols-[minmax(0,1fr)_auto]">
+                    <FormField label="Event title">
                         <Input
-                            maxLength={calendarFields.location.maxLength}
-                            value={location}
-                            onChange={(e) => setLocation(e.target.value)}
+                            required
+                            maxLength={calendarFields.title.maxLength}
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
                         />
                     </FormField>
-                    <FormField label="Notes">
-                        <Textarea
-                            maxLength={calendarFields.notes.maxLength}
-                            value={notes}
-                            onChange={(e) => setNotes(e.target.value)}
+                    <div className="flex min-h-10 items-center">
+                        <Switch label="All day" checked={allDay} onChange={setAllDay} />
+                    </div>
+                </div>
+                {allDay ? (
+                    <div className="grid gap-4 @min-[34rem]/inspector:grid-cols-2">
+                        <DatePicker
+                            label="First day"
+                            value={start.date}
+                            onChange={(date) => setStart({ ...start, date })}
                         />
-                    </FormField>
-                    {save.error && <ErrorNotice error={save.error} />}
-                    <ActionGroup>
-                        {target ? (
-                            <Button
-                                icon={Trash2}
-                                variant="danger"
-                                disabled={pending}
-                                onClick={() => setConfirmDelete(true)}
-                            >
-                                Delete event
-                            </Button>
-                        ) : (
-                            <Button
-                                icon={CircleX}
-                                variant="secondary"
-                                disabled={pending}
-                                onClick={onClose}
-                            >
-                                Cancel
-                            </Button>
-                        )}
-                        <Button
-                            icon={Save}
-                            type="submit"
-                            busy={save.isPending}
-                            disabled={!valid || !title.trim()}
-                        >
-                            Save event
-                        </Button>
-                    </ActionGroup>
-                </form>
+                        <DatePicker
+                            label="Last day"
+                            minimumDate={start.date}
+                            value={end.date}
+                            onChange={(date) => setEnd({ ...end, date })}
+                        />
+                    </div>
+                ) : (
+                    <div className="grid gap-4 @min-[39rem]/inspector:grid-cols-2">
+                        <DateTimePicker
+                            label="Starts"
+                            value={start}
+                            onChange={setStart}
+                        />
+                        <DateTimePicker
+                            label="Ends"
+                            minimumDate={start.date}
+                            value={end}
+                            onChange={setEnd}
+                        />
+                    </div>
+                )}
+                {!validInterval && (
+                    <Notice tone="danger" urgent>
+                        Choose an end after the start.
+                    </Notice>
+                )}
+                <Fieldset legend="Reminders">
+                    <div className="grid gap-3 @min-[34rem]/inspector:grid-cols-2">
+                        <CalendarReminderField
+                            label="Notify me"
+                            description="Sends a dashboard notification."
+                            selection={operator}
+                            onChange={setOperator}
+                            error={operatorError ?? undefined}
+                        />
+                        <CalendarReminderField
+                            label="Wake Mira"
+                            description="Starts a chat when automatic work is enabled."
+                            selection={mira}
+                            onChange={setMira}
+                            error={miraError ?? undefined}
+                        />
+                    </div>
+                </Fieldset>
+                <FormField label="Location">
+                    <Input
+                        maxLength={calendarFields.location.maxLength}
+                        value={location}
+                        onChange={(e) => setLocation(e.target.value)}
+                    />
+                </FormField>
+                <FormField label="Notes">
+                    <Textarea
+                        maxLength={calendarFields.notes.maxLength}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                    />
+                </FormField>
+                {save.error && <ErrorNotice error={save.error} />}
+                <RecordActions
+                    deleteLabel="Delete event"
+                    onDelete={target ? () => setConfirmDelete(true) : undefined}
+                    deleteDisabled={pending}
+                >
+                    <Button
+                        icon={CircleX}
+                        variant="secondary"
+                        disabled={pending}
+                        onClick={onClose}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        icon={Save}
+                        type="submit"
+                        busy={save.isPending}
+                        disabled={!valid || !title.trim()}
+                    >
+                        Save event
+                    </Button>
+                </RecordActions>
+            </form>
+            {confirmDelete && target && (
+                <ConfirmDialog
+                    title="Delete event?"
+                    description={`Remove “${draft.title}” from the shared calendar?`}
+                    confirmLabel="Delete event"
+                    onClose={() => setConfirmDelete(false)}
+                    onConfirm={async () => {
+                        await remove.mutateAsync(target);
+                        onClose();
+                    }}
+                />
             )}
-        </Modal>
+        </Inspector>
     );
 }

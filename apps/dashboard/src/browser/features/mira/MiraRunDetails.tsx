@@ -1,27 +1,38 @@
 import { toolLabel } from "@homelab/contracts/miraChatCommand";
 import {
+    ActionGroup,
     Badge,
+    Button,
+    buttonStyles,
     DetailFacts,
     DetailSection,
+    EmptyState,
     ErrorNotice,
     EventTimeline,
-    formatDateTime,
     InfiniteScrollTrigger,
-    LoadingState,
-    Modal,
+    Inspector,
+    listContinuation,
+    QueryStatus,
+    Timestamp,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { History, Play, Wrench } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { History, MessageSquare, Play, Square, Wrench } from "lucide-react";
 
 import { api } from "../../api/client";
+import { useOperation } from "../operations/useOperation";
+import { MIRA, namedAgent } from "./agentAppearance";
+import { AgentLabel } from "./AgentLabel";
 import { AgentRunStatus } from "./AgentRunStatus";
 import { unavailableReasons } from "./fallbackText";
+import { RunPlan } from "./RunPlan";
 import { toolOutcome } from "./statusTone";
+import { useAgents } from "./useAgents";
 import { useChatModels } from "./useChatModels";
 
 /**
  * Inspect durable tool outcomes for the selected run, including old uncertain effects.
- * @returns A bounded historical dialog with paginated receipts and honest loading/error states.
+ * @returns A bounded history panel with paginated receipts and honest loading/error states.
  */
 export function MiraRunDetails({
     id,
@@ -43,44 +54,63 @@ export function MiraRunDetails({
     });
     const run = query.data?.pages[0]?.run;
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
+    const stop = useOperation((runId: string, signal) =>
+        api.mira.runs.cancel.mutate({ id: runId }, { signal })
+    );
     const catalog = useChatModels();
+    const profiles = useAgents(Boolean(run?.agent && run.agent !== MIRA.name));
     const model = catalog.data?.models.find((entry) => entry.model === run?.model);
     return (
-        <Modal
+        <Inspector
             title={run?.title ?? "Run details"}
             icon={History}
-            size="detail"
-            keepTitleAccessoryInline
             onClose={onClose}
             titleAccessory={run && <AgentRunStatus run={run} />}
         >
             <div className="space-y-4">
-                {query.isPending && <LoadingState label="Loading run details…" />}
-                {query.error && <ErrorNotice error={query.error} />}
+                {!query.isFetchNextPageError && (
+                    <QueryStatus query={query} label="Loading run details…" />
+                )}
                 {run && (
                     <>
                         <DetailSection icon={Play} title="Execution">
                             <DetailFacts
+                                layout="row"
                                 items={[
                                     {
                                         label: "Agent",
-                                        value: run.agent ?? "Unknown",
+                                        value: run.agent ? (
+                                            <AgentLabel
+                                                agent={namedAgent(
+                                                    run.agent,
+                                                    profiles.data
+                                                )}
+                                            >
+                                                {run.agent}
+                                            </AgentLabel>
+                                        ) : (
+                                            "Unknown"
+                                        ),
                                     },
                                     {
                                         label: "Queued",
-                                        value: formatDateTime(run.createdAt),
+                                        value: <Timestamp value={run.createdAt} />,
                                     },
                                     {
                                         label: "Started",
-                                        value: run.startedAt
-                                            ? formatDateTime(run.startedAt)
-                                            : "Not started",
+                                        value: run.startedAt ? (
+                                            <Timestamp value={run.startedAt} />
+                                        ) : (
+                                            "Not started"
+                                        ),
                                     },
                                     {
                                         label: "Finished",
-                                        value: run.finishedAt
-                                            ? formatDateTime(run.finishedAt)
-                                            : "Not finished",
+                                        value: run.finishedAt ? (
+                                            <Timestamp value={run.finishedAt} />
+                                        ) : (
+                                            "Not finished"
+                                        ),
                                     },
                                     ...(run.model
                                         ? [
@@ -90,27 +120,71 @@ export function MiraRunDetails({
                                               },
                                           ]
                                         : []),
-                                    ...(run.unavailable.length > 0
-                                        ? [
-                                              {
-                                                  label: "Could not run it",
-                                                  value: run.unavailable
-                                                      .map(
-                                                          (entry) =>
-                                                              `${entry.name} (${unavailableReasons[entry.reason]})`
-                                                      )
-                                                      .join(", "),
-                                              },
-                                          ]
-                                        : []),
                                 ]}
                             />
+                            {run.unavailable.length > 0 && (
+                                <DetailFacts
+                                    layout="inline"
+                                    items={[
+                                        {
+                                            label: "Could not run it",
+                                            value: run.unavailable
+                                                .map(
+                                                    (entry) =>
+                                                        `${entry.name} (${unavailableReasons[entry.reason]})`
+                                                )
+                                                .join(", "),
+                                        },
+                                    ]}
+                                />
+                            )}
                             {run.message && (
-                                <p className="text-sm wrap-anywhere text-primary-300">
+                                <p className="rounded-lg border border-primary-700 bg-surface-card p-3 text-sm wrap-anywhere whitespace-pre-wrap text-primary-300">
                                     {run.message}
                                 </p>
                             )}
+                            {stop.error && stop.variables === run.id && (
+                                <ErrorNotice error={stop.error} />
+                            )}
+                            <ActionGroup>
+                                {(run.state === "queued" || run.state === "running") && (
+                                    <Button
+                                        variant="stop"
+                                        icon={Square}
+                                        disabled={
+                                            query.isRefetchError ||
+                                            run.cancelRequested ||
+                                            stop.isPending
+                                        }
+                                        busy={stop.isPending}
+                                        busyLabel="Stopping…"
+                                        onClick={() => stop.mutate(run.id)}
+                                    >
+                                        {run.cancelRequested ? "Stopping…" : "Stop"}
+                                    </Button>
+                                )}
+                                {run.conversationAvailable && (
+                                    <Link
+                                        to="/mira/$conversationId"
+                                        params={{ conversationId: run.conversationId }}
+                                        className={buttonStyles()}
+                                    >
+                                        <MessageSquare size={16} aria-hidden="true" />{" "}
+                                        Open chat
+                                    </Link>
+                                )}
+                            </ActionGroup>
                         </DetailSection>
+                        <RunPlan
+                            steps={run.activity?.plan}
+                            change={run.activity?.planChange}
+                            since={
+                                query.isRefetchError
+                                    ? undefined
+                                    : run.activity?.stepStartedAt
+                            }
+                            live={run.state === "running" && !run.cancelRequested}
+                        />
                         <DetailSection icon={Wrench} title="Tool outcomes">
                             {rows.length > 0 ? (
                                 <EventTimeline
@@ -121,34 +195,27 @@ export function MiraRunDetails({
                                             id: tool.id,
                                             time: new Date(tool.createdAt).toISOString(),
                                             title: toolLabel(tool.tool),
-                                            tone: tone === "info" ? "neutral" : tone,
+                                            tone,
                                             badge: <Badge tone={tone}>{label}</Badge>,
                                             detail: tool.message,
                                         };
                                     })}
                                 />
                             ) : (
-                                <p className="text-sm text-primary-400">
-                                    No tool calls recorded for this run.
-                                </p>
+                                <EmptyState message="No tool calls recorded for this run." />
                             )}
                             <InfiniteScrollTrigger
                                 itemCount={rows.length}
-                                hasMore={query.hasNextPage}
-                                loading={query.isFetchingNextPage}
-                                refreshing={query.isRefetching}
-                                error={query.isError ? query.error : undefined}
-                                loadingLabel="Loading older tool outcomes…"
-                                onLoadMore={() =>
-                                    void (query.isRefetchError
-                                        ? query.refetch()
-                                        : query.fetchNextPage())
-                                }
+                                {...listContinuation(
+                                    query,
+                                    "Loading older tool outcomes…",
+                                    "next"
+                                )}
                             />
                         </DetailSection>
                     </>
                 )}
             </div>
-        </Modal>
+        </Inspector>
     );
 }

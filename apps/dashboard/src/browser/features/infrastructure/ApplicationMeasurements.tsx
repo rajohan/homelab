@@ -1,5 +1,5 @@
 import type { ApplicationMetric } from "@homelab/contracts/infrastructure";
-import { DetailSection, formatDateTime, formatMetric, Notice } from "@homelab/ui";
+import { DetailSection, formatMetric, Notice, Timestamp } from "@homelab/ui";
 import { Gauge } from "lucide-react";
 
 import { ApplicationHistory } from "./ApplicationHistory";
@@ -34,9 +34,13 @@ export function ApplicationMeasurements({
         {
             label: "Uptime",
             value: formatMetric(uptime, "seconds"),
-            detail: hasStart
-                ? `Started ${formatDateTime(start * 1000)}`
-                : "Start time not reported",
+            detail: hasStart ? (
+                <>
+                    Started <Timestamp value={start * 1000} />
+                </>
+            ) : (
+                "Start time not reported"
+            ),
         },
         { label: "Restarts", value: formatMetric(application.restarts) },
         { label: "Processes / threads", value: formatMetric(resources?.pids) },

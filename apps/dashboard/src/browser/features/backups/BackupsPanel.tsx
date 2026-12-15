@@ -1,14 +1,17 @@
 import {
+    buttonStyles,
     EmptyState,
-    ErrorNotice,
-    formatDateTime,
     GroupedDirectory,
-    LoadingState,
+    QueryStatus,
     SectionPanel,
     SummaryStrip,
+    Timestamp,
 } from "@homelab/ui";
-import { Archive } from "lucide-react";
+import { Link, useSearch } from "@tanstack/react-router";
+import { Archive, List } from "lucide-react";
+import * as v from "valibot";
 
+import { backupLocation } from "../operations/inventoryLocation";
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { useBackupInventory } from "./backupInventoryQuery";
 import { BackupStatus } from "./BackupStatus";
@@ -27,6 +30,8 @@ const metrics = [
 export function BackupsPanel() {
     const { query, rows, stale, counts } = useBackupInventory();
     const data = query.data;
+    const { backup } = v.parse(backupLocation, useSearch({ from: "/backups" }));
+    const visible = backup ? rows.filter((row) => row.id === backup) : rows;
     const items = metrics.map(([key, label, tone]) => ({
         label,
         tone,
@@ -46,29 +51,48 @@ export function BackupsPanel() {
                 )
             }
         >
-            {query.isPending && <LoadingState label="Loading backup status…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading backup status…" />
             {data && (
                 <>
                     {rows.length > 0 && (
                         <SummaryStrip label="Backup job status" items={items} />
                     )}
-                    {rows.length > 0 ? (
+                    {backup && (
+                        <Link
+                            to="/backups"
+                            search={{}}
+                            hash="protection"
+                            replace
+                            resetScroll={false}
+                            hashScrollIntoView={false}
+                            className={buttonStyles({
+                                variant: "secondary",
+                                size: "sm",
+                                className: "self-start",
+                            })}
+                        >
+                            <List size={16} aria-hidden="true" />
+                            Show all backup tasks
+                        </Link>
+                    )}
+                    {visible.length > 0 && (
                         <GroupedDirectory
-                            items={rows}
+                            items={visible}
                             group={(row) => row.host}
                             getKey={(row) => row.id}
                             name={(row) => row.task}
                             detail={(row) => (
                                 <>
                                     Last success{" "}
-                                    {row.lastSuccessAt
-                                        ? formatDateTime(row.lastSuccessAt)
-                                        : "not reported"}
+                                    {row.lastSuccessAt ? (
+                                        <Timestamp value={row.lastSuccessAt} />
+                                    ) : (
+                                        "not reported"
+                                    )}
                                     {row.lastFailureAt && (
                                         <span className="block">
                                             Last failure{" "}
-                                            {formatDateTime(row.lastFailureAt)}
+                                            <Timestamp value={row.lastFailureAt} />
                                         </span>
                                     )}
                                 </>
@@ -77,7 +101,11 @@ export function BackupsPanel() {
                                 <BackupStatus state={stale ? "unknown" : row.state} />
                             )}
                         />
-                    ) : (
+                    )}
+                    {visible.length === 0 && backup && (
+                        <EmptyState message="This backup task is no longer in the inventory." />
+                    )}
+                    {visible.length === 0 && !backup && (
                         <EmptyState
                             icon={Archive}
                             title="No backup observations available"

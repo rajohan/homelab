@@ -15,6 +15,14 @@ export function AgentRunStatus({
         run.cancelRequested && (run.state === "queued" || run.state === "running");
     return (
         <Badge tone={miraStatusTone(run.state)}>
+            {run.state === "running" && !stopping && (
+                <span aria-hidden="true" className="agent-signal">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                </span>
+            )}
             <span className="capitalize">
                 {stopping ? "Stopping" : run.state.replaceAll("_", " ")}
             </span>

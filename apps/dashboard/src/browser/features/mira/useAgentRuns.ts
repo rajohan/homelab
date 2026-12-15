@@ -5,17 +5,27 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 
 /** Read one window of agent activity, independently of the history's current sort.
- * @param view - Active work only, or the full history.
+ * @param view - Active work, automation invocations or the full history.
  * @param sort - Optional server ordering within the view.
+ * @param filter - Server-side selection applied before sorting and paging.
  * @returns The run rows and their shared paging controls.
  */
-export function useAgentRuns(view: "active" | "history", sort: TableSort | null = null) {
+export function useAgentRuns(
+    view: "active" | "history" | "automations",
+    sort: TableSort | null = null,
+    filter?: { readonly search: string; readonly automationId?: string }
+) {
     const query = useInfiniteQuery({
-        ...sortedListQuery(["operations", "mira", "runs", view], sort),
+        ...sortedListQuery(
+            ["operations", "mira", "runs", view, filter?.search, filter?.automationId],
+            sort
+        ),
         queryFn: ({ pageParam, signal }) =>
             api.mira.runs.list.query(
                 {
                     activeOnly: view === "active",
+                    ...(view === "automations" ? { automationsOnly: true } : {}),
+                    ...filter,
                     ...(sort ? { sort } : {}),
                     ...(pageParam ? { cursor: pageParam } : {}),
                 },

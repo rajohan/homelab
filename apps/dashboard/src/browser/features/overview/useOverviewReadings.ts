@@ -1,4 +1,4 @@
-import { queryRefresh } from "@homelab/ui";
+import { queryRefresh, readFailed } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 
 import { incidentSummary } from "../alerts/incidentQueries";
@@ -30,7 +30,7 @@ export function useOverviewReadings() {
     const restarts = useQuery(restartPlansQuery);
     const configuration = useQuery(configurationQuery);
     const inbox = useQuery(operatorInbox);
-    const drafts = useRequestAttention(undefined, refresh.refetchInterval);
+    const drafts = useRequestAttention({ actionInterval: refresh.refetchInterval });
     const blocked = useTaskColumn("blocked", "", "all");
     const agents = useAgentRuns("active");
     const recent = useQuery(recentNotifications);
@@ -58,12 +58,9 @@ export function useOverviewReadings() {
         configuration,
     ];
     const activity = [inbox, blocked, drafts.actions, agents.query, recent];
-    // A retry without cached data temporarily changes an error back to pending.
-    const failed = (q: (typeof queries)[number] | (typeof activity)[number]) =>
-        q.isError || (q.isPending && q.errorUpdatedAt > 0);
-    const unavailable = queries.every((q) => failed(q));
+    const unavailable = queries.every((q) => readFailed(q));
     // Never obscure independent requests or previously loaded activity during a partial outage.
-    const disconnected = unavailable && activity.every((q) => failed(q));
+    const disconnected = unavailable && activity.every((q) => readFailed(q));
     const retryQueries = disconnected ? [...queries, ...activity] : queries;
     const jobCount = (state: string) =>
         queue?.counts.find((row) => row.state === state)?.count ?? 0;

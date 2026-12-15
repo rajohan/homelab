@@ -1,5 +1,6 @@
 import type { InfrastructureHistory } from "@homelab/contracts/infrastructure";
-import { DetailFacts, TimeSeriesChart } from "@homelab/ui";
+import { DetailFacts, HeadingLabel, TimeSeriesChart } from "@homelab/ui";
+import { Cpu, HardDrive, MemoryStick, Network } from "lucide-react";
 
 /**
  * Render the same resource chart layout for hosts and applications.
@@ -29,10 +30,25 @@ export function ResourceHistoryCharts({
             <div className="grid gap-x-6 gap-y-4 @min-[38rem]/history:grid-cols-2">
                 {(
                     [
-                        { key: "cpu", label: "CPU usage", unit: "percent" },
-                        { key: "memory", label: "Memory usage", unit: "bytes" },
-                        { key: "network", label: networkLabel, unit: "bytes/s" },
-                        { key: "disk", label: diskLabel, unit: "bytes/s" },
+                        { key: "cpu", icon: Cpu, label: "CPU usage", unit: "percent" },
+                        {
+                            key: "memory",
+                            icon: MemoryStick,
+                            label: "Memory usage",
+                            unit: "bytes",
+                        },
+                        {
+                            key: "network",
+                            icon: Network,
+                            label: networkLabel,
+                            unit: "bytes/s",
+                        },
+                        {
+                            key: "disk",
+                            icon: HardDrive,
+                            label: diskLabel,
+                            unit: "bytes/s",
+                        },
                     ] as const
                 ).map((chart) => {
                     const extra = readings?.[chart.key];
@@ -42,7 +58,11 @@ export function ResourceHistoryCharts({
                             key={chart.key}
                             className="min-w-0 border-b border-primary-700/70 pb-3"
                         >
-                            <h3 className="mb-2 text-sm font-semibold">{chart.label}</h3>
+                            <h3 className="mb-2 text-sm font-semibold">
+                                <HeadingLabel icon={chart.icon} size={18}>
+                                    {chart.label}
+                                </HeadingLabel>
+                            </h3>
                             {history && (
                                 <TimeSeriesChart
                                     label={`${name}: ${chart.label}`}

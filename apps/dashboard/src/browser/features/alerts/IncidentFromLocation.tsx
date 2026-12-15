@@ -1,4 +1,4 @@
-import { ErrorNotice, LoadingState, Modal } from "@homelab/ui";
+import { EmptyState, Inspector, QueryStatus } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import * as v from "valibot";
@@ -10,7 +10,7 @@ import { incidentLocation } from "./incidentLocation";
 import { incidentSummary } from "./incidentQueries";
 
 /** Open one incident from a notification or bookmarked occurrence and return to its feed on close.
- * @returns The selected detail dialog, including lookup and missing-record states.
+ * @returns The selected detail view, including lookup and missing-record states.
  */
 export function IncidentFromLocation() {
     const params = v.parse(incidentLocation, useSearch({ from: "/alerts" }));
@@ -59,17 +59,12 @@ export function IncidentFromLocation() {
                 />
             )}
             {focus && !occurrence.data && (
-                <Modal title="Incident details" onClose={close}>
-                    {occurrence.isPending && (
-                        <LoadingState label="Loading this incident…" />
-                    )}
-                    {occurrence.isError && <ErrorNotice error={occurrence.error} />}
+                <Inspector title="Incident details" onClose={close}>
+                    <QueryStatus query={occurrence} label="Loading this incident…" />
                     {occurrence.isSuccess && (
-                        <p className="text-sm text-primary-300">
-                            This occurrence is no longer in the monitoring history.
-                        </p>
+                        <EmptyState message="This occurrence is no longer in the monitoring history." />
                     )}
-                </Modal>
+                </Inspector>
             )}
         </>
     );

@@ -6,16 +6,17 @@ import type {
 import {
     DetailSection,
     EmptyState,
-    formatDateTime,
-    Modal,
+    Inspector,
     Notice,
     SectionJumpMenu,
+    Timestamp,
 } from "@homelab/ui";
 import { Gauge, History, Server } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { ApplicationDetails } from "./ApplicationDetails";
 import { AvailabilityReadings } from "./AvailabilityReadings";
+import { HostHistory } from "./HostHistory";
 import { hostInventorySections } from "./hostInventorySections";
 import { HostReadings } from "./HostReadings";
 import { HostResources } from "./HostResources";
@@ -59,7 +60,7 @@ export function HostDetails({
         .filter(Boolean)
         .join(" · ");
     return (
-        <Modal
+        <Inspector
             icon={Server}
             title={host.name}
             titleAccessory={
@@ -79,13 +80,12 @@ export function HostDetails({
                 )
             }
             onClose={onClose}
-            size="inspector"
         >
             {scoped && inventory ? (
                 <div className="space-y-5">
                     {stale && (
                         <Notice tone="warning">
-                            Last observation {formatDateTime(inventory.capturedAt)} ·
+                            Last observation <Timestamp value={inventory.capturedAt} /> ·
                             Current readings unavailable
                         </Notice>
                     )}
@@ -101,6 +101,11 @@ export function HostDetails({
                             stale={stale}
                         />
                     </DetailSection>
+                    <HostHistory
+                        host={host}
+                        inventory={inventory}
+                        anchor={scoped.sections.history.value}
+                    />
                     <DetailSection
                         icon={History}
                         title="Availability"
@@ -132,6 +137,6 @@ export function HostDetails({
                     onClose={() => setApplication(undefined)}
                 />
             )}
-        </Modal>
+        </Inspector>
     );
 }

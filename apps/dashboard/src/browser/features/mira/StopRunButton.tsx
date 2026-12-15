@@ -17,9 +17,18 @@ export function StopRunButton({
     readonly onStop: (() => void) | undefined;
 }) {
     return (
-        <Button variant="secondary" busy={pending} disabled={stopping} onClick={onStop}>
+        <Button
+            variant="stop"
+            className="@max-[20rem]/attachment-picker:size-11 @max-[20rem]/attachment-picker:px-0"
+            title={stopping ? "Stopping" : "Stop"}
+            busy={pending}
+            disabled={stopping}
+            onClick={onStop}
+        >
             <Square size={16} aria-hidden="true" />
-            {stopping ? "Stopping" : "Stop"}
+            <span className="@max-[20rem]/attachment-picker:sr-only">
+                {stopping ? "Stopping" : "Stop"}
+            </span>
         </Button>
     );
 }

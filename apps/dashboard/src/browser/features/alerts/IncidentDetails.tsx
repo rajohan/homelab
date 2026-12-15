@@ -1,5 +1,5 @@
 import type { Incident } from "@homelab/contracts/alerts";
-import { DetailFacts, DetailSection, formatDateTime, Modal } from "@homelab/ui";
+import { DetailFacts, DetailSection, Inspector, Timestamp } from "@homelab/ui";
 import { BellRing, Radio } from "lucide-react";
 
 import { IncidentStatus } from "./IncidentStatus";
@@ -20,7 +20,7 @@ export function IncidentDetails({
 }) {
     const unresolved = unavailable ? "Unknown" : "Not resolved";
     return (
-        <Modal
+        <Inspector
             title={incidentTitle(incident.name)}
             icon={Radio}
             onClose={onClose}
@@ -34,16 +34,21 @@ export function IncidentDetails({
                         { label: "Rule", value: incident.name },
                         { label: "Host", value: incident.host ?? "Not reported" },
                         { label: "Service", value: incident.service ?? "Not reported" },
-                        { label: "Started", value: formatDateTime(incident.startedAt) },
+                        {
+                            label: "Started",
+                            value: <Timestamp value={incident.startedAt} />,
+                        },
                         {
                             label: "Resolved",
-                            value: incident.resolvedAt
-                                ? formatDateTime(incident.resolvedAt)
-                                : unresolved,
+                            value: incident.resolvedAt ? (
+                                <Timestamp value={incident.resolvedAt} />
+                            ) : (
+                                unresolved
+                            ),
                         },
                     ]}
                 />
             </DetailSection>
-        </Modal>
+        </Inspector>
     );
 }

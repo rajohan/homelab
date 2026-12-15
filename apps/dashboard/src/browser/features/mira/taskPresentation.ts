@@ -1,6 +1,10 @@
 import { taskFields } from "@homelab/contracts/generated/tools";
-import { type MiraTask, miraTaskStates } from "@homelab/contracts/mira";
+import { type MiraAgent, type MiraTask, miraTaskStates } from "@homelab/contracts/mira";
 import { Circle, CircleAlert, CircleCheck, CircleDot } from "lucide-react";
+import { createContext } from "react";
+
+// The board, drop target and drag overlay share one profile subscription.
+export const TaskProfiles = createContext<readonly MiraAgent[] | undefined>(undefined);
 
 export const taskStates = {
     todo: {

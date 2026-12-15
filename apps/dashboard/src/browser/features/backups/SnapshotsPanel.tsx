@@ -1,16 +1,15 @@
 import {
-    DetailEntry,
-    DetailFacts,
-    ErrorNotice,
-    formatDateTime,
+    EmptyState,
+    FeedRow,
     formatMetric,
-    LoadingState,
+    QueryStatus,
     ScrollList,
     SectionPanel,
     SummaryStrip,
+    Timestamp,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Layers } from "lucide-react";
+import { Archive, Layers } from "lucide-react";
 import { useState } from "react";
 
 import { ObservationBadge } from "../operations/ObservationBadge";
@@ -42,8 +41,7 @@ export function SnapshotsPanel() {
                 )
             }
         >
-            {query.isPending && <LoadingState label="Loading backup snapshots…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading backup snapshots…" />
             {data?.inventory && (
                 <SummaryStrip
                     label="Retained backup inventory"
@@ -66,52 +64,66 @@ export function SnapshotsPanel() {
                         a.name.localeCompare(b.name, undefined, { numeric: true })
                     )}
                     getKey={(row) => row.id}
-                    className="@container/entries"
                     framed
-                    itemClassName="p-3 sm:px-4"
                     renderItem={(row) => (
-                        <DetailEntry
-                            name={
+                        <FeedRow
+                            icon={<Archive className="text-accent-300" />}
+                            render={({ className, children }) => (
                                 <button
                                     type="button"
-                                    className="inline-flex min-h-10 items-center gap-2 rounded text-left font-semibold hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300"
+                                    className={className}
                                     aria-label={`Inspect snapshots for ${row.name}`}
                                     onClick={() => setSelected(row.id)}
                                 >
-                                    {row.name}
-                                    <ChevronRight size={14} aria-hidden="true" />
+                                    {children}
                                 </button>
+                            )}
+                            status={
+                                <span className="flex flex-col items-end gap-0.5 tabular-nums @max-[14rem]/row:items-start">
+                                    <span
+                                        className="font-medium"
+                                        title="Latest logical size before deduplication"
+                                    >
+                                        <span className="sr-only">
+                                            Latest logical size{" "}
+                                        </span>
+                                        {formatMetric(row.latestSizeBytes, "bytes")}
+                                    </span>
+                                    <span className="text-xs text-primary-400">
+                                        {row.snapshotCount}{" "}
+                                        {row.snapshotCount === 1
+                                            ? "snapshot"
+                                            : "snapshots"}
+                                    </span>
+                                </span>
                             }
-                            description={[row.datastore, row.namespace]
-                                .filter(Boolean)
-                                .join(" / ")}
+                            detail={
+                                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-primary-400">
+                                    <span>
+                                        {[row.datastore, row.namespace]
+                                            .filter(Boolean)
+                                            .join(" / ")}
+                                    </span>
+                                    <span>
+                                        <span className="sr-only">Latest snapshot </span>
+                                        <Timestamp value={row.latestAt} />
+                                    </span>
+                                </span>
+                            }
                         >
-                            <DetailFacts
-                                items={[
-                                    { label: "Snapshots", value: row.snapshotCount },
-                                    {
-                                        label: "Latest logical size",
-                                        value: formatMetric(row.latestSizeBytes, "bytes"),
-                                    },
-                                    {
-                                        label: "Latest snapshot",
-                                        value: formatDateTime(row.latestAt),
-                                    },
-                                ]}
-                            />
-                        </DetailEntry>
+                            <span className="font-medium">{row.name}</span>
+                        </FeedRow>
                     )}
                 />
             ) : (
                 !query.isPending &&
                 !query.isError && (
-                    <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
-                        No snapshot inventory is available.
-                    </p>
+                    <EmptyState message="No snapshot inventory is available." />
                 )
             )}
             {group && (
                 <SnapshotDetails
+                    key={group.id}
                     group={group}
                     stale={stale}
                     onClose={() => setSelected(null)}

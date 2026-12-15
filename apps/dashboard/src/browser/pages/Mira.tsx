@@ -37,28 +37,27 @@ export function Mira() {
         v.object({ conversationId: v.optional(v.pipe(v.string(), v.uuid())) }),
         useParams({ strict: false })
     );
+    const search: unknown = useSearch({ strict: false });
+    const decision = v.safeParse(v.object({ request: v.string() }), search);
     const settingsOpen = v.safeParse(
         v.object({ settings: v.literal(true) }),
-        useSearch({ strict: false })
+        search
     ).success;
     const conversationId = parsed.success ? parsed.output.conversationId : undefined;
     const focus = v.safeParse(
         v.object({ message: v.pipe(v.string(), v.uuid()) }),
-        useSearch({ strict: false })
+        search
     );
     const start = v.safeParse(
         v.object({
             channel: v.optional(v.pipe(v.string(), v.uuid())),
             agent: v.optional(v.pipe(v.string(), v.uuid())),
         }),
-        useSearch({ strict: false })
+        search
     );
     const channel = start.success ? start.output.channel : undefined;
     const agent = start.success && !channel ? start.output.agent : undefined;
-    const fresh = v.safeParse(
-        v.object({ new: v.literal(true) }),
-        useSearch({ strict: false })
-    ).success;
+    const fresh = v.safeParse(v.object({ new: v.literal(true) }), search).success;
     const client = useQueryClient();
     const resume = !conversationId && !channel && !agent && !fresh;
     const destination = useQuery({
@@ -105,6 +104,7 @@ export function Mira() {
                 connectionControl={connectionControl}
                 auth={auth}
                 settingsOpen={settingsOpen}
+                focusRequest={decision.success ? decision.output.request : undefined}
                 focusMessage={focus.success ? focus.output.message : undefined}
                 onMemory={() => setMemory(true)}
             />

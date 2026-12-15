@@ -1,4 +1,4 @@
-import { Badge, Button, formatDateTime, HeadingLabel } from "@homelab/ui";
+import { Badge, Button, HeadingLabel, Timestamp } from "@homelab/ui";
 import {
     ChevronRight,
     FileCheck,
@@ -143,8 +143,13 @@ export function ConfigurationHost({
                             />
                             <span>
                                 {host.error ?? "Configuration is unverified."}
-                                {host.reportedAt &&
-                                    ` Last report from ${formatDateTime(host.reportedAt)}.`}{" "}
+                                {host.reportedAt && (
+                                    <>
+                                        {" "}
+                                        Last report from{" "}
+                                        <Timestamp value={host.reportedAt} />.
+                                    </>
+                                )}{" "}
                                 Run Check before making changes.
                             </span>
                         </p>
@@ -159,7 +164,7 @@ export function ConfigurationHost({
                                 </span>
                                 {host.reportedAt && (
                                     <span>
-                                        Reported · {formatDateTime(host.reportedAt)}
+                                        Reported · <Timestamp value={host.reportedAt} />
                                     </span>
                                 )}
                                 {(!report.catalog || report.applyPending === null) && (

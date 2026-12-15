@@ -1,7 +1,9 @@
 import type { ManagedApplication } from "@homelab/contracts/applications";
 import {
     DetailSection,
+    EmptyState,
     LoadingState,
+    RetryNotice,
     ScrollList,
     SearchInput,
     Switch,
@@ -11,7 +13,6 @@ import { ScrollText } from "lucide-react";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
-import { LogReadError } from "../logs/LogReadError";
 import { useLogFeed } from "../logs/useLogFeed";
 import { ApplicationLogLine } from "./ApplicationLogLine";
 
@@ -46,21 +47,27 @@ export function ApplicationLogs({
         observer.observe(element);
         return () => observer.disconnect();
     }, []);
-    const { rows, live, changeLive, pending, failure, continuation } = useLogFeed(
-        visible,
-        ["operations", "applications", "logs", application.id, range, filter],
-        (cursor, signal) =>
-            api.applications.logs.query(
-                {
-                    host: application.host,
-                    container: application.containerId,
-                    range,
-                    search: filter,
-                    ...(cursor ? { cursor } : {}),
-                },
-                { signal }
-            )
-    );
+    const { rows, live, changeLive, setReadingPosition, pending, failure, continuation } =
+        useLogFeed(
+            visible,
+            ["operations", "applications", "logs", application.id, range, filter],
+            (cursor, signal) =>
+                api.applications.logs.query(
+                    {
+                        host: application.host,
+                        container: application.containerId,
+                        range,
+                        search: filter,
+                        ...(cursor ? { cursor } : {}),
+                    },
+                    { signal }
+                )
+        );
+    // The inspector scrolls as a whole. Keep its page and cursor until Live resumes.
+    function followLatest(follow: boolean) {
+        setReadingPosition(!follow);
+        changeLive(follow);
+    }
     return (
         <div ref={section}>
             <DetailSection
@@ -78,14 +85,11 @@ export function ApplicationLogs({
                     value={search}
                     onChange={(value) => setSearch(value.slice(0, 160))}
                 />
-                <Switch label="Live updates" checked={live} onChange={changeLive} />
+                <Switch label="Live updates" checked={live} onChange={followLatest} />
                 {pending && <LoadingState label="Loading logs…" />}
-                {failure && <LogReadError {...failure} />}
+                {failure && <RetryNotice query={failure} />}
                 {!pending && !failure && rows.length === 0 && (
-                    <p className="text-sm text-primary-400">
-                        No matching entries in this time range. Try a wider range or clear
-                        the search.
-                    </p>
+                    <EmptyState message="No matching entries in this time range. Try a wider range or clear the search." />
                 )}
                 {rows.length > 0 && (
                     <ScrollList
@@ -95,7 +99,13 @@ export function ApplicationLogs({
                         rows={rows}
                         getKey={(entry) => entry.id}
                         renderItem={(entry) => <ApplicationLogLine entry={entry} />}
-                        continuation={continuation}
+                        continuation={{
+                            ...continuation,
+                            onLoadMore: () => {
+                                followLatest(false);
+                                continuation.onLoadMore();
+                            },
+                        }}
                     />
                 )}
             </DetailSection>

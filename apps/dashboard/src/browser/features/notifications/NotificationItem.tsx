@@ -1,5 +1,5 @@
 import type { NotificationRecord } from "@homelab/contracts/notifications";
-import { Badge, formatDateTime, IconButton } from "@homelab/ui";
+import { Badge, IconButton, OpenArrow, Timestamp } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import { CheckCheck, Mail, Trash2 } from "lucide-react";
 
@@ -40,7 +40,7 @@ export function NotificationItem({
     return (
         <article
             aria-label={notification.title}
-            className="border-t border-primary-700 py-3 ps-1 pe-scrollbar-inset"
+            className="border-t border-primary-700 px-1 py-3"
         >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-primary-400">
                 <Badge
@@ -53,9 +53,9 @@ export function NotificationItem({
                     <span className="sr-only">{notification.severity}</span>
                 )}
                 {unread && <span className="font-medium text-accent-300">Unread</span>}
-                <time dateTime={notification.createdAt} className="ml-auto tabular-nums">
-                    {formatDateTime(notification.createdAt)}
-                </time>
+                <span className="ms-auto">
+                    <Timestamp value={notification.createdAt} />
+                </span>
             </div>
             <div className="mt-1.5 flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
@@ -63,12 +63,14 @@ export function NotificationItem({
                         {target ? (
                             <Link
                                 {...target}
+                                hashScrollIntoView={false}
                                 onClick={onNavigate}
                                 title={notification.title}
                                 aria-label={`${destination === "alerts" ? "Inspect incident" : "Open " + destination}: ${display.title}`}
-                                className="inline-block rounded py-1 underline-offset-4 hover:text-accent-300 hover:underline focus-visible:outline-2 focus-visible:outline-accent-300"
+                                className="arrow-link inline-block max-w-full rounded py-1 text-pretty text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                             >
                                 {display.title}
+                                <OpenArrow />
                             </Link>
                         ) : (
                             display.title
@@ -80,7 +82,7 @@ export function NotificationItem({
                         <span className="text-primary-400">{source}</span>
                     </p>
                 </div>
-                <div className="flex shrink-0">
+                <div className="flex shrink-0 items-center gap-1">
                     <IconButton
                         busy={pendingAction === (unread ? "read" : "unread")}
                         icon={unread ? CheckCheck : Mail}

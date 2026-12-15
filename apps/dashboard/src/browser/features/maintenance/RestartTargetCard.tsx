@@ -1,11 +1,4 @@
-import {
-    Badge,
-    Button,
-    CatalogRow,
-    formatDateTime,
-    Notice,
-    RefreshButton,
-} from "@homelab/ui";
+import { Badge, Button, CatalogRow, Notice, RefreshButton, Timestamp } from "@homelab/ui";
 import { Cog, RotateCw, Server } from "lucide-react";
 
 import {
@@ -50,7 +43,12 @@ function incompleteNote(plan: RestartPlan) {
     if (plan.observed && !evidence && plan.inspectTarget !== plan.target)
         return "Waiting for a current host report to determine whether this service needs a restart.";
     if (!plan.observed && plan.capturedAt && !plan.lastReportedAt)
-        return `Waiting for a fresh restart check. Last observation ${formatDateTime(plan.capturedAt)}.`;
+        return (
+            <>
+                Waiting for a fresh restart check. Last observation{" "}
+                <Timestamp value={plan.capturedAt} />.
+            </>
+        );
     return host
         ? "Waiting for a current host restart check."
         : "Waiting for a current service restart check.";
@@ -131,9 +129,12 @@ export function RestartTargetCard({
             {hint && (
                 <Notice tone="warning">
                     {hint}
-                    {previous &&
-                        plan.lastReportedAt &&
-                        ` Last measured ${formatDateTime(plan.lastReportedAt)}.`}
+                    {previous && plan.lastReportedAt && (
+                        <>
+                            {" "}
+                            Last measured <Timestamp value={plan.lastReportedAt} />.
+                        </>
+                    )}
                 </Notice>
             )}
             {reason && reason !== plan.impact && (

@@ -1,7 +1,9 @@
+import { LoadingState } from "@homelab/ui";
 import {
     createRootRoute,
     createRoute,
     createRouter,
+    lazyRouteComponent,
     notFound,
     SearchParamError,
 } from "@tanstack/react-router";
@@ -12,26 +14,41 @@ import { calendarLocation } from "./features/calendar/calendarLocation";
 import { jobLocation } from "./features/jobs/jobLocation";
 import { logLocation } from "./features/logs/logLocation";
 import { restartLocation } from "./features/maintenance/restartLocation";
-import { ReportFromLocation } from "./features/mira/ReportFromLocation";
 import { taskLocation } from "./features/mira/taskByNumber";
+import {
+    backupLocation,
+    infrastructureLocation,
+} from "./features/operations/inventoryLocation";
 import { Shell } from "./layout/Shell";
-import { Alerts } from "./pages/Alerts";
-import { Backups } from "./pages/Backups";
-import { Calendar } from "./pages/Calendar";
-import { Files } from "./pages/Files";
-import { Infrastructure } from "./pages/Infrastructure";
-import { Jobs } from "./pages/Jobs";
-import { Logs } from "./pages/Logs";
-import { Mira } from "./pages/Mira";
-import { MiraAutomations } from "./pages/MiraAutomations";
 import { NotFound } from "./pages/NotFound";
 import { Overview } from "./pages/Overview";
-import { Reports } from "./pages/Reports";
 import { RouteError } from "./pages/RouteError";
-import { Settings } from "./pages/Settings";
-import { Tasks } from "./pages/Tasks";
-import { Terminal } from "./pages/Terminal";
-import { Updates } from "./pages/Updates";
+
+// Keep Overview in the shell. The two chat routes share one loaded component.
+const ReportFromLocation = lazyRouteComponent(
+    () => import("./features/mira/ReportFromLocation"),
+    "ReportFromLocation"
+);
+const Alerts = lazyRouteComponent(() => import("./pages/Alerts"), "Alerts");
+const Backups = lazyRouteComponent(() => import("./pages/Backups"), "Backups");
+const Calendar = lazyRouteComponent(() => import("./pages/Calendar"), "Calendar");
+const Files = lazyRouteComponent(() => import("./pages/Files"), "Files");
+const Infrastructure = lazyRouteComponent(
+    () => import("./pages/Infrastructure"),
+    "Infrastructure"
+);
+const Jobs = lazyRouteComponent(() => import("./pages/Jobs"), "Jobs");
+const Logs = lazyRouteComponent(() => import("./pages/Logs"), "Logs");
+const Mira = lazyRouteComponent(() => import("./pages/Mira"), "Mira");
+const MiraAutomations = lazyRouteComponent(
+    () => import("./pages/MiraAutomations"),
+    "MiraAutomations"
+);
+const Reports = lazyRouteComponent(() => import("./pages/Reports"), "Reports");
+const Settings = lazyRouteComponent(() => import("./pages/Settings"), "Settings");
+const Tasks = lazyRouteComponent(() => import("./pages/Tasks"), "Tasks");
+const Terminal = lazyRouteComponent(() => import("./pages/Terminal"), "Terminal");
+const Updates = lazyRouteComponent(() => import("./pages/Updates"), "Updates");
 
 // Retrying an invalid URL repeats the same validation error. Keep the page
 // unmounted until the operator chooses to open it without those parameters.
@@ -65,6 +82,7 @@ export function createDashboardRouter() {
     const infrastructure = createRoute({
         getParentRoute: () => root,
         path: "/infrastructure",
+        ...linkedView(infrastructureLocation),
         component: Infrastructure,
     });
     const reports = createRoute({
@@ -74,6 +92,9 @@ export function createDashboardRouter() {
     });
     return createRouter({
         defaultErrorComponent: RouteError,
+        defaultPendingComponent: LoadingState,
+        defaultPendingMs: 200,
+        defaultPendingMinMs: 0,
         routeTree: root.addChildren([
             createRoute({
                 getParentRoute: () => root,
@@ -121,10 +142,16 @@ export function createDashboardRouter() {
             createRoute({
                 getParentRoute: () => root,
                 path: "/mira/$conversationId",
-                // A link can open the chat's settings or reveal one of its messages.
-                validateSearch: (raw): { settings?: boolean; message?: string } => ({
+                // A link can reveal a message or pending request without performing any action.
+                validateSearch: (
+                    raw
+                ): { settings?: boolean; message?: string; request?: string } => ({
                     ...(raw.settings === true ? { settings: true } : {}),
                     ...(typeof raw.message === "string" ? { message: raw.message } : {}),
+                    ...(typeof raw.request === "string" &&
+                    /^(?:proposal|action:[a-z]+):[0-9a-f-]{36}$/.test(raw.request)
+                        ? { request: raw.request }
+                        : {}),
                 }),
                 component: Mira,
             }),
@@ -137,6 +164,7 @@ export function createDashboardRouter() {
             createRoute({
                 getParentRoute: () => root,
                 path: "/backups",
+                ...linkedView(backupLocation),
                 component: Backups,
             }),
             createRoute({

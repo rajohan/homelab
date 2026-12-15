@@ -103,6 +103,7 @@ export function ChatPanel({
     settingsOpen,
     initialBrowser,
     onBrowserClose,
+    focusRequest,
     focusMessage,
     onMemory,
 }: {
@@ -115,6 +116,7 @@ export function ChatPanel({
     /** The operator's ChatGPT sign-in, which signs in from the attention slot. */
     readonly auth: ChatgptConnectionState;
     /** The message a link asked to show, revealed once it has loaded. */
+    readonly focusRequest?: string | undefined;
     readonly focusMessage?: string | undefined;
     /** Open the Memory library. */
     readonly onMemory: () => void;
@@ -352,7 +354,11 @@ export function ChatPanel({
             : null);
     const run = latest?.run ?? null;
     const connections = useConnectionAttention(auth);
-    const requests = useRequestAttention(id);
+    const requests = useRequestAttention({
+        conversationId: id,
+        agents: agents.data,
+        request: focusRequest,
+    });
     const computer = useComputerAttention(
         run,
         run?.state === "running" &&
@@ -439,7 +445,7 @@ export function ChatPanel({
             ],
         });
     const waiting = [...connections, ...failures, ...computer, ...requests.items];
-    const attention = <AttentionSlot items={waiting} />;
+    const attention = <AttentionSlot items={waiting} preferred={focusRequest} />;
     if (query.isPending)
         return (
             <Card>

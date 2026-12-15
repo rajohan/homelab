@@ -41,14 +41,14 @@ export function PowerUnit({
             title={`UPS · ${row.host}`}
             icon={Icon}
             badge={
-                <>
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
                     <ResourceStatus state={stale ? "unknown" : row.state} />
                     {!stale && (row.onBattery !== null || critical) && (
                         <Badge tone={critical ? "danger" : sourceTone}>
                             {upsLineState(row)}
                         </Badge>
                     )}
-                </>
+                </span>
             }
             {...(stale || row.onBattery === null
                 ? { description: "Power source not reported" }

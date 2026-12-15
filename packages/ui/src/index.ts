@@ -80,6 +80,8 @@ export { HistoryEntry } from "./components/Inventory/HistoryEntry";
 export { SortedList } from "./components/ScrollList/SortedList";
 export type { TableSort } from "@homelab/contracts/tableSort";
 export { VersionEntry } from "./components/Inventory/VersionEntry";
+export { Inspector } from "./components/Inventory/Inspector";
+export { InspectorTarget } from "./lib/inspectorTarget";
 export { FeedRow } from "./components/Inventory/FeedRow";
 export { OpenArrow } from "./components/Inventory/OpenArrow";
 export { revealListItem } from "./components/Virtualizer/VirtualListStore";

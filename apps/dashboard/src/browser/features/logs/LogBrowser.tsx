@@ -2,26 +2,35 @@ import {
     EmptyState,
     formatDateTimeParts,
     LoadingState,
+    readFailed,
+    RetryNotice,
     ScrollList,
     SearchInput,
     Switch,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ScrollText, X } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useRef, useState } from "react";
 
 import { api } from "../../api/client";
+import { LogBackToTop } from "./LogBackToTop";
 import { LogFilters } from "./LogFilters";
 import { logIdentifierLabels } from "./logIdentifierLabels";
 import { LogLine } from "./LogLine";
 import type { LogLocation } from "./logLocation";
 import { logQueryInput } from "./logQueryInput";
-import { LogReadError } from "./LogReadError";
 import { useLogFeed } from "./useLogFeed";
+
+function feedStatus(live: boolean, reading: boolean, newRecords: boolean) {
+    if (!live) return ["Paused", "bg-primary-500"] as const;
+    if (newRecords) return ["New records", "bg-accent-400"] as const;
+    if (reading) return ["History", "bg-primary-400"] as const;
+    return ["Following", "bg-emerald-400"] as const;
+}
 
 /**
  * Read the collected, redacted logs of every host with server-built selections.
- * @returns A live first page; loading older records pauses refresh to preserve reading position.
+ * @returns A live feed that presents new records when the operator returns to the top.
  */
 export function LogBrowser({
     location,
@@ -31,6 +40,7 @@ export function LogBrowser({
     readonly onChange: (change: Partial<LogLocation>) => void;
 }) {
     const [search, setSearch] = useState("");
+    const viewport = useRef<HTMLElement>(null);
     const input = logQueryInput(location, useDeferredValue(search));
     const sources = useQuery({
         queryKey: ["operations", "logs", "sources"],
@@ -38,24 +48,28 @@ export function LogBrowser({
         staleTime: 300_000,
         retry: false,
     });
-    const { rows, live, changeLive, pending, failure, continuation, updatedAt } =
-        useLogFeed(
-            sources.data?.configured ?? false,
-            ["operations", "logs", "query", input],
-            (cursor, signal) =>
-                api.logs.query.query(
-                    { ...input, ...(cursor ? { cursor } : {}) },
-                    { signal }
-                )
-        );
-    if (sources.isPending) return <LoadingState label="Loading log sources…" />;
-    if (sources.isError)
-        return (
-            <LogReadError
-                error={sources.error}
-                busy={sources.isFetching}
-                retry={() => void sources.refetch({ cancelRefetch: false })}
-            />
+    const {
+        rows,
+        live,
+        changeLive,
+        pending,
+        failure,
+        continuation,
+        updatedAt,
+        reading,
+        newRecords,
+        setReadingPosition,
+    } = useLogFeed(
+        sources.data?.configured ?? false,
+        ["operations", "logs", "query", input],
+        (cursor, signal) =>
+            api.logs.query.query({ ...input, ...(cursor ? { cursor } : {}) }, { signal })
+    );
+    if (!sources.isSuccess)
+        return readFailed(sources) ? (
+            <RetryNotice query={sources} />
+        ) : (
+            <LoadingState label="Loading log sources…" />
         );
     if (!sources.data.configured)
         return (
@@ -68,6 +82,7 @@ export function LogBrowser({
     // Records from the day of the last read show the time alone.
     const today = formatDateTimeParts(updatedAt)[0];
     const loaded = `${rows.length.toLocaleString()} ${rows.length === 1 ? "record" : "records"}`;
+    const [status, marker] = feedStatus(live, reading, newRecords);
     return (
         <div className="@container/logs flex min-h-80 flex-1 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-card">
             <div className="flex flex-wrap items-center gap-2 border-b border-primary-700 p-3">
@@ -86,23 +101,19 @@ export function LogBrowser({
                     onChange={onChange}
                 />
             </div>
-            <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-primary-700 bg-surface-heading px-3 py-1.5 text-xs text-primary-400">
+            <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-primary-700 bg-surface-heading px-3 py-1.5 text-xs text-primary-400">
                 {!pending && !failure && (
-                    <span className="flex min-w-0 items-center gap-2">
+                    <output className="flex min-w-0 items-center gap-2">
                         <span
                             aria-hidden="true"
-                            className={
-                                live
-                                    ? "size-2 rounded-full bg-emerald-400"
-                                    : "size-2 rounded-full bg-primary-500"
-                            }
+                            className={`size-2 shrink-0 rounded-full ${marker}`}
                         />
-                        {live ? "Following new records" : "Paused"}
-                    </span>
+                        {status}
+                    </output>
                 )}
                 {rows.length > 0 && (
                     <span className="hidden tabular-nums @min-[26rem]/logs:inline">
-                        {continuation.hasMore ? `Newest ${loaded}` : loaded}
+                        {loaded}
                     </span>
                 )}
                 {location.field && location.value && (
@@ -123,12 +134,17 @@ export function LogBrowser({
                         </button>
                     </span>
                 )}
-                <Switch
-                    className="ml-auto w-auto shrink-0 items-center"
-                    label="Live"
-                    checked={live}
-                    onChange={changeLive}
-                />
+                <div className="ml-auto flex shrink-0 items-center gap-2">
+                    {rows.length > 0 && (
+                        <LogBackToTop viewport={viewport} visible={reading} />
+                    )}
+                    <Switch
+                        className="w-auto shrink-0 items-center"
+                        label="Live"
+                        checked={live}
+                        onChange={changeLive}
+                    />
+                </div>
             </div>
             {pending && (
                 <div className="p-6">
@@ -137,19 +153,22 @@ export function LogBrowser({
             )}
             {failure && (
                 <div className="p-3">
-                    <LogReadError {...failure} />
+                    <RetryNotice query={failure} />
                 </div>
             )}
             {!pending && !failure && rows.length === 0 && (
-                <p className="px-3 py-10 text-center text-sm text-primary-400">
-                    No matching records in this time range. Try a wider range or fewer
-                    filters.
-                </p>
+                <div className="p-3">
+                    <EmptyState message="No matching records in this time range. Try a wider range or fewer filters." />
+                </div>
             )}
             {rows.length > 0 && (
                 <div className="min-h-0 flex-1">
                     <ScrollList
                         fill
+                        viewportRef={viewport}
+                        onScroll={(event) =>
+                            setReadingPosition(event.currentTarget.scrollTop > 0)
+                        }
                         label="Collected logs"
                         className="overflow-y-auto rounded-none"
                         itemClassName="border-b border-primary-700/60 pb-0"
