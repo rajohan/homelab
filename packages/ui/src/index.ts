@@ -60,10 +60,7 @@ export { Input } from "./components/Input/Input";
 export { Textarea } from "./components/Input/Textarea";
 export { MarkdownField } from "./components/Markdown/MarkdownField";
 export type { MarkdownFieldHandle } from "./components/Markdown/MarkdownFieldInput";
-export {
-    MarkdownComponentsContext,
-    MarkdownEditorPluginContext,
-} from "./components/Markdown/MarkdownContexts";
+export { MarkdownComponentsContext } from "./components/Markdown/MarkdownContexts";
 export { MarkdownText } from "./components/Markdown/MarkdownText";
 export { Markdown } from "./components/Markdown/Markdown";
 export { SearchInput } from "./components/SearchInput/SearchInput";

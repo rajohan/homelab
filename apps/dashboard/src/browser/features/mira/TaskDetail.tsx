@@ -12,7 +12,6 @@ import {
     InfiniteScrollTrigger,
     LoadingState,
     Markdown,
-    MarkdownField,
     Modal,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -35,6 +34,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
 import { miraStatusTone } from "./statusTone";
 import { TaskExecution } from "./TaskExecution";
@@ -135,7 +135,7 @@ export function TaskDetail({
                 if (canAddProgress) add.mutate(undefined);
             }}
         >
-            <MarkdownField
+            <DashboardMarkdownField
                 label={comment ? "Add comment" : "Add progress"}
                 focusOnOpen={comment}
                 hideLabel

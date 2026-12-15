@@ -1,5 +1,5 @@
-import { size, useFloating } from "@floating-ui/react";
 import { isCalendarDay, markdownMentions } from "@homelab/markdown/mentions";
+import { addDays, formatDateTimeParts } from "@homelab/ui";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
     LexicalTypeaheadMenuPlugin,
@@ -7,7 +7,6 @@ import {
     type TriggerFn,
 } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import { useQuery } from "@tanstack/react-query";
-import { addDays, format } from "date-fns";
 import {
     $getRoot,
     $getSelection,
@@ -25,9 +24,9 @@ import { AgentPicture } from "./AgentPicture";
 import { type ChatAddressees, ChatAgentsContext } from "./chatAgents";
 import { ChatCommandsContext } from "./chatCommands";
 import { isReferenceProse } from "./editorReferences";
-import { referenceCardPosition } from "./referenceCardPosition";
 import { ReferenceSuggestionList } from "./ReferenceSuggestionList";
 import { taskByNumber } from "./taskByNumber";
+import { useReferencePosition } from "./useReferencePosition";
 import { useReferenceQuery } from "./useReferenceQuery";
 
 /** What completes after @: a date anywhere, and in the chat also an agent's name. */
@@ -61,22 +60,6 @@ const triggerFor =
             replaceableString: m[1],
         };
     };
-
-const suggestionPosition = {
-    ...referenceCardPosition,
-    middleware: [
-        ...referenceCardPosition.middleware,
-        size({
-            padding: 8,
-            apply({ availableHeight, elements }) {
-                elements.floating.style.setProperty(
-                    "--suggestion-room",
-                    `${Math.max(0, availableHeight)}px`
-                );
-            },
-        }),
-    ],
-};
 
 interface Suggestion {
     readonly key: string;
@@ -121,7 +104,7 @@ function dateOptions(part: string): Suggestion[] {
     const icon = <CalendarDays aria-hidden size={16} />;
     if (part.startsWith("@"))
         return ["Today", "Tomorrow"].map((label, index) => {
-            const key = format(addDays(today, index), "dd.MM.yyyy");
+            const [key] = formatDateTimeParts(addDays(today, index));
             return { key, title: label + " · " + key, icon };
         });
     const year = today.getFullYear();
@@ -223,31 +206,7 @@ export function ReferenceSuggestions() {
         Object.assign(new MenuOption(item.key), { title: item.title, icon: item.icon })
     );
     const visible = options.length > 0 && query !== null;
-    const { floatingStyles, isPositioned, refs, update } = useFloating({
-        ...suggestionPosition,
-        open: visible,
-        elements: { floating: panel },
-    });
-    useLayoutEffect(() => {
-        if (!visible || !root) return;
-        const doc = root.ownerDocument;
-        refs.setPositionReference({
-            contextElement: root,
-            getBoundingClientRect() {
-                const selection = doc.getSelection();
-                if (selection?.rangeCount && root.contains(selection.focusNode))
-                    return selection.getRangeAt(0).getBoundingClientRect();
-                return root.getBoundingClientRect();
-            },
-        });
-        doc.addEventListener("selectionchange", update);
-        root.addEventListener("scroll", update);
-        return () => {
-            doc.removeEventListener("selectionchange", update);
-            root.removeEventListener("scroll", update);
-            refs.setPositionReference(null);
-        };
-    }, [refs, root, update, visible]);
+    useReferencePosition(root, visible ? panel : null, "caret");
     if (!root) return null;
     return (
         <>
@@ -260,10 +219,7 @@ export function ReferenceSuggestions() {
                     <div
                         ref={setPanel}
                         className="markdown-reference-menu"
-                        style={{
-                            ...floatingStyles,
-                            visibility: visible && isPositioned ? "visible" : "hidden",
-                        }}
+                        style={{ visibility: "hidden" }}
                     />
                 </>,
                 root.closest('[data-ui="dialog-panel"], dialog') ??

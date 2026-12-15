@@ -14,7 +14,6 @@ import {
     Fieldset,
     FormField,
     Input,
-    MarkdownField,
     Modal,
     Select,
     TimePicker,
@@ -25,6 +24,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { intervalUnit } from "../jobs/scheduleForm";
 import { useOperation } from "../operations/useOperation";
+import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
 import { RecallSettings } from "./RecallSettings";
@@ -161,7 +161,7 @@ export function AutomationEditor({
                         onChange={(event) => setTitle(event.target.value)}
                     />
                 </FormField>
-                <MarkdownField
+                <DashboardMarkdownField
                     label="Instructions"
                     required
                     maxLength={32_000}

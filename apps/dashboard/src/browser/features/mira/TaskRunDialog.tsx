@@ -1,8 +1,9 @@
-import { ConfirmDialog, MarkdownField } from "@homelab/ui";
+import { ConfirmDialog } from "@homelab/ui";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { DashboardMarkdownField } from "./DashboardMarkdownField";
 
 /**
  * Capture explicit task execution intent and preserve its identity through a lost response.
@@ -45,7 +46,7 @@ export function TaskRunDialog({
                 onStarted(result.conversationId);
             }}
         >
-            <MarkdownField
+            <DashboardMarkdownField
                 label="Additional instructions"
                 description="Optional scope or priority for this run."
                 value={instructions}

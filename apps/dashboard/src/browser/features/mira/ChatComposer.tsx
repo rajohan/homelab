@@ -1,5 +1,5 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
-import { IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
+import { IconButton, type MarkdownFieldHandle } from "@homelab/ui";
 import { SlidersHorizontal, Target } from "lucide-react";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
@@ -9,6 +9,7 @@ import { ChatCommandDialog } from "./ChatCommandDialog";
 import { chatCommand, chatCommands, ChatCommandsContext } from "./chatCommands";
 import { ChatEmojiPicker } from "./ChatEmojiPicker";
 import { ComposerSurface } from "./ComposerSurface";
+import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
 import { MiraVoice } from "./MiraVoice";
 import { SendMessageButton } from "./SendMessageButton";
@@ -253,7 +254,7 @@ export function ChatComposer({
                                                 : actions[item.key],
                                     }))}
                                 >
-                                    <MarkdownField
+                                    <DashboardMarkdownField
                                         label={`Message ${recipient}`}
                                         chat
                                         maxLength={MESSAGE_LIMIT}

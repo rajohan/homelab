@@ -1,7 +1,7 @@
+import { emojiReplacements } from "@homelab/markdown/emoji";
 import { imageSize, withImageSize } from "@homelab/markdown/imageLayout";
 import { inlineOutput, inlineSyntax, inlineTree } from "@homelab/markdown/syntax";
 import { MdastExtension, type MdastImportContext, type MdastNode } from "@lexical/mdast";
-import { nameToEmoji } from "gemoji";
 import {
     $getSelection,
     $getState,
@@ -101,20 +101,17 @@ export const markdownInlineExtension = defineExtension({
             const original = node.getTextContent();
             if (!original.includes(":") || original.includes("`")) return;
             const selection = $getSelection();
-            const matches = [...original.matchAll(/:(\+1|[-\w]+):/g)];
-            for (const match of matches.toReversed()) {
-                const key = match[1]!;
-                if (!Object.hasOwn(nameToEmoji, key)) continue;
-                const emoji = nameToEmoji[key]!;
-                const start = match.index;
-                const end = start + match[0].length;
-                node.spliceText(start, match[0].length, emoji);
+            for (const { start, length, emoji } of emojiReplacements(
+                original
+            ).toReversed()) {
+                const end = start + length;
+                node.spliceText(start, length, emoji);
                 if (!$isRangeSelection(selection)) continue;
                 for (const point of [selection.anchor, selection.focus]) {
                     if (point.key !== node.getKey() || point.offset <= start) continue;
                     const position =
                         point.offset >= end
-                            ? point.offset + emoji.length - match[0].length
+                            ? point.offset + emoji.length - length
                             : start + emoji.length;
                     point.set(node.getKey(), position, "text");
                 }

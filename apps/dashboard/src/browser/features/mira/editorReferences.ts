@@ -7,20 +7,6 @@ export interface EditorReference extends MarkdownMention {
     range: StaticRange;
 }
 
-/** Measure a highlighted text span in its current editor viewport.
- * @param span - Text and offsets captured after Lexical reconciled the document.
- * @returns A DOM range for hit testing and positioning, or null if the editor replaced the text.
- */
-export function measureReference(span: StaticRange): Range | null {
-    const text = span.startContainer;
-    if (!(text instanceof Text) || !text.isConnected || span.endOffset > text.length)
-        return null;
-    const range = text.ownerDocument.createRange();
-    range.setStart(text, span.startOffset);
-    range.setEnd(text, span.endOffset);
-    return range;
-}
-
 /** Check whether text belongs to ordinary editable prose.
  * @param node - Editor text node.
  * @returns Whether dashboard reference detection applies.

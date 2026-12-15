@@ -1,10 +1,25 @@
 @import "prismjs/themes/prism-okaidia.css" layer(base);
+@plugin "@tailwindcss/typography";
 
 .markdown-input {
     white-space: pre-wrap;
     min-block-size: min(5.5rem, var(--editor-room, 100dvh));
     max-block-size: min(8.5rem, var(--editor-room, 100dvh));
     overscroll-behavior: contain;
+}
+/* The chat grows with the draft. Keep the full placeholder area for a scrollable suggestion. */
+[data-chat-input] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+[data-chat-input] > * {
+    grid-area: 1 / 1;
+}
+[data-chat-input] > :not(.markdown-input, .markdown-image-layer) {
+    pointer-events: none;
+}
+[data-chat-input] .markdown-input {
+    min-block-size: min(2.75rem, var(--editor-room, 100dvh));
 }
 .markdown-input > p {
     margin-block: 0;
@@ -197,10 +212,6 @@
     margin: 0.45em 0;
 }
 
-.markdown-field-frame .os-scrollbar-handle {
-    cursor: pointer;
-}
-
 .markdown-field-frame .markdown-input::-webkit-scrollbar-thumb {
     cursor: pointer;
 }
@@ -215,14 +226,20 @@
 }
 .markdown-toolbar {
     --tool-size: 2.25rem;
-    grid-template-columns: 7rem;
+    grid-template-columns: 4rem;
     grid-auto-columns: minmax(0, var(--tool-size));
 }
-.markdown-toolbar > *,
+/* Direct children include the select's fixed top-layer listbox.
+   Size toolbar cells only, leaving popovers at their content width. */
+.markdown-toolbar > :not([popover]),
 .markdown-toolbar .markdown-narrow-menu > div,
 .markdown-toolbar .markdown-wide-menu > div {
     min-width: 0;
     width: 100%;
+}
+.markdown-toolbar button[aria-haspopup="listbox"] {
+    height: var(--tool-size);
+    min-height: var(--tool-size);
 }
 .markdown-toolbar .markdown-format-control,
 .markdown-toolbar .markdown-extra-control,
@@ -243,12 +260,6 @@
 }
 .markdown-toolbar .markdown-narrow-menu {
     display: inline-flex;
-}
-@container (width < 21rem) {
-    .markdown-toolbar {
-        grid-template-columns: 5.75rem;
-        padding-inline-start: 0.5rem;
-    }
 }
 @container (min-width: 29rem) {
     .markdown-toolbar .markdown-extra-control,

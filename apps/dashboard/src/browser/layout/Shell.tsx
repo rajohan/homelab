@@ -1,7 +1,6 @@
 import {
     IconButton,
     MarkdownComponentsContext,
-    MarkdownEditorPluginContext,
     type PopoverControl,
     trackVisualViewport,
     usesNativeTouchScroll,
@@ -12,7 +11,6 @@ import { useRef, useState } from "react";
 
 import { JobActivity } from "../features/jobs/JobActivity";
 import { JobActivityContext } from "../features/jobs/JobActivityContext";
-import { DashboardEditorReferences } from "../features/mira/DashboardEditorReferences";
 import { MarkdownDashboardLink } from "../features/mira/MarkdownDashboardLink";
 import { MarkdownTaskScope } from "../features/mira/MarkdownTaskScope";
 import { useUnreadTitle } from "../features/mira/useUnreadTitle";
@@ -153,11 +151,7 @@ export function Shell() {
                                 div: MarkdownTaskScope,
                             }}
                         >
-                            <MarkdownEditorPluginContext
-                                value={<DashboardEditorReferences />}
-                            >
-                                <Outlet />
-                            </MarkdownEditorPluginContext>
+                            <Outlet />
                         </MarkdownComponentsContext>
                     </main>
                     {!chatWorkspace && (

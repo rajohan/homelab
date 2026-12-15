@@ -1,10 +1,9 @@
-import { useFloating } from "@floating-ui/react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { useEffectEvent, useLayoutEffect, useState } from "react";
 
-import { type EditorReference, measureReference } from "./editorReferences";
-import { referenceCardPosition } from "./referenceCardPosition";
+import type { EditorReference } from "./editorReferences";
 import { ReferencePreviewCard } from "./ReferencePreviewCard";
+import { measureReference, useReferencePosition } from "./useReferencePosition";
 
 /** Preview validated references under the mouse without moving the editing caret.
  * @returns The same hover card as the saved document, anchored to its text range.
@@ -16,21 +15,7 @@ export function EditorReferencePreview({ mentions }: { mentions: EditorReference
     const shown = active && mentions.includes(active) ? active : null;
     const [root, setRoot] = useState<HTMLElement | null>(null);
     useLayoutEffect(() => editor.registerRootListener(setRoot), [editor]);
-    const { floatingStyles, refs } = useFloating({
-        ...referenceCardPosition,
-        open: Boolean(shown),
-        elements: { reference: root, floating },
-    });
-    useLayoutEffect(() => {
-        const range = shown && measureReference(shown.range);
-        if (range && root) {
-            refs.setPositionReference({
-                getBoundingClientRect: () => range.getBoundingClientRect(),
-                getClientRects: () => range.getClientRects(),
-                contextElement: root,
-            });
-        } else refs.setPositionReference(null);
-    }, [shown, root, refs]);
+    useReferencePosition(root, floating, shown?.range ?? "link");
     const hitTest = useEffectEvent((e: PointerEvent) => {
         if (e.pointerType !== "mouse" || e.buttons || !(e.target instanceof Element))
             return null;
@@ -52,8 +37,9 @@ export function EditorReferencePreview({ mentions }: { mentions: EditorReference
             ) ?? null
         );
     });
+    const enabled = mentions.some((m) => m.kind !== "pr");
     useLayoutEffect(() => {
-        if (!root) return;
+        if (!root || !enabled) return;
         let over: EditorReference | null = null;
         let timer: ReturnType<typeof setTimeout> | undefined;
         function move(e: PointerEvent) {
@@ -69,7 +55,7 @@ export function EditorReferencePreview({ mentions }: { mentions: EditorReference
             setActive(null);
         }
         function key(e: KeyboardEvent) {
-            if (e.key === "Escape") close();
+            if (!e.isComposing) close();
         }
         const doc = root.ownerDocument;
         doc.addEventListener("pointermove", move, { passive: true });
@@ -85,15 +71,15 @@ export function EditorReferencePreview({ mentions }: { mentions: EditorReference
             doc.removeEventListener("scroll", close, true);
             doc.documentElement.removeEventListener("pointerleave", close);
         };
-    }, [root]);
+    }, [root, enabled]);
     return shown && shown.kind !== "pr" ? (
         <ReferencePreviewCard
             ref={setFloating}
+            onDismiss={() => setActive(null)}
             kind={shown.kind}
             value={shown.value}
             role="tooltip"
             anchor={root}
-            style={floatingStyles}
         />
     ) : null;
 }

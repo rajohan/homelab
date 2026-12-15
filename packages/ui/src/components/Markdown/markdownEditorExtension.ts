@@ -225,7 +225,7 @@ export const markdownEditorExtension = defineExtension({
         },
         code: "markdown-code-block",
         codeHighlight: codeHighlightClasses,
-        link: "text-accent-300 underline",
+        link: "text-accent-300 hover:text-link-hover",
         tableScrollableWrapper: "overflow-x-auto",
     },
     register(editor) {

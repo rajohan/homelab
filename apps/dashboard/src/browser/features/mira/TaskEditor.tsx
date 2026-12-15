@@ -13,7 +13,6 @@ import {
     Fieldset,
     FormField,
     Input,
-    MarkdownField,
     Modal,
     Select,
     Switch,
@@ -23,6 +22,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
 import { hasWorkChoices, workSummary } from "./modelChoices";
@@ -182,14 +182,14 @@ export function TaskEditor({
                         }
                     />
                 </FormField>
-                <MarkdownField
+                <DashboardMarkdownField
                     label="Description"
                     externalImages={externalImages}
                     value={value.description}
                     maxLength={taskFields.description.maxLength}
                     onChange={(description) => setValue({ ...value, description })}
                 />
-                <MarkdownField
+                <DashboardMarkdownField
                     label="Completion criteria"
                     externalImages={externalImages}
                     value={value.completionCriteria}
