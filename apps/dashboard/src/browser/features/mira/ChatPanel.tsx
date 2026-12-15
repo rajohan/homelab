@@ -69,18 +69,17 @@ import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
-import { useAgents } from "./useAgents";
 import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
 import { useChatChanges } from "./useChatChanges";
 import { useChatDraft } from "./useChatDraft";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
-import { useChatModels } from "./useChatModels";
 import { useComputerAttention } from "./useComputerAttention";
 import { useConnectionAttention } from "./useConnectionAttention";
 import { useConversationRead } from "./useConversationRead";
 import { useMessageReactions } from "./useMessageReactions";
 import { useRequestAttention } from "./useRequestAttention";
+import { useWorkChoices } from "./useWorkChoices";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceStatus } from "./VoiceStatus";
 
@@ -313,8 +312,8 @@ export function ChatPanel({
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
     });
-    const catalog = useChatModels();
-    const agents = useAgents();
+    const choices = useWorkChoices();
+    const { agents, catalog } = choices;
     const channels = useChannels();
     const send = useOperation(async (_input: undefined, signal) => {
         const contentKey = JSON.stringify({
@@ -577,8 +576,7 @@ export function ChatPanel({
                                                 version: conversation.version,
                                             }}
                                             settings={stored}
-                                            models={catalog.data?.models ?? []}
-                                            fresh={fresh}
+                                            choices={choices}
                                             onClose={close}
                                         />
                                     )}
@@ -781,8 +779,7 @@ export function ChatPanel({
                         voice={voice}
                         destination={{ id, version: conversation.version }}
                         settings={stored}
-                        models={catalog.data?.models ?? []}
-                        fresh={fresh}
+                        choices={choices}
                         display={display}
                         onDisplayChange={(next) => {
                             setDisplay(next);

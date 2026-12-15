@@ -25,6 +25,9 @@ export function ChatDiffLines({
     const rows = file.lines.slice(0, limit);
     const { language } = describeFile({ name: file.path });
     const tokens = diffSyntax(rows, language);
+    let largest = 10;
+    for (const row of rows) largest = Math.max(largest, row.before ?? 0, row.after ?? 0);
+    const width = String(largest).length + "ch";
     return (
         <pre className="markdown-code-lines markdown-patch m-0 w-max min-w-full">
             <code>
@@ -33,8 +36,17 @@ export function ChatDiffLines({
                     return (
                         <span
                             key={i}
-                            className={"block min-h-5 px-3 " + tones[line.kind]}
+                            className={"block min-h-5 px-2 " + tones[line.kind]}
                         >
+                            {line.kind !== "meta" && line.kind !== "hunk" && (
+                                <span
+                                    aria-hidden="true"
+                                    className="mr-2 inline-flex gap-1.5 border-r border-white/10 pr-2 text-right align-baseline text-[0.7rem] text-primary-400 tabular-nums select-none"
+                                >
+                                    <span style={{ width }}>{line.before}</span>
+                                    <span style={{ width }}>{line.after}</span>
+                                </span>
+                            )}
                             {pieces ? (
                                 <>
                                     <span

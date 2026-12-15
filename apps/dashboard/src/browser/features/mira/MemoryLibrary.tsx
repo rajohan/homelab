@@ -7,10 +7,11 @@ import {
     EmptyState,
     ErrorNotice,
     InfiniteScrollTrigger,
-    LoadingState,
+    Inspector,
+    listContinuation,
     Markdown,
-    Modal,
     Notice,
+    QueryStatus,
     SearchInput,
     SectionHeader,
     Switch,
@@ -60,7 +61,7 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
         api.mira.memory.restore.mutate({ id, version })
     );
     return (
-        <Modal title="Memory" onClose={onClose} size="wide">
+        <Inspector title="Memory" onClose={onClose}>
             <div className="space-y-4">
                 <SectionHeader
                     title={deleted ? "Deleted memories" : "Remembered context"}
@@ -99,7 +100,9 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
                         <Notice tone="positive">Memory restored.</Notice>
                     </div>
                 )}
-                {query.isPending && <LoadingState label="Loading memory…" />}
+                {!query.isFetchNextPageError && (
+                    <QueryStatus query={query} label="Loading memory…" />
+                )}
                 {query.data?.pages
                     .flatMap((page) => page.rows)
                     .map((memory) => {
@@ -170,15 +173,7 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
                 )}
                 <InfiniteScrollTrigger
                     itemCount={query.data?.pages.length ?? 0}
-                    hasMore={query.hasNextPage}
-                    loading={query.isFetchingNextPage}
-                    refreshing={query.isRefetching}
-                    error={query.isError ? query.error : undefined}
-                    onLoadMore={() =>
-                        void (query.isRefetchError
-                            ? query.refetch()
-                            : query.fetchNextPage())
-                    }
+                    {...listContinuation(query, "Loading more memories…", "next")}
                 />
             </div>
             {editing && (
@@ -199,6 +194,6 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
                     }}
                 />
             )}
-        </Modal>
+        </Inspector>
     );
 }

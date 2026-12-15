@@ -1,9 +1,5 @@
-import {
-    type MiraChatSettings,
-    miraContextLimits,
-    type MiraModel,
-} from "@homelab/contracts/mira";
-import { Badge, ErrorNotice, FormField, Select } from "@homelab/ui";
+import { type MiraChatSettings, miraContextLimits } from "@homelab/contracts/mira";
+import { Badge, FormField, QueryStatus, Select } from "@homelab/ui";
 import { useRef } from "react";
 
 import {
@@ -16,8 +12,7 @@ import {
     thinkingName,
     thinkingOptions,
 } from "./modelChoices";
-import { useAgents } from "./useAgents";
-import { useChatModels } from "./useChatModels";
+import type { WorkChoices } from "./useWorkChoices";
 
 /**
  * Share the model, thinking, speed and context limit choices between Chat and
@@ -27,21 +22,19 @@ import { useChatModels } from "./useChatModels";
 export function ModelSettings({
     draft,
     setDraft,
-    models,
-    fresh,
+    choices,
     disabled = false,
     label = "Chat model",
 }: {
     readonly draft: MiraChatSettings;
     readonly setDraft: (settings: MiraChatSettings) => void;
-    readonly models: MiraModel[];
-    readonly fresh: boolean;
+    readonly choices: WorkChoices;
     readonly disabled?: boolean;
     readonly label?: string;
 }) {
     const modelButton = useRef<HTMLButtonElement>(null);
-    const agent = useAgents().data?.find((entry) => entry.id === draft.agent);
-    const query = useChatModels();
+    const { agents, catalog: query, models, fresh } = choices;
+    const agent = agents.data?.find((entry) => entry.id === draft.agent);
     const catalog = query.data;
     const kept = inheritedModel(draft, agent, catalog);
     // The model left open offers what clearing a chosen one leads to, not the chosen one.
@@ -51,9 +44,17 @@ export function ModelSettings({
     const selected = models.find((model) => model.model === (draft.model ?? kept.model));
     // Thinking left open uses the inherited level with the inherited model, else the
     // model's own.
-    const keptEffort = draft.model ? null : kept.effort;
+    const automaticPair =
+        draft.effort && !draft.model ? inheritedModel({}, agent, catalog) : kept;
+    const keptEffort = automaticPair.effort;
     const keptThinking = keptEffort
-        ? keptChoice(thinkingName(keptEffort), kept.effortFrom)
+        ? keptChoice(
+              thinkingName(
+                  keptEffort,
+                  models.find((entry) => entry.model === automaticPair.model)
+              ),
+              automaticPair.effortFrom
+          )
         : undefined;
     const speed = selected?.serviceTiers.find(
         (entry) => entry.id === (draft.serviceTier ?? selected.defaultServiceTier)
@@ -71,7 +72,7 @@ export function ModelSettings({
     );
     return (
         <>
-            {query.error && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading models…" source="Models" />
             <FormField
                 label={
                     <span className="inline-flex flex-wrap items-center gap-2">
@@ -107,9 +108,11 @@ export function ModelSettings({
                     }}
                 />
             </FormField>
-            <div className="grid grid-cols-1 gap-4 empty:hidden sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 empty:hidden sm:grid-cols-2 [&>:only-child]:col-span-full">
                 {selected &&
-                    (selected.supportedReasoningEfforts.length > 0 || !!draft.effort) && (
+                    (selected.supportedReasoningEfforts.length > 0 ||
+                        !!draft.effort ||
+                        !!keptEffort) && (
                         <FormField label="Thinking">
                             <Select
                                 returnFocusRef={modelButton}

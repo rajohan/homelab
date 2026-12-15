@@ -1,11 +1,12 @@
 import type { MiraAgentProfile } from "@homelab/contracts/mira";
 import {
     Badge,
-    ErrorNotice,
+    Fieldset,
     FormField,
     Input,
-    Modal,
+    Inspector,
     Notice,
+    QueryStatus,
     Select,
     Switch,
     Textarea,
@@ -17,8 +18,9 @@ import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
 import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
+import { FlowField } from "./FlowField";
 import { compatibleEffort, modelOptions, thinkingOptions } from "./modelChoices";
-import { useChatModels } from "./useChatModels";
+import type { WorkChoices } from "./useWorkChoices";
 
 /**
  * The fields of a specialist agent: its title and picture, what it is for, how it works
@@ -26,9 +28,11 @@ import { useChatModels } from "./useChatModels";
  * @returns A version-checked form using shared form controls.
  */
 export function AgentForm({
+    choices,
     agent: latest,
     onClose,
 }: {
+    readonly choices: WorkChoices;
     readonly agent?: MiraAgentProfile | undefined;
     readonly onClose: () => void;
 }) {
@@ -36,6 +40,7 @@ export function AgentForm({
     // A background refresh must never pair an older draft with a newer version.
     const [agent] = useState(latest);
     const changed = latest?.version !== agent?.version || latest?.id !== agent?.id;
+    const [flowId, setFlowId] = useState(agent?.flowId ?? "");
     const [name, setName] = useState(agent?.name ?? "");
     const [role, setRole] = useState(agent?.role ?? "");
     const [instructions, setInstructions] = useState(agent?.instructions ?? "");
@@ -51,9 +56,7 @@ export function AgentForm({
         color: agent?.color ?? null,
         icon: agent?.icon ?? null,
     });
-    const catalog = useChatModels();
-    const models = catalog.data?.models ?? [];
-    const fresh = !catalog.isError && !!catalog.data?.fresh;
+    const { agents, catalog, models, fresh } = choices;
     const selected = models.find((entry) => entry.model === model);
     const modelChanged =
         model !== (agent?.model ?? null) || effort !== (agent?.effort ?? null);
@@ -61,6 +64,7 @@ export function AgentForm({
         api.mira.agents.save.mutate(
             {
                 ...(agent ? { id: agent.id, version: agent.version } : {}),
+                ...(flowId && { flowId }),
                 name,
                 role,
                 instructions,
@@ -83,7 +87,9 @@ export function AgentForm({
         !!instructions.trim() &&
         !(modelChanged && model && !fresh);
     return (
-        <Modal
+        <Inspector
+            editor
+            returnTo="agents"
             title={agent ? "Edit agent" : "New agent"}
             onClose={onClose}
             dismissible={!save.isPending}
@@ -99,23 +105,6 @@ export function AgentForm({
                         .catch(() => {});
                 }}
             >
-                <FormField label="Name">
-                    <Input
-                        value={name}
-                        disabled={save.isPending}
-                        onChange={(event) => setName(event.target.value)}
-                        required
-                        maxLength={32}
-                    />
-                </FormField>
-                <FormField label="Title">
-                    <Input
-                        value={title}
-                        disabled={save.isPending}
-                        onChange={(event) => setTitle(event.target.value)}
-                        maxLength={40}
-                    />
-                </FormField>
                 <AgentPictureField
                     agent={agent?.id}
                     name={name}
@@ -124,6 +113,25 @@ export function AgentForm({
                     disabled={save.isPending}
                     onChange={setPicture}
                 />
+                <div className="grid min-w-0 gap-4 @min-[32rem]/inspector:grid-cols-2">
+                    <FormField label="Name">
+                        <Input
+                            value={name}
+                            disabled={save.isPending}
+                            onChange={(event) => setName(event.target.value)}
+                            required
+                            maxLength={32}
+                        />
+                    </FormField>
+                    <FormField label="Title">
+                        <Input
+                            value={title}
+                            disabled={save.isPending}
+                            onChange={(event) => setTitle(event.target.value)}
+                            maxLength={40}
+                        />
+                    </FormField>
+                </div>
                 <FormField label="Role">
                     <Input
                         value={role}
@@ -139,13 +147,14 @@ export function AgentForm({
                         disabled={save.isPending}
                         onChange={(event) => setInstructions(event.target.value)}
                         required
-                        rows={10}
+                        rows={5}
                         maxLength={8000}
                     />
                 </FormField>
-                {catalog.error && <ErrorNotice error={catalog.error} />}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <QueryStatus query={catalog} label="Loading models…" source="Models" />
+                <div className="grid grid-cols-1 gap-4 @min-[32rem]/inspector:grid-cols-2">
                     <FormField
+                        className="only:col-span-full"
                         label={
                             <span className="inline-flex flex-wrap items-center gap-2">
                                 Model{" "}
@@ -189,24 +198,37 @@ export function AgentForm({
                     owner="agent"
                     value={fallbackModels}
                     onChange={setFallbackModels}
-                    models={models}
-                    fresh={fresh}
+                    choices={choices}
                     disabled={save.isPending}
                 />
-                <div className="space-y-3">
-                    <Switch
-                        label="Let delegated work edit tasks, calendars and reports"
-                        checked={changes}
+                {agent && (
+                    <FlowField
+                        agents={agents.data}
+                        profile
+                        agent={agent.id}
+                        value={flowId}
                         disabled={save.isPending}
-                        onChange={setChanges}
+                        onChange={setFlowId}
                     />
-                    <Switch
-                        label="Let delegated work edit code"
-                        checked={code}
-                        disabled={save.isPending}
-                        onChange={setCode}
-                    />
-                </div>
+                )}
+                <Fieldset legend="Delegated access">
+                    <div className="space-y-3">
+                        <Switch
+                            label="Tasks, events and reports"
+                            description="Create or update tasks and events, and create reports."
+                            checked={changes}
+                            disabled={save.isPending}
+                            onChange={setChanges}
+                        />
+                        <Switch
+                            label="Code edits"
+                            description="Edit files in the delegating agent’s open workspace. The delegating agent keeps control of publication."
+                            checked={code}
+                            disabled={save.isPending}
+                            onChange={setCode}
+                        />
+                    </div>
+                </Fieldset>
                 {changed && !save.isPending && (
                     <Notice tone="warning">
                         This agent changed elsewhere. Copy any edits you want to keep,
@@ -221,6 +243,6 @@ export function AgentForm({
                     error={save.error}
                 />
             </form>
-        </Modal>
+        </Inspector>
     );
 }

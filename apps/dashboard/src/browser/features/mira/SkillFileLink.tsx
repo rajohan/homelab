@@ -24,7 +24,7 @@ export function SkillFileLink(props: ComponentProps<"a"> & ExtraProps) {
     return (
         <button
             type="button"
-            className="text-left font-medium text-accent-300 underline hover:text-accent-200"
+            className="text-left font-medium text-accent-300 hover:text-link-hover"
             onClick={() => navigation.openFile(path)}
         >
             {props.children}

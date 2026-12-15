@@ -1,15 +1,16 @@
-import { useDroppable } from "@dnd-kit/react";
 import type { MiraTask } from "@homelab/contracts/mira";
 import {
     Badge,
     Card,
     HeadingLabel,
     InfiniteScrollTrigger,
-    LoadingState,
+    listContinuation,
+    QueryStatus,
 } from "@homelab/ui";
 import { CornerDownLeft } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef } from "react";
 
+import { useDestination } from "./moveGesture";
 import { TaskCard } from "./TaskCard";
 import { TaskCardContent } from "./TaskCardContent";
 import { taskDropIndex, taskStates } from "./taskPresentation";
@@ -38,12 +39,7 @@ export function TaskColumn({
     readonly filtered: boolean;
     readonly onSelect: (task: MiraTask) => void;
 }) {
-    const { ref, isDropTarget } = useDroppable({
-        id: `task-column:${status}`,
-        type: "task-column",
-        accept: "task-card",
-        disabled,
-    });
+    const { ref, isDropTarget } = useDestination(disabled ? undefined : status);
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
     const scrollRef = useRef<HTMLDivElement>(null);
     const markerRef = useRef<HTMLDivElement>(null);
@@ -93,7 +89,7 @@ export function TaskColumn({
             aria-label={state.title}
             data-targeted={targeted || moving || undefined}
             aria-busy={moving || undefined}
-            className="group/lane flex min-h-0 min-w-0 flex-col bg-surface-heading p-0 transition-colors duration-150 data-targeted:border-accent-400/60 motion-reduce:transition-none sm:p-0"
+            className="group/lane flex min-h-0 min-w-0 flex-col bg-surface-panel p-0 transition-colors duration-150 data-targeted:border-accent-400/60 motion-reduce:transition-none sm:p-0"
         >
             <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-primary-700 px-3 group-data-targeted/lane:border-accent-400/50">
                 <h2 className="min-w-0 text-base leading-snug font-semibold text-primary-50">
@@ -114,9 +110,12 @@ export function TaskColumn({
             </header>
             <div
                 ref={scrollRef}
-                className="flex max-h-[60dvh] min-h-0 flex-col gap-2.5 overflow-y-auto p-2.5 @min-[55rem]/task-board:max-h-none @min-[55rem]/task-board:flex-1 @min-[55rem]/task-board:overscroll-y-contain"
+                data-ui="list-body"
+                className="flex max-h-[60dvh] min-h-0 flex-col gap-2.5 overflow-y-auto p-2.5 @min-[55rem]/task-board:max-h-none @min-[55rem]/task-board:flex-1 @min-[55rem]/task-board:overscroll-y-contain @min-[59rem]/workspace:@max-[55rem]/task-board:max-h-[66dvh]"
             >
-                {query.isPending && <LoadingState label="Loading tasks…" />}
+                {!query.isFetchNextPageError && (
+                    <QueryStatus query={query} label="Loading tasks…" />
+                )}
                 {rows.map((task, index) => (
                     <Fragment key={task.id}>
                         {index === position && marker}
@@ -137,15 +136,7 @@ export function TaskColumn({
                 <InfiniteScrollTrigger
                     rootRef={scrollRef}
                     itemCount={query.data?.pages.length ?? 0}
-                    hasMore={query.hasNextPage}
-                    loading={query.isFetchingNextPage}
-                    refreshing={query.isRefetching}
-                    error={query.isError ? query.error : undefined}
-                    onLoadMore={() =>
-                        void (query.isRefetchError
-                            ? query.refetch()
-                            : query.fetchNextPage())
-                    }
+                    {...listContinuation(query, "Loading more tasks…", "next")}
                 />
             </div>
         </Card>

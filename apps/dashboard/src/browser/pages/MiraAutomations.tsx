@@ -6,10 +6,12 @@ import {
     DropdownMenu,
     EmptyState,
     ErrorNotice,
-    formatDateTime,
     InfiniteScrollTrigger,
-    LoadingState,
+    listContinuation,
     PageHeader,
+    QueryStatus,
+    readFailed,
+    RetryNotice,
     SectionPanel,
     SectionViews,
 } from "@homelab/ui";
@@ -39,6 +41,7 @@ import { MiraSkills } from "../features/mira/MiraSkills";
 import { workSummary } from "../features/mira/modelChoices";
 import { useAgents } from "../features/mira/useAgents";
 import { useChatModels } from "../features/mira/useChatModels";
+import { pauseDetails, useEnableControl } from "../features/mira/useEnableControl";
 import { useOperation } from "../features/operations/useOperation";
 
 /**
@@ -49,6 +52,7 @@ export function MiraAutomations() {
     const [editing, setEditing] = useState<MiraAutomation | "new">();
     const [paused, setPaused] = useState<{ control: MiraSwitch; title: string }>();
     const [deleting, setDeleting] = useState<MiraAutomation>();
+    const [history, setHistory] = useState<Pick<MiraAutomation, "id" | "title">>();
     const [coding, setCoding] = useState<MiraAutomation>();
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "automations"],
@@ -67,15 +71,7 @@ export function MiraAutomations() {
         queryFn: ({ signal }) => api.mira.controls.list.query(undefined, { signal }),
         refetchInterval: 15_000,
     });
-    const enable = useOperation((control: MiraSwitch) =>
-        api.mira.controls.setEnabled.mutate({
-            key: control.key,
-            version: control.version,
-            enabled: true,
-            reason: null,
-            until: null,
-        })
-    );
+    const enable = useEnableControl();
     const presets = useOperation(() => api.mira.automations.presets.mutate());
     const remove = useOperation((automation: MiraAutomation) =>
         api.mira.automations.delete.mutate({
@@ -84,7 +80,8 @@ export function MiraAutomations() {
         })
     );
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
-    const global = controls.data?.find((control) => control.key === "autonomy");
+    const switches = controls.isSuccess ? controls.data : undefined;
+    const global = switches?.find((control) => control.key === "autonomy");
 
     return (
         <div className="@container/automations flex min-h-0 flex-1 flex-col">
@@ -96,16 +93,7 @@ export function MiraAutomations() {
                     global &&
                     !global.enabled && <Badge tone="neutral">Automatic work paused</Badge>
                 }
-                description={
-                    global && !global.enabled
-                        ? [
-                              global.reason,
-                              global.until && `Resumes ${formatDateTime(global.until)}`,
-                          ]
-                              .filter(Boolean)
-                              .join(" · ")
-                        : undefined
-                }
+                description={pauseDetails(global)}
                 actions={
                     global && (
                         <Button
@@ -150,7 +138,9 @@ export function MiraAutomations() {
                 label="Automation sections"
                 notice={
                     <>
-                        {controls.error && <ErrorNotice error={controls.error} />}
+                        {readFailed(controls) && (
+                            <RetryNotice query={controls} source="Automation controls" />
+                        )}
                         {enable.variables?.key === "autonomy" && enable.error && (
                             <ErrorNotice error={enable.error} />
                         )}
@@ -182,8 +172,11 @@ export function MiraAutomations() {
                                     </Button>
                                 }
                             >
-                                {query.isPending && (
-                                    <LoadingState label="Loading automations…" />
+                                {!query.isFetchNextPageError && (
+                                    <QueryStatus
+                                        query={query}
+                                        label="Loading automations…"
+                                    />
                                 )}
                                 {query.isSuccess && rows.length === 0 && (
                                     <EmptyState
@@ -206,7 +199,7 @@ export function MiraAutomations() {
                                 {rows.length > 0 && (
                                     <ul className="divide-y divide-primary-700/70">
                                         {rows.map((automation) => {
-                                            const control = controls.data?.find(
+                                            const control = switches?.find(
                                                 (item) =>
                                                     item.key ===
                                                     `automation:${automation.id}`
@@ -217,6 +210,14 @@ export function MiraAutomations() {
                                                     automation={automation}
                                                     control={control}
                                                     active={!!global?.enabled}
+                                                    onHistory={() => {
+                                                        setHistory({
+                                                            id: automation.id,
+                                                            title: automation.title,
+                                                        });
+                                                        globalThis.location.hash =
+                                                            "automation-history";
+                                                    }}
                                                     agent={agents.data?.find(
                                                         (agent) =>
                                                             agent.id ===
@@ -308,15 +309,11 @@ export function MiraAutomations() {
                                 )}
                                 <InfiniteScrollTrigger
                                     itemCount={query.data?.pages.length ?? 0}
-                                    hasMore={query.hasNextPage}
-                                    loading={query.isFetchingNextPage}
-                                    refreshing={query.isRefetching}
-                                    error={query.isError ? query.error : undefined}
-                                    onLoadMore={() =>
-                                        void (!query.data || query.isRefetchError
-                                            ? query.refetch()
-                                            : query.fetchNextPage())
-                                    }
+                                    {...listContinuation(
+                                        query,
+                                        "Loading more automations…",
+                                        "next"
+                                    )}
                                 />
                             </SectionPanel>
                         ),
@@ -325,14 +322,29 @@ export function MiraAutomations() {
                         id: "automation-history",
                         list: true,
                         label: "Run history",
-                        content: <MiraRunHistory />,
+                        content: (
+                            <MiraRunHistory
+                                key={history?.id}
+                                {...(history && { automation: history })}
+                                onClear={() => setHistory(undefined)}
+                            />
+                        ),
                     },
                     {
                         id: "integrations",
                         label: "Integrations",
-                        content: <MiraIntegrations />,
+                        content: <MiraIntegrations controls={switches} />,
                     },
-                    { id: "browser", label: "Browser", content: <MiraBrowserControl /> },
+                    {
+                        id: "browser",
+                        label: "Browser",
+                        content: (
+                            <MiraBrowserControl
+                                controls={switches}
+                                loading={controls.isPending && !readFailed(controls)}
+                            />
+                        ),
+                    },
                     { id: "skills", label: "Skills", content: <MiraSkills /> },
                 ]}
             />

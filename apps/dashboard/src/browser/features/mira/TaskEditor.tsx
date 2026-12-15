@@ -6,28 +6,31 @@ import {
     type MiraTaskInput,
 } from "@homelab/contracts/mira";
 import {
+    ConfirmDialog,
     DateTimePicker,
     dateTimePickerDefault,
     dateTimePickerTimestamp,
-    ErrorNotice,
     Fieldset,
     FormField,
     Input,
     Modal,
+    QueryStatus,
     Select,
     Switch,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { ListTodo } from "lucide-react";
+import { useId, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { namedAgent } from "./agentAppearance";
+import { AgentLabel } from "./AgentLabel";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
 import { hasWorkChoices, workSummary } from "./modelChoices";
-import { useAgents } from "./useAgents";
-import { useChatModels } from "./useChatModels";
+import { useWorkChoices } from "./useWorkChoices";
 import { WorkSettings } from "./WorkSettings";
 
 // Tools can save commas or line breaks in a single label. Quote only those
@@ -94,8 +97,8 @@ export function TaskEditor({
                   conversationId: null,
               }
     );
-    const models = useChatModels();
-    const agents = useAgents();
+    const choices = useWorkChoices(value.assignee === "mira" || Boolean(task?.agentName));
+    const { agents, catalog } = choices;
     const [settings, setSettings] = useState<MiraChatSettings>(miraDefaultChatSettings);
     const choose = value.assignee === "mira" && !value.conversationId;
     // A task works in its linked conversation, whose fallback model and agent come
@@ -107,7 +110,7 @@ export function TaskEditor({
                 { id: value.conversationId ?? "" },
                 { signal }
             ),
-        enabled: !!value.conversationId,
+        enabled: !!value.conversationId && value.assignee === "mira",
         select: (transcript) => transcript.conversation.settings,
     });
     const [labelText, setLabelText] = useState(
@@ -127,6 +130,25 @@ export function TaskEditor({
     );
     const dueAt = hasDue ? dateTimePickerTimestamp(due) : null;
     const invalidDue = dueAt !== null && !Number.isFinite(dueAt);
+    const invalid =
+        !value.title.trim() ||
+        !!labelError ||
+        invalidDue ||
+        value.description.length > taskFields.description.maxLength ||
+        value.completionCriteria.length > taskFields.completionCriteria.maxLength;
+    const form = useId();
+    const draft = {
+        value,
+        labelText,
+        due: hasDue ? due : null,
+        settings: choose ? settings : null,
+    };
+    const [initial] = useState(draft);
+    const [discarding, setDiscarding] = useState(false);
+    function dismiss() {
+        if (JSON.stringify(initial) === JSON.stringify(draft)) onClose();
+        else setDiscarding(true);
+    }
     const save = useOperation((input: MiraTaskInput) =>
         task
             ? api.mira.tasks.update.mutate({
@@ -142,178 +164,224 @@ export function TaskEditor({
             conversation={linked.data?.fallbackModels}
             value={value.fallbackModels ?? []}
             onChange={(fallbackModels) => setValue({ ...value, fallbackModels })}
-            models={models.data?.models ?? []}
-            fresh={models.isSuccess && models.data.fresh}
+            choices={choices}
             disabled={save.isPending}
         />
     );
     return (
-        <Modal
-            title={task ? `Edit task #${task.number}` : "New task"}
-            onClose={onClose}
-            dismissible={!save.isPending}
-            size="wide"
-        >
-            <form
-                className="flex flex-col gap-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    if (invalidDue || !labels || labelError) return;
-                    void save
-                        .mutateAsync({
-                            ...value,
-                            ...(choose && hasWorkChoices(settings)
-                                ? { startSettings: settings }
-                                : {}),
-                            labels,
-                            dueAt: dueAt === null ? null : new Date(dueAt).toISOString(),
-                        })
-                        .then(onClose)
-                        .catch(() => {});
-                }}
+        <>
+            <Modal
+                size="side"
+                icon={ListTodo}
+                title={task ? `Edit task #${task.number}` : "New task"}
+                onClose={dismiss}
+                dismissible={!save.isPending}
+                footer={
+                    <EditorActions
+                        label="Save task"
+                        form={form}
+                        onClose={dismiss}
+                        pending={save.isPending}
+                        disabled={invalid}
+                        error={save.error}
+                    />
+                }
             >
-                <FormField label="Title">
-                    <Input
-                        required
-                        maxLength={taskFields.title.maxLength}
-                        value={value.title}
-                        onChange={(event) =>
-                            setValue({ ...value, title: event.target.value })
-                        }
-                    />
-                </FormField>
-                <DashboardMarkdownField
-                    label="Description"
-                    externalImages={externalImages}
-                    value={value.description}
-                    maxLength={taskFields.description.maxLength}
-                    onChange={(description) => setValue({ ...value, description })}
-                />
-                <DashboardMarkdownField
-                    label="Completion criteria"
-                    externalImages={externalImages}
-                    value={value.completionCriteria}
-                    maxLength={taskFields.completionCriteria.maxLength}
-                    onChange={(completionCriteria) =>
-                        setValue({ ...value, completionCriteria })
-                    }
-                    placeholder="What must be true before this task is done?"
-                />
-                <div className="grid gap-4 sm:grid-cols-3">
-                    <Fieldset legend="Status">
-                        <Select
-                            label="Task status"
-                            value={value.status}
-                            options={[
-                                { value: "todo", label: "To do" },
-                                { value: "in_progress", label: "In progress" },
-                                { value: "blocked", label: "Blocked" },
-                                { value: "done", label: "Done" },
-                            ]}
-                            onChange={(status) => setValue({ ...value, status })}
-                        />
-                    </Fieldset>
-                    <Fieldset legend="Assigned to">
-                        <Select
-                            label="Task assignee"
-                            value={value.assignee}
-                            options={[
-                                { value: "mira", label: task?.agentName ?? "Agent" },
-                                { value: "operator", label: "You" },
-                            ]}
-                            onChange={(assignee) => setValue({ ...value, assignee })}
-                        />
-                    </Fieldset>
-                    <Fieldset legend="Priority">
-                        <Select
-                            label="Task priority"
-                            value={value.priority}
-                            options={[
-                                { value: "low", label: "Low" },
-                                { value: "normal", label: "Normal" },
-                                { value: "high", label: "High" },
-                                { value: "urgent", label: "Urgent" },
-                            ]}
-                            onChange={(priority) => setValue({ ...value, priority })}
-                        />
-                    </Fieldset>
-                </div>
-                <FormField
-                    label="Start work"
-                    description={
-                        value.autoStart
-                            ? "Starts when you enable this on a ready task, assign it to an agent or move it out of Blocked or Done. Pauses and review requirements still apply."
-                            : "Start with Run. Changes can still steer ongoing work and resume a started task after you unblock it."
-                    }
+                <form
+                    id={form}
+                    inert={save.isPending}
+                    className="@container/task-form flex min-w-0 flex-col gap-4"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        if (save.isPending || discarding || invalid || !labels) return;
+                        void save
+                            .mutateAsync({
+                                ...value,
+                                ...(choose && hasWorkChoices(settings)
+                                    ? { startSettings: settings }
+                                    : {}),
+                                labels,
+                                dueAt:
+                                    dueAt === null ? null : new Date(dueAt).toISOString(),
+                            })
+                            .then(onClose)
+                            .catch(() => {});
+                    }}
                 >
-                    <Select
-                        label="Task start mode"
-                        value={value.autoStart ? "automatic" : "manual"}
-                        options={[
-                            { value: "manual", label: "Run manually" },
-                            { value: "automatic", label: "Start automatically" },
-                        ]}
-                        onChange={(mode) =>
-                            setValue({ ...value, autoStart: mode === "automatic" })
-                        }
+                    <FormField label="Title">
+                        <Input
+                            data-autofocus
+                            required
+                            maxLength={taskFields.title.maxLength}
+                            value={value.title}
+                            onChange={(event) =>
+                                setValue({ ...value, title: event.target.value })
+                            }
+                        />
+                    </FormField>
+                    <DashboardMarkdownField
+                        label="Description"
+                        externalImages={externalImages}
+                        value={value.description}
+                        maxLength={taskFields.description.maxLength}
+                        onChange={(description) => setValue({ ...value, description })}
                     />
-                </FormField>
-                {choose ? (
-                    <WorkSettings
-                        scope="Task"
-                        settings={settings}
-                        onChange={setSettings}
-                        disabled={save.isPending}
-                        fallback={!!value.fallbackModels?.length}
-                    >
-                        {fallback}
-                    </WorkSettings>
-                ) : (
-                    value.assignee === "mira" && (
-                        <>
-                            {linked.data && (
-                                <p className="text-sm wrap-anywhere text-primary-300">
-                                    Linked chat ·{" "}
-                                    {workSummary(linked.data, agents.data, models.data)}.
-                                    Change the agent and model in that chat.
-                                </p>
-                            )}
-                            {linked.error && <ErrorNotice error={linked.error} />}
+                    <DashboardMarkdownField
+                        label="Completion criteria"
+                        externalImages={externalImages}
+                        value={value.completionCriteria}
+                        maxLength={taskFields.completionCriteria.maxLength}
+                        onChange={(completionCriteria) =>
+                            setValue({ ...value, completionCriteria })
+                        }
+                        placeholder="What must be true before this task is done?"
+                    />
+                    <div className="grid gap-4 @min-[29rem]/task-form:grid-cols-3">
+                        <Fieldset legend="Status">
+                            <Select
+                                label="Task status"
+                                value={value.status}
+                                options={[
+                                    { value: "todo", label: "To do" },
+                                    { value: "in_progress", label: "In progress" },
+                                    { value: "blocked", label: "Blocked" },
+                                    { value: "done", label: "Done" },
+                                ]}
+                                onChange={(status) => setValue({ ...value, status })}
+                            />
+                        </Fieldset>
+                        <Fieldset legend="Assigned to">
+                            <Select
+                                label="Task assignee"
+                                value={value.assignee}
+                                options={[
+                                    {
+                                        value: "mira",
+                                        label: task?.agentName ? (
+                                            <AgentLabel
+                                                agent={namedAgent(
+                                                    task.agentName,
+                                                    agents.data
+                                                )}
+                                            >
+                                                {task.agentName}
+                                            </AgentLabel>
+                                        ) : (
+                                            "Agent"
+                                        ),
+                                    },
+                                    {
+                                        value: "operator",
+                                        label: (
+                                            <AgentLabel agent="operator">You</AgentLabel>
+                                        ),
+                                    },
+                                ]}
+                                onChange={(assignee) => setValue({ ...value, assignee })}
+                            />
+                        </Fieldset>
+                        <Fieldset legend="Priority">
+                            <Select
+                                label="Task priority"
+                                value={value.priority}
+                                options={[
+                                    { value: "low", label: "Low" },
+                                    { value: "normal", label: "Normal" },
+                                    { value: "high", label: "High" },
+                                    { value: "urgent", label: "Urgent" },
+                                ]}
+                                onChange={(priority) => setValue({ ...value, priority })}
+                            />
+                        </Fieldset>
+                    </div>
+                    <FormField label="Start work">
+                        <Select
+                            label="Task start mode"
+                            value={value.autoStart ? "automatic" : "manual"}
+                            options={[
+                                { value: "manual", label: "Run manually" },
+                                { value: "automatic", label: "Start automatically" },
+                            ]}
+                            onChange={(mode) =>
+                                setValue({ ...value, autoStart: mode === "automatic" })
+                            }
+                        />
+                    </FormField>
+                    {choose ? (
+                        <WorkSettings
+                            choices={choices}
+                            scope="Task"
+                            settings={settings}
+                            onChange={setSettings}
+                            disabled={save.isPending}
+                            fallback={!!value.fallbackModels?.length}
+                        >
                             {fallback}
-                            {models.error && <ErrorNotice error={models.error} />}
-                        </>
-                    )
-                )}
-                <FormField label="Labels, separated by commas" error={labelError}>
-                    <Input
-                        value={labelText}
-                        onChange={(event) => setLabelText(event.target.value)}
-                    />
-                </FormField>
-                <Switch label="Due date" checked={hasDue} onChange={setHasDue} />
-                {hasDue && (
-                    <DateTimePicker
-                        label="Due at"
-                        value={due}
-                        onChange={setDue}
-                        error={
-                            invalidDue ? "Choose a valid local date and time." : undefined
-                        }
-                    />
-                )}
-                <EditorActions
-                    label="Save task"
-                    onClose={onClose}
-                    pending={save.isPending}
-                    disabled={
-                        !value.title.trim() ||
-                        Boolean(labelError) ||
-                        value.description.length > taskFields.description.maxLength ||
-                        invalidDue
-                    }
-                    error={save.error}
+                        </WorkSettings>
+                    ) : (
+                        value.assignee === "mira" && (
+                            <>
+                                {linked.data && (
+                                    <p className="text-sm wrap-anywhere text-primary-300">
+                                        Linked chat ·{" "}
+                                        {workSummary(
+                                            linked.data,
+                                            agents.data,
+                                            catalog.data
+                                        )}
+                                        . Change the agent and model in that chat.
+                                    </p>
+                                )}
+                                <QueryStatus
+                                    query={linked}
+                                    label="Loading linked chat…"
+                                    source="Linked chat"
+                                />
+                                <QueryStatus
+                                    query={catalog}
+                                    label="Loading models…"
+                                    source="Models"
+                                />
+                                <QueryStatus
+                                    query={agents}
+                                    label="Loading agents…"
+                                    source="Agents"
+                                />
+                                {fallback}
+                            </>
+                        )
+                    )}
+                    <FormField label="Labels, separated by commas" error={labelError}>
+                        <Input
+                            value={labelText}
+                            onChange={(event) => setLabelText(event.target.value)}
+                        />
+                    </FormField>
+                    <Switch label="Due date" checked={hasDue} onChange={setHasDue} />
+                    {hasDue && (
+                        <DateTimePicker
+                            label="Due at"
+                            hideLabel
+                            value={due}
+                            onChange={setDue}
+                            error={
+                                invalidDue
+                                    ? "Choose a valid local date and time."
+                                    : undefined
+                            }
+                        />
+                    )}
+                </form>
+            </Modal>
+            {discarding && (
+                <ConfirmDialog
+                    title="Discard changes?"
+                    description="Your changes to this task have not been saved."
+                    confirmLabel="Discard"
+                    onClose={() => setDiscarding(false)}
+                    onConfirm={onClose}
                 />
-            </form>
-        </Modal>
+            )}
+        </>
     );
 }

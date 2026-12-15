@@ -14,7 +14,7 @@ import {
     Fieldset,
     FormField,
     Input,
-    Modal,
+    Inspector,
     Select,
     TimePicker,
 } from "@homelab/ui";
@@ -28,7 +28,7 @@ import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
 import { RecallSettings } from "./RecallSettings";
-import { useChatModels } from "./useChatModels";
+import { useWorkChoices } from "./useWorkChoices";
 import { WorkSettings } from "./WorkSettings";
 
 const updateTitle = "Update report";
@@ -49,7 +49,7 @@ export function AutomationEditor({
     const [settings, setSettings] = useState<MiraChatSettings>(
         automation?.settings ?? miraDefaultChatSettings
     );
-    const models = useChatModels();
+    const choices = useWorkChoices();
     const [report, setReport] = useState(false);
     const [fallbackModels, setFallbackModels] = useState<string[]>(
         automation?.fallbackModels ?? []
@@ -105,11 +105,12 @@ export function AutomationEditor({
             : api.mira.automations.create.mutate(input);
     });
     return (
-        <Modal
+        <Inspector
+            editor
+            returnTo="automations"
             icon={CalendarClock}
             title={automation ? "Edit automation" : "New automation"}
             onClose={onClose}
-            size="wide"
             dismissible={!save.isPending}
         >
             <form
@@ -292,6 +293,7 @@ export function AutomationEditor({
                     </p>
                 </Fieldset>
                 <WorkSettings
+                    choices={choices}
                     scope="Automation"
                     settings={settings}
                     onChange={setSettings}
@@ -302,8 +304,7 @@ export function AutomationEditor({
                         agent={settings.agent}
                         value={fallbackModels}
                         onChange={setFallbackModels}
-                        models={models.data?.models ?? []}
-                        fresh={models.isSuccess && models.data.fresh}
+                        choices={choices}
                         disabled={save.isPending}
                     />
 
@@ -332,6 +333,6 @@ export function AutomationEditor({
                     error={save.error}
                 />
             </form>
-        </Modal>
+        </Inspector>
     );
 }

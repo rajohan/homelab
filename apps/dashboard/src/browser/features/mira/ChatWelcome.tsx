@@ -45,14 +45,13 @@ import { FileLibraryPicker } from "./FileLibraryPicker";
 import { canSendMessage } from "./messageSend";
 import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
-import { useAgents } from "./useAgents";
 import { useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
 import { useChatDraft } from "./useChatDraft";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
-import { useChatModels } from "./useChatModels";
 import { useConnectionAttention } from "./useConnectionAttention";
 import { useRequestAttention } from "./useRequestAttention";
+import { useWorkChoices } from "./useWorkChoices";
 
 /** Start typing before a conversation exists, with an explicit path to its model, voice and attachment controls.
  * @returns A first-message composer that retains its draft and request identity after an error.
@@ -91,7 +90,8 @@ export function ChatWelcome({
     const modelControl = useRef<PopoverControl>(null);
     const channels = useChannels();
     const room = channels.data?.find((entry) => entry.id === channel);
-    const profiles = useAgents();
+    const choices = useWorkChoices();
+    const { agents: profiles, catalog } = choices;
     const agents = profiles.data;
     // The route owns the recipient. Switching between Mira, a specialist and a
     // channel keeps the shared draft without carrying its last recipient along.
@@ -145,7 +145,6 @@ export function ChatWelcome({
         title = `New chat with ${speaker.name}`;
         heading = `How can ${speaker.name} help?`;
     }
-    const catalog = useChatModels();
     const fresh = !catalog.isError && !!catalog.data?.fresh;
     const shown = shownChoice(begin, speaker, catalog.data);
     const model = catalog.data?.models.find((entry) => entry.model === shown.model);
@@ -278,8 +277,7 @@ export function ChatWelcome({
                                             modelOnly
                                             destination={{ saveDraft }}
                                             settings={begin}
-                                            models={catalog.data?.models ?? []}
-                                            fresh={fresh}
+                                            choices={choices}
                                             onClose={close}
                                         />
                                     )}
@@ -382,6 +380,7 @@ export function ChatWelcome({
                             )}
                             {showSettings && (
                                 <DraftChatSettings
+                                    choices={choices}
                                     key={lead}
                                     id={conversationId}
                                     settings={begin}

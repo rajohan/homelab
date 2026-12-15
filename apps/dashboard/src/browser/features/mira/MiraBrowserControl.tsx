@@ -1,48 +1,32 @@
 import type { MiraSwitch } from "@homelab/contracts/mira";
-import {
-    Badge,
-    Button,
-    ErrorNotice,
-    formatDateTime,
-    LoadingState,
-    SectionPanel,
-} from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
-import { Globe, Pause, Play } from "lucide-react";
-import { useState } from "react";
+import { Badge, ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
+import { Globe } from "lucide-react";
 
-import { api } from "../../api/client";
-import { useOperation } from "../operations/useOperation";
 import { BrowserProfileControls } from "./BrowserProfileControls";
-import { MiraDisableDialog } from "./MiraDisableDialog";
+import { MiraControlButton } from "./MiraControlButton";
+import { pauseDetails, useEnableControl } from "./useEnableControl";
 
 /**
  * Expose the existing account-level browser pause without granting access to a site.
+ * @param props - Current account switches read by the Automations page.
  * @returns Account pause and saved-data controls; Mira starts task sessions directly.
  */
-export function MiraBrowserControl() {
-    const [paused, setPaused] = useState<MiraSwitch>();
-    const controls = useQuery({
-        queryKey: ["operations", "mira", "controls"],
-        queryFn: () => api.mira.controls.list.query(),
-        refetchInterval: 15_000,
-    });
-    const enable = useOperation((control: MiraSwitch) =>
-        api.mira.controls.setEnabled.mutate({
-            key: control.key,
-            version: control.version,
-            enabled: true,
-            reason: null,
-            until: null,
-        })
-    );
-    const control = controls.data?.find((entry) => entry.key === "computer:browser");
-    const error = controls.error ?? enable.error;
+export function MiraBrowserControl({
+    controls,
+    loading,
+}: {
+    readonly loading: boolean;
+    readonly controls: readonly MiraSwitch[] | undefined;
+}) {
+    const enable = useEnableControl();
+    const control = controls?.find((entry) => entry.key === "computer:browser");
+
+    const pause = pauseDetails(control);
     return (
         <SectionPanel
             title="Server browser"
             icon={Globe}
-            description="Mira closes each session when the task ends."
+            description="Sessions close when a task ends. Saved sign-ins stay in these profiles, separate from your browser."
             badge={
                 control && (
                     <Badge tone={control.enabled ? "positive" : "neutral"}>
@@ -52,43 +36,18 @@ export function MiraBrowserControl() {
             }
             actions={
                 control && (
-                    <Button
-                        icon={control.enabled ? Pause : Play}
-                        variant="secondary"
-                        size="sm"
-                        disabled={Boolean(controls.error)}
-                        busy={enable.isPending}
-                        onClick={() =>
-                            control.enabled ? setPaused(control) : enable.mutate(control)
-                        }
-                    >
-                        {control.enabled ? "Pause" : "Enable"}
-                    </Button>
+                    <MiraControlButton
+                        title="Browser"
+                        control={control}
+                        enable={enable}
+                    />
                 )
             }
         >
-            {controls.isPending && <LoadingState label="Loading browser control…" />}
-            {error && <ErrorNotice error={error} />}
-            {control &&
-                !control.enabled &&
-                (control.version > 1 || control.until) &&
-                control.reason && (
-                    <p className="text-sm text-primary-400">
-                        {control.reason}
-                        {control.until
-                            ? ` · Resumes ${formatDateTime(control.until)}`
-                            : ""}
-                    </p>
-                )}
+            {loading && <LoadingState label="Loading browser control…" />}
+            {enable.error && <ErrorNotice error={enable.error} />}
+            {pause && <p className="text-sm text-primary-400">{pause}</p>}
             <BrowserProfileControls />
-            {paused && (
-                <MiraDisableDialog
-                    control={paused}
-                    title="Browser"
-                    description="Stops the browser and prevents new sessions until Browser is enabled again."
-                    onClose={() => setPaused(undefined)}
-                />
-            )}
         </SectionPanel>
     );
 }

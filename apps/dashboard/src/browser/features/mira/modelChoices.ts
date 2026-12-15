@@ -3,19 +3,26 @@ import type { MiraAgent, MiraChatSettings, MiraModel } from "@homelab/contracts/
 /**
  * Name a Thinking choice as the pickers show it.
  * @param level The level as the provider names it.
+ * @param model - When known, distinguish an unavailable inherited level.
  * @returns A readable label without changing the provider's saved identifier.
  */
-export function thinkingName(level: string): string {
-    if (level === "xhigh") return "Extra high";
-    return level.charAt(0).toUpperCase() + level.slice(1);
+export function thinkingName(level: string, model?: MiraModel): string {
+    const label =
+        level === "xhigh" ? "Extra high" : level.charAt(0).toUpperCase() + level.slice(1);
+    return model && !compatibleEffort(model, level) ? label + " (unavailable)" : label;
 }
 
 type Choice = { value: string; label: string; selected?: string; disabled?: boolean };
 
-function choices(first: Choice, available: Choice[], saved: string | null | undefined) {
+function choices(
+    first: Choice,
+    available: Choice[],
+    saved: string | null | undefined,
+    name = saved
+) {
     const options = [first, ...available];
     if (saved && !available.some((item) => item.value === saved))
-        options.push({ value: saved, label: `${saved} (unavailable)`, disabled: true });
+        options.push({ value: saved, label: `${name} (unavailable)`, disabled: true });
     return options;
 }
 
@@ -78,7 +85,8 @@ export function thinkingOptions(
             value,
             label: thinkingName(value),
         })),
-        saved
+        saved,
+        saved && thinkingName(saved)
     );
 }
 
@@ -128,9 +136,9 @@ export function shownChoice<
     agent: Parameters<typeof inheritedModel>[1],
     defaults: ModelDefaults | undefined
 ): T {
-    if (settings.model || settings.effort) return settings;
+    if (settings.model) return settings;
     const kept = inheritedModel(settings, agent, defaults);
-    return { ...settings, model: kept.model, effort: kept.effort };
+    return { ...settings, model: kept.model, effort: settings.effort ?? kept.effort };
 }
 
 /**
@@ -305,7 +313,7 @@ export function workSummary(
     return [
         settings.agent ? (agent?.name ?? "Agent unavailable") : "Mira",
         model?.displayName || effective.model || "Default model",
-        effort && thinkingName(effort),
+        effort && thinkingName(effort, model),
     ]
         .filter(Boolean)
         .join(" · ");

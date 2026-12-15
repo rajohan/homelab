@@ -1,6 +1,6 @@
 import type { MiraAgentColor, MiraAgentIcon } from "@homelab/contracts/mira";
-import { Button, Fieldset } from "@homelab/ui";
-import { Dices, RotateCcw } from "lucide-react";
+import { Button } from "@homelab/ui";
+import { ChevronRight, Dices, Palette, RotateCcw } from "lucide-react";
 import { useId } from "react";
 
 import {
@@ -22,10 +22,10 @@ const automaticTile =
     "border border-dashed border-primary-500 text-[0.65rem] font-semibold text-primary-200";
 
 /**
- * The colour and icon rows share their columns: the automatic tile and ten choices on one
- * line with a fine pointer and room for it, else two lines of larger tiles.
+ * Use the available width to keep touch targets aligned across both groups.
  */
-const choiceGrid = "grid grid-cols-6 gap-1.5 sm:pointer-fine:grid-cols-11";
+const choiceGrid =
+    "grid grid-cols-4 gap-2 @min-[17rem]/picture:grid-cols-6 @min-[32rem]/picture:grid-cols-11";
 
 /**
  * Choose an agent's picture: a colour and an icon, each automatic unless chosen, with a
@@ -55,16 +55,18 @@ export function AgentPictureField({
     const Icon = AGENT_ICONS[icon].icon;
     const group = useId();
     return (
-        <Fieldset legend="Picture" disabled={disabled}>
-            {/* The preview starts where the tiles start and the actions end where they end. */}
-            <div className="flex flex-wrap items-center gap-3">
+        <details className="group/picture @container/picture min-w-0 rounded-xl border border-primary-700 bg-surface-card">
+            <summary
+                aria-label={`Picture for ${name.trim() || "new agent"}`}
+                className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl p-3 hover:bg-white/5 focus-visible:outline-accent-300 [&::-webkit-details-marker]:hidden"
+            >
                 <span
                     aria-hidden="true"
                     className={`grid size-12 shrink-0 place-items-center rounded-xl text-white ${color ? AGENT_COLORS[color].className : "border border-dashed border-primary-500 bg-primary-800"}`}
                 >
                     <Icon size={28} strokeWidth={2.25} />
                 </span>
-                <div aria-hidden="true" className="min-w-24 flex-1">
+                <div aria-hidden="true" className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-primary-50">
                         {name.trim() || "New agent"}
                     </p>
@@ -74,8 +76,22 @@ export function AgentPictureField({
                         </p>
                     )}
                 </div>
-                {/* On a phone the actions share a row when both labels fit. */}
-                <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:flex-auto">
+                <span className="flex shrink-0 items-center gap-2 text-sm text-primary-300">
+                    <Palette size={16} aria-hidden="true" />
+                    <span className="@max-[22rem]/picture:sr-only">Picture</span>
+                    <ChevronRight
+                        size={15}
+                        aria-hidden="true"
+                        className="group-open/picture:rotate-90 motion-safe:transition-transform"
+                    />
+                </span>
+            </summary>
+            <fieldset
+                className="min-w-0 border-t border-primary-700 p-3"
+                disabled={disabled}
+            >
+                <legend className="sr-only">Picture</legend>
+                <div className="flex flex-wrap justify-end gap-2 @max-[22rem]/picture:*:flex-auto">
                     <Button
                         icon={Dices}
                         variant="secondary"
@@ -96,62 +112,62 @@ export function AgentPictureField({
                         Automatic
                     </Button>
                 </div>
-            </div>
-            <div role="radiogroup" aria-label="Colour" className={`mt-3 ${choiceGrid}`}>
-                <PictureOption
-                    name={`${group}-color`}
-                    label="Automatic colour"
-                    checked={value.color === null}
-                    disabled={disabled}
-                    onChange={() => onChange({ ...value, color: null })}
-                    className={automaticTile}
+                <div
+                    role="radiogroup"
+                    aria-label="Colour"
+                    className={`mt-3 ${choiceGrid}`}
                 >
-                    Auto
-                </PictureOption>
-                {(Object.keys(AGENT_COLORS) as MiraAgentColor[]).map((entry) => (
                     <PictureOption
-                        key={entry}
                         name={`${group}-color`}
-                        label={AGENT_COLORS[entry].label}
-                        checked={value.color === entry}
+                        label="Automatic colour"
+                        checked={value.color === null}
                         disabled={disabled}
-                        onChange={() => onChange({ ...value, color: entry })}
-                        className={AGENT_COLORS[entry].className}
-                    />
-                ))}
-            </div>
-            <div
-                role="radiogroup"
-                aria-label="Icon"
-                className={`mt-3 sm:pointer-fine:mt-1.5 ${choiceGrid}`}
-            >
-                <PictureOption
-                    name={`${group}-icon`}
-                    label="Automatic icon"
-                    checked={value.icon === null}
-                    disabled={disabled}
-                    onChange={() => onChange({ ...value, icon: null })}
-                    className={automaticTile}
-                >
-                    Auto
-                </PictureOption>
-                {(Object.keys(AGENT_ICONS) as MiraAgentIcon[]).map((entry) => {
-                    const Symbol = AGENT_ICONS[entry].icon;
-                    return (
+                        onChange={() => onChange({ ...value, color: null })}
+                        className={automaticTile}
+                    >
+                        Auto
+                    </PictureOption>
+                    {(Object.keys(AGENT_COLORS) as MiraAgentColor[]).map((entry) => (
                         <PictureOption
                             key={entry}
-                            name={`${group}-icon`}
-                            label={AGENT_ICONS[entry].label}
-                            checked={value.icon === entry}
+                            name={`${group}-color`}
+                            label={AGENT_COLORS[entry].label}
+                            checked={value.color === entry}
                             disabled={disabled}
-                            onChange={() => onChange({ ...value, icon: entry })}
-                            className="bg-primary-800 text-primary-100 hover:bg-primary-700"
-                        >
-                            <Symbol size={18} strokeWidth={2.25} />
-                        </PictureOption>
-                    );
-                })}
-            </div>
-        </Fieldset>
+                            onChange={() => onChange({ ...value, color: entry })}
+                            className={AGENT_COLORS[entry].className}
+                        />
+                    ))}
+                </div>
+                <div role="radiogroup" aria-label="Icon" className={`mt-3 ${choiceGrid}`}>
+                    <PictureOption
+                        name={`${group}-icon`}
+                        label="Automatic icon"
+                        checked={value.icon === null}
+                        disabled={disabled}
+                        onChange={() => onChange({ ...value, icon: null })}
+                        className={automaticTile}
+                    >
+                        Auto
+                    </PictureOption>
+                    {(Object.keys(AGENT_ICONS) as MiraAgentIcon[]).map((entry) => {
+                        const Symbol = AGENT_ICONS[entry].icon;
+                        return (
+                            <PictureOption
+                                key={entry}
+                                name={`${group}-icon`}
+                                label={AGENT_ICONS[entry].label}
+                                checked={value.icon === entry}
+                                disabled={disabled}
+                                onChange={() => onChange({ ...value, icon: entry })}
+                                className="bg-primary-800 text-primary-100 hover:bg-primary-700"
+                            >
+                                <Symbol size={18} strokeWidth={2.25} />
+                            </PictureOption>
+                        );
+                    })}
+                </div>
+            </fieldset>
+        </details>
     );
 }

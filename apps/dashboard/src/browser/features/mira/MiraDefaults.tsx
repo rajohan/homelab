@@ -1,4 +1,3 @@
-import type { MiraModel } from "@homelab/contracts/mira";
 import { FormField, Select } from "@homelab/ui";
 import { useRef } from "react";
 
@@ -9,6 +8,7 @@ import {
     modelOptions,
     thinkingOptions,
 } from "./modelChoices";
+import type { WorkChoices } from "./useWorkChoices";
 
 /** Mira's defaults: the model, thinking level and fallback model work uses when it
  * chooses none. */
@@ -26,16 +26,15 @@ export interface MiraDefaultChoice {
 export function MiraDefaults({
     value,
     onChange,
-    models,
-    fresh,
+    choices,
     disabled = false,
 }: {
     readonly value: MiraDefaultChoice;
     readonly onChange: (value: MiraDefaultChoice) => void;
-    readonly models: readonly MiraModel[];
-    readonly fresh: boolean;
+    readonly choices: WorkChoices;
     readonly disabled?: boolean;
 }) {
+    const { fresh, models } = choices;
     const modelButton = useRef<HTMLButtonElement>(null);
     const own = models.find((entry) => entry.isDefault);
     const selected = models.find((entry) => entry.model === (value.model ?? own?.model));
@@ -94,8 +93,7 @@ export function MiraDefaults({
                 owner="mira"
                 value={value.fallbackModels}
                 onChange={(fallbackModels) => onChange({ ...value, fallbackModels })}
-                models={models}
-                fresh={fresh}
+                choices={choices}
                 disabled={disabled}
             />
         </div>

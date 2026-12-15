@@ -5,7 +5,7 @@ import {
     ErrorNotice,
     FormField,
     Input,
-    Modal,
+    Inspector,
     Switch,
 } from "@homelab/ui";
 import { CircleX, Save } from "lucide-react";
@@ -41,7 +41,9 @@ export function MemoryEditor({
             : api.mira.memory.create.mutate({ title, content, general })
     );
     return (
-        <Modal
+        <Inspector
+            editor
+            returnTo="memory"
             title={memory ? "Edit memory" : "New memory"}
             onClose={onClose}
             dismissible={!save.isPending}
@@ -97,6 +99,6 @@ export function MemoryEditor({
                     </Button>
                 </ActionGroup>
             </form>
-        </Modal>
+        </Inspector>
     );
 }

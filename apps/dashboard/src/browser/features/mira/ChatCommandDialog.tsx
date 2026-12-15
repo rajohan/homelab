@@ -1,16 +1,14 @@
-import type { MiraTask } from "@homelab/contracts/mira";
-import { ErrorNotice, LoadingState, Modal } from "@homelab/ui";
+import { Inspector, QueryStatus } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { CircleHelp, Target } from "lucide-react";
-import { useState } from "react";
 
 import { api } from "../../api/client";
 import type { ChatCommand } from "./chatCommands";
 import { TaskDetail } from "./TaskDetail";
-import { TaskEditor } from "./TaskEditor";
+import { useTaskProgress } from "./useTaskProgress";
 
 /** Show command help or the linked task using the same controls as the board.
- * @returns The current command's dialog, including unavailable task feedback.
+ * @returns The current command's detail view, including unavailable task feedback.
  */
 export function ChatCommandDialog({
     mode,
@@ -23,7 +21,7 @@ export function ChatCommandDialog({
     readonly taskId: string | undefined;
     readonly onClose: () => void;
 }) {
-    const [editing, setEditing] = useState<MiraTask>();
+    const composer = useTaskProgress(taskId);
     const task = useQuery({
         queryKey: ["operations", "mira", "task", taskId, "detail"],
         queryFn: ({ signal }) => api.mira.tasks.read.query({ id: taskId! }, { signal }),
@@ -31,7 +29,12 @@ export function ChatCommandDialog({
     });
     if (mode === "help")
         return (
-            <Modal title="Chat commands" icon={CircleHelp} onClose={onClose}>
+            <Inspector
+                returnTo="chat"
+                title="Chat commands"
+                icon={CircleHelp}
+                onClose={onClose}
+            >
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 text-sm">
                     {commands.map(({ key, label, icon: Icon }) => (
                         <div key={key} className="contents">
@@ -43,19 +46,21 @@ export function ChatCommandDialog({
                         </div>
                     ))}
                 </dl>
-            </Modal>
+            </Inspector>
         );
-    if (editing) return <TaskEditor task={editing} onClose={onClose} />;
     if (taskId && task.data)
-        return <TaskDetail task={task.data} onEdit={setEditing} onClose={onClose} />;
+        return (
+            <TaskDetail
+                returnTo="chat"
+                composerState={composer}
+                task={task.data}
+                onClose={onClose}
+            />
+        );
     return (
-        <Modal title="Chat goal" icon={Target} onClose={onClose}>
+        <Inspector returnTo="chat" title="Chat goal" icon={Target} onClose={onClose}>
             {taskId ? (
-                task.error ? (
-                    <ErrorNotice error={task.error} />
-                ) : (
-                    <LoadingState label="Loading linked task…" />
-                )
+                <QueryStatus query={task} label="Loading linked task…" />
             ) : (
                 <div className="grid gap-3 text-sm">
                     <p>
@@ -70,6 +75,6 @@ export function ChatCommandDialog({
                     </p>
                 </div>
             )}
-        </Modal>
+        </Inspector>
     );
 }

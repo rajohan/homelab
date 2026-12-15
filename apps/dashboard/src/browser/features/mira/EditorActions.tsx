@@ -7,12 +7,15 @@ import { useLayoutEffect, useRef } from "react";
  */
 export function EditorActions({
     label,
+    form,
     onClose,
     pending,
     disabled,
     error,
 }: {
     readonly label: string;
+    /** ID of the form when its controls live in a separate footer. */
+    readonly form?: string;
     readonly onClose: () => void;
     readonly pending: boolean;
     readonly disabled: boolean;
@@ -26,7 +29,7 @@ export function EditorActions({
         const focus = node.ownerDocument.activeElement;
         if (
             focus === node.ownerDocument.body ||
-            focus === node.closest('[role="dialog"]') ||
+            focus === node.closest('dialog[open], [role="dialog"]') ||
             node.contains(focus)
         ) {
             node.focus({ preventScroll: true });
@@ -51,7 +54,13 @@ export function EditorActions({
                 >
                     Cancel
                 </Button>
-                <Button icon={Save} type="submit" busy={pending} disabled={disabled}>
+                <Button
+                    form={form}
+                    icon={Save}
+                    type="submit"
+                    busy={pending}
+                    disabled={disabled}
+                >
                     {label}
                 </Button>
             </ActionGroup>
