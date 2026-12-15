@@ -12,7 +12,7 @@ pub(crate) fn run() -> Result<()> {
     crate::check_bun()?;
     let output = tempfile::tempdir()?;
     crate::web::compile(
-        "desktop",
+        "preview",
         output.path(),
         json!({"preview": "./xtask/preview/main.tsx"}),
         json!({}),
