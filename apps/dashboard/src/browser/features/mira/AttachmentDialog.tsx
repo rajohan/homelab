@@ -1,5 +1,5 @@
-import { ActionGroup, Button, FileDropZone, Modal } from "@homelab/ui";
-import { Check, Files, FolderOpen, Upload } from "lucide-react";
+import { Button, FileDropZone, FileFan, Modal } from "@homelab/ui";
+import { Check, Files, FolderOpen, Paperclip } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
 import { attachmentSizeLabel, messageFileLimit } from "./uploadChatAttachment";
@@ -16,6 +16,7 @@ export function AttachmentDialog({
     onChoose,
     chooseRef,
     onBrowse,
+    browseDisabled = false,
     onClose,
 }: {
     readonly disabled: boolean;
@@ -24,60 +25,95 @@ export function AttachmentDialog({
     readonly onFiles: (files: File[]) => void;
     readonly chooseRef: Ref<HTMLButtonElement>;
     readonly onChoose: () => void;
+    readonly browseDisabled?: boolean;
     readonly onBrowse?: (() => void) | undefined;
     readonly onClose: () => void;
 }) {
     return (
         <Modal
             title="Attach files"
-            description={`Up to ${messageFileLimit} files, ${attachmentSizeLabel} each. Images, PDF and text.`}
+            icon={Paperclip}
             onClose={onClose}
-        >
-            <div className="space-y-4">
-                <FileDropZone disabled={disabled} onFiles={onFiles}>
-                    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-primary-600 bg-surface-card p-6 text-center">
-                        <Upload
-                            size={24}
-                            aria-hidden="true"
-                            className="text-primary-400"
-                        />
-                        <p className="text-sm text-primary-200">
-                            Drop files here or choose from your device
-                        </p>
-                        <Button
-                            ref={chooseRef}
-                            icon={FolderOpen}
-                            variant="secondary"
-                            disabled={disabled}
-                            onClick={onChoose}
-                        >
-                            Choose files
-                        </Button>
-                    </div>
-                </FileDropZone>
-                <div className="flex items-center justify-between gap-2 text-sm">
-                    <span className="font-medium">Selected files</span>
-                    <span className="text-primary-400">
-                        {count}/{messageFileLimit}
+            footer={
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-primary-300 tabular-nums">
+                        {count} / {messageFileLimit} selected
                     </span>
-                </div>
-                {children}
-                <ActionGroup>
-                    {onBrowse && (
-                        <Button
-                            variant="secondary"
-                            disabled={disabled}
-                            onClick={onBrowse}
-                        >
-                            <Files size={16} aria-hidden="true" />
-                            Choose existing
-                        </Button>
-                    )}
                     <Button icon={Check} onClick={onClose}>
                         Done
                     </Button>
-                </ActionGroup>
-            </div>
+                </div>
+            }
+        >
+            <FileDropZone disabled={disabled} onFiles={onFiles} className="grid gap-3">
+                {(dragging) => (
+                    <>
+                        {count >= messageFileLimit ? (
+                            <p className="text-sm text-primary-300">
+                                Remove a file to add another.
+                            </p>
+                        ) : (
+                            <div
+                                data-dragging={dragging || undefined}
+                                className={
+                                    "group/drop flex min-w-0 flex-col items-center rounded-xl border border-dashed text-center focus-within:border-accent-400 motion-safe:transition-colors " +
+                                    (count > 0 ? "gap-2 p-3 " : "gap-3 px-3 py-5 ") +
+                                    (dragging
+                                        ? "border-accent-400 bg-accent-400/10 ring-4 ring-accent-400/10 ring-inset"
+                                        : "border-primary-600 bg-surface-heading hover:border-accent-400/70")
+                                }
+                            >
+                                {!count && (
+                                    <div className="[@media(max-height:32rem)]:hidden">
+                                        <FileFan />
+                                    </div>
+                                )}
+                                <div className="space-y-1">
+                                    <p
+                                        className={
+                                            "text-sm font-medium " +
+                                            (dragging
+                                                ? "text-accent-200"
+                                                : "text-primary-100")
+                                        }
+                                    >
+                                        {dragging
+                                            ? "Drop files to attach"
+                                            : "Drop files here"}
+                                    </p>
+                                    <p className="text-xs leading-5 text-primary-400">
+                                        Images, PDF or text · {attachmentSizeLabel} each
+                                    </p>
+                                </div>
+                                <div className="flex w-full flex-wrap justify-center gap-2">
+                                    <Button
+                                        ref={chooseRef}
+                                        icon={FolderOpen}
+                                        variant="secondary"
+                                        disabled={disabled}
+                                        onClick={onChoose}
+                                        className="max-sm:grow"
+                                    >
+                                        Choose files
+                                    </Button>
+                                    {onBrowse && (
+                                        <Button
+                                            icon={Files}
+                                            variant="secondary"
+                                            disabled={disabled || browseDisabled}
+                                            onClick={onBrowse}
+                                            className="max-sm:grow"
+                                        >
+                                            Choose existing
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                        {children}
+                    </>
+                )}
+            </FileDropZone>
         </Modal>
     );
 }

@@ -2,7 +2,8 @@ import { checkDesktopRequestMenuEdges } from "@homelab/contracts/generated/httpV
 
 import type { NativeBrowserBounds } from "./desktopClient";
 
-const cutouts = '[role="menu"],[role="listbox"],[data-browser-cutout]';
+const cutouts =
+    '[role="menu"],[role="listbox"],[data-browser-cutout],[data-ui="popup"]:popover-open';
 const overlays =
     '[aria-modal="true"],dialog[open],[role="tooltip"],[data-browser-overlay],' + cutouts;
 

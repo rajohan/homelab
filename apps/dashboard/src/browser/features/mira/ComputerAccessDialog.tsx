@@ -9,7 +9,6 @@ import {
     Button,
     ChoiceBar,
     ErrorNotice,
-    formatDateTime,
     FormField,
     LoadingState,
     Modal,
@@ -17,6 +16,7 @@ import {
     RefreshButton,
     SectionHeader,
     Select,
+    Timestamp,
 } from "@homelab/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppWindow, Monitor, Square } from "lucide-react";
@@ -153,18 +153,23 @@ export function ComputerAccessDialog({
                             badge={
                                 <Badge tone={accessStatusTone(status)}>{status}</Badge>
                             }
-                            description={[
-                                scopeLabel,
-                                access.state === "pending" &&
-                                    (access.mode === "view"
-                                        ? "View only"
-                                        : "View and control"),
-                                access.keepOpen
-                                    ? "This chat"
-                                    : `Ends by ${formatDateTime(access.expiresAt)}`,
-                            ]
-                                .filter(Boolean)
-                                .join(" · ")}
+                            description={
+                                <>
+                                    {scopeLabel}
+                                    {access.state === "pending" &&
+                                        (access.mode === "view"
+                                            ? " · View only"
+                                            : " · View and control")}
+                                    {" · "}
+                                    {access.keepOpen ? (
+                                        "This chat"
+                                    ) : (
+                                        <>
+                                            Ends by <Timestamp value={access.expiresAt} />
+                                        </>
+                                    )}
+                                </>
+                            }
                         />
                         {access.state === "pending" && fresh && running && (
                             <p className="text-sm text-primary-300">

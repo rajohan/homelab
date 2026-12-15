@@ -6,17 +6,19 @@ export const publicBrowserScope = "public-web";
 export const internetBrowserScope = "internet-web";
 export const connectedBrowserScope = "connected-web";
 
-/** Identify a temporary session that can navigate between unrelated websites.
+/** Name a browser profile by the site scope used for access and deletion.
  * @param origins - Immutable site scope selected for the grant.
- * @returns Whether the session uses a broad website scope.
+ * @returns A broad website scope or each allowed origin.
  */
-export function unrestrictedBrowserSites(origins: readonly string[]) {
-    return (
+export function browserProfileSites(origins: readonly string[]) {
+    if (
         origins.length === 1 &&
         (origins[0] === internetBrowserScope ||
             origins[0] === publicBrowserScope ||
             origins[0] === connectedBrowserScope)
-    );
+    )
+        return "All websites";
+    return origins.join(", ");
 }
 
 export const browserAddressRejected =

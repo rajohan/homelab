@@ -441,7 +441,8 @@ export function DesktopBrowserLiveView({
                             size="sm"
                             icon={Keyboard}
                             label="Show keyboard"
-                            className="absolute right-2 bottom-2 hidden bg-surface-panel shadow pointer-coarse:inline-flex"
+                            variant="floating"
+                            className="absolute right-2 bottom-2 hidden pointer-coarse:inline-flex"
                             onClick={() =>
                                 keyboard.current?.focus({ preventScroll: true })
                             }

@@ -135,7 +135,7 @@ export function BrowserDeviceDownload({
                     <a
                         href={url}
                         download={name}
-                        className="min-w-0 flex-1 truncate hover:underline"
+                        className="min-w-0 flex-1 truncate hover:text-accent-300"
                         title={`Download ${name} again`}
                     >
                         {name}
