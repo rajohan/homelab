@@ -6,6 +6,7 @@ import { compareTableValues } from "@homelab/contracts/tableSort";
 import { EmptyState, GroupedDirectory, SectionPanel, SummaryStrip } from "@homelab/ui";
 import { Server } from "lucide-react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { HostReadings } from "./HostReadings";
 import { HostShelf } from "./HostShelf";
 import { ResourceStatus } from "./ResourceStatus";
@@ -73,7 +74,7 @@ export function HostInventory({
                                 : "Guests without a reported node"
                         }
                         getKey={(host) => host.id}
-                        name={(host) => host.name}
+                        name={(host) => resourceLabel(host.name)}
                         detail={(host) =>
                             [
                                 `${host.kind === "vm" ? "VM" : "Container"} ${host.guestId ?? ""}`.trim(),

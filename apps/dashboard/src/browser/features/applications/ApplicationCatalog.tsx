@@ -19,6 +19,7 @@ import { ApplicationReadings } from "../infrastructure/ApplicationReadings";
 import { resourceStateLabels } from "../infrastructure/resourceStateLabels";
 import { ResourceStatus } from "../infrastructure/ResourceStatus";
 import { useInfrastructureSelection } from "../infrastructure/useInfrastructureSelection";
+import { resourceLabel } from "../operations/resourceLabel";
 import { ApplicationActions } from "./ApplicationActions";
 import { applicationDirectory } from "./applicationDirectory";
 import { ApplicationInspector } from "./ApplicationInspector";
@@ -110,16 +111,16 @@ export function ApplicationCatalog({
     >();
     for (const row of ordered)
         groups.set(projectKey(row.host, row.project), {
-            label: row.project || "No project reported",
-            detail: row.host,
+            label: resourceLabel(row.project) || "No project reported",
+            detail: resourceLabel(row.host),
             total: allEntries.get(projectKey(row.host, row.project))?.length ?? 0,
         });
     for (const project of control.projects) {
         const key = projectKey(project.host, project.name);
         if (groups.has(key) || matches(project.host + " " + project.name))
             groups.set(key, {
-                label: project.name,
-                detail: project.host,
+                label: resourceLabel(project.name),
+                detail: resourceLabel(project.host),
                 total: allEntries.get(key)?.length ?? 0,
                 action: (
                     <ApplicationActions
@@ -194,7 +195,7 @@ export function ApplicationCatalog({
                 group={(row) => projectKey(row.host, row.project)}
                 groupInfo={groups}
                 getKey={(row) => row.id}
-                name={(row) => row.name}
+                name={(row) => resourceLabel(row.name)}
                 detail={(row) => (
                     <>
                         {row.container && (

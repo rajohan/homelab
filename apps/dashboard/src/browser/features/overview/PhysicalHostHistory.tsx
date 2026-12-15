@@ -11,6 +11,7 @@ import { ChartLine } from "lucide-react";
 import { useState } from "react";
 
 import { hostHistoryOptions } from "../infrastructure/hostHistoryOptions";
+import { resourceLabel } from "../operations/resourceLabel";
 
 /** Plot six hours of observed compute activity for one physical host at a time.
  * @returns A bounded historical chart with an explicit host selector and source state.
@@ -46,7 +47,7 @@ export function PhysicalHostHistory({
                             value={host.id}
                             options={hosts.map((item) => ({
                                 value: item.id,
-                                label: item.name,
+                                label: resourceLabel(item.name),
                             }))}
                             onChange={setChoice}
                         />
@@ -59,7 +60,7 @@ export function PhysicalHostHistory({
                 <TimeSeriesChart
                     fill
                     compact
-                    label={`${host.name} CPU over the last six hours`}
+                    label={`${resourceLabel(host.name)} CPU over the last six hours`}
                     series={history.data.cpu}
                     unit="percent"
                 />

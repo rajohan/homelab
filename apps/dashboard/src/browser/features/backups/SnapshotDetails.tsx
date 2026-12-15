@@ -52,7 +52,7 @@ export function SnapshotDetails({
     const unavailable =
         stale || query.isError || (query.data?.pages.some((page) => page.stale) ?? true);
     return (
-        <Inspector title={group.name} onClose={onClose}>
+        <Inspector compactTitle="Backup" title={group.name} onClose={onClose}>
             <div className="space-y-4">
                 <DetailSection icon={Archive} title="Backup group">
                     <DetailFacts

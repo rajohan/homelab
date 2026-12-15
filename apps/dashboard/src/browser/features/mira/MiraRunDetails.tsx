@@ -62,6 +62,7 @@ export function MiraRunDetails({
     const model = catalog.data?.models.find((entry) => entry.model === run?.model);
     return (
         <Inspector
+            compactTitle="Agent run"
             title={run?.title ?? "Run details"}
             icon={History}
             onClose={onClose}

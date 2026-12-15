@@ -184,6 +184,7 @@ export function TaskDetail({
     );
     return (
         <Inspector
+            compactTitle="Task"
             returnTo={returnTo}
             title={`#${task.number} ${task.title}`}
             titleAccessory={

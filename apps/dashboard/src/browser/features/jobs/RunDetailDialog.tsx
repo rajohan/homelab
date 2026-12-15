@@ -59,6 +59,7 @@ export function RunDetailDialog({
         run?.state === "queued" && run.attempt > 0 ? "Waiting to retry" : "Not started";
     return (
         <Inspector
+            compactTitle="Job"
             title={run?.label ?? "Run details"}
             titleAccessory={run && <JobStatus run={run} stale={stale} />}
             onClose={onClose}

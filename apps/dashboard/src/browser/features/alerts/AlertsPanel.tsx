@@ -16,6 +16,7 @@ import { BellRing } from "lucide-react";
 import { useState } from "react";
 
 import { ObservationBadge } from "../operations/ObservationBadge";
+import { resourceLabel } from "../operations/resourceLabel";
 import { incidentOptions } from "./incidentQueries";
 import { IncidentStatus } from "./IncidentStatus";
 import { incidentTitle } from "./incidentTitle";
@@ -155,8 +156,9 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                                     />
                                 ),
                                 detail:
-                                    [row.host, row.service].filter(Boolean).join(" · ") ||
-                                    "Resource not reported",
+                                    [resourceLabel(row.host), resourceLabel(row.service)]
+                                        .filter(Boolean)
+                                        .join(" · ") || "Resource not reported",
                             }))}
                         />
                     )}

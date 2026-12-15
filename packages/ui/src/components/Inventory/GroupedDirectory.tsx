@@ -33,6 +33,8 @@ interface DirectoryProps<T> {
     >;
     readonly items: readonly T[];
     readonly group: (item: T) => string;
+    /** Format the displayed group without merging distinct source keys. */
+    readonly groupLabel?: (key: string) => string;
     readonly getKey: (item: T) => string;
     readonly name: (item: T) => string;
     readonly detail: (item: T) => ReactNode;
@@ -50,6 +52,7 @@ interface DirectoryProps<T> {
 export function GroupedDirectory<T>({
     items,
     group,
+    groupLabel,
     getKey,
     name,
     detail,
@@ -92,7 +95,7 @@ export function GroupedDirectory<T>({
         <div className={style.wrapper}>
             {grouped.map(([key, entries]) => {
                 const info = groupInfo?.get(key);
-                const title = info?.label ?? key;
+                const title = info?.label ?? groupLabel?.(key) ?? key;
                 const members = ordered
                     ? entries
                     : entries.toSorted((a, b) => name(a).localeCompare(name(b)));

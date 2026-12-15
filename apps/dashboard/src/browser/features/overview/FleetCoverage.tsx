@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { type KeyboardEvent, useId, useState } from "react";
 
 import { inventorySearch } from "../operations/inventoryLocation";
+import { resourceLabel } from "../operations/resourceLabel";
 import type { OverviewReadings } from "./useOverviewReadings";
 
 const colors = {
@@ -40,10 +41,12 @@ function marks(rows: readonly Reading[]) {
     const gap = rows.length === 1 ? 0 : Math.min(0.9, step * 0.22);
     let offset = 0;
     return Array.from(groups, ([id, group]) => {
-        const { name, host, state } = group[0]!;
+        const { name: rawName, host: rawHost, state } = group[0]!;
+        const name = resourceLabel(rawName);
+        const host = resourceLabel(rawHost);
         const single = group.length === 1;
         const description =
-            host && names.get(name)!.length > 1 ? name + " · " + host : name;
+            host && names.get(rawName)!.length > 1 ? name + " · " + host : name;
         const label = single ? description + " · " + state : group.length + " " + state;
         const start = offset * step;
         offset += group.length;

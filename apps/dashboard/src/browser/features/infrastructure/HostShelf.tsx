@@ -5,6 +5,7 @@ import type {
 import { OpenArrow, SectionIcon } from "@homelab/ui";
 import { Cpu, Server } from "lucide-react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { HostReadings } from "./HostReadings";
 import { ResourceStatus } from "./ResourceStatus";
 
@@ -52,10 +53,10 @@ export function HostShelf({
                                 type="button"
                                 onClick={() => onSelect(host)}
                                 id={compact ? "inspect-host-" + host.id : undefined}
-                                aria-label={`Inspect ${host.name}`}
+                                aria-label={`Inspect ${resourceLabel(host.name)}`}
                                 className="group arrow-link block min-h-7 max-w-full rounded text-left text-lg font-semibold tracking-tight text-pretty wrap-anywhere hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300 @min-[14rem]/host:text-xl"
                             >
-                                {host.name}
+                                {resourceLabel(host.name)}
                                 <OpenArrow className="text-primary-400 group-hover:text-accent-300 group-focus-visible:text-accent-300" />
                             </button>
                             <p className="text-xs text-primary-400">

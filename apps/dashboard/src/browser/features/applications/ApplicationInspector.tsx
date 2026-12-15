@@ -6,6 +6,7 @@ import { ApplicationMeasurements } from "../infrastructure/ApplicationMeasuremen
 import { AvailabilityReadings } from "../infrastructure/AvailabilityReadings";
 import { resourceSections } from "../infrastructure/resourceSections";
 import { ResourceStatus } from "../infrastructure/ResourceStatus";
+import { resourceLabel } from "../operations/resourceLabel";
 import type { ApplicationEntry } from "./applicationDirectory";
 import { ApplicationLogs } from "./ApplicationLogs";
 import { ApplicationMetadata } from "./ApplicationMetadata";
@@ -40,7 +41,7 @@ export function ApplicationInspector({
         ...(metric ? Object.values(resourceSections(prefix)) : []),
         ...(container
             ? [
-                  { value: prefix + "-details", label: "Container details" },
+                  { value: prefix + "-details", label: "Container" },
                   { value: prefix + "-ports", label: "Published ports" },
                   { value: prefix + "-mounts", label: "Mounts" },
               ]
@@ -51,7 +52,8 @@ export function ApplicationInspector({
     ];
     return (
         <Inspector
-            title={entry.name}
+            compactTitle="App"
+            title={resourceLabel(entry.name)}
             titleAccessory={
                 metric ? (
                     <ResourceStatus state={stale ? "unknown" : metric.state} />
@@ -65,7 +67,9 @@ export function ApplicationInspector({
                     )
                 )
             }
-            description={[entry.host, entry.project].filter(Boolean).join(" · ")}
+            description={[resourceLabel(entry.host), resourceLabel(entry.project)]
+                .filter(Boolean)
+                .join(" · ")}
             onClose={onClose}
             icon={Boxes}
             contentRef={scrollRef}
