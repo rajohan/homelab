@@ -77,7 +77,7 @@ export function SectionJumpMenu({
         <Select
             label={label}
             compact
-            className="w-44 gap-1.5 px-2 @max-[22rem]/inspector:select-icon-only @min-[59rem]/workspace:@max-[30rem]/inspector:select-icon-only"
+            className="w-44 gap-1.5 px-2 @max-[34rem]/inspector:select-icon-only"
             icon={ListTree}
             options={sections}
             value={active}

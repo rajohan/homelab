@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Cog } from "lucide-react";
 import { type Ref, useState } from "react";
 
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { RestartActivityDialog } from "../maintenance/RestartActivityDialog";
 import { JobActivityItem } from "./JobActivityItem";
 import { jobActivityQuery } from "./jobActivityQuery";
@@ -58,7 +59,7 @@ export function JobActivity({
 }: {
     readonly controlRef?: Ref<PopoverControl>;
 }) {
-    const [selected, setSelected] = useState<ActivitySelection>();
+    const [selected, setSelected] = useInspectorSelection<ActivitySelection>();
     const [dismissed, setDismissed] = useState(readDismissed);
     function dismiss(id: string) {
         const merged = new Set([...dismissed, ...readDismissed(), id]);
@@ -210,12 +211,14 @@ export function JobActivity({
             </Popover>
             {selected?.kind === "job" && (
                 <RunDetailDialog
+                    key={selected.id}
                     id={selected.id}
                     onClose={() => setSelected(undefined)}
                 />
             )}
             {selected && selected.kind !== "job" && (
                 <RestartActivityDialog
+                    key={selected.id}
                     kind={selected.kind}
                     id={selected.id}
                     title={selected.label}

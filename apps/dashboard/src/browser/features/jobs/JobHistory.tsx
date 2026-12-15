@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { jobPage } from "../../api/tablePages";
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { JobRunList } from "./JobRunList";
 import { RunDetailDialog } from "./RunDetailDialog";
 
@@ -39,7 +40,7 @@ export function JobHistory({
     readonly title?: string;
     readonly embedded?: boolean;
 }) {
-    const [selected, setSelected] = useState<string>();
+    const [selected, setSelected] = useInspectorSelection<string>();
     const [sort, setSort] = useState<TableSort | null>(null);
     const query = useInfiniteQuery({
         ...sortedListQuery(["operations", "jobs", "history", action, view], sort),

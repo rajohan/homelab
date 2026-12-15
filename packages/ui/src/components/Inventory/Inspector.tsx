@@ -16,7 +16,7 @@ import { InspectorTarget } from "../../lib/inspectorTarget";
 import { ListSortTarget } from "../../lib/listSortTarget";
 import { scrollViewport } from "../../lib/scrollViewport";
 import { IconButton } from "../Button/IconButton";
-import { BreakableName } from "../Inventory/BreakableName";
+import { InspectorTitle } from "./InspectorTitle";
 
 const ParentTitle = createContext<string | undefined>(undefined);
 
@@ -187,16 +187,22 @@ export function Inspector({
                         </span>
                     )}
                     <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <div className="flex items-start gap-2">
                             <h2
                                 ref={heading}
                                 id={id}
                                 tabIndex={-1}
-                                className="min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none"
+                                aria-label={title}
+                                title={title}
+                                className="relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none has-[button]:pe-5"
                             >
-                                <BreakableName>{title}</BreakableName>
+                                <InspectorTitle key={title} title={title} />
                             </h2>
-                            {titleAccessory}
+                            {titleAccessory && (
+                                <div className="flex max-w-[48%] shrink-0 flex-wrap items-start gap-1">
+                                    {titleAccessory}
+                                </div>
+                            )}
                         </div>
                         {description && (
                             <p className="mt-1 text-sm wrap-anywhere text-primary-400">
@@ -212,7 +218,7 @@ export function Inspector({
                     />
                 )}
                 {navigation && (
-                    <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end self-center">
+                    <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end">
                         {navigation}
                     </div>
                 )}

@@ -126,7 +126,7 @@ export function ResourceReadings({
                         className={cn(
                             "grid min-w-0 content-start gap-x-3 border-t border-primary-700 pt-3 @min-[44rem]/readings:border-t-0 @min-[44rem]/readings:border-l @min-[44rem]/readings:pt-0 @min-[44rem]/readings:pl-5",
                             runtime.length > 1 &&
-                                "grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)]"
+                                "grid-cols-2 @min-[23rem]/readings:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)] @max-[23rem]/readings:[&>:first-child]:col-span-full @max-[23rem]/readings:[&>:first-child]:mb-3"
                         )}
                     >
                         {runtime.map((item) => (

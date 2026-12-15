@@ -47,10 +47,12 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             ...(incident ? { search: { incident: incident.id } } : {}),
             action: incident ? "Inspect incident" : "Inspect incidents",
         });
-    if (backup)
+    if (backup) {
+        const name =
+            r.hosts.find((host) => host.host === backup.host)?.name || backup.host;
         problems.push({
             tone: backup.state === "failed" ? "danger" : "warning",
-            title: `${backup.host} backup ${backup.state}`,
+            title: `${name.charAt(0).toUpperCase() + name.slice(1)} backup ${backup.state}`,
             detail: [
                 backup.task,
                 backup.lastSuccessAt
@@ -63,6 +65,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             search: { backup: backup.id },
             action: "Inspect backup",
         });
+    }
     if (backup && !urgent && r.active > 0) problems.reverse();
     const failedHost = r.hosts.find((host) => host.state === "unhealthy");
     const failedProbe = r.probes.find((probe) => probe.state === "unhealthy");
@@ -181,7 +184,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (configuration.attention.length > 0)
         problems.push({
             tone: "warning",
-            title: `${configuration.attention.length} ${configuration.attention.length === 1 ? "host needs" : "hosts need"} configuration attention`,
+            title: `Config issue on ${configuration.attention.length} ${configuration.attention.length === 1 ? "host" : "hosts"}`,
             detail: [
                 ...configuration.attention.map(
                     (host) => `${host.label}: ${configurationIssues(host).join(", ")}`

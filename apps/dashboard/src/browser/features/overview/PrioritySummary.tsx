@@ -57,15 +57,6 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
                                 </>
                             )}
                         </p>
-                        {priority.tone !== "clear" && (
-                            <OverviewLink
-                                to={priority.to}
-                                hash={priority.hash}
-                                search={priority.search}
-                            >
-                                {priority.action}
-                            </OverviewLink>
-                        )}
                         {priority.tone === "clear" &&
                             (readings.available > 0 ||
                                 readings.dependencies.available.length > 0) && (
@@ -91,6 +82,15 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
                             )}
                     </div>
                 </div>
+                {priority.tone !== "clear" && (
+                    <OverviewLink
+                        to={priority.to}
+                        hash={priority.hash}
+                        search={priority.search}
+                    >
+                        {priority.action}
+                    </OverviewLink>
+                )}
             </div>
             <FleetCoverage readings={readings} />
             {others.length > 0 && (

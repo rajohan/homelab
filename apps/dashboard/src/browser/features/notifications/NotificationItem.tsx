@@ -57,7 +57,7 @@ export function NotificationItem({
                     <Timestamp value={notification.createdAt} />
                 </span>
             </div>
-            <div className="mt-1.5 flex items-start justify-between gap-2">
+            <div className="mt-1.5 flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
                     <h3 className={`text-sm leading-snug wrap-anywhere ${titleClass}`}>
                         {target ? (

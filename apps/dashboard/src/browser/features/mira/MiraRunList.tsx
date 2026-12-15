@@ -7,8 +7,8 @@ import {
     Timestamp,
 } from "@homelab/ui";
 import { Bot } from "lucide-react";
-import { useState } from "react";
 
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { MIRA, namedAgent } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { AgentRunStatus } from "./AgentRunStatus";
@@ -39,7 +39,7 @@ export function MiraRunList({
     readonly onSortChange?: (sort: TableSort | null) => void;
 }) {
     const profiles = useAgents(rows.some((run) => run.agent && run.agent !== MIRA.name));
-    const [selected, setSelected] = useState<string | null>(null);
+    const [selected, setSelected] = useInspectorSelection<string>();
     return (
         <>
             <SortedList
@@ -107,7 +107,7 @@ export function MiraRunList({
                 <MiraRunDetails
                     key={selected}
                     id={selected}
-                    onClose={() => setSelected(null)}
+                    onClose={() => setSelected(undefined)}
                 />
             )}
         </>

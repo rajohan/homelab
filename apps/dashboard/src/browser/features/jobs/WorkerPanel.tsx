@@ -15,6 +15,7 @@ import { CircleAlert, Cpu, PanelRightOpen, Pause, Play } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useOperation } from "../operations/useOperation";
 import { jobStateLabels } from "./jobPresentation";
 import { WorkerDetails } from "./WorkerDetails";
@@ -25,7 +26,7 @@ import { workerOverviewQuery } from "./workerOverviewQuery";
  * @returns A pause control that stops new claims without interrupting active work.
  */
 export function WorkerPanel() {
-    const [details, setDetails] = useState(false);
+    const [details, setDetails] = useInspectorSelection<true>();
     const [confirmation, setConfirmation] = useState<{
         version: number;
         paused: boolean;
@@ -148,7 +149,7 @@ export function WorkerPanel() {
                 <WorkerDetails
                     query={query}
                     count={count}
-                    onClose={() => setDetails(false)}
+                    onClose={() => setDetails(undefined)}
                 />
             )}
             {confirmation && (
