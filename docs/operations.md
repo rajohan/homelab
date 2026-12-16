@@ -348,6 +348,24 @@ The activity filter `state IN ('queued', 'running') OR finished_at >= …` could
 index. It now names the finished states in its second branch, which lets the partial
 `job_runs_finished` index serve it. Revision 17 adds `job_run_counts`.
 
+### Retained job history
+
+Revision 38 adds two B-tree indexes. Job history checks the distinct combinations
+of label, action and requester in `job_runs_search` before reading matching runs.
+A search with no matching combination skips the history scan. Common terms can still
+use the selected sort index. `job_runs_warnings` covers successful runs with a
+warning. The dashboard and automation API share two concurrent filtered reads per
+backend process and a 1.5 second statement timeout for searches and warning pages.
+A timeout returns an error so a partial page cannot look like the end of history.
+
+A local PostgreSQL 19 comparison on 2026-12-16 used 3.3 million synthetic rows,
+573 distinct combinations and 33 successful runs with warnings. A newest-first
+request for 101 IDs with no matching text took 1,906 ms before and 6.4 ms after
+the existence check. The warning predicate took 270 ms before and 0.11 ms after.
+The two indexes used 23 MB and 16 kB respectively. These are individual query
+plan measurements on an 806 MB test relation. Cost varies with the number of
+distinct jobs and requesters, the filter, the sort and the state of the cache.
+
 ## PgBouncer
 
 The dashboard database may be reached through PgBouncer in **session pooling**

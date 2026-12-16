@@ -6,7 +6,12 @@ use crate::Error;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
+
+// Shared by dashboard and automation requests. Leave the other connections
+// available to the queue, workers and application controls.
+static HISTORY_READS: Semaphore = Semaphore::const_new(2);
 
 pub(super) const MESSAGE: &str = include_str!("queue_message.sql");
 pub(super) const COLS: &str = r#"id, action,label,resource_class AS "resourceClass",state,attempt,attempt_limit AS "attemptLimit",
@@ -95,15 +100,22 @@ async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
         }
         q.push(" AND action=").push_bind(action);
     }
-    if let Some(search) = req.search {
-        if search.chars().count() > 120 || search.contains('\0') {
-            return Err(Error::bad("Invalid job search."));
-        }
-        if !search.trim().is_empty() {
-            q.push(" AND strpos(lower(concat_ws(' ', label, action, replace(requested_by,'human:', 'User: '))), lower(")
-                .push_bind(search.trim().to_owned())
+    let search = req.search.as_deref().unwrap_or_default();
+    if search.chars().count() > 120 || search.contains('\0') {
+        return Err(Error::bad("Invalid job search."));
+    }
+    let search = search.trim();
+    if !search.is_empty() {
+        // A single snapshot and the same literal match for the cheap existence
+        // check and the actual page. Common terms can use the requested sort index.
+        let matches = |q: &mut QueryBuilder<Postgres>| {
+            q.push(" strpos(lower(concat_ws(' ', label, action, replace(requested_by,'human:', 'User: '))), lower(")
+                .push_bind(search.to_owned())
                 .push("))>0");
-        }
+        };
+        q.push(" AND EXISTS (").push(include_str!("job_names.sql"));
+        matches(&mut q);
+        matches(q.push(") AND"));
     }
     match req.view.as_deref().unwrap_or("all") {
         "active" => {
@@ -124,8 +136,24 @@ async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
         "all" => {}
         _ => return Err(Error::bad("Invalid job history view.")),
     }
-    let (runs, next) =
-        page::fetch::<Value>(pool, q, by, sort, req.cursor.as_ref(), n).await?;
+    let cursor = req.cursor.as_ref();
+    let (runs, next) = if !search.is_empty() || req.view.as_deref() == Some("warnings") {
+        let _slot = HISTORY_READS.try_acquire().map_err(|_| {
+            Error(
+                axum::http::StatusCode::TOO_MANY_REQUESTS,
+                "Job history is busy. Try again shortly.".into(),
+            )
+        })?;
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL statement_timeout = '1500ms'")
+            .execute(&mut *tx)
+            .await?;
+        let page = page::fetch::<Value>(&mut *tx, q, by, sort, cursor, n).await?;
+        tx.commit().await?;
+        page
+    } else {
+        page::fetch::<Value>(pool, q, by, sort, cursor, n).await?
+    };
     Ok(json!({"runs":runs,"nextCursor":next}))
 }
 

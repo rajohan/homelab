@@ -10,7 +10,7 @@ import {
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { History, ListTodo } from "lucide-react";
-import { type ReactNode, useDeferredValue, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { jobPage } from "../../api/tablePages";
@@ -49,7 +49,12 @@ export function JobHistory({
     const [selected, setSelected] = useInspectorSelection<string>();
     const [sort, setSort] = useState<TableSort | null>(null);
     const [search, setSearch] = useState("");
-    const needle = useDeferredValue(search.trim());
+    const [needle, setNeedle] = useState("");
+    // Avoid sending a retained-history search for every intermediate keystroke.
+    useEffect(() => {
+        const timer = globalThis.setTimeout(() => setNeedle(search.trim()), 210);
+        return () => globalThis.clearTimeout(timer);
+    }, [search]);
     const active = view === "active" || view === "running" || view === "queued";
     const query = useInfiniteQuery({
         ...sortedListQuery(["operations", "jobs", "history", action, view, needle], sort),

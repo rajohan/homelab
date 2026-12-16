@@ -252,3 +252,8 @@ DELETE FROM public.mira_switches
     WHERE key IN ('integration:moltbook', 'integration:moltbook-publish', 'skill:moltbook',
                   'integration:here-now', 'skill:here-now');
 DROP TABLE public.mira_social_drafts, public.mira_social_cooldowns, public.mira_publications;
+
+-- Seek distinct job descriptions and retain only successful runs with warnings here.
+CREATE INDEX job_runs_search ON public.job_runs USING btree (label, action, requested_by);
+
+CREATE INDEX job_runs_warnings ON public.job_runs USING btree (created_at, id) WHERE state = 'succeeded' AND results @? '$[*].warnings[*]';
