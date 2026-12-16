@@ -22,7 +22,7 @@ export function PageHeader({
     actions?: ReactNode;
 }) {
     return (
-        <header className="@container/page-header mb-4">
+        <header data-ui="page-header" className="@container/page-header mb-4">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <div className="min-w-0">
                     <div

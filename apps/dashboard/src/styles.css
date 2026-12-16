@@ -143,6 +143,11 @@ div:has(> .overview-feed) {
         flex: 0 0 clamp(27rem, 44%, 45rem);
         padding-inline-start: 0;
     }
+    .inspection-area:has(> [data-inspecting]):not(
+            :has(> [data-inspecting][data-expanded])
+        ) {
+        padding-block-start: clamp(1.5rem, var(--inspector-inset, 0px), 40dvh);
+    }
     .inspection-area:has(> [data-inspecting][data-expanded]) {
         position: absolute;
         inset: 0;

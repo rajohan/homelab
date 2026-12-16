@@ -20,7 +20,7 @@ export function FilterBar({
     const [expanded, setExpanded] = useState(false);
     const id = useId();
     return (
-        <div className="@container/filters min-w-0">
+        <div data-ui="filter-bar" className="@container/filters min-w-0">
             {activeFilters === undefined ? (
                 <div className="grid items-center gap-2 @min-[30rem]/filters:grid-cols-[minmax(0,1fr)_minmax(9rem,13rem)]">
                     {search}
