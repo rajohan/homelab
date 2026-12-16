@@ -46,18 +46,40 @@ export function TaskExecution({
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
     // The task and its run history can refresh in either order.
     const current = version !== undefined && query.data?.pages[0]?.version === version;
-    const startLabel = rows.length > 0 ? "Continue work" : "Start work";
+    const { action, iconOnly, short } =
+        rows.length > 0
+            ? {
+                  action: "Continue",
+                  iconOnly: "@max-[9.5rem]/task-actions:sr-only",
+                  short: "@max-[15rem]/task-actions:hidden",
+              }
+            : {
+                  action: "Start",
+                  iconOnly: "@max-[8rem]/task-actions:sr-only",
+                  short: "@max-[13rem]/task-actions:hidden",
+              };
     const active = rows.some((run) => ["queued", "running"].includes(run.state));
     return (
         <DetailSection
             icon={Workflow}
             title="Work"
             actions={
-                <div className="flex min-w-0 flex-wrap justify-end gap-2 empty:hidden">
+                <div className="@container/task-actions flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 empty:hidden">
                     {link}
                     {query.isSuccess && canStart && !active && (
-                        <Button icon={Play} disabled={!current} onClick={onStart}>
-                            {startLabel}
+                        <Button
+                            size="sm"
+                            icon={Play}
+                            title={`${action} work`}
+                            aria-label={`${action} work`}
+                            disabled={!current}
+                            onClick={onStart}
+                            className="min-w-11 @max-[16rem]/task-actions:gap-1.5 @max-[16rem]/task-actions:px-2"
+                        >
+                            <span className={link ? iconOnly : undefined}>
+                                {action}
+                                <span className={short}> work</span>
+                            </span>
                         </Button>
                     )}
                 </div>

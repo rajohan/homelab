@@ -24,11 +24,13 @@ export function GitPullFiles({
     number,
     recorded,
     local,
+    actions,
 }: {
     readonly target: GitTarget;
     readonly number: number;
     readonly recorded: string | null;
     readonly local: ReactNode;
+    readonly actions: (inspect: ReactNode) => ReactNode;
 }) {
     const [live, setLive] = useState(false);
     const inspect = useRef<HTMLButtonElement>(null);
@@ -59,6 +61,7 @@ export function GitPullFiles({
         before &&
         (data.head !== before.head || data.base !== before.base)
     );
+    const inspectLabel = live && ticket ? "Refresh GitHub" : "Inspect GitHub";
     function read(page: number, previous?: GitPull) {
         if (busy) return;
         if (previous) {
@@ -71,129 +74,148 @@ export function GitPullFiles({
     }
     return (
         <>
-            <section aria-label="GitHub files" className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Button
-                        ref={inspect}
-                        icon={RefreshCw}
-                        variant="secondary"
-                        size="sm"
-                        busy={busy}
-                        busyLabel="Inspecting GitHub…"
-                        onClick={() => read(1)}
-                    >
-                        {live && ticket ? "Refresh GitHub" : "Inspect GitHub"}
-                    </Button>
-                    {!!local && live && (
-                        <Button
-                            variant="secondary"
-                            icon={ArrowLeft}
-                            size="sm"
-                            disabled={busy}
-                            onClick={() => {
-                                setLive(false);
-                                request.reset();
-                                inspect.current?.focus({ preventScroll: true });
-                            }}
-                        >
-                            Recorded diff
-                        </Button>
-                    )}
-                    {data && !drifted && response.data?.observedAt && (
-                        <span className="text-xs text-primary-400">
-                            Checked <Timestamp value={response.data.observedAt} />
-                        </span>
-                    )}
-                </div>
-                {live && error && <ErrorNotice error={error} />}
-                {live && drifted && (
-                    <Notice tone="warning" urgent={false}>
-                        The base or head changed. Refresh GitHub to start at the new
-                        revision.
-                    </Notice>
-                )}
-                {data && !drifted && (
-                    <>
-                        <div className="space-y-2 rounded-xl border border-white/8 bg-white/4 p-3">
-                            <div className="flex min-w-0 flex-wrap items-start gap-2">
-                                <Badge
-                                    tone={data.state === "open" ? "positive" : "neutral"}
-                                >
-                                    {stateLabel(data)}
-                                </Badge>
-                                <h4 className="min-w-0 flex-1 basis-40 text-sm font-medium wrap-anywhere text-primary-50">
-                                    {data.title}
-                                </h4>
-                            </div>
-                            <div className="flex min-w-0 items-start gap-1.5 text-xs wrap-anywhere text-primary-300">
-                                <GitMerge
-                                    className="shrink-0"
-                                    size={15}
-                                    aria-hidden="true"
+            {actions(
+                <Button
+                    ref={inspect}
+                    title={inspectLabel}
+                    aria-label={busy ? "Inspecting GitHub…" : inspectLabel}
+                    icon={RefreshCw}
+                    variant="secondary"
+                    size="sm"
+                    busy={busy}
+                    busyLabel="Inspecting GitHub…"
+                    onClick={() => read(1)}
+                >
+                    <span className="@max-[13rem]/diff:sr-only">
+                        <span className="@max-[25rem]/diff:hidden">{inspectLabel}</span>
+                        <span className="@min-[25rem]/diff:hidden">GitHub</span>
+                    </span>
+                </Button>
+            )}
+            {live && (
+                <section aria-label="GitHub files" className="min-w-0 space-y-2">
+                    <div className="flex min-w-0 items-center gap-2 empty:hidden">
+                        {!!local && (
+                            <Button
+                                variant="secondary"
+                                icon={ArrowLeft}
+                                size="sm"
+                                title="Recorded diff"
+                                className="shrink-0 @max-[16rem]/diff:not-only:w-11 @max-[16rem]/diff:not-only:[&>span]:sr-only"
+                                disabled={busy}
+                                onClick={() => {
+                                    setLive(false);
+                                    request.reset();
+                                    inspect.current?.focus({ preventScroll: true });
+                                }}
+                            >
+                                <span>Recorded diff</span>
+                            </Button>
+                        )}
+                        {data && !drifted && response.data?.observedAt && (
+                            <span className="min-w-0 text-xs text-primary-400 not-only:ms-auto not-only:text-right">
+                                Checked{" "}
+                                <Timestamp
+                                    className="justify-end"
+                                    value={response.data.observedAt}
                                 />
-                                <span>
-                                    {data.headBranch}{" "}
-                                    <code title={data.head}>{data.head.slice(0, 8)}</code>{" "}
-                                    → {data.baseBranch}
-                                </span>
+                            </span>
+                        )}
+                    </div>
+                    {error && <ErrorNotice error={error} />}
+                    {drifted && (
+                        <Notice tone="warning" urgent={false}>
+                            The base or head changed. Refresh GitHub to start at the new
+                            revision.
+                        </Notice>
+                    )}
+                    {data && !drifted && (
+                        <>
+                            <div className="space-y-2 rounded-xl border border-white/8 bg-white/4 p-3">
+                                <div className="flex min-w-0 flex-wrap items-start gap-2">
+                                    <Badge
+                                        tone={
+                                            data.state === "open" ? "positive" : "neutral"
+                                        }
+                                    >
+                                        {stateLabel(data)}
+                                    </Badge>
+                                    <h4 className="min-w-0 flex-1 basis-40 text-sm font-medium wrap-anywhere text-primary-50">
+                                        {data.title}
+                                    </h4>
+                                </div>
+                                <div className="flex min-w-0 items-start gap-1.5 text-xs wrap-anywhere text-primary-300">
+                                    <GitMerge
+                                        className="shrink-0"
+                                        size={15}
+                                        aria-hidden="true"
+                                    />
+                                    <span>
+                                        {data.headBranch}{" "}
+                                        <code title={data.head}>
+                                            {data.head.slice(0, 8)}
+                                        </code>{" "}
+                                        → {data.baseBranch}
+                                    </span>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-primary-300">
+                                    <span>
+                                        {data.totalFiles}{" "}
+                                        {data.totalFiles === 1 ? "file" : "files"}
+                                    </span>
+                                    <DiffTotals
+                                        added={data.additions}
+                                        removed={data.deletions}
+                                    />
+                                </div>
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-primary-300">
-                                <span>
-                                    {data.totalFiles}{" "}
-                                    {data.totalFiles === 1 ? "file" : "files"}
-                                </span>
-                                <DiffTotals
-                                    added={data.additions}
-                                    removed={data.deletions}
+                            {recorded && recorded !== data.head && (
+                                <Notice tone="warning" urgent={false}>
+                                    GitHub has a different commit. The recorded check
+                                    covers the earlier revision.
+                                </Notice>
+                            )}
+                            {data.files.length > 0 && (
+                                <ChatDiffPreview
+                                    key={data.head + data.page}
+                                    changes={data.files}
                                 />
-                            </div>
-                        </div>
-                        {recorded && recorded !== data.head && (
-                            <Notice tone="warning" urgent={false}>
-                                GitHub has a different commit. The recorded check covers
-                                the earlier revision.
-                            </Notice>
-                        )}
-                        {data.files.length > 0 && (
-                            <ChatDiffPreview
-                                key={data.head + data.page}
-                                changes={data.files}
-                            />
-                        )}
-                        {data.truncated && (
-                            <Notice tone="warning" urgent={false}>
-                                Some files are unavailable here. Open the pull request for
-                                the full list.
-                            </Notice>
-                        )}
-                        {(data.nextPage || data.page > 1) && (
-                            <div className="flex flex-wrap items-center justify-between gap-1">
-                                <Button
-                                    variant="secondary"
-                                    icon={ArrowLeft}
-                                    size="sm"
-                                    disabled={busy || data.page <= 1}
-                                    onClick={() => read(data.page - 1, data)}
-                                >
-                                    Previous
-                                </Button>
-                                <span className="text-xs text-primary-400">
-                                    Page {data.page}
-                                </span>
-                                <Button
-                                    variant="secondary"
-                                    icon={ArrowRight}
-                                    size="sm"
-                                    disabled={busy || !data.nextPage}
-                                    onClick={() => read(data.page + 1, data)}
-                                >
-                                    Next
-                                </Button>
-                            </div>
-                        )}
-                    </>
-                )}
-            </section>
+                            )}
+                            {data.truncated && (
+                                <Notice tone="warning" urgent={false}>
+                                    Some files are unavailable here. Open the pull request
+                                    for the full list.
+                                </Notice>
+                            )}
+                            {(data.nextPage || data.page > 1) && (
+                                <div className="flex flex-wrap items-center justify-between gap-1">
+                                    <Button
+                                        variant="secondary"
+                                        icon={ArrowLeft}
+                                        size="sm"
+                                        disabled={busy || data.page <= 1}
+                                        onClick={() => read(data.page - 1, data)}
+                                    >
+                                        Previous
+                                    </Button>
+                                    <span className="text-xs text-primary-400">
+                                        Page {data.page}
+                                    </span>
+                                    <Button
+                                        variant="secondary"
+                                        icon={ArrowRight}
+                                        size="sm"
+                                        disabled={busy || !data.nextPage}
+                                        onClick={() => read(data.page + 1, data)}
+                                    >
+                                        Next
+                                    </Button>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </section>
+            )}
             {!live && local}
         </>
     );

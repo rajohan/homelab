@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { CopyTextButton } from "../Button/CopyTextButton";
 import { ChoiceBar } from "../Select/ChoiceBar";
+import { CodeBlock } from "./CodeBlock";
 import { Markdown } from "./Markdown";
 import { SyntaxSource } from "./SyntaxSource";
 
@@ -57,39 +58,49 @@ export function TextFilePreview({
                 No readable text was found in this file.
             </p>
         );
+    const copy = { text: content, label: "Copy preview" };
+    const source = (
+        <SyntaxSource wrap source={content} language={presentation.language} />
+    );
     return (
         <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                {markdown ? (
-                    <ChoiceBar
-                        label="Markdown view"
-                        value={mode}
-                        options={[
-                            { value: "preview", label: "Preview", icon: Eye },
-                            { value: "source", label: "Source", icon: CodeXml },
-                        ]}
-                        onChange={setMode}
-                    />
-                ) : (
-                    <span className="text-xs text-primary-400">
-                        {presentation.kind === "pdf" ? "PDF text" : presentation.label}
-                    </span>
-                )}
-                <CopyTextButton text={content} label="Copy preview" iconOnly />
-            </div>
-            <div className="min-w-0 rounded-lg border border-primary-700 bg-surface-card">
-                {markdown && mode === "preview" ? (
-                    <div className="p-4 [--code-block-height:none]">
-                        <Markdown externalImages="ask">{rendered}</Markdown>
+            {presentation.kind === "code" || presentation.kind === "json" ? (
+                <CodeBlock language={presentation.label} copy={copy}>
+                    {source}
+                </CodeBlock>
+            ) : (
+                <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        {markdown ? (
+                            <ChoiceBar
+                                label="Markdown view"
+                                value={mode}
+                                options={[
+                                    { value: "preview", label: "Preview", icon: Eye },
+                                    { value: "source", label: "Source", icon: CodeXml },
+                                ]}
+                                onChange={setMode}
+                            />
+                        ) : (
+                            <span className="text-xs text-primary-400">
+                                {presentation.kind === "pdf"
+                                    ? "PDF text"
+                                    : presentation.label}
+                            </span>
+                        )}
+                        <CopyTextButton {...copy} iconOnly />
                     </div>
-                ) : (
-                    <SyntaxSource
-                        wrap
-                        source={content}
-                        language={presentation.language}
-                    />
-                )}
-            </div>
+                    <div className="min-w-0 rounded-lg border border-primary-700 bg-surface-card">
+                        {markdown && mode === "preview" ? (
+                            <div className="p-4 [--code-block-height:none]">
+                                <Markdown externalImages="ask">{rendered}</Markdown>
+                            </div>
+                        ) : (
+                            source
+                        )}
+                    </div>
+                </>
+            )}
             {shortened && (
                 <p className="text-sm text-primary-400">
                     This preview is shortened. Download the original for the complete

@@ -12,7 +12,7 @@ import {
     Link2Off,
     Terminal,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -63,6 +63,93 @@ export function GitRevision({
             id={source}
             snapshot={!!entry.plan}
         />
+    );
+    const checkLabel = entry.passed ? "Passed check" : "View check";
+    const actions = (inspect?: ReactNode) => (
+        <>
+            <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&>*]:min-w-11 @max-[27rem]/diff:[&>*]:gap-1.5 @max-[27rem]/diff:[&>*]:px-2">
+                {entry.checkId && (
+                    <Link
+                        to="/jobs"
+                        title={checkLabel}
+                        aria-label={checkLabel}
+                        search={{ history: "code", check: entry.checkId }}
+                        hash="history"
+                        hashScrollIntoView={false}
+                        className={buttonStyles({
+                            size: "sm",
+                            variant: "secondary",
+                        })}
+                    >
+                        <CheckCheck aria-hidden="true" size={15} />
+                        <span className="@max-[16rem]/diff:sr-only">
+                            <span className="@max-[25rem]/diff:hidden">{checkLabel}</span>
+                            <span className="@min-[25rem]/diff:hidden">
+                                {entry.passed ? "Passed" : "Check"}
+                            </span>
+                        </span>
+                    </Link>
+                )}
+                {entry.number && (
+                    <a
+                        href={"https://github.com/rajohan/homelab/pull/" + entry.number}
+                        target="_blank"
+                        title="Open PR"
+                        aria-label="Open PR"
+                        rel="noreferrer"
+                        className={buttonStyles({
+                            size: "sm",
+                            variant: "secondary",
+                        })}
+                    >
+                        <ExternalLink aria-hidden="true" size={15} />
+                        <span className="@max-[13rem]/diff:sr-only">
+                            <span className="@max-[20rem]/diff:hidden">Open </span>PR
+                        </span>
+                    </a>
+                )}
+                {inspect}
+                {entry.canUnlink && !readOnly && !confirm && (
+                    <Button
+                        icon={Link2Off}
+                        variant="ghost"
+                        size="sm"
+                        title="Unlink"
+                        aria-label="Unlink"
+                        onClick={() => setConfirm(true)}
+                    >
+                        <span className="@max-[16rem]/diff:sr-only">Unlink</span>
+                    </Button>
+                )}
+            </div>
+            {confirm && entry.canUnlink && !readOnly && (
+                <div className="space-y-2 rounded-lg bg-white/4 p-3">
+                    <p className="text-sm text-primary-100">
+                        Remove this link? The pull request stays on GitHub.
+                    </p>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={unlink.isPending}
+                            onClick={() => setConfirm(false)}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            size="sm"
+                            icon={Link2Off}
+                            variant="danger"
+                            busy={unlink.isPending}
+                            onClick={() => unlink.mutate()}
+                        >
+                            Unlink
+                        </Button>
+                    </div>
+                    {unlink.error && <ErrorNotice error={unlink.error} />}
+                </div>
+            )}
+        </>
     );
     const status =
         entry.kind === "check" && entry.state === "completed" && !entry.passed
@@ -145,84 +232,16 @@ export function GitRevision({
                             Base <code title={entry.base}>{entry.base.slice(0, 8)}</code>
                         </p>
                     )}
-                    <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
-                        {entry.checkId && (
-                            <Link
-                                to="/jobs"
-                                search={{ history: "code", check: entry.checkId }}
-                                hash="history"
-                                hashScrollIntoView={false}
-                                className={buttonStyles({
-                                    size: "sm",
-                                    variant: "secondary",
-                                })}
-                            >
-                                <CheckCheck aria-hidden="true" size={15} />
-                                {entry.passed ? "Passed check" : "View check"}
-                            </Link>
-                        )}
-                        {entry.number && (
-                            <a
-                                href={
-                                    "https://github.com/rajohan/homelab/pull/" +
-                                    entry.number
-                                }
-                                target="_blank"
-                                rel="noreferrer"
-                                className={buttonStyles({
-                                    size: "sm",
-                                    variant: "secondary",
-                                })}
-                            >
-                                <ExternalLink aria-hidden="true" size={15} />
-                                Open PR
-                            </a>
-                        )}
-                        {entry.canUnlink && !readOnly && !confirm && (
-                            <Button
-                                icon={Link2Off}
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setConfirm(true)}
-                            >
-                                Unlink
-                            </Button>
-                        )}
-                    </div>
-                    {confirm && entry.canUnlink && !readOnly && (
-                        <div className="space-y-2 rounded-lg bg-white/4 p-3">
-                            <p className="text-sm text-primary-100">
-                                Remove this link? The pull request stays on GitHub.
-                            </p>
-                            <div className="flex flex-wrap justify-end gap-2">
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled={unlink.isPending}
-                                    onClick={() => setConfirm(false)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    icon={Link2Off}
-                                    variant="danger"
-                                    busy={unlink.isPending}
-                                    onClick={() => unlink.mutate()}
-                                >
-                                    Unlink
-                                </Button>
-                            </div>
-                            {unlink.error && <ErrorNotice error={unlink.error} />}
-                        </div>
-                    )}
-                    {entry.number && canInspect && (
+                    {entry.number && canInspect ? (
                         <GitPullFiles
                             target={target}
                             number={entry.number}
                             recorded={entry.head}
                             local={local}
+                            actions={actions}
                         />
+                    ) : (
+                        actions()
                     )}
                     {entry.number && !canInspect && (
                         <Notice tone="neutral" urgent={false}>

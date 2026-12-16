@@ -1,11 +1,5 @@
 import { describeFile } from "@homelab/contracts/files";
-import {
-    Badge,
-    BreakableName,
-    CopyTextButton,
-    fileTypeIcon,
-    SyntaxSource,
-} from "@homelab/ui";
+import { Badge, BreakableName, CodeBlock, fileTypeIcon, SyntaxSource } from "@homelab/ui";
 
 import type { api } from "../../api/client";
 
@@ -28,77 +22,82 @@ export function CodeFiles({ files }: { readonly files: readonly FileEdit[] }) {
         <div className="space-y-3">
             {files.map((file) => {
                 const Icon = fileTypeIcon({ name: file.path });
+                const { language } = describeFile({ name: file.path });
                 return (
                     <section
                         key={file.path}
                         aria-label={`Changes to ${file.path}`}
-                        className="@container/code-file min-w-0 overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
+                        className="min-w-0"
                     >
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-primary-700 bg-surface-heading px-3 py-2 @min-[24rem]/code-file:flex-nowrap">
-                            <Icon
-                                size={16}
-                                aria-hidden="true"
-                                className="shrink-0 text-primary-400"
-                            />
-                            <p className="order-last w-full min-w-0 font-mono text-xs leading-relaxed wrap-anywhere text-primary-200 @min-[24rem]/code-file:order-0 @min-[24rem]/code-file:flex-1">
-                                <BreakableName>{file.path}</BreakableName>
-                            </p>
-                            <Badge
-                                tone={
-                                    "content" in file && file.content === null
-                                        ? "warning"
-                                        : "neutral"
-                                }
-                            >
-                                {fileStatus(file)}
-                            </Badge>
-                            {"content" in file && file.content !== null && (
-                                <CopyTextButton
-                                    text={file.content}
-                                    label={`Copy ${file.path}`}
-                                    className="ms-auto size-8 pointer-coarse:size-11"
-                                    iconOnly
-                                />
+                        <CodeBlock
+                            language={
+                                "content" in file && file.content === null
+                                    ? undefined
+                                    : language
+                            }
+                            copy={
+                                "content" in file && file.content !== null
+                                    ? { text: file.content, label: `Copy ${file.path}` }
+                                    : undefined
+                            }
+                            header={
+                                <div className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 p-1 @min-[24rem]/code-block:flex-nowrap">
+                                    <Icon
+                                        size={16}
+                                        aria-hidden="true"
+                                        className="shrink-0 text-primary-400"
+                                    />
+                                    <p className="order-last w-full min-w-0 font-mono text-xs leading-relaxed wrap-anywhere text-primary-200 @min-[24rem]/code-block:order-0 @min-[24rem]/code-block:flex-1">
+                                        <BreakableName>{file.path}</BreakableName>
+                                    </p>
+                                    <Badge
+                                        tone={
+                                            "content" in file && file.content === null
+                                                ? "warning"
+                                                : "neutral"
+                                        }
+                                    >
+                                        {fileStatus(file)}
+                                    </Badge>
+                                </div>
+                            }
+                        >
+                            {"splices" in file && (
+                                <div className="max-h-96 overflow-auto overscroll-x-contain">
+                                    {file.splices.map(
+                                        ({ start, deleteCount, insert }) => (
+                                            <div key={start}>
+                                                <p className="px-3 py-2 font-mono text-xs text-primary-300">
+                                                    Offset {start} ·{" "}
+                                                    {deleteCount
+                                                        ? `Remove ${deleteCount} UTF-16 units`
+                                                        : "Insert"}
+                                                </p>
+                                                {insert && (
+                                                    <SyntaxSource
+                                                        source={insert}
+                                                        language={language}
+                                                    />
+                                                )}
+                                            </div>
+                                        )
+                                    )}
+                                </div>
                             )}
-                        </div>
-                        {"splices" in file && (
-                            <div className="max-h-96 overflow-auto overscroll-x-contain">
-                                {file.splices.map(({ start, deleteCount, insert }) => (
-                                    <div key={start}>
-                                        <p className="px-3 py-2 font-mono text-xs text-primary-300">
-                                            Offset {start} ·{" "}
-                                            {deleteCount
-                                                ? `Remove ${deleteCount} UTF-16 units`
-                                                : "Insert"}
-                                        </p>
-                                        {insert && (
-                                            <SyntaxSource
-                                                source={insert}
-                                                language={
-                                                    describeFile({ name: file.path })
-                                                        .language
-                                                }
-                                            />
-                                        )}
+                            {"content" in file &&
+                                (file.content === null ? (
+                                    <p className="p-4 text-sm text-primary-300">
+                                        This file will be deleted.
+                                    </p>
+                                ) : (
+                                    <div className="max-h-96 overflow-auto overscroll-x-contain">
+                                        <SyntaxSource
+                                            source={file.content}
+                                            language={language}
+                                        />
                                     </div>
                                 ))}
-                            </div>
-                        )}
-                        {"content" in file &&
-                            (file.content === null ? (
-                                <p className="p-4 text-sm text-primary-300">
-                                    This file will be deleted.
-                                </p>
-                            ) : (
-                                <div className="max-h-96 overflow-auto overscroll-x-contain">
-                                    <SyntaxSource
-                                        source={file.content}
-                                        language={
-                                            describeFile({ name: file.path }).language
-                                        }
-                                    />
-                                </div>
-                            ))}
+                        </CodeBlock>
                     </section>
                 );
             })}

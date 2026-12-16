@@ -58,6 +58,7 @@ export { AppErrorBoundary } from "./components/Error/AppErrorBoundary";
 
 export { Input } from "./components/Input/Input";
 export { Textarea } from "./components/Input/Textarea";
+export { CodeBlock } from "./components/Markdown/CodeBlock";
 export { MarkdownField } from "./components/Markdown/MarkdownField";
 export type { MarkdownFieldHandle } from "./components/Markdown/MarkdownFieldInput";
 export { MarkdownComponentsContext } from "./components/Markdown/MarkdownContexts";
