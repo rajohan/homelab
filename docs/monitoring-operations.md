@@ -58,6 +58,52 @@ snapshot, independent of task success and protection. The latest verified
 copy is dated by its creation time. Verification does not prove a restore.
 The catalog does not list backup contents, download archives or restore data.
 
+### Manual backup controls
+
+The default deployment is read-only. The optional worker action is limited
+to the root of `pve-backups` on `https://pbs.home.rajohan.no:8007`. Keep
+the audit token unchanged. The worker uses the existing pinned SSH
+connections for PBS, PVE and Sentinel. The dashboard never receives the
+worker SSH keys or a PBS write credential.
+
+1. During a separately approved rollout, install the matching host binary
+   on PBS, PVE and Sentinel. Check the PVE storage `pbs-pve`, the guest
+   preparation hook, both host services and the PBS local API client.
+   Review and install the guarded `/etc/sudoers.d/homelab-backup-control`
+   on just those three hosts. Ordinary host updates skip guarded files.
+2. Set `HOMELAB_DASHBOARD_PBS_CONTROLS=true` on the worker only after the
+   hosts are ready. A connected worker advertises the action. The browser
+   requires current catalog data, confirmation and recent security verification.
+   Neither automation credentials nor delegated runs can request these jobs.
+3. For a rollout check, use an agreed test guest, follow the job in Worker
+   activity and compare the exact new timestamp, verification result and lock
+   against PBS. Remove protection only on a disposable copy. The next cleanup
+   can delete an unprotected snapshot. To disable controls, remove the option
+   after active work finishes, restart the worker and remove the guarded grants.
+
+Choose **Back up now** on a monitored group to create one backup. PVE uses
+snapshot mode, the existing Nextcloud hook and no local pruning. A transient
+`homelab-vzdump.service` keeps the guest backup and its cleanup independent
+of the SSH connection. Nextcloud can be unavailable while its backup runs.
+Protection for guests is requested at creation. PVE and Sentinel run their
+existing host services. For a protected
+host backup the worker waits for the service and protects only a single new
+copy whose group and timestamp it can confirm. If that second step fails,
+check for an unprotected copy before starting another backup.
+
+The menu for each existing copy offers **Verify snapshot** and either
+**Protect snapshot** or **Remove protection**. These operations are also
+available for retained groups without a current backup job. A verification
+asks PBS to check the selected snapshot even if a previous check passed.
+The worker follows the PBS task and reads the catalog again. It never changes
+the retention policy or offers delete, prune, download or restore.
+
+Only one manual operation can be active at a time. A queued action may be
+cancelled and must start within five minutes of confirmation. A running
+operation may continue on the host after the worker loses contact. Check
+Proxmox task history and the refreshed catalog before resubmitting an
+unconfirmed action. The queue never retries a started backup automatically.
+
 ## Software inventory
 
 Each source has its own automation account with only `updates:publish`. Configure
@@ -210,7 +256,7 @@ neither is inferred from firing incidents or backup task history.
   do not grant backup, prune, modify or restore permissions.
   `HOMELAB_DASHBOARD_PBS_STORES` explicitly lists the datastores and namespaces,
   e.g. `[{"datastore":"backups","namespace":""}]`. Namespaces are not recursively
-  discovered. The worker reads only snapshot-list metadata every five minutes.
+  discovered. The scheduled catalog job reads snapshot-list metadata every five minutes.
   Group counts and latest logical sizes accompany cursor-paginated snapshot details,
   recorded verification status and protection state. Logical size is not physical
   datastore usage: PBS deduplication/compression makes these different quantities.

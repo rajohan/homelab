@@ -1,4 +1,4 @@
-mod backups;
+pub(super) mod backups;
 pub(super) mod claims;
 mod collectors;
 mod health;
@@ -74,6 +74,7 @@ fn registry() -> Result<Registry, Error> {
         entries.insert(def.key.clone(), (def, raw.to_owned()));
     }
     collectors::register(&mut entries)?;
+    backups::control::register(&mut entries)?;
     let has_repository = super::releases::inventory::repository()?.is_some();
     if has_repository {
         let raw = super::releases::published::DEFINITION;
@@ -341,7 +342,9 @@ async fn execute(
         }
     };
     let run = async {
-        if claim.action.starts_with("updates.install.") {
+        if claim.action == "backups.control" {
+            backups::control::run(&pool, &claim).await
+        } else if claim.action.starts_with("updates.install.") {
             super::updates::worker::install(&pool, &claim).await
         } else if claim.action.starts_with("updates.batch.") {
             super::updates::worker::bulk::run(&pool, &claim).await

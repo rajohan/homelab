@@ -1,4 +1,5 @@
 import {
+    Button,
     DetailFacts,
     DetailSection,
     EmptyState,
@@ -7,9 +8,11 @@ import {
     QueryStatus,
     Timestamp,
 } from "@homelab/ui";
-import { Archive, Clock3 } from "lucide-react";
+import { Archive, Clock3, DatabaseBackup } from "lucide-react";
+import { useState } from "react";
 
 import { resourceLabel } from "../operations/resourceLabel";
+import { BackupActionDialog } from "./BackupActionDialog";
 import { BackupStatus } from "./BackupStatus";
 import type { BackupTarget } from "./backupTargets";
 import { SnapshotDetails } from "./SnapshotDetails";
@@ -31,6 +34,26 @@ export function BackupDetails({
     const { jobs, catalog } = source;
     const task = row?.task;
     const group = row?.group;
+    const [creating, setCreating] = useState<{ id: string; at: string }>();
+    const ready = Boolean(
+        group?.controls?.backup &&
+        !group.controls.busy &&
+        !catalog.stale &&
+        row?.state !== "running"
+    );
+    const start = group?.controls?.backup && (
+        <Button
+            icon={DatabaseBackup}
+            size="sm"
+            variant="secondary"
+            disabled={!ready}
+            title="Back up now"
+            className="ms-auto @max-[18rem]/backup-detail:px-2 @max-[17rem]/backup-detail:size-11 @max-[17rem]/backup-detail:p-0"
+            onClick={() => setCreating({ id: group.id, at: group.latestAt })}
+        >
+            <span className="@max-[17rem]/backup-detail:sr-only">Back up now</span>
+        </Button>
+    );
     return (
         <Inspector
             title={row?.title ?? "Backup details"}
@@ -44,17 +67,26 @@ export function BackupDetails({
                           .join(" / ")
                     : row?.detail
             }
-            titleAccessory={row?.state && <BackupStatus state={row.state} />}
             triggerId={row && "backup-target-" + row.key}
         >
-            <div className="space-y-4">
+            <div className="@container/backup-detail space-y-4">
                 <QueryStatus
                     query={jobs.query}
                     label="Loading backup status…"
                     source="Backup tasks"
                 />
                 {task && (
-                    <DetailSection icon={Clock3} title="Task" framed={false}>
+                    <DetailSection
+                        icon={Clock3}
+                        title="Task"
+                        framed={false}
+                        actions={
+                            <div className="flex flex-1 items-center justify-between gap-2">
+                                {row.state && <BackupStatus state={row.state} />}
+                                {start}
+                            </div>
+                        }
+                    >
                         <DetailFacts
                             layout="row"
                             items={[
@@ -94,8 +126,23 @@ export function BackupDetails({
                     label="Loading backup groups…"
                     source="Snapshot catalog"
                 />
+                {!task && start}
+                {creating && group && creating.id === group.id && (
+                    <BackupActionDialog
+                        title={row.title}
+                        group={group}
+                        review={{ operation: "backup", createdAt: creating.at }}
+                        current={ready && creating.at === group.latestAt}
+                        onClose={() => setCreating(undefined)}
+                    />
+                )}
                 {group && (
-                    <SnapshotDetails key={group.id} group={group} stale={catalog.stale} />
+                    <SnapshotDetails
+                        key={group.id}
+                        group={group}
+                        title={row.title}
+                        stale={catalog.stale}
+                    />
                 )}
                 {!row && jobs.query.isSuccess && catalog.query.isSuccess && (
                     <EmptyState message="This backup target is no longer in the inventory." />

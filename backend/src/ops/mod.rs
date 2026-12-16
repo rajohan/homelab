@@ -343,6 +343,12 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "Read the collected monitoring rules.",
     ),
     (
+        "ops_backups_request",
+        "backups:manage",
+        Access::StepUp,
+        "Confirm one backup, verification or snapshot protection change for a current PBS group.",
+    ),
+    (
         "ops_backups_inventory",
         "backups:read",
         Access::Read,
@@ -445,6 +451,7 @@ pub(crate) fn restart_control(op: &str) -> bool {
 
 pub(crate) fn human_control(op: &str) -> bool {
     releases::human_control(op)
+        || op == "ops_backups_request"
         || restart_control(op)
         || matches!(
             op,
@@ -474,6 +481,7 @@ pub fn catalog() -> Vec<Tool> {
             "ops_applications_logs" => applications::logs::schema(),
             "ops_logs_sources" | "ops_logs_query" => logs::schema(name),
             "ops_applications_request" => applications::control::schema(),
+            "ops_backups_request" => runtime::backups::control::schema(),
             op if releases::human_control(op)=>releases::schema(op),
             op if restart_control(op) => maintenance::admission::schema(op),
             op if maintenance::is_status(op) => maintenance::schema(op),
@@ -529,6 +537,9 @@ async fn execute(
         "ops_logs_sources" => {
             empty(&input)?;
             logs::sources().await
+        }
+        "ops_backups_request" => {
+            runtime::backups::control::request(pool, &actor, input).await
         }
         "ops_applications_request" => {
             applications::control::request(pool, &actor, input).await

@@ -7,6 +7,7 @@ import {
     EmptyState,
     formatMetric,
     listContinuation,
+    Notice,
     queryRefresh,
     QueryStatus,
     SortControl,
@@ -19,6 +20,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { snapshotPage } from "../../api/tablePages";
+import { BackupActionDialog, type BackupReview } from "./BackupActionDialog";
 import { SnapshotList } from "./SnapshotList";
 
 /**
@@ -28,11 +30,14 @@ import { SnapshotList } from "./SnapshotList";
  */
 export function SnapshotDetails({
     group,
+    title,
     stale,
 }: {
     readonly group: BackupGroup;
+    readonly title: string;
     readonly stale: boolean;
 }) {
+    const [review, setReview] = useState<BackupReview>();
     const [sort, setSort] = useState<TableSort>({
         id: "created",
         direction: "descending",
@@ -51,8 +56,21 @@ export function SnapshotDetails({
     const unavailable =
         stale || query.isError || (query.data?.pages.some((page) => page.stale) ?? true);
     const summary = unavailable ? undefined : group.summary;
+    const controls = group.controls;
+    const current = Boolean(controls && !controls.busy && !unavailable);
+    const selected = review && rows.find((row) => row.createdAt === review.createdAt);
+    const matches = Boolean(
+        selected &&
+        (review?.operation === "verify" ||
+            selected.protected === (review?.operation === "unprotect"))
+    );
     return (
         <div className="space-y-3">
+            {controls?.busy && (
+                <Notice tone="neutral">
+                    Backup controls are busy. Follow the current job in Worker activity.
+                </Notice>
+            )}
             <DetailSection
                 icon={Layers}
                 title="Snapshots"
@@ -80,9 +98,12 @@ export function SnapshotDetails({
                     layout="row"
                     items={[
                         {
-                            label: "Logical size",
-                            value: formatMetric(group.latestSizeBytes, "bytes"),
-                            detail: "Latest snapshot before deduplication",
+                            label: "Latest logical size",
+                            value: (
+                                <span title="Before deduplication and compression">
+                                    {formatMetric(group.latestSizeBytes, "bytes")}
+                                </span>
+                            ),
                         },
                         ...(summary
                             ? [
@@ -114,6 +135,8 @@ export function SnapshotDetails({
                 {rows.length > 0 ? (
                     <SnapshotList
                         snapshots={rows}
+                        onReview={controls ? setReview : undefined}
+                        disabled={!current}
                         unavailable={unavailable}
                         continuation={listContinuation(query, "Loading snapshots…")}
                     />
@@ -125,6 +148,15 @@ export function SnapshotDetails({
                     )
                 )}
             </DetailSection>
+            {review && (
+                <BackupActionDialog
+                    title={title}
+                    group={group}
+                    review={review}
+                    current={current && matches}
+                    onClose={() => setReview(undefined)}
+                />
+            )}
         </div>
     );
 }

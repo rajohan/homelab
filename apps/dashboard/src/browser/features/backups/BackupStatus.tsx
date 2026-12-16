@@ -16,5 +16,9 @@ const presentation = {
  */
 export function BackupStatus({ state }: { readonly state: BackupState }) {
     const display = presentation[state];
-    return <Badge tone={display.tone}>{display.label}</Badge>;
+    return (
+        <Badge tone={display.tone} className="shrink-0 whitespace-nowrap">
+            {display.label}
+        </Badge>
+    );
 }

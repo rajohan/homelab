@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
+pub(in crate::ops) mod control;
 #[path = "../../../host/src/backup/targets.rs"]
 mod targets;
 
@@ -153,13 +154,7 @@ struct PbsVerification {
 struct Listing {
     data: Vec<Snapshot>,
 }
-fn segment(s: &str) -> bool {
-    s.as_bytes()
-        .first()
-        .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
-        && s.bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
-}
+use targets::segment;
 // PBS worker IDs identify the root namespace. An identically named group
 // in another namespace must never inherit that task's health.
 fn monitored_task(store: &Store, name: &str) -> Result<Option<String>, Error> {
@@ -273,6 +268,7 @@ pub(super) async fn catalog(source: &Endpoint) -> Result<Value, Error> {
                     ])?,
                     datastore: store.datastore.clone(),
                     namespace: store.namespace.clone(),
+                    controls: None,
                     snapshot_count: 0,
                     latest_at: String::new(),
                     latest_size_bytes: None,
@@ -297,6 +293,6 @@ pub(super) async fn catalog(source: &Endpoint) -> Result<Value, Error> {
     }
     snapshots.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));
     Ok(
-        json!({"capturedAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"groups":groups.into_values().collect::<Vec<_>>(),"snapshots":snapshots}),
+        json!({"capturedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"groups":groups.into_values().collect::<Vec<_>>(),"snapshots":snapshots}),
     )
 }

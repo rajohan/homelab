@@ -95,6 +95,8 @@ export function JobRunList({
                             status={<JobStatus run={run} stale={stale} />}
                             accessory={
                                 active &&
+                                (run.state === "queued" ||
+                                    run.action !== "backups.control") &&
                                 !run.cancelRequested && (
                                     <Button
                                         size="sm"
@@ -124,7 +126,11 @@ export function JobRunList({
             {stopping && (
                 <ConfirmDialog
                     title="Stop this job?"
-                    description={`Stop “${stopping.label}”? Queued work will be cancelled. Running work stops at its next cancellation checkpoint; completed changes are not undone.`}
+                    description={
+                        stopping.action === "backups.control"
+                            ? `Cancel “${stopping.label}” while it is queued? Once Proxmox starts, the job must finish.`
+                            : `Stop “${stopping.label}”? Queued work will be cancelled. Running work stops at its next cancellation checkpoint; completed changes are not undone.`
+                    }
                     confirmLabel="Stop job"
                     onClose={() => setStopping(undefined)}
                     onConfirm={async () => {

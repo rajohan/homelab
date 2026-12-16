@@ -291,6 +291,7 @@ async fn run() -> Result<()> {
         [verb] if verb == "release-stop-mira" => {
             release::stop_executor(read_input()?).await?
         }
+        [verb] if verb == "backup-control" => backup::control::run(read_input()?).await?,
         [verb] if verb == "maintenance-inspect" => {
             maintenance::report::inspect(read_input()?).await?
         }

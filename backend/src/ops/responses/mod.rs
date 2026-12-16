@@ -102,6 +102,7 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "ops_releases_deployment_stopMira"
         | "ops_releases_deployment_request"
         | "ops_releases_deployment_cancel"
+        | "ops_backups_request"
         | "ops_applications_request"
         | "ops_maintenance_request"
         | "ops_maintenance_restartAll"

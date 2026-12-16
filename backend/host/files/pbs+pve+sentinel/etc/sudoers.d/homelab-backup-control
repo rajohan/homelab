@@ -1,0 +1,2 @@
+# The root-owned helper accepts one validated selection over standard input.
+homelab-updater ALL=(root) NOPASSWD: /usr/local/libexec/homelab-host backup-control

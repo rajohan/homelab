@@ -211,6 +211,7 @@ services:
             HOMELAB_DASHBOARD_PBS_URL: null
             HOMELAB_DASHBOARD_PBS_TOKEN: null
             HOMELAB_DASHBOARD_PBS_STORES: null
+            HOMELAB_DASHBOARD_PBS_CONTROLS: null
             HOMELAB_DASHBOARD_UPDATE_SOURCES: null
             HOMELAB_DASHBOARD_RELEASE_REPOSITORY: rajohan/homelab
             HOMELAB_DASHBOARD_UPDATE_TARGETS_FILE: ${HOMELAB_DASHBOARD_UPDATE_TARGETS_FILE:?Select the packaged update target configuration}
