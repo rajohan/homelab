@@ -10,9 +10,11 @@ import { attachmentUrl, fileUrl, type ReadableFile } from "./attachmentUrl";
 export function AttachmentImage({
     file,
     large,
+    src,
 }: {
     readonly file: ReadableFile;
     readonly large: boolean;
+    readonly src?: string | undefined;
 }) {
     const [state, setState] = useState<"loading" | "ready" | "failed" | "retrying">(
         "loading"
@@ -34,9 +36,10 @@ export function AttachmentImage({
             {state !== "failed" && (
                 <img
                     src={
-                        file.mediaType === "application/pdf" && !file.mail
+                        src ??
+                        (file.mediaType === "application/pdf" && !file.mail
                             ? attachmentUrl(file.id, "thumbnail")
-                            : fileUrl(file, "inline")
+                            : fileUrl(file, "inline"))
                     }
                     alt={file.name}
                     hidden={state !== "ready"}

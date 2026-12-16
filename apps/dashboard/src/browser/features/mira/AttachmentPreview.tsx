@@ -1,5 +1,4 @@
 import { describeFile } from "@homelab/contracts/files";
-import { attachmentText } from "@homelab/contracts/generated/httpValidators";
 import {
     ActionGroup,
     buttonStyles,
@@ -34,6 +33,7 @@ import { AttachmentImage } from "./AttachmentImage";
 import { fileUrl, type ReadableFile } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
 import { isDrawing } from "./libraryFile";
+import { readFilePreview } from "./readFilePreview";
 
 /**
  * Show images and SVG drawings as passive images in the library or a chat,
@@ -70,31 +70,35 @@ export function AttachmentPreview({
         body.current?.focus({ preventScroll: true });
         body.current?.scrollTo(0, 0);
     }, [file.id]);
-    const { kind } = describeFile(file);
-    const image = kind === "image" || isDrawing(file);
+    // Only stored files have byte-verified metadata. For mail, let the
+    // server choose a representation during the first download.
+    const mail = useQuery({
+        queryKey: ["operations", "mail", "file-preview", file.mail, file.id],
+        enabled: !!file.mail,
+        gcTime: 0,
+        retry: false,
+        staleTime: Infinity,
+        queryFn: ({ signal }) => readFilePreview(file, "inline", signal),
+    });
+    const detected = file.mail ? mail.data : undefined;
+    const kind = file.mail ? detected?.kind : describeFile(file).kind;
+    const image = kind === "image" || (!file.mail && isDrawing(file));
     const pdf = kind === "pdf";
     const [textFile, setTextFile] = useState<string>();
     const asText = pdf && textFile === file.id;
     const nativePDF = pdf && !file.mail && navigator.pdfViewerEnabled;
-    const showText = !image && (!pdf || asText);
+    const requestText = asText || (!file.mail && !image && !pdf);
     const text = useQuery({
         queryKey: file.mail
             ? ["operations", "mail", "file-text", file.mail, file.id]
             : ["operations", "mira", "file-text", file.id],
         ...(file.mail && { gcTime: 0, retry: false }),
-        enabled: showText,
-        queryFn: async ({ signal }) => {
-            const response = await fetch(fileUrl(file, "text"), { signal });
-            if (!response.ok)
-                throw new Error(
-                    "The document preview is unavailable. You can download the original file."
-                );
-            const preview: unknown = await response.json();
-            if (!attachmentText.checkOutput(preview))
-                throw new Error("The document preview could not be verified.");
-            return preview;
-        },
+        enabled: requestText,
+        queryFn: ({ signal }) => readFilePreview(file, "text", signal),
     });
+    const preview = requestText ? text.data : detected;
+    const mailMedia = pdf ? "application/pdf" : "text/plain";
+    const doc = preview?.kind === "text" ? preview.content : undefined;
     const step = useEffectEvent((event: KeyboardEvent) => {
         const target = event.target;
         if (
@@ -156,7 +160,11 @@ export function AttachmentPreview({
                 />
             )}
             {(image || (pdf && !nativePDF && !asText)) && (
-                <AttachmentImage file={file} large={!!navigation} />
+                <AttachmentImage
+                    file={file}
+                    large={!!navigation}
+                    src={detected?.kind === "text" ? undefined : detected?.src}
+                />
             )}
             {nativePDF && !asText && (
                 <iframe
@@ -165,28 +173,23 @@ export function AttachmentPreview({
                     className={`w-full rounded-lg bg-white ${navigation ? "h-[70dvh]" : "h-[60dvh]"}`}
                 />
             )}
-            {showText && (
+            {(file.mail || requestText) && (
                 <QueryStatus
-                    query={text}
+                    query={requestText ? text : mail}
                     label="Reading document…"
                     source="File preview"
                 />
             )}
-            {showText &&
-                (text.data?.text.startsWith("diff --git ") ? (
-                    <ChatDiffPreview
-                        text={text.data.text}
-                        truncated={text.data.truncated}
-                    />
+            {doc &&
+                (doc.text.startsWith("diff --git ") ? (
+                    <ChatDiffPreview text={doc.text} truncated={doc.truncated} />
                 ) : (
-                    text.data && (
-                        <TextFilePreview
-                            name={file.name}
-                            mediaType={file.mediaType}
-                            text={text.data.text}
-                            truncated={text.data.truncated}
-                        />
-                    )
+                    <TextFilePreview
+                        name={file.name}
+                        mediaType={file.mail ? mailMedia : file.mediaType}
+                        text={doc.text}
+                        truncated={doc.truncated}
+                    />
                 ))}
             <ActionGroup className={actions ? "ml-auto max-w-lg" : "ml-auto max-w-xs"}>
                 <a

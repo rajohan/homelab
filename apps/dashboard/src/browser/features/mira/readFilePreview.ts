@@ -1,0 +1,62 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
+import { attachmentText } from "@homelab/contracts/generated/httpValidators";
+
+import { fileUrl, type ReadableFile } from "./attachmentUrl";
+
+const images = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/svg+xml",
+]);
+const unavailable =
+    "The document preview is unavailable. You can download the original file.";
+
+async function imageSource(response: Response, signal: AbortSignal) {
+    const blob = await response.blob();
+    signal.throwIfAborted();
+    if (blob.size > httpOperations.mailAttachment.maxBytes) throw new Error(unavailable);
+    // Keep untrusted drawings in a passive image element. The dashboard allows
+    // data images but does not grant blob URLs a wider content policy.
+    return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        const cancel = () => reader.abort();
+        signal.addEventListener("abort", cancel, { once: true });
+        reader.addEventListener("loadend", () => {
+            signal.removeEventListener("abort", cancel);
+            if (typeof reader.result === "string") resolve(reader.result);
+            else reject(new Error(unavailable));
+        });
+        reader.readAsDataURL(blob);
+    });
+}
+
+/** Read the representation selected by the authenticated file endpoint.
+ * @param file - The attachment, including its inbox and message for mail.
+ * @param representation - Automatic detection for mail, or explicit document text.
+ * @param signal - Cancels the download when the viewer closes.
+ * @returns Verified text, an image, or the rendered first page of a PDF.
+ */
+export async function readFilePreview(
+    file: ReadableFile,
+    representation: "inline" | "text",
+    signal: AbortSignal
+) {
+    const response = await fetch(fileUrl(file, representation), { signal });
+    if (!response.ok) throw new Error(unavailable);
+    const media = response.headers.get("content-type")?.split(";")[0]?.trim();
+    if (media === "application/json") {
+        const content: unknown = await response.json();
+        if (!attachmentText.checkOutput(content))
+            throw new Error("The document preview could not be verified.");
+        return { kind: "text", content } as const;
+    }
+    if (representation !== "inline" || !media || !images.has(media))
+        throw new Error(unavailable);
+    const pdf = response.headers.get("x-homelab-preview") === "pdf";
+    return {
+        kind: pdf ? "pdf" : "image",
+        src: await imageSource(response, signal),
+    } as const;
+}

@@ -247,6 +247,14 @@ async fn read_mail(
         Err(_) if preview.is_none() => "application/octet-stream",
         Err(e) => return Err(e),
     };
+    // Detect the representation once, without requiring a second provider
+    // download or relying on the sender's MIME declaration.
+    if preview == Some(INLINE_PREVIEW)
+        && media.starts_with("text/plain")
+        && !attachments::drawing(media, &name)
+    {
+        return serve(name, media.to_owned(), bytes, Some(TEXT_PREVIEW)).await;
+    }
     // Show an inert page even in clients without a PDF viewer. The original
     // PDF is only served as a download, never embedded in a mail conversation.
     if preview == Some(INLINE_PREVIEW) && media == "application/pdf" {
@@ -254,6 +262,7 @@ async fn read_mail(
         return Ok((
             [
                 (header::CONTENT_TYPE, kind),
+                (header::HeaderName::from_static("x-homelab-preview"), "pdf"),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             ],
             page,

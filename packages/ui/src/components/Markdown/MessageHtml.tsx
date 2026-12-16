@@ -107,6 +107,9 @@ function documentBody(source: string) {
         const { tagName, properties } = node;
         if (tagName === "img") {
             const src = destination(properties.src, true);
+            // An enclosing image link looks up consent in this same parsed tree.
+            // Match its key to the URL used by the image button.
+            properties.src = src ?? undefined;
             const alt = typeof properties.alt === "string" ? properties.alt : "";
             if (src || alt) visible = true;
             return src ? (
