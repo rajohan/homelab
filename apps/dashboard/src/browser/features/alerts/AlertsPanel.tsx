@@ -1,85 +1,165 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
-    BreakableName,
     EmptyState,
-    EventTimeline,
     listContinuation,
+    LoadingState,
     OpenArrow,
     QueryStatus,
-    SectionPanel,
+    ScrollList,
+    SearchInput,
     SortControl,
-    SummaryStrip,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { BellRing } from "lucide-react";
-import { useState } from "react";
+import { useSearch } from "@tanstack/react-router";
+import { BellOff, BellRing, CheckCheck, History, Radio } from "lucide-react";
+import { useDeferredValue, useState } from "react";
+import * as v from "valibot";
 
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { ObservationBadge } from "../operations/ObservationBadge";
-import { resourceLabel } from "../operations/resourceLabel";
+import { useExpired } from "../operations/useExpired";
+import { IncidentActivity } from "./IncidentActivity";
+import { incidentLocation } from "./incidentLocation";
 import { incidentOptions } from "./incidentQueries";
-import { IncidentStatus } from "./IncidentStatus";
-import { incidentTitle } from "./incidentTitle";
+import { IncidentRow } from "./IncidentRow";
 
-/**
- * Present independent current incidents and cursor-paginated resolved history.
- * @returns An independently sortable incident feed.
+const scopes = [
+    ["active", "Active", Radio],
+    ["suppressed", "Suppressed", BellOff],
+] as const;
+
+/** Browse retained incidents without mixing a filtered page with global monitoring counts.
+ * @param props - The active monitoring feed or its independent resolution history.
+ * @returns A searchable, server-sorted stream with links to stable occurrence IDs.
  */
 export function AlertsPanel({ state }: { readonly state: "current" | "resolved" }) {
-    const [sort, setSort] = useState<TableSort>({ id: "time", direction: "descending" });
-    const query = useInfiniteQuery(incidentOptions(state, sort));
+    const live = state === "current";
+    const { incident } = v.parse(incidentLocation, useSearch({ from: "/alerts" }));
+    const [search, setSearch] = useState("");
+    const [scope, setScope] = useState<"active" | "suppressed">();
+    const [sort, setSort] = useState<TableSort>({
+        id: live ? "priority" : "time",
+        direction: "descending",
+    });
+    const needle = useDeferredValue(search.trim());
+    const query = useInfiniteQuery(incidentOptions(state, sort, needle, scope));
     const data = query.data?.pages[0];
     const rows = query.data?.pages.flatMap((page) => page.incidents) ?? [];
+    const expired = useExpired(
+        Math.min(Date.parse(data?.capturedAt ?? ""), query.dataUpdatedAt || Infinity) +
+            180_000
+    );
     const unavailable =
         query.isError ||
+        expired ||
         !data?.capturedAt ||
         query.data?.pages.some((page) => !page.configured || page.stale) === true;
     const count = (value: string) =>
         data?.counts.find((item) => item.state === value)?.count ?? 0;
-    let emptyMessage = "No current incidents.";
-    if (state === "resolved") emptyMessage = "No resolved incidents in retained history.";
-    if (state === "current" && unavailable)
-        emptyMessage = "Current incident status is unavailable.";
-    if (state === "current" && !data?.capturedAt && !query.isError)
-        emptyMessage = "Waiting for the first monitoring observation.";
-    if (state === "current" && data?.configured === false)
-        emptyMessage = "Monitoring incident collection is not configured.";
-    const continuation = listContinuation(query, "Loading more incidents…");
+    const resolved = data?.capturedAt ? count("resolved") : "—";
+    let empty = live
+        ? "No current incidents."
+        : "No resolved incidents in retained history.";
+    if (needle || scope) empty = "No matching incidents.";
+    if (live && unavailable) empty = "Current incident status is unavailable.";
+    if (live && !data?.capturedAt)
+        empty = "Waiting for the first monitoring observation.";
+    if (live && data?.configured === false)
+        empty = "Incident collection is not configured.";
     return (
-        <SectionPanel
-            title={state === "resolved" ? "Resolution history" : "Current incidents"}
-            icon={BellRing}
-            badge={
-                data && (
-                    <ObservationBadge
-                        configured={data?.configured ?? true}
-                        available={Boolean(data?.capturedAt)}
-                        stale={unavailable}
-                    />
-                )
-            }
-            order={
-                (state === "resolved" ||
-                    sort.id !== "time" ||
-                    sort.direction !== "descending" ||
-                    rows.length > 1) && (
-                    <SortControl
+        <div className="incident-workspace">
+            {live && (
+                <div className="incident-overview">
+                    <div className="incident-counts">
+                        {scopes.map(([key, label, Icon]) => (
+                            <button
+                                key={key}
+                                type="button"
+                                onClick={() => setScope(scope === key ? undefined : key)}
+                                aria-pressed={scope === key}
+                                disabled={
+                                    scope !== key && (unavailable || count(key) === 0)
+                                }
+                            >
+                                <span>
+                                    <Icon aria-hidden="true" size={15} />
+                                    {label}
+                                </span>
+                                <strong
+                                    className={
+                                        key === "active" && !unavailable && count(key) > 0
+                                            ? "text-amber-300"
+                                            : undefined
+                                    }
+                                >
+                                    {unavailable ? "—" : count(key)}
+                                </strong>
+                            </button>
+                        ))}
+                        <a
+                            href="#resolved"
+                            aria-label={
+                                "Resolved incidents in retained history: " + resolved
+                            }
+                        >
+                            <span>
+                                <CheckCheck aria-hidden="true" size={15} />
+                                Resolved
+                            </span>
+                            <strong>{resolved}</strong>
+                            <OpenArrow />
+                        </a>
+                    </div>
+                    {data?.activity?.length && !unavailable ? (
+                        <IncidentActivity hours={data.activity} />
+                    ) : null}
+                </div>
+            )}
+            <InventoryToolbar
+                icon={live ? BellRing : History}
+                title={
+                    live
+                        ? (scopes.find(([key]) => key === scope)?.[1] ?? "Current")
+                        : "Resolved"
+                }
+                badge={
+                    live ? (
+                        data && (
+                            <ObservationBadge
+                                configured={data.configured}
+                                available={Boolean(data.capturedAt)}
+                                stale={unavailable}
+                            />
+                        )
+                    ) : (
+                        <span className="text-xs text-primary-400 tabular-nums">
+                            {resolved}
+                        </span>
+                    )
+                }
+                search={
+                    <SearchInput
                         label={
-                            state === "resolved"
-                                ? "resolution history"
-                                : "current incidents"
+                            live
+                                ? "Search current incidents"
+                                : "Search resolved incidents"
                         }
+                        value={search}
+                        onChange={setSearch}
+                        maxLength={120}
+                        placeholder="Find an incident…"
+                    />
+                }
+                order={
+                    <SortControl
+                        label={live ? "current incidents" : "resolution history"}
                         sort={sort}
                         onChange={setSort}
                         options={[
-                            {
-                                value: "time",
-                                label:
-                                    state === "resolved" ? "Resolved at" : "Started at",
-                            },
+                            { value: "time", label: live ? "Started at" : "Resolved at" },
                             { value: "name", label: "Incident" },
                             { value: "host", label: "Host / service" },
-                            ...(state === "current"
+                            ...(live
                                 ? [
                                       { value: "state", label: "Status" },
                                       { value: "priority", label: "Priority" },
@@ -87,86 +167,36 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                                 : []),
                         ]}
                     />
-                )
-            }
-        >
-            {rows.length === 0 && (
-                <QueryStatus query={query} label="Loading incidents…" />
-            )}
-            {data && (
-                <>
-                    {state === "current" && (
-                        <SummaryStrip
-                            label="Incident counts"
-                            items={[
-                                {
-                                    label: "Active",
-                                    attention: !unavailable && count("active") > 0,
-                                    value: unavailable ? "—" : count("active"),
-                                },
-                                {
-                                    label: "Suppressed",
-                                    value: unavailable ? "—" : count("suppressed"),
-                                },
-                                {
-                                    label: "Resolved",
-                                    value: data.capturedAt ? count("resolved") : "—",
-                                },
-                            ]}
+                }
+            />
+            {rows.length > 0 ? (
+                <ScrollList
+                    label={live ? "Current events" : "Resolved events"}
+                    rows={rows}
+                    framed
+                    className="rounded-none border-0 bg-transparent"
+                    getKey={(row) => row.id}
+                    triggerPrefix="incident"
+                    continuation={listContinuation(query, "Loading more incidents…")}
+                    renderItem={(row) => (
+                        <IncidentRow
+                            row={row}
+                            selected={row.id === incident}
+                            unavailable={unavailable}
                         />
                     )}
-                    {rows.length > 0 && (
-                        <EventTimeline
-                            scroll={{
-                                triggerPrefix: "incident",
-                                label:
-                                    state === "resolved"
-                                        ? "Resolved events"
-                                        : "Current events",
-                                continuation,
-                            }}
-                            presentation="feed"
-                            events={rows.map((row) => ({
-                                id: row.id,
-                                time: row.resolvedAt ?? row.startedAt,
-                                tone: row.state === "resolved" ? "positive" : "neutral",
-                                title: (
-                                    <Link
-                                        id={`incident-${row.id}`}
-                                        to="/alerts"
-                                        hash={true}
-                                        hashScrollIntoView={false}
-                                        resetScroll={false}
-                                        search={{
-                                            view: state,
-                                            incident: row.id,
-                                        }}
-                                        className="arrow-link -my-1 inline-block max-w-full rounded-sm py-1 text-pretty hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300"
-                                    >
-                                        <BreakableName>
-                                            {incidentTitle(row.name)}
-                                        </BreakableName>
-                                        <OpenArrow className="text-accent-300" />
-                                    </Link>
-                                ),
-                                badge: state === "current" && (
-                                    <IncidentStatus
-                                        incident={row}
-                                        unavailable={unavailable}
-                                    />
-                                ),
-                                detail:
-                                    [resourceLabel(row.host), resourceLabel(row.service)]
-                                        .filter(Boolean)
-                                        .join(" · ") || "Resource not reported",
-                            }))}
-                        />
+                />
+            ) : (
+                <div className="p-4 sm:p-5">
+                    <QueryStatus query={query} label="Loading incidents…" />
+                    {query.isPlaceholderData && (
+                        <LoadingState label="Updating incidents…" />
                     )}
-                    {!query.isError && rows.length === 0 && (
-                        <EmptyState icon={BellRing} title={emptyMessage} />
+                    {query.isSuccess && !query.isPlaceholderData && (
+                        <EmptyState icon={live ? BellRing : History} message={empty} />
                     )}
-                </>
+                </div>
             )}
-        </SectionPanel>
+        </div>
     );
 }

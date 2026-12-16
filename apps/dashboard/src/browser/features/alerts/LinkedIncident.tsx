@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import { useLinkedDialogFocus } from "../../layout/useLinkedDialogFocus";
+import { useExpired } from "../operations/useExpired";
 import { IncidentDetails } from "./IncidentDetails";
 import { incidentSummary } from "./incidentQueries";
 
@@ -37,7 +38,12 @@ export function LinkedIncident({
         ...incidentSummary,
         enabled: Boolean(focus) && occurrence.data?.state !== "resolved",
     });
+    const expired = useExpired(
+        Math.min(Date.parse(current.data?.capturedAt ?? ""), current.dataUpdatedAt) +
+            180_000
+    );
     const unavailable =
+        expired ||
         occurrence.isError ||
         current.isError ||
         !current.data?.capturedAt ||

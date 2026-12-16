@@ -77,7 +77,17 @@ pub(super) struct Alerts {
     stale: bool,
     counts: Vec<super::StateCount>,
     incidents: Vec<Incident>,
+    /// Global hourly counts over the preceding day, when requested on page one.
+    activity: Option<Vec<IncidentHour>>,
     next_cursor: Option<super::TableCursor>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct IncidentHour {
+    start: String,
+    opened: i64,
+    resolved: i64,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -1,0 +1,42 @@
+import { SectionHeader } from "@homelab/ui";
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+/** Keep sorting beside the heading, moving the search field to its own row only when necessary.
+ * @param props - Section identity, optional count or freshness, and the list controls.
+ * @returns A responsive toolbar inside the list's single scroll surface.
+ */
+export function InventoryToolbar({
+    title,
+    icon,
+    badge,
+    order,
+    search,
+    children,
+}: {
+    readonly title: string;
+    readonly icon: LucideIcon;
+    readonly badge?: ReactNode;
+    readonly order: ReactNode;
+    readonly search?: ReactNode;
+    readonly children?: ReactNode;
+}) {
+    return (
+        <div className="inventory-tools @container/inventory-tools space-y-3 border-y border-primary-700 px-4 py-3 first:border-t-0 sm:px-5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-3 [reading-flow:flex-visual] @max-[34rem]/inventory-tools:items-start @max-[14rem]/inventory-tools:gap-x-1">
+                <div className="min-w-0 flex-1 @max-[34rem]/inventory-tools:[&_h2]:flex @max-[34rem]/inventory-tools:[&_h2]:min-h-11 @max-[34rem]/inventory-tools:[&_h2]:items-center">
+                    <SectionHeader icon={icon} title={title} badge={badge} />
+                </div>
+                {search && (
+                    <div className="order-last w-full @min-[28rem]/inventory-tools:order-0 @min-[28rem]/inventory-tools:w-48 @min-[40rem]/inventory-tools:w-60">
+                        {search}
+                    </div>
+                )}
+                <div className="flex w-23 items-center @max-[34rem]/inventory-tools:min-h-11 @min-[35rem]/inventory-tools:w-46 @min-[35rem]/inventory-tools:[&_fieldset>button:first-child]:flex-1">
+                    {order}
+                </div>
+            </div>
+            {children}
+        </div>
+    );
+}

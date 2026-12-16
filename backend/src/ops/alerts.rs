@@ -23,6 +23,9 @@ pub(super) fn schema(op: &str) -> Value {
         "ops_alerts_list" => {
             let mut args = page::params(FIELDS);
             args["state"] = json!({"enum":["current","resolved"]});
+            args["scope"] = json!({"enum":["active","suppressed"],"description":"Narrow the current feed. Counts remain global."});
+            args["search"] = json!({"type":"string","maxLength":120,"description":"Find a rule, host or service across retained occurrences."});
+            args["activity"] = json!({"type":"boolean","description":"Include hourly openings and resolutions for the last 24 hours on the first page."});
             object(args, &[])
         }
         _ => unreachable!(),
@@ -33,6 +36,9 @@ pub(super) fn schema(op: &str) -> Value {
 #[serde(deny_unknown_fields)]
 struct List {
     state: Option<String>,
+    scope: Option<String>,
+    search: Option<String>,
+    activity: Option<bool>,
     sort: Option<Sort>,
     cursor: Option<Cursor>,
     limit: Option<i32>,
@@ -74,6 +80,24 @@ async fn list(pool: &PgPool, req: List) -> Result<Value, Error> {
         } else {
             "state!='resolved'"
         });
+    if let Some(scope) = req.scope {
+        if resolved || !matches!(scope.as_str(), "active" | "suppressed") {
+            return Err(Error::bad("Invalid current incident filter."));
+        }
+        q.push(" AND state=").push_bind(scope);
+    }
+    if let Some(search) = req.search {
+        if search.chars().count() > 120 || search.contains('\0') {
+            return Err(Error::bad("Invalid incident search."));
+        }
+        // The UI inserts spaces into compact rule names. Keep wildcards literal.
+        let needle = search.trim().replace(' ', "");
+        if !needle.is_empty() {
+            q.push(" AND strpos(lower(replace(concat_ws(' ',name,host,service),' ','')),lower(")
+                .push_bind(needle)
+                .push(")) > 0");
+        }
+    }
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -82,10 +106,19 @@ async fn list(pool: &PgPool, req: List) -> Result<Value, Error> {
         page::fetch::<Value>(&mut *tx, q, by, sort, req.cursor.as_ref(), n).await?;
     let freshness:Option<(String,bool)>=sqlx::query_as("SELECT captured_at::text,captured_at<now()-interval '3 minutes' FROM operation_snapshots WHERE key='alerts'").fetch_optional(&mut *tx).await?;
     let counts:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('state',state,'count',count(*)) FROM operational_incidents GROUP BY state").fetch_all(&mut *tx).await?;
+    let activity = if req.activity == Some(true) && req.cursor.is_none() {
+        Some(
+            sqlx::query_scalar::<_, Value>(include_str!("incident_activity.sql"))
+                .fetch_all(&mut *tx)
+                .await?,
+        )
+    } else {
+        None
+    };
     tx.commit().await?;
     let (captured, stale) = freshness.map_or((None, true), |(t, s)| (Some(t), s));
     Ok(
-        json!({"configured":configured("HOMELAB_DASHBOARD_ALERTMANAGER_URL"),"capturedAt":captured,"stale":stale,"counts":counts,"incidents":incidents,"nextCursor":next}),
+        json!({"configured":configured("HOMELAB_DASHBOARD_ALERTMANAGER_URL"),"capturedAt":captured,"stale":stale,"counts":counts,"activity":activity,"incidents":incidents,"nextCursor":next}),
     )
 }
 
