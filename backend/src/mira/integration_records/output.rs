@@ -151,17 +151,6 @@ struct Mail {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Publication {
-    #[serde(flatten)]
-    fields: Fields<publication::Site<publication::File>, PublicationState>,
-    account_id: String,
-    phase: Option<String>,
-    slug: Option<String>,
-    provider_version_id: Option<String>,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CheckedSource {
     content_hash: String,
     plan: homelab_workspace::Plan,
@@ -241,7 +230,6 @@ enum Action {
     Code(Code),
     Job(Job),
     Mail(Mail),
-    Publication(Publication),
 }
 
 /// Automatic review can return the stored draft with a pending decision.
@@ -279,16 +267,9 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         "mira_mail_prepare" | "mira_mail_save" | "mira_mail_approve" => {
             serialized_schema::<Mail>()
         }
-        "mira_publications_list" | "mira_herenow_publications" => {
-            serialized_schema::<Page<Publication>>()
+        "mira_code_cancel" | "mira_code_inspect" | "mira_mail_cancel" => {
+            serialized_schema::<()>()
         }
-        "mira_publications_save" | "mira_publications_approve" => {
-            serialized_schema::<Publication>()
-        }
-        "mira_code_cancel"
-        | "mira_code_inspect"
-        | "mira_mail_cancel"
-        | "mira_publications_cancel" => serialized_schema::<()>(),
         "mira_code_workspace_open" => serialized_schema::<Workspace>(),
         "mira_code_workspace_snapshot" => serialized_schema::<Snapshot>(),
         "mira_checkout_exec" => serialized_schema::<homelab_workspace::tool::Ran>(),
@@ -306,7 +287,6 @@ pub(super) fn schema(name: &str) -> Option<Value> {
             requested::<Job>()
         }
         "mira_github_create_pr" => requested::<Code>(),
-        "mira_herenow_publish" => requested::<Publication>(),
         "mira_mail_reply" | "mira_mail_send" => requested::<Mail>(),
         _ => return providers::schema(name),
     })

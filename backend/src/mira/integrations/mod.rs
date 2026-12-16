@@ -4,7 +4,6 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 
 mod bindings;
-pub(super) mod herenow;
 
 /// Read consent is bound to the account the dashboard currently observes.
 pub(in crate::mira) async fn read_permission(
@@ -51,16 +50,11 @@ struct Card {
     title: &'static str,
     description: &'static str,
 }
-const CARDS: [Card; 4] = [
+const CARDS: [Card; 3] = [
     Card {
         key: "agentmail",
         title: "AgentMail",
         description: "Read incoming email and trigger enabled mail automations.",
-    },
-    Card {
-        key: "here-now",
-        title: "here.now",
-        description: "Inspect your sites, published versions and sharing settings.",
     },
     Card {
         key: "github",

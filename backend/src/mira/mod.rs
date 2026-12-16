@@ -321,7 +321,6 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(files::OPS)
         .chain(runtime::workspace::OPS)
         .chain(github::OPS)
-        .chain(integrations::herenow::OPS)
         .chain(history::OPS)
         .chain(integration_records::conversation::OPS)
         .chain(integration_records::actions::OPS)
@@ -334,7 +333,6 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(integration_records::mail::inbox::client::OPS)
         .chain(integration_records::mail::inbox::organize::OPS)
         .chain(integration_records::mail::chat::OPS)
-        .chain(integration_records::publication::OPS)
         .chain(integration_records::reviews::OPS)
         .chain(integrations::OPS)
         .chain(improvements::OPS)
@@ -388,7 +386,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_code_jobs_list"
             | "mira_code_list"
             | "mira_mail_drafts_list"
-            | "mira_publications_list"
             | "mira_code_jobs_input"
             | "mira_code_jobs_read"
             | "mira_code_read"
@@ -404,8 +401,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_code_inspect"
             | "mira_mail_cancel"
             | "mira_mail_save"
-            | "mira_publications_save"
-            | "mira_publications_cancel"
             | "mira_voice_models"
             | "mira_voice_preview"
             | "mira_voice_connect"
@@ -497,9 +492,6 @@ pub async fn call(
         return integration_records::mail::inbox::client::read(pool, owner, op, input)
             .await;
     }
-    if integrations::herenow::handles(op) {
-        return integrations::herenow::read(pool, op, input).await;
-    }
     if github::handles(op) {
         return github::read(pool, op, input).await;
     }
@@ -564,9 +556,6 @@ pub async fn call(
         }
         "mira_code_save" | "mira_code_approve" | "mira_code_source" => {
             integration_records::code::call(pool, owner, op, input).await
-        }
-        "mira_publications_save" | "mira_publications_approve" => {
-            integration_records::publication::call(pool, owner, op, input).await
         }
         "mira_mail_prepare" | "mira_mail_save" | "mira_mail_approve" => {
             integration_records::mail::call(pool, owner, op, input).await
@@ -659,7 +648,6 @@ pub(crate) fn run_only(operation: &str) -> bool {
         || operation == integration_records::mail::inbox::organize::PROPOSE
         || operation == integration_records::mail::inbox::organize::MANAGE
         || integration_records::mail::inbox::handles(operation)
-        || integrations::herenow::handles(operation)
         || github::handles(operation)
         || integration_records::conversation::handles(operation)
         || integration_records::actions::handles(operation)

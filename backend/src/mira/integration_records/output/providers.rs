@@ -79,9 +79,6 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         "mira_mail_list" => serialized_schema::<Inbox>(),
         mail::inbox::READ => serialized_schema::<MessageDetail>(),
         "mira_mail_attachment_import" => serialized_schema::<Imported>(),
-        _ => {
-            return github::schema(name)
-                .or_else(|| crate::mira::integrations::herenow::output_schema(name));
-        }
+        _ => return github::schema(name),
     })
 }

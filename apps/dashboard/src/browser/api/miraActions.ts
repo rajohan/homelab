@@ -12,10 +12,6 @@ export const miraActions = {
         inspect: mutation("mira_code_inspect"),
         source: query("mira_code_source"),
     },
-    publications: {
-        approve: mutation("mira_publications_approve"),
-        cancel: mutation("mira_publications_cancel"),
-    },
     mail: {
         unread: query("mira_mail_unread"),
         browse: query("mira_mail_browse"),

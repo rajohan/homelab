@@ -15,12 +15,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const BUNDLE: &str = "apps/mira/src/server/skills/packages.json";
 const MAX_FILE: usize = 2 * 1024 * 1024;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
-const IDS: &[&str] = &[
-    "task-tracking",
-    "github",
-    "here-now",
-    "frontend-improvement",
-];
+const IDS: &[&str] = &["task-tracking", "github", "frontend-improvement"];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

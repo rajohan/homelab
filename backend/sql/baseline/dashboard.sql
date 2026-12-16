@@ -1002,35 +1002,6 @@ CREATE TABLE public.mira_progress (
     CONSTRAINT mira_progress_edited_comment CHECK (((edited_at IS NULL) OR ((revision IS NOT NULL) AND (revision <> id))))
 );
 
-CREATE TABLE public.mira_publications (
-    id uuid NOT NULL,
-    owner text NOT NULL,
-    conversation_id uuid,
-    account_id text NOT NULL,
-    binding_hash text NOT NULL,
-    version integer DEFAULT 1 NOT NULL,
-    state text DEFAULT 'draft'::text NOT NULL,
-    content jsonb NOT NULL,
-    content_hash text NOT NULL,
-    approved_version integer,
-    approved_by text,
-    approved_at timestamp with time zone,
-    control_version integer,
-    attempt_token uuid,
-    retry_after timestamp with time zone,
-    started_at timestamp with time zone,
-    phase text,
-    slug text,
-    provider_version_id text,
-    message text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    approval_run_id uuid,
-    CONSTRAINT mira_publications_approval CHECK (((state <> ALL (ARRAY['queued'::text, 'publishing'::text, 'published'::text, 'needs_attention'::text])) OR ((approved_version IS NOT NULL) AND (approved_by IS NOT NULL) AND (approved_at IS NOT NULL) AND (control_version IS NOT NULL)))),
-    CONSTRAINT mira_publications_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'publishing'::text, 'published'::text, 'needs_attention'::text, 'cancelled'::text]))),
-    CONSTRAINT mira_publications_version CHECK ((version >= 1))
-);
-
 CREATE TABLE public.mira_reports (
     id uuid NOT NULL,
     owner text NOT NULL,
@@ -1492,9 +1463,6 @@ ALTER TABLE ONLY public.mira_notice_state
 ALTER TABLE ONLY public.mira_progress
     ADD CONSTRAINT mira_progress_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.mira_publications
-    ADD CONSTRAINT mira_publications_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY public.mira_reports
     ADD CONSTRAINT mira_reports_pkey PRIMARY KEY (id);
 
@@ -1751,12 +1719,6 @@ CREATE UNIQUE INDEX mira_progress_revision ON public.mira_progress USING btree (
 
 CREATE INDEX mira_progress_task ON public.mira_progress USING btree (task_id, id);
 
-CREATE UNIQUE INDEX mira_publications_active_owner ON public.mira_publications USING btree (owner) WHERE (state = 'publishing'::text);
-
-CREATE INDEX mira_publications_dispatch ON public.mira_publications USING btree (state, id);
-
-CREATE INDEX mira_publications_owner ON public.mira_publications USING btree (owner, created_at, id);
-
 CREATE INDEX mira_reports_owner ON public.mira_reports USING btree (owner, id);
 
 CREATE INDEX mira_runs_conversation ON public.mira_runs USING btree (conversation_id, manual);
@@ -2004,12 +1966,6 @@ ALTER TABLE ONLY public.mira_messages
 
 ALTER TABLE ONLY public.mira_progress
     ADD CONSTRAINT mira_progress_task_id_mira_tasks_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id);
-
-ALTER TABLE ONLY public.mira_publications
-    ADD CONSTRAINT mira_publications_approval_run_id_mira_runs_id_fkey FOREIGN KEY (approval_run_id) REFERENCES public.mira_runs(id);
-
-ALTER TABLE ONLY public.mira_publications
-    ADD CONSTRAINT mira_publications_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
 
 ALTER TABLE ONLY public.mira_reports
     ADD CONSTRAINT mira_reports_run_id_mira_runs_id_fkey FOREIGN KEY (run_id) REFERENCES public.mira_runs(id);

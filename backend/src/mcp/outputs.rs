@@ -47,7 +47,6 @@ pub(super) fn schema(op: &str) -> Option<Value> {
         | "mira_improvements_resolve"
         | "mira_mail_cancel"
         | "mira_memory_delete"
-        | "mira_publications_cancel"
         | "mira_reports_change"
         | "mira_runs_cancel"
         | "mira_runtime_settings"

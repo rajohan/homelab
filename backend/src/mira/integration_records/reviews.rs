@@ -8,7 +8,6 @@ enum Kind {
     Code,
     Job,
     Mail,
-    Publication,
 }
 impl Kind {
     fn key(self) -> &'static str {
@@ -16,7 +15,6 @@ impl Kind {
             Self::Code => "code",
             Self::Job => "job",
             Self::Mail => "mail",
-            Self::Publication => "publication",
         }
     }
     fn collection(self) -> (&'static str, &'static str) {
@@ -24,7 +22,6 @@ impl Kind {
             Self::Code => ("mira_code_list", "mira:code:read"),
             Self::Job => ("mira_code_jobs_list", "mira:code:read"),
             Self::Mail => ("mira_mail_drafts_list", "mira:mail:read"),
-            Self::Publication => ("mira_publications_list", "mira:publications:read"),
         }
     }
     fn allowed(self) -> bool {
@@ -63,7 +60,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
     ),
 ];
 pub(in crate::mira) fn allowed_kinds() -> Vec<&'static str> {
-    [Kind::Code, Kind::Job, Kind::Mail, Kind::Publication]
+    [Kind::Code, Kind::Job, Kind::Mail]
         .into_iter()
         .filter(|k| k.allowed())
         .map(Kind::key)

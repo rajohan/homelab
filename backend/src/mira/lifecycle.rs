@@ -213,29 +213,17 @@ async fn scrub(
     ] {
         sqlx::query(statement).bind(owner).bind(id).execute(&mut **tx).await?;
     }
-    // Drafts nobody approved and no provider saw belong to the conversation alone. A
-    // cancelled record that was approved or reached the provider stays: the content it
-    // names may still exist there. Each deletion is announced so open lists drop it.
-    for (kind, statement) in [
-        (
-            "mail.deleted",
-            "DELETE FROM mira_mail_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
-                AND approved_at IS NULL AND started_at IS NULL AND provider_message_id IS NULL RETURNING id",
-        ),
-        (
-            "publication.deleted",
-            "DELETE FROM mira_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
-                AND approved_at IS NULL AND started_at IS NULL AND phase IS NULL AND provider_version_id IS NULL RETURNING id",
-        ),
-    ] {
-        let deleted: Vec<Uuid> = sqlx::query_scalar(statement)
-            .bind(owner)
-            .bind(id)
-            .fetch_all(&mut **tx)
-            .await?;
-        for record in deleted {
-            crate::event_as(tx, owner, actor, kind, &record.to_string()).await?;
-        }
+    // Keep any draft that was approved or could already exist at the mail provider.
+    let deleted: Vec<Uuid> = sqlx::query_scalar(
+        "DELETE FROM mira_mail_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
+         AND approved_at IS NULL AND started_at IS NULL AND provider_message_id IS NULL RETURNING id",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for record in deleted {
+        crate::event_as(tx, owner, actor, "mail.deleted", &record.to_string()).await?;
     }
     // The runs stay, without their activity and tool calls. Announce each so an open run
     // list or run dialog reads it again.

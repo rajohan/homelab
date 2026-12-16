@@ -19,10 +19,6 @@ pub(in crate::mira) const OPS: &[Operation] = &[
         "mira_mail_cancel",
         "Cancel an outgoing draft before delivery starts.",
     ),
-    Operation::operator::<Versioned>(
-        "mira_publications_cancel",
-        "Cancel a draft or queued website publication.",
-    ),
 ];
 macro_rules! cancel_before_dispatch {
     ($table:literal,$message:literal) => {concat!("UPDATE ",$table," SET state='cancelled',message='",$message,
@@ -40,7 +36,6 @@ pub(in crate::mira) async fn call(
     }
     let (action,statement,conflict)=match name{
         "mira_code_cancel"=>("code.cancelled",cancel_before_dispatch!("mira_code_publications","Cancelled before publication."),"This proposal changed or publication already started."),
-        "mira_publications_cancel"=>("publication.cancelled",cancel_before_dispatch!("mira_publications","Cancelled before publication."),"This draft changed or publication already started. Refresh to see its outcome."),
         "mira_mail_cancel"=>("mail.cancelled",cancel_before_dispatch!("mira_mail_drafts","Cancelled before sending."),"This draft changed or sending has already started. Refresh to see its outcome."),
         "mira_code_inspect"=>("code.inspection_requested","UPDATE mira_code_publications SET inspection_requested=true,version=version+1,updated_at=now()
             WHERE owner=$1 AND id=$2 AND version=$3 AND state IN ('published','needs_attention') AND NOT inspection_requested","This proposal changed or inspection is already pending."),

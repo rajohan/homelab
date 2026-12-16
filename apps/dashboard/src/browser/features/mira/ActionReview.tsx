@@ -22,7 +22,7 @@ export function ActionReview({
     readonly onClose: () => void;
 }) {
     const { kind, id } = action;
-    const Surface = kind === "job" || kind === "code" ? Inspector : Modal;
+    const Surface = kind === "mail" ? Modal : Inspector;
     const [check, setCheck] = useState<string>();
     // Fetch previews alongside the first request for details. A failed download can
     // be retried in the same surface without repeating a decision.
@@ -83,7 +83,7 @@ export function ActionReview({
         );
     }
     const review = { current, onClose };
-    const { CodeJobDetails, CodeReview, MailReview, PublicationReview } = views.data;
+    const { CodeJobDetails, CodeReview, MailReview } = views.data;
     switch (details.kind) {
         case "code": {
             return (
@@ -107,9 +107,6 @@ export function ActionReview({
         }
         case "mail": {
             return <MailReview draft={details.draft} {...review} />;
-        }
-        case "publication": {
-            return <PublicationReview draft={details.draft} {...review} />;
         }
     }
 }

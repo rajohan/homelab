@@ -111,11 +111,6 @@
         "mira_mail_attachment_import": "Import email attachment",
         "mira_file_create": "Create chat file",
         "mira_attachment_read": "Read chat attachment",
-        "mira_herenow_account": "Inspect here.now account",
-        "mira_herenow_site": "Inspect here.now site",
-        "mira_herenow_sites": "List here.now sites",
-        "mira_herenow_publish": "Request site publication",
-        "mira_herenow_publications": "Check site publications",
         "mira_dashboard_access": "Check dashboard access",
         "mira_dashboard_read": "Read dashboard data",
         "mira_dashboard_request": "Request dashboard action",
@@ -166,7 +161,6 @@
         "title",
         "subject",
         "name",
-        "slug",
         "dependency",
         "version",
         "number",
@@ -201,8 +195,6 @@
         "deltaY",
         "button",
         "direction",
-        "postId",
-        "community",
         "sort"
     ],
     "resultFields": [
@@ -231,7 +223,6 @@
         "name",
         "label",
         "path",
-        "slug",
         "branch",
         "commit",
         "version",
@@ -271,10 +262,6 @@
         "stale",
         "rebootRequired",
         "author",
-        "community",
-        "claimed",
-        "karma",
-        "posts",
         "comments",
         "current",
         "enabledAt",
@@ -304,12 +291,7 @@
         "reads",
         "actions",
         "operatorOnly",
-        "sites",
-        "manifest",
-        "posts",
         "comments",
-        "submissions",
-        "publications",
         "deliveries",
         "questions",
         "context"
@@ -322,8 +304,7 @@
         "nextAfter",
         "nextPage",
         "truncated",
-        "moreAvailable",
-        "manifestTruncated"
+        "moreAvailable"
     ],
     "countedInputs": ["to", "cc", "bcc", "attachmentIds", "questions", "paths", "files"]
 }

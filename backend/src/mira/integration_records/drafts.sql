@@ -4,7 +4,6 @@ WITH actions AS (
         SELECT id,'code' AS kind,created_at,state,owner,conversation_id,NULL::uuid AS receipt FROM mira_code_publications
         UNION ALL SELECT id,'job',created_at,CASE WHEN cleanup='pending' THEN 'needs_attention' ELSE state END,owner,conversation_id,source_receipt_id FROM mira_code_jobs
         UNION ALL SELECT id,'mail',created_at,state,owner,conversation_id,NULL FROM mira_mail_drafts
-        UNION ALL SELECT id,'publication',created_at,state,owner,conversation_id,NULL FROM mira_publications
     ), owned AS (
         SELECT id,kind,created_at,conversation_id,receipt,
             (SELECT c.id FROM mira_conversations c
