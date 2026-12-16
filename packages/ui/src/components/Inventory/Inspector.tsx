@@ -235,7 +235,7 @@ export function Inspector({
             data-editor={editor || undefined}
             className="group/inspector @container/inspector flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-primary-700 bg-surface-panel text-primary-50 data-editor:h-auto data-editor:max-h-full"
         >
-            <header className="@container/section-header relative flex max-h-[42dvh] shrink-0 flex-wrap items-start gap-2 overflow-y-auto border-b border-primary-700 bg-surface-heading p-3">
+            <header className="@container/section-header relative flex inspector-header max-h-[42dvh] shrink-0 flex-wrap items-start gap-2 overflow-y-auto border-b border-primary-700 bg-surface-heading p-3">
                 <IconButton
                     icon={ArrowLeft}
                     label={`Back to ${parent ?? returnTo}`}
@@ -288,7 +288,7 @@ export function Inspector({
                 {listSort && (
                     <div
                         ref={setSortTarget}
-                        className="w-11 shrink-0 empty:hidden has-[button+button]:w-23 @min-[32rem]/inspector:w-44"
+                        className="shrink-0 empty:hidden @min-[32rem]/inspector:w-48"
                     />
                 )}
                 {dismissible && page}

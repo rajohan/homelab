@@ -263,6 +263,18 @@
     --chart-accent: #75aeff;
 }
 
+/* Match the navigation and sort pickers to the adjacent inspector icon buttons. */
+@utility inspector-header {
+    & button[aria-haspopup="listbox"],
+    & [data-sorted] > button {
+        @apply min-h-form-control min-w-form-control;
+
+        & > svg:first-child {
+            @apply size-5;
+        }
+    }
+}
+
 /* The trigger retains its accessible name when only its leading icon fits. */
 @utility select-icon-only {
     width: var(--spacing-form-control);

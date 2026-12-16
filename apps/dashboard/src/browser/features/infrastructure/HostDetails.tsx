@@ -25,7 +25,7 @@ import { ResourceStatus } from "./ResourceStatus";
 
 /**
  * Open one host's resource details without expanding the inventory table or fetching all histories.
- * @returns A focus-managed resource dialog sharing the application's modal layout.
+ * @returns A resource panel with navigation to the available sections.
  */
 export function HostDetails({
     selected,
@@ -53,18 +53,16 @@ export function HostDetails({
         vm: "Virtual machine",
         container: "Container",
     }[host.kind];
-    const identity = [
-        kind,
-        host.guestId,
-        host.node && host.node !== host.name ? host.node : undefined,
-    ]
+    const title = resourceLabel(host.name);
+    const node = resourceLabel(host.node);
+    const identity = [kind, host.guestId, node === title ? undefined : node]
         .filter(Boolean)
         .join(" · ");
     return (
         <Inspector
             compactTitle="Host"
             icon={Server}
-            title={resourceLabel(host.name)}
+            title={title}
             titleAccessory={
                 <ResourceStatus state={stale || !latest ? "unknown" : host.state} />
             }
