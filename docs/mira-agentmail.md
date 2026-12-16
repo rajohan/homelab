@@ -1,11 +1,16 @@
 # Mira AgentMail integration
 
 Mail uses native Rust operations. There is no AgentMail skill to install.
-Open **Mail** to pause or resume access, search subjects, read conversations,
+Open **Mail** to pause or resume access, search by subject, sender or recipient, read conversations,
 compose, reply or inspect delivery history. The shared inbox is bound to the
 operator. The server checks that binding again for subsequent pages and replies.
 Only a verified dashboard session can use `mira_mail_browse` and `mira_mail_thread`.
-Inbox, Sent, All mail, Unread, Starred and Important are read-only views.
+Mail groups the latest matching messages by conversation. The list menu affects
+that message only. Open the conversation for the other messages, newest first.
+Archive adds an `archived` label and hides the message from Inbox. All mail still
+includes it. Trash uses AgentMail's reversible `trash` label. Restore preserves
+earlier labels. There is no permanent delete operation. The list, thread and
+delivery history fetch additional pages as they scroll.
 Held mail is excluded. Opening a thread does not change provider labels.
 The reader displays passive text and attachment metadata. Reading does not load
 remote images or run email HTML. Provider messages and files are untrusted.
@@ -31,6 +36,10 @@ return a retryable webhook failure. Inject credentials privately:
 - Only Dashboard receives `HOMELAB_MIRA_AGENTMAIL_WEBHOOK_SECRET`, the webhook's
   own Svix signing secret.
 - Dashboard and Mira receive `HOMELAB_MIRA_AGENTMAIL_API_KEY`, scoped to reading the selected inbox.
+- Dashboard and Mira can receive a separate `HOMELAB_MIRA_AGENTMAIL_UPDATE_API_KEY`
+  with only `message_update` on the same inbox. Omit it to disable label changes.
+  Keep `message_read` and `label_trash_read` on the read key so that Trash and
+  Restore work. Never grant `message_delete`. See [AgentMail labels](https://docs.agentmail.to/labels).
 - Only Mira receives the outgoing credential `HOMELAB_MIRA_AGENTMAIL_SEND_API_KEY`,
   scoped to `message_send` for that same inbox under the provider's
   [permission model](https://docs.agentmail.to/permissions). Keep the read key read-only.
@@ -91,9 +100,19 @@ account binding, the integration control and the current run lease before and
 after provider access. Metadata listing is bounded to 100 messages and a 31-day
 window per request; message text is limited to 48,000 characters. HTML is passive
 text; remote images are not fetched. Attachment metadata is listed without downloading bytes. Spam, blocked, unauthenticated
-trashed and `agent-armor-held` messages are excluded. When Agent Armor metadata is
+and `agent-armor-held` messages are excluded. Normal reads exclude Trash.
+For recovery, only a run with mail change access can explicitly list the
+metadata of received messages in Trash. When Agent Armor metadata is
 present, pending/unavailable scans and review verdicts without a recorded human
 release are also excluded, including before the held label has appeared. Mail content cannot authorize actions.
+
+The separate `mira_mail_organize` operation sets explicit read, star,
+importance, archive and trash states on one checked message at a time.
+It rechecks the binding and live authority just before updating labels.
+Only verified operators and authorized manual runs can change labels.
+Delegated work requires write access throughout the chain. Read-only checks,
+automatic runs and service tokens cannot organize mail. Runs cannot change sent
+mail or grant themselves access through message text.
 
 Mail listing and message reading remain read-only. A separately scoped manual tool can import selected attachments into the current conversation. The reviewed outbox below sends new plain-text messages and reviewed replies with its dedicated credential.
 

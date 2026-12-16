@@ -165,6 +165,12 @@ impl RunPrincipal {
             "mira_herenow_publish" => {
                 self.manual && super::integrations::herenow::for_owner(&self.owner)
             }
+            super::integration_records::mail::inbox::organize::NAME => {
+                self.manual
+                    && super::integration_records::mail::inbox::organize::for_owner(
+                        &self.owner,
+                    )
+            }
             op if super::integration_records::mail::chat::handles(op) => {
                 self.manual
                     && super::integration_records::mail::inbox::for_owner(&self.owner)
@@ -431,13 +437,15 @@ impl RunPrincipal {
 }
 
 /// What a delegated run may change when its agent is allowed to: the operator's own
-/// records, without deleting any except the run's own comments. Editing in the code workspace the asking run has open
+/// records, including reversible labels on received mail. Only the run's own
+/// comments can be deleted. Editing in the code workspace the asking run has open
 /// is a consent of its own. Files, memory, publishing, sending, approvals, the browser
 /// and capturing the workspace's edits stay with the run that delegated.
 fn delegated_change(op: &str) -> bool {
     matches!(
         op,
-        "tasks.create"
+        super::integration_records::mail::inbox::organize::NAME
+            | "tasks.create"
             | "tasks.update"
             | "tasks.addProgress"
             | "tasks.changeProgress"

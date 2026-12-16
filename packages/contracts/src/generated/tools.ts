@@ -1804,6 +1804,10 @@ export interface ToolContracts {
         input: Window;
         output: Inbox;
     };
+    mira_mail_organize: {
+        input: Change2;
+        output: Flags;
+    };
     mira_mail_prepare: {
         input: Compose;
         output: Mail;
@@ -6356,14 +6360,26 @@ export interface Imported {
 }
 export interface Browse1 {
     cursor?: string | null;
-    folder: "inbox" | "sent" | "all" | "starred" | "important" | "unread";
+    folder:
+        | "inbox"
+        | "archive"
+        | "trash"
+        | "sent"
+        | "all"
+        | "starred"
+        | "important"
+        | "unread";
     inboxId?: string | null;
-    subject?: string | null;
+    search?: string | null;
+    searchBy?: ("subject" | "from" | "to") | null;
 }
 export interface Mailbox {
+    canOrganize: boolean;
     inboxId: string;
     messages: {
+        archived: boolean;
         from: string;
+        important: boolean;
         messageId: string;
         preview: string;
         sent: boolean;
@@ -6372,6 +6388,7 @@ export interface Mailbox {
         threadId: string;
         timestamp: string;
         to: string[];
+        trashed: boolean;
         unread: boolean;
     }[];
     nextCursor: string | null;
@@ -6417,9 +6434,18 @@ export interface Window {
     after: string;
     before: string;
     cursor?: string | null;
+    trash?: boolean;
 }
 export interface Inbox {
+    inboxId: string;
     messages: {
+        flags: {
+            archived: boolean;
+            important: boolean;
+            starred: boolean;
+            trashed: boolean;
+            unread: boolean;
+        };
         from: string;
         messageId: string;
         preview: string;
@@ -6427,6 +6453,28 @@ export interface Inbox {
         timestamp: string;
     }[];
     nextCursor: string | null;
+}
+export interface Change2 {
+    action:
+        | "markRead"
+        | "markUnread"
+        | "star"
+        | "unstar"
+        | "markImportant"
+        | "unmarkImportant"
+        | "archive"
+        | "moveToInbox"
+        | "trash"
+        | "restore";
+    inboxId: string;
+    messageId: string;
+}
+export interface Flags {
+    archived: boolean;
+    important: boolean;
+    starred: boolean;
+    trashed: boolean;
+    unread: boolean;
 }
 export interface Compose {
     content: Draft;
@@ -6568,10 +6616,12 @@ export interface ThreadQuery {
     cursor?: string | null;
     inboxId: string;
     threadId: string;
+    trashMessageId?: string | null;
 }
 export interface ThreadPage {
     inboxId: string;
     messages: {
+        archived: boolean;
         attachments: {
             bytes: number;
             declaredMediaType: string | null;
@@ -6583,6 +6633,7 @@ export interface ThreadPage {
         content: string;
         from: string;
         htmlSource: boolean;
+        important: boolean;
         messageId: string;
         replyTo: string[];
         sent: boolean;
@@ -6591,6 +6642,7 @@ export interface ThreadPage {
         threadId: string;
         timestamp: string;
         to: string[];
+        trashed: boolean;
         truncated: boolean;
         unread: boolean;
     }[];

@@ -23,6 +23,7 @@ export const miraActions = {
     },
     mail: {
         browse: query("mira_mail_browse"),
+        organize: mutation("mira_mail_organize"),
         thread: query("mira_mail_thread"),
         prepare: mutation("mira_mail_prepare"),
         deliveries: query("mira_mail_drafts_list"),

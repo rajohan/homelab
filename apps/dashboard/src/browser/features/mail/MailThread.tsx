@@ -3,43 +3,49 @@ import {
     Button,
     Card,
     EmptyState,
-    formatDateTime,
     Inspector,
+    listContinuation,
     Notice,
     QueryStatus,
+    ScrollList,
+    Timestamp,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ChevronUp, Mail, Paperclip, Reply } from "lucide-react";
+import { Mail, Paperclip, Reply } from "lucide-react";
 import { useState } from "react";
 
-import { api } from "../../api/client";
+import { api, requiresStepUp } from "../../api/client";
+import { MailActions, type MailControls } from "./MailActions";
 import { MailComposer } from "./MailComposer";
+import type { MailRowData } from "./MailRow";
 
 export type Letter = ToolContracts["mira_mail_thread"]["output"]["messages"][number];
 
 /** Open a thread beside the list. Remote markup stays inert, including links and image tags.
- * @returns Chronological messages and a reply control only for an eligible current message.
+ * @returns Newest messages first and a reply control only for an eligible current message.
  */
 export function MailThread({
     inboxId,
-    threadId,
-    title,
+    selected,
+    controls,
     onClose,
 }: {
     readonly inboxId: string;
-    readonly threadId: string;
-    readonly title: string;
+    readonly selected: MailRowData;
+    readonly controls: MailControls | undefined;
     readonly onClose: () => void;
 }) {
+    const { threadId } = selected;
+    const trashMessageId = selected.trashed ? selected.messageId : null;
     const [reply, setReply] = useState<Letter>();
     const query = useInfiniteQuery({
-        queryKey: ["operations", "mail-thread", inboxId, threadId],
+        queryKey: ["operations", "mail", "thread", inboxId, threadId, trashMessageId],
         gcTime: 0,
         retry: false,
         initialPageParam: undefined as string | undefined,
         queryFn: ({ signal, pageParam }) =>
             api.mira.mail.thread.query(
-                { inboxId, threadId, cursor: pageParam },
+                { inboxId, threadId, trashMessageId, cursor: pageParam },
                 { signal }
             ),
         getNextPageParam: (page, _pages, _last, params) =>
@@ -53,51 +59,56 @@ export function MailThread({
     });
     const pages = query.data?.pages ?? [];
     const latest = pages[0]?.messages.find((m) => m.canReply);
-    const messages = [
-        ...new Map(
-            pages
-                .toReversed()
-                .flatMap((page) => page.messages.map((m) => [m.messageId, m] as const))
-        ).values(),
-    ];
+    const seen = new Set<string>();
+    const messages = pages
+        .flatMap((page) => page.messages.toReversed())
+        .filter((m) => {
+            if (seen.has(m.messageId)) return false;
+            seen.add(m.messageId);
+            return true;
+        });
+    const locked = requiresStepUp(query.error);
     return (
         <Inspector
-            title={title}
+            title={selected.subject || "(No subject)"}
+            triggerId={"mail-" + selected.messageId}
             icon={Mail}
             compactTitle="Conversation"
             returnTo="Mail"
             onClose={onClose}
         >
-            <QueryStatus query={query} label="Opening conversation…" />
-            {query.isSuccess && (
-                <div className="space-y-3">
-                    {query.hasNextPage && (
-                        <Button
-                            icon={ChevronUp}
-                            variant="secondary"
-                            busy={query.isFetchingNextPage}
-                            onClick={() => void query.fetchNextPage()}
-                        >
-                            Earlier messages
-                        </Button>
+            {(!query.isFetchNextPageError || locked) && (
+                <QueryStatus query={query} label="Opening conversation…" />
+            )}
+            {query.isSuccess && !query.hasNextPage && messages.length === 0 && (
+                <EmptyState message="No readable messages in this conversation." />
+            )}
+            {!locked && (query.isSuccess || query.isFetchNextPageError) && (
+                <ScrollList
+                    label="Conversation messages"
+                    rows={messages}
+                    getKey={(m) => m.messageId}
+                    continuation={listContinuation(
+                        query,
+                        "Loading earlier messages…",
+                        "next"
                     )}
-                    {messages.length === 0 && (
-                        <EmptyState message="No readable messages in this part of the conversation." />
-                    )}
-                    {messages.map((m) => (
-                        <Card
-                            key={m.messageId}
-                            className="space-y-3 text-sm wrap-anywhere"
-                        >
+                    renderItem={(m) => (
+                        <Card className="space-y-3 text-sm wrap-anywhere">
                             <header className="space-y-1 border-b border-primary-700 pb-3">
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                                    <bdi className="min-w-0 font-semibold">{m.from}</bdi>
-                                    <time
-                                        className="text-xs text-primary-400"
-                                        dateTime={m.timestamp}
-                                    >
-                                        {formatDateTime(m.timestamp)}
-                                    </time>
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0 space-y-1">
+                                        <bdi className="block font-semibold">
+                                            {m.from}
+                                        </bdi>
+                                        <Timestamp
+                                            className="text-xs text-primary-400"
+                                            value={m.timestamp}
+                                        />
+                                    </div>
+                                    {controls && (
+                                        <MailActions message={m} controls={controls} />
+                                    )}
                                 </div>
                                 {m.to.length > 0 && (
                                     <p className="text-primary-300">
@@ -164,8 +175,8 @@ export function MailThread({
                                 </div>
                             )}
                         </Card>
-                    ))}
-                </div>
+                    )}
+                />
             )}
             {reply && (
                 <MailComposer

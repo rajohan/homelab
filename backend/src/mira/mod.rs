@@ -332,6 +332,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(integration_records::mail::OPS)
         .chain(integration_records::mail::inbox::OPS)
         .chain(integration_records::mail::inbox::client::OPS)
+        .chain(integration_records::mail::inbox::organize::OPS)
         .chain(integration_records::mail::chat::OPS)
         .chain(integration_records::social::OPS)
         .chain(integration_records::publication::OPS)
@@ -483,6 +484,10 @@ pub async fn call(
 ) -> Result<Value, Error> {
     if integration_records::conversation::handles(op) {
         return integration_records::conversation::read(pool, op, input).await;
+    }
+    if op == integration_records::mail::inbox::organize::NAME {
+        return integration_records::mail::inbox::organize::apply(pool, owner, input)
+            .await;
     }
     if integration_records::mail::inbox::handles(op) {
         return integration_records::mail::inbox::read(pool, op, input).await;

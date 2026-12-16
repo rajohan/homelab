@@ -68,35 +68,33 @@ export function Mail() {
                     )
                 }
             />
-            <div className="min-w-0 space-y-4">
+            <div className="mb-4 min-w-0 space-y-4 empty:hidden">
                 <QueryStatus query={controls} label="Checking mailbox access…" />
                 {!controls.isPending && (
                     <QueryStatus query={status} label="Connecting to mail…" />
                 )}
                 {enable.error && <ErrorNotice error={enable.error} />}
-                {checked && active && control ? (
-                    <>
-                        {mail.message && <Notice tone="warning">{mail.message}</Notice>}
-                        <MailInbox key={control.version} />
-                    </>
-                ) : (
-                    checked && (
-                        <EmptyState
-                            icon={Inbox}
-                            title={
-                                state === "Paused"
-                                    ? "Mail is paused"
-                                    : "Mailbox unavailable"
-                            }
-                            description={
-                                pause ||
-                                mail?.message ||
-                                "Connect a mailbox to this account to read and send email."
-                            }
-                        />
-                    )
+                {checked && active && mail.message && (
+                    <Notice tone="warning">{mail.message}</Notice>
                 )}
             </div>
+            {checked && active && control ? (
+                <MailInbox key={control.version} />
+            ) : (
+                checked && (
+                    <EmptyState
+                        icon={Inbox}
+                        title={
+                            state === "Paused" ? "Mail is paused" : "Mailbox unavailable"
+                        }
+                        description={
+                            pause ||
+                            mail?.message ||
+                            "Connect a mailbox to this account to read and send email."
+                        }
+                    />
+                )
+            )}
         </>
     );
 }

@@ -11,6 +11,7 @@ pub(in crate::mira) struct Provider {
     base: Url,
     read: String,
     send: Option<String>,
+    update: Option<String>,
 }
 
 impl Provider {
@@ -22,7 +23,8 @@ impl Provider {
         };
         let send = setting("SEND_API_KEY");
         let read = setting("API_KEY");
-        if read.is_none() && send.is_none() {
+        let update = setting("UPDATE_API_KEY");
+        if read.is_none() && send.is_none() && update.is_none() {
             return Ok(None);
         }
         let invalid = || {
@@ -34,7 +36,11 @@ impl Provider {
             (20..=2048).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic())
         };
         let read = read.filter(|s| valid_key(s)).ok_or_else(invalid)?;
-        if send.as_deref().is_some_and(|s| !valid_key(s)) {
+        if send.as_deref().is_some_and(|s| !valid_key(s))
+            || update.as_ref().is_some_and(|key| {
+                !valid_key(key) || key == &read || Some(key) == send.as_ref()
+            })
+        {
             return Err(invalid());
         }
         let inbox = setting("INBOX")
@@ -50,6 +56,7 @@ impl Provider {
             hash,
             read,
             send,
+            update,
             base: Url::parse("https://api.agentmail.to/v0/inboxes/")
                 .expect("fixed provider origin"),
         }))
@@ -95,6 +102,56 @@ impl Provider {
         }
         Ok(Some(http::decode(response, 2_097_152).await?))
     }
+    pub(super) fn can_organize(&self) -> bool {
+        self.update.is_some()
+    }
+
+    pub(super) async fn update_labels(
+        &self,
+        id: &str,
+        add: &[&str],
+        remove: &[&str],
+    ) -> Result<Vec<String>, Error> {
+        #[derive(Deserialize)]
+        struct Updated {
+            message_id: String,
+            labels: Vec<String>,
+        }
+        let key = self
+            .update
+            .as_deref()
+            .ok_or_else(|| Error::precondition("Mail actions are not configured."))?;
+        let request = http::client()?
+            .patch(self.url(&["messages", id])?)
+            .bearer_auth(key)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_vec(
+                &json!({"add_labels":add, "remove_labels":remove}),
+            )?);
+        let uncertain = || {
+            Error::conflict(
+                "Could not confirm the mail change. Refresh the mailbox before trying again.",
+            )
+        };
+        let response = request.send().await.map_err(|_| uncertain())?;
+        let result: Updated = http::decode(response, 65_536)
+            .await
+            .map_err(|_| uncertain())?;
+        if result.message_id != id
+            || result.labels.len() > 100
+            || !add
+                .iter()
+                .all(|label| result.labels.iter().any(|l| l == label))
+            || remove
+                .iter()
+                .any(|label| result.labels.iter().any(|l| l == label))
+        {
+            return Err(uncertain());
+        }
+        Ok(result.labels)
+    }
+
     pub(super) async fn latest(&self, thread: &str) -> Result<String, Error> {
         #[derive(Deserialize)]
         struct Thread {
