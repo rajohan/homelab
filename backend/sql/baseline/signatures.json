@@ -8,14 +8,14 @@
         "steps": {}
     },
     "dashboard": {
-        "baseline": 38,
-        "revision": 38,
+        "baseline": 39,
+        "revision": 39,
         "fingerprints": {
             "27": "0eaa836ef427f0c4c9437521fdd265deae4fe8330c32a7f17c80d552c412f0de",
-            "38": "8ef4d691013a7c712dbdfadc00dfa96eb641786409d60941525bdfda0a7eb45d"
+            "39": "8ef4d691013a7c712dbdfadc00dfa96eb641786409d60941525bdfda0a7eb45d"
         },
         "steps": {
-            "38": "76e503ce40838406f2776ff6c8a17e9c3b9629af900ff05bd97495f3830caaa3"
+            "39": "76e503ce40838406f2776ff6c8a17e9c3b9629af900ff05bd97495f3830caaa3"
         }
     }
 }
