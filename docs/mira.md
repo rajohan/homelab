@@ -861,7 +861,11 @@ Saved memories and conversation history remain in the owner-scoped database with
 
 A chat, a task starting a new conversation and an automation can each override
 the inherited agent and model. A task linked to a conversation uses that chat.
-**Automations** shows the effective assignment and owns schedule editing.
+**Automations → Schedules** shows each trigger and its effective assignment.
+The counts cover every saved schedule before search. A paused schedule still
+belongs to **Timed** or **Events**. Open a schedule for the four most recent
+runs, then choose **View all** for that schedule's history. **Pause** skips
+queued automatic runs. Use **Stop** to interrupt a running job.
 Selecting a lead does not limit the operator's chat to delegated permissions.
 Delegated work uses the profile's narrower permissions and its parent's ceiling.
 A Coder under a read-only parent cannot acquire write access. Workspace access

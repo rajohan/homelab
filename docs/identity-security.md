@@ -208,8 +208,13 @@ atomically. Stop every auth process, follow the documented check/apply/secret-up
 and retain backup-era keys. Cookie keys and OIDC signing keys have distinct lifecycles.
 
 Logs contain bounded event names, not credentials, raw requests, tokens or email bodies.
-Security activity retains 90 days of sanitized events. Dev-only delivery prints synthetic mail
-to the local terminal; never enter production identities into the disposable preview.
+**Settings → Security activity** retains 90 days of sanitized events.
+Auth filters the full history before pagination. Categories can overlap.
+For example, a password reset can appear in both **Passwords** and
+**Account recovery**. Use **All events** for the complete timeline.
+
+Development delivery prints synthetic mail to the local terminal.
+Never enter production identities into the disposable preview.
 
 ## Browser and proxy hardening
 
