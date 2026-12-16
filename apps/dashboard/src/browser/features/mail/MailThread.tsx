@@ -1,3 +1,4 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     Button,
@@ -10,18 +11,20 @@ import {
     ScrollList,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Mail, Paperclip, Reply } from "lucide-react";
+import { Mail, Reply } from "lucide-react";
 import { useState } from "react";
 
 import { api, requiresStepUp } from "../../api/client";
-import { MailActions, type MailControls } from "./MailActions";
+import { AttachmentFileActions } from "../mira/AttachmentFileActions";
+import type { MailControls } from "./MailActions";
+import { MailBody } from "./MailBody";
 import { MailComposer } from "./MailComposer";
+import { MailHeader } from "./MailHeader";
 import type { MailRowData } from "./MailRow";
-import { MailStamp } from "./MailStamp";
 
 export type Letter = ToolContracts["mira_mail_thread"]["output"]["messages"][number];
 
-/** Open a thread beside the list. Remote markup stays inert, including links and image tags.
+/** Open a thread beside the list. Only passive formatting and explicit external links survive.
  * @returns Newest messages first and a reply control only for an eligible current message.
  */
 export function MailThread({
@@ -73,7 +76,7 @@ export function MailThread({
             title={selected.subject || "(No subject)"}
             triggerId={"mail-" + selected.messageId}
             icon={Mail}
-            compactTitle="Conversation"
+            compactTitle={null}
             returnTo="Mail"
             onClose={onClose}
         >
@@ -95,40 +98,11 @@ export function MailThread({
                     )}
                     renderItem={(m) => (
                         <Card className="@container/mail-item space-y-3 text-sm wrap-anywhere">
-                            <header className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 border-b border-primary-700 pb-3">
-                                <MailStamp message={m} />
-                                {controls && (
-                                    <MailActions message={m} controls={controls} />
-                                )}
-                                <div className="col-span-full space-y-1 text-xs leading-relaxed text-primary-300 empty:hidden">
-                                    {m.to.length > 0 && (
-                                        <p>
-                                            To <bdi>{m.to.join(", ")}</bdi>
-                                        </p>
-                                    )}
-                                    {m.cc.length > 0 && (
-                                        <p>
-                                            Cc <bdi>{m.cc.join(", ")}</bdi>
-                                        </p>
-                                    )}
-                                    {m.replyTo.length > 0 && (
-                                        <p>
-                                            Reply to <bdi>{m.replyTo.join(", ")}</bdi>
-                                        </p>
-                                    )}
-                                </div>
-                            </header>
-                            {m.htmlSource && (
-                                <Notice tone="neutral">
-                                    Only HTML is available. Showing the original source.
-                                </Notice>
-                            )}
-                            <div
-                                dir="auto"
-                                className="leading-relaxed whitespace-pre-wrap"
-                            >
-                                {m.content || "No message text."}
-                            </div>
+                            <MailHeader message={m} controls={controls} />
+                            <MailBody
+                                text={m.htmlSource ? "" : m.content}
+                                html={m.htmlSource ? m.content : undefined}
+                            />
                             {m.truncated && (
                                 <Notice tone="warning">
                                     This message exceeds the display limit. Only the first
@@ -136,21 +110,37 @@ export function MailThread({
                                 </Notice>
                             )}
                             {m.attachments.length > 0 && (
-                                <ul className="space-y-1 border-t border-primary-700 pt-3">
+                                <ul className="divide-y divide-primary-700 border-t border-primary-700 pt-2">
                                     {m.attachments.map((a) => (
-                                        <li
-                                            key={a.id}
-                                            className="flex items-start gap-2 text-primary-300"
-                                        >
-                                            <Paperclip
-                                                className="mt-0.5 shrink-0"
-                                                size={15}
-                                                aria-hidden="true"
-                                            />
-                                            <bdi>{a.name}</bdi>
-                                            <span className="ml-auto shrink-0 text-xs">
-                                                {Math.ceil(a.bytes / 1024)} KB
-                                            </span>
+                                        <li key={a.id} className="py-1">
+                                            {a.bytes > 0 &&
+                                            a.bytes <=
+                                                httpOperations.mailAttachment.maxBytes ? (
+                                                <AttachmentFileActions
+                                                    file={{
+                                                        id: a.id,
+                                                        name: a.name,
+                                                        bytes: a.bytes,
+                                                        mediaType:
+                                                            a.declaredMediaType
+                                                                ?.split(";")[0]
+                                                                ?.trim()
+                                                                .toLowerCase() ||
+                                                            "application/octet-stream",
+                                                        mail: {
+                                                            inboxId,
+                                                            messageId: m.messageId,
+                                                        },
+                                                    }}
+                                                />
+                                            ) : (
+                                                <Notice tone="neutral">
+                                                    <bdi>{a.name}</bdi>{" "}
+                                                    {a.bytes
+                                                        ? "exceeds the 25 MiB limit."
+                                                        : "is empty."}
+                                                </Notice>
+                                            )}
                                         </li>
                                     ))}
                                 </ul>

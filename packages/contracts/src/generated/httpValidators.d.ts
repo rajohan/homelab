@@ -653,6 +653,13 @@ export declare const eventUnsubscribe: {
     readonly checkInput: typeof checkEventUnsubscribeInput;
     readonly checkOutput: typeof checkEventUnsubscribeOutput;
 };
+export declare function checkMailAttachmentQuery(
+    value: unknown
+): value is HttpContracts["mailAttachment"]["query"];
+export declare const mailAttachment: {
+    readonly name: "mailAttachment";
+    readonly checkQuery: typeof checkMailAttachmentQuery;
+};
 export declare function checkMiraChatChangesQuery(
     value: unknown
 ): value is HttpContracts["miraChatChanges"]["query"];

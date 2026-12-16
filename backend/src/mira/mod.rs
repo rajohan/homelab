@@ -195,6 +195,7 @@ mod history;
 pub(crate) mod host;
 mod improvements;
 mod integration_records;
+pub(crate) use integration_records::mail::inbox::attachment::read as mail_attachment;
 pub(crate) mod integrations;
 mod lifecycle;
 pub(crate) use lifecycle::reopen as reopen_task_chat;

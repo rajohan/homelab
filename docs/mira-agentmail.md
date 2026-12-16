@@ -16,8 +16,15 @@ includes it. Trash uses AgentMail's reversible `trash` label. Restore preserves
 earlier labels. There is no permanent delete operation. The list, thread and
 delivery history fetch additional pages as they scroll.
 Held mail is excluded. Opening a thread does not change provider labels.
-The reader displays passive text and attachment metadata. Reading does not load
-remote images or run email HTML. Provider messages and files are untrusted.
+The reader displays plain text or a restricted HTML fragment when no plain text
+exists. Only explicit links and opt-in external HTTPS images survive. Formatting
+is parsed without creating a live document or running sender-provided code. Select the sender to see complete addresses and
+the subject. An explicit preview or download uses the same bounded attachment
+reader as a chat import, without adding the file to the library. The operator's
+session must remain verified and the integration must remain enabled. The file
+viewer uses detected media types and a sandbox. For PDFs, the confined helper
+renders the first page or extracts bounded text. Unrecognized binary formats are
+download-only. Provider messages and files are untrusted.
 
 The operator reviews the exact recipients, content and reply target before
 dispatch. Local delivery history includes pending approvals, which are separate

@@ -56,7 +56,7 @@ pub(crate) async fn resolve(
                     }
                 })?;
             let content = if text {
-                let preview = preview::text(&metadata, &bytes)
+                let preview = preview::text(&metadata.name, &metadata.media_type, &bytes)
                     .await
                     .map_err(|e| ErrorData::invalid_params(e.1, None))?;
                 ResourceContents::text(

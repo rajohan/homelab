@@ -65,7 +65,7 @@ export function SearchInput({
             />
             {value.length > 0 && (
                 <IconButton
-                    className="absolute top-1/2 right-0.5 -translate-y-1/2 text-primary-400 hover:bg-transparent hover:text-primary-50 active:bg-transparent"
+                    className="absolute top-1/2 right-0 -translate-y-1/2 rounded-xl border-[6px] border-transparent bg-clip-padding text-primary-400 focus-visible:ring-inset"
                     disabled={disabled}
                     icon={X}
                     label={clearLabel}

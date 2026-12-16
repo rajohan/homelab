@@ -1,14 +1,13 @@
 import { describeFile } from "@homelab/contracts/files";
-import type { MiraAttachment } from "@homelab/contracts/mira";
 import { BreakableName, buttonStyles, fileTypeIcons, formatMetric } from "@homelab/ui";
 import { Download, Eye } from "lucide-react";
 import { useId, useState } from "react";
 
 import { AttachmentPreview } from "./AttachmentPreview";
-import { attachmentUrl } from "./attachmentUrl";
+import { fileUrl, type ReadableFile } from "./attachmentUrl";
 
 /**
- * Preview or download the exact immutable file described by an approval snapshot.
+ * Preview or download the selected message attachment or reviewed file.
  * @param props - Original file and optional public destination within the site.
  * @returns A shared review row with full names, type and size before any content is fetched.
  */
@@ -16,7 +15,7 @@ export function AttachmentFileActions({
     file,
     path,
 }: {
-    readonly file: Pick<MiraAttachment, "id" | "name" | "mediaType" | "bytes">;
+    readonly file: ReadableFile;
     readonly path?: string;
 }) {
     const [open, setOpen] = useState(false);
@@ -42,7 +41,13 @@ export function AttachmentFileActions({
                     className="hidden shrink-0 text-accent-300 @min-[21rem]/file:block"
                 />
                 <span className="min-w-0 flex-1 space-y-0.5 wrap-anywhere">
-                    <span className="block font-medium text-primary-100">
+                    <span
+                        className={
+                            file.mail
+                                ? "line-clamp-2 font-medium text-primary-100"
+                                : "block font-medium text-primary-100"
+                        }
+                    >
                         <BreakableName>{path ?? file.name}</BreakableName>
                     </span>
                     <span id={description} className="block text-xs text-primary-400">
@@ -60,8 +65,8 @@ export function AttachmentFileActions({
                 <Eye size={19} aria-hidden="true" className="m-1 shrink-0" />
             </button>
             <a
-                href={attachmentUrl(file.id)}
-                download={file.name}
+                href={fileUrl(file)}
+                download={file.mail ? "" : file.name}
                 aria-label={`Download ${file.name}`}
                 title={`Download ${file.name}`}
                 className={buttonStyles({

@@ -4,7 +4,7 @@ import { Flag, Star } from "lucide-react";
 import type { MailRowData } from "./MailRow";
 
 /** Keep the date directly under the sender or the destination of outgoing mail.
- * @returns A single sender line in the list and the full address in the reader.
+ * @returns A single sender line with a separate timestamp.
  */
 export function MailStamp({
     message,
@@ -27,7 +27,7 @@ export function MailStamp({
                 )}
                 <bdi
                     title={sender}
-                    className={`${compact ? "truncate" : "wrap-anywhere"} min-w-0 ${message.unread || !compact ? "font-semibold text-primary-50" : "font-medium text-primary-200"}`}
+                    className={`min-w-0 truncate ${message.unread || !compact ? "font-semibold text-primary-50" : "font-medium text-primary-200"}`}
                 >
                     {sender}
                 </bdi>

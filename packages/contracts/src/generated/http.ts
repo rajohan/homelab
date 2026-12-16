@@ -1116,6 +1116,9 @@ export interface HttpContracts {
         input: Unsubscribe;
         output: TransportEventUnsubscribeOutput;
     };
+    mailAttachment: {
+        query: MailFile;
+    };
     miraChatChanges: {
         query: ChatWatched;
         server: ChatNotice;
@@ -1971,6 +1974,12 @@ export interface Unsubscribe {
 export interface TransportEventUnsubscribeOutput {
     resultType?: "complete";
 }
+export interface MailFile {
+    attachmentId: string;
+    inboxId: string;
+    messageId: string;
+    preview?: string | null;
+}
 export interface ChatWatched {
     /**
      * The conversation to follow.
@@ -2396,6 +2405,15 @@ export const httpOperations = {
         extension: "io.modelcontextprotocol/events",
         method: "events/unsubscribe",
         transport: "mcp-extension",
+    },
+    mailAttachment: {
+        inlinePreview: "1",
+        maxBytes: 26214400,
+        method: "GET",
+        path: "/api/mira/mail/attachment",
+        responseBody: "bytes",
+        textPreview: "text",
+        transport: "http",
     },
     miraChatChanges: {
         method: "GET",
