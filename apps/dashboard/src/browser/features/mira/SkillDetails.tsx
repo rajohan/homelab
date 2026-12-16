@@ -12,11 +12,12 @@ import {
     TextFilePreview,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { SkillFileLink } from "./SkillFileLink";
+import { SKILL_ICONS } from "./skillIcons";
 import { SkillNavigation } from "./skillNavigation";
 
 /**
@@ -76,7 +77,7 @@ export function SkillDetails({
     return (
         <Inspector
             compactTitle="Skill"
-            icon={BookOpen}
+            icon={SKILL_ICONS[skill.id]}
             title={skill.title}
             titleAccessory={<Badge>{skill.version}</Badge>}
             contentRef={body}
