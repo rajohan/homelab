@@ -1,5 +1,5 @@
 import { Badge, EmptyState, SectionHeader } from "@homelab/ui";
-import { Monitor } from "lucide-react";
+import { Monitor, MonitorOff } from "lucide-react";
 
 import type { api } from "../../api/client";
 import { olderComputerVersion } from "../mira/computerVersions";
@@ -26,7 +26,7 @@ export function WindowsRelease({
     const download = expiresAt && release?.value.verified ? release.value.computer : null;
     const computers = data.computers.filter((computer) => computer.platform === "win32");
     return (
-        <section className="space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm">
+        <section className="@container/windows space-y-3 rounded-xl border border-primary-700 bg-surface-card p-4 text-sm">
             <SectionHeader
                 title="Homelab for Windows"
                 icon={Monitor}
@@ -49,28 +49,44 @@ export function WindowsRelease({
             {computers.length === 0 ? (
                 <EmptyState message="No Windows computers paired yet." />
             ) : (
-                <dl className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
-                    {computers.map((computer) => (
-                        <div
-                            key={computer.id}
-                            className="flex flex-wrap items-center justify-between gap-2 p-3"
-                        >
-                            <dt className="min-w-0 wrap-anywhere">
-                                {computerName(computer, data.computers)}
-                            </dt>
-                            <dd className="flex flex-wrap items-center gap-2">
-                                <span>
-                                    {computer.companionVersion ?? "Unknown version"}
-                                </span>
-                                {!computer.connected && <Badge>Offline</Badge>}
-                                {download &&
-                                    olderComputerVersion(
-                                        computer.companionVersion,
-                                        download.version
-                                    ) && <Badge tone="warning">Update available</Badge>}
-                            </dd>
-                        </div>
-                    ))}
+                <dl className="grid grid-cols-1 gap-2 @min-[46rem]/windows:grid-cols-2">
+                    {computers.map((computer) => {
+                        const Icon = computer.connected ? Monitor : MonitorOff;
+                        const needsUpdate =
+                            download &&
+                            olderComputerVersion(
+                                computer.companionVersion,
+                                download.version
+                            );
+                        return (
+                            <div
+                                key={computer.id}
+                                className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1.5 rounded-lg border border-primary-700 bg-white/[0.035] p-3"
+                            >
+                                <dt className="col-span-2 grid grid-cols-subgrid items-start font-medium wrap-anywhere">
+                                    <Icon
+                                        size={17}
+                                        className={
+                                            computer.connected
+                                                ? "mt-0.5 text-accent-300"
+                                                : "mt-0.5 text-primary-400"
+                                        }
+                                        aria-hidden="true"
+                                    />
+                                    <span>{computerName(computer, data.computers)}</span>
+                                </dt>
+                                <dd className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 text-xs wrap-anywhere text-primary-300 tabular-nums">
+                                    <span>
+                                        {computer.companionVersion ?? "Unknown version"}
+                                    </span>
+                                    {!computer.connected && <Badge>Offline</Badge>}
+                                    {needsUpdate && (
+                                        <Badge tone="warning">Update available</Badge>
+                                    )}
+                                </dd>
+                            </div>
+                        );
+                    })}
                 </dl>
             )}
         </section>

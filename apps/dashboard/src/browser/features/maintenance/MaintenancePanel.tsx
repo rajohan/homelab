@@ -9,16 +9,16 @@ import {
     RetryNotice,
     ScrollList,
     SearchInput,
-    SectionPanel,
     Select,
-    SummaryStrip,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { RotateCw } from "lucide-react";
+import { CircleHelp, Hand, MonitorCog, RotateCw, Server } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { InventoryFilters } from "../operations/InventoryFilters";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { RestartBatchDialog } from "./RestartBatchDialog";
 import { RestartDialog } from "./RestartDialog";
 import { RestartHostGroup } from "./RestartHostGroup";
@@ -53,6 +53,10 @@ export function MaintenancePanel() {
     const [requirement, setRequirement] = useState<RequirementFilter>("attention");
     const [location, setLocation] = useState<RestartLocationFilter>("all");
     const incomplete = workload.incompleteHosts;
+    const focus = (next: RequirementFilter) => {
+        setRequirement(requirement === next && location === "all" ? "attention" : next);
+        setLocation("all");
+    };
     const groups = restartGroups(plans, search, requirement, location);
     const batchBlocked = !query.isSuccess || !batch.isSuccess || batch.data;
     const filtered =
@@ -68,116 +72,165 @@ export function MaintenancePanel() {
     );
     const clear = query.isSuccess && plans.length > 0 && !filtered;
     return (
-        <SectionPanel
-            className="@container/restarts"
-            title="Restarts"
-            icon={RotateCw}
-            compactActions={false}
-            actions={
-                workload.eligible.length > 0 && (
-                    <Button
-                        variant="secondary"
-                        disabled={batchBlocked}
-                        onClick={() => setBulk(workload)}
-                    >
-                        <RotateCw className="size-4" aria-hidden="true" />
-                        {workload.eligible.length === workload.dashboard.length
-                            ? `Restart all services (${workload.eligible.length})`
-                            : `Restart available (${workload.eligible.length})`}
-                    </Button>
-                )
-            }
-        >
-            <QueryStatus query={query} label="Loading restart status…" />
-            {refresh.isError && <ErrorNotice error={refresh.error} />}
-            {query.isSuccess && plans.length === 0 && !refresh.error && (
-                <EmptyState message="No hosts are configured for restart monitoring." />
-            )}
-            {plans.length > 0 && (
-                <>
-                    <SummaryStrip
-                        label="Required restarts"
-                        items={[
-                            {
-                                label:
-                                    workload.dashboard.length === 1
-                                        ? "Service restart in dashboard"
-                                        : "Service restarts in dashboard",
-                                value: workload.dashboard.length,
-                            },
-                            {
-                                label:
-                                    workload.manual.length === 1
-                                        ? "Manual service restart"
-                                        : "Manual service restarts",
-                                value: workload.manual.length,
-                                attention: workload.manual.length > 0,
-                            },
-                            {
-                                label:
-                                    workload.reboots.length === 1
-                                        ? "Host reboot"
-                                        : "Host reboots",
-                                value: workload.reboots.length,
-                                attention: workload.reboots.length > 0,
-                            },
-                            {
-                                label:
-                                    incomplete.length === 1
-                                        ? "Host with incomplete checks"
-                                        : "Hosts with incomplete checks",
-                                value: incomplete.length,
-                                attention: incomplete.length > 0,
-                            },
-                        ]}
-                    />
-                    <div className="grid gap-3 @min-[21rem]/restarts:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] @min-[52rem]/restarts:grid-cols-[minmax(0,1fr)_12rem_12rem]">
-                        <SearchInput
-                            className="@min-[21rem]/restarts:col-span-2 @min-[52rem]/restarts:col-span-1"
-                            label="Search restart targets"
-                            placeholder="Search hosts or services…"
-                            value={search}
-                            maxLength={160}
-                            onChange={setSearch}
-                        />
-                        <Select<RequirementFilter>
-                            label="Restart requirement"
+        <>
+            <InventoryToolbar
+                title="Restarts"
+                icon={RotateCw}
+                actions={
+                    workload.eligible.length > 0 && (
+                        <Button
+                            variant="secondary"
+                            disabled={batchBlocked}
+                            onClick={() => setBulk(workload)}
+                        >
+                            <RotateCw className="size-4" aria-hidden="true" />
+                            {workload.eligible.length === workload.dashboard.length
+                                ? `Restart all services (${workload.eligible.length})`
+                                : `Restart available (${workload.eligible.length})`}
+                        </Button>
+                    )
+                }
+            >
+                <QueryStatus query={query} label="Loading restart status…" />
+                {refresh.isError && <ErrorNotice error={refresh.error} />}
+                {query.isSuccess && plans.length === 0 && !refresh.error && (
+                    <EmptyState message="No hosts are configured for restart monitoring." />
+                )}
+                {plans.length > 0 && (
+                    <>
+                        <InventoryFilters<RequirementFilter>
+                            label="Filter reported restarts"
                             value={requirement}
-                            onChange={setRequirement}
-                            options={[
-                                { value: "attention", label: "Needs attention" },
-                                { value: "all", label: "All statuses" },
-                                { value: "required", label: "Required" },
-                                { value: "unknown", label: "Incomplete" },
-                                { value: "not-required", label: "Not required" },
+                            onChange={focus}
+                            items={[
+                                {
+                                    id: "managed",
+                                    label: "Managed",
+                                    icon: MonitorCog,
+                                    count: workload.dashboard.length,
+                                    tone: "warning",
+                                    hint: "Service restarts managed in the dashboard",
+                                },
+                                {
+                                    id: "manual",
+                                    label: "Manual",
+                                    icon: Hand,
+                                    count: workload.manual.length,
+                                    tone: "warning",
+                                    hint: "Service restarts that require manual work",
+                                },
+                                {
+                                    id: "reboots",
+                                    label: "Reboots",
+                                    icon: Server,
+                                    count: workload.reboots.length,
+                                    tone: "warning",
+                                    hint: "Hosts reporting a required reboot",
+                                },
+                                {
+                                    id: "unknown",
+                                    label: "Incomplete",
+                                    icon: CircleHelp,
+                                    count: incomplete.length,
+                                    tone: "warning",
+                                    hint: "Hosts with incomplete checks",
+                                },
                             ]}
                         />
-                        <Select<RestartLocationFilter>
-                            label="Restart location"
-                            value={location}
-                            onChange={setLocation}
-                            options={[
-                                { value: "all", label: "All locations" },
-                                { value: "dashboard", label: "Dashboard" },
-                                { value: "external", label: "Manual only" },
-                            ]}
-                        />
-                    </div>
-                </>
-            )}
-            {workload.eligible.length > 0 && readFailed(batch) && (
-                <RetryNotice query={batch} source="Restart batch status" />
-            )}
+                        <div className="@container/restarts">
+                            <div className="grid gap-2 @min-[19rem]/restarts:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[52rem]/restarts:grid-cols-[minmax(0,1fr)_12rem_12rem]">
+                                <SearchInput
+                                    className="@min-[19rem]/restarts:col-span-2 @min-[52rem]/restarts:col-span-1"
+                                    label="Search restart targets"
+                                    placeholder="Search hosts or services…"
+                                    value={search}
+                                    maxLength={160}
+                                    onChange={setSearch}
+                                />
+                                <Select<RequirementFilter>
+                                    label="Restart requirement"
+                                    value={requirement}
+                                    onChange={(choice) => {
+                                        setRequirement(choice);
+                                        if (choice === "managed" || choice === "manual")
+                                            setLocation("all");
+                                    }}
+                                    options={[
+                                        {
+                                            value: "attention",
+                                            label: "Needs attention",
+                                            selected: "Attention",
+                                        },
+                                        {
+                                            value: "all",
+                                            label: "All statuses",
+                                            selected: "All",
+                                        },
+                                        { value: "required", label: "Required" },
+                                        {
+                                            value: "managed",
+                                            label: "Managed services",
+                                            selected: "Managed",
+                                        },
+                                        {
+                                            value: "manual",
+                                            label: "Manual services",
+                                            selected: "Manual",
+                                        },
+                                        {
+                                            value: "reboots",
+                                            label: "Host reboots",
+                                            selected: "Reboots",
+                                        },
+                                        { value: "unknown", label: "Incomplete" },
+                                        { value: "not-required", label: "Not required" },
+                                    ]}
+                                />
+                                <Select<RestartLocationFilter>
+                                    label="Restart location"
+                                    value={location}
+                                    onChange={(choice) => {
+                                        setLocation(choice);
+                                        if (
+                                            (choice === "dashboard" &&
+                                                requirement === "manual") ||
+                                            (choice === "external" &&
+                                                requirement === "managed")
+                                        )
+                                            setRequirement("required");
+                                    }}
+                                    options={[
+                                        {
+                                            value: "all",
+                                            label: "All locations",
+                                            selected: "All locations",
+                                        },
+                                        { value: "dashboard", label: "Dashboard" },
+                                        {
+                                            value: "external",
+                                            label: "Manual only",
+                                            selected: "Manual",
+                                        },
+                                    ]}
+                                />
+                            </div>
+                        </div>
+                    </>
+                )}
+                {workload.eligible.length > 0 && readFailed(batch) && (
+                    <RetryNotice query={batch} source="Restart batch status" />
+                )}
 
-            {plans.length > 0 && groups.length === 0 && (
-                <EmptyState
-                    message={
-                        clear
-                            ? "No host or service restarts are required."
-                            : "No targets match these filters."
-                    }
-                />
-            )}
+                {plans.length > 0 && groups.length === 0 && (
+                    <EmptyState
+                        message={
+                            clear
+                                ? "No host or service restarts are required."
+                                : "No targets match these filters."
+                        }
+                    />
+                )}
+            </InventoryToolbar>
             {groups.length > 0 && (
                 <ScrollList
                     key={JSON.stringify([
@@ -189,6 +242,7 @@ export function MaintenancePanel() {
                     rows={groups}
                     getKey={(group) => group.host.id}
                     framed
+                    className="rounded-none border-0 bg-transparent"
                     renderItem={(group) => (
                         <RestartHostGroup
                             group={group}
@@ -242,6 +296,6 @@ export function MaintenancePanel() {
                     onClose={() => setBulk(undefined)}
                 />
             )}
-        </SectionPanel>
+        </>
     );
 }

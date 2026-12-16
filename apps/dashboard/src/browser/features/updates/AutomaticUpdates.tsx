@@ -24,7 +24,7 @@ export function AutomaticUpdates({
 }: {
     readonly source: string;
     readonly sourceLabel: string;
-    readonly category: "software" | "toolchains";
+    readonly category: "all" | "software" | "toolchains";
 }) {
     const query = useQuery({
         queryKey: ["operations", "updates", "policies"],
@@ -34,7 +34,9 @@ export function AutomaticUpdates({
     });
     const policies = query.data ?? [];
     const local = policies.filter((policy) => policy.source === source);
-    const targets = local.filter((policy) => policy.category === category);
+    const targets = local.filter(
+        (policy) => category === "all" || policy.category === category
+    );
     const hosts = Map.groupBy(local, (policy) => policy.host);
     return (
         <section className="space-y-3" aria-label="Automatic updates">

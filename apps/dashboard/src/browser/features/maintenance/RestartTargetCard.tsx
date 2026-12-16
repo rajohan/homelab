@@ -1,5 +1,6 @@
-import { Badge, Button, CatalogRow, Notice, RefreshButton, Timestamp } from "@homelab/ui";
-import { Cog, RotateCw, Server } from "lucide-react";
+import { Badge, Button, Notice, Timestamp } from "@homelab/ui";
+import { RotateCw } from "lucide-react";
+import type { ReactNode } from "react";
 
 import {
     incompleteRestart,
@@ -60,17 +61,13 @@ function incompleteNote(plan: RestartPlan) {
  */
 export function RestartTargetCard({
     plan,
-    refreshing,
-    refreshDisabled,
+    refresh,
     stale,
-    onRefresh,
     onRestart,
 }: {
     readonly plan: RestartPlan;
-    readonly refreshing: boolean;
-    readonly refreshDisabled: boolean;
+    readonly refresh: ReactNode;
     readonly stale: boolean;
-    readonly onRefresh: (plan: RestartPlan) => void;
     readonly onRestart: (plan: RestartPlan) => void;
 }) {
     const host = plan.kind === "host";
@@ -80,66 +77,59 @@ export function RestartTargetCard({
     const tone = reportedRestart(plan) ? "warning" : "neutral";
     const hint = incompleteNote(plan);
     const reason = !plan.observed && hint && !plan.external ? null : plan.reason;
+    const prefix = plan.host.label + " · ";
+    const label = plan.label.startsWith(prefix)
+        ? plan.label.slice(prefix.length)
+        : plan.label;
     return (
-        <CatalogRow
-            title={host ? "Host reboot" : plan.label}
-            icon={host ? Server : Cog}
-            meta={
-                plan.unit && plan.unit !== plan.label ? (
-                    <span className="wrap-anywhere">{plan.unit}</span>
-                ) : undefined
-            }
-            status={
-                <>
+        <li className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-4 gap-y-2 pt-2 pb-3 text-sm wrap-anywhere last:pb-0 @min-[36rem]/restarts:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <h4 className="font-medium text-primary-100">
+                        {host ? "Host reboot" : label}
+                    </h4>
                     <Badge tone={tone}>{statusLabel(plan)}</Badge>
-                    {plan.external ? (
-                        <Badge tone={tone}>Manual only</Badge>
-                    ) : (
-                        plan.proxmox && <Badge tone="info">Via Proxmox</Badge>
+                    {plan.external && <Badge tone={tone}>Manual only</Badge>}
+                    {!plan.external && plan.proxmox && (
+                        <Badge tone="info">Via Proxmox</Badge>
                     )}
-                </>
-            }
-            description={plan.impact}
-            actions={
-                <>
-                    <RefreshButton
+                </div>
+                {plan.unit && plan.unit !== plan.label && plan.unit !== label && (
+                    <p className="font-mono text-xs text-primary-400">{plan.unit}</p>
+                )}
+                <p className="text-primary-300">{plan.impact}</p>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden @min-[36rem]/restarts:self-center">
+                {refresh}
+                {!plan.external && (
+                    <Button
+                        icon={RotateCw}
                         size="sm"
-                        pending={refreshing}
-                        aria-label={`Refresh restart status for ${name}`}
-                        disabled={refreshDisabled}
-                        onClick={() => onRefresh(plan)}
+                        variant="secondary"
+                        disabled={!plan.allowed || stale || previous}
+                        aria-label={`${host ? "Reboot" : "Restart"} ${name}`}
+                        onClick={() => onRestart(plan)}
                     >
-                        Refresh
-                    </RefreshButton>
-                    {!plan.external && (
-                        <Button
-                            icon={RotateCw}
-                            size="sm"
-                            variant="secondary"
-                            disabled={!plan.allowed || stale || previous}
-                            aria-label={`${host ? "Reboot" : "Restart"} ${name}`}
-                            onClick={() => onRestart(plan)}
-                        >
-                            {host ? "Reboot host" : "Restart"}
-                        </Button>
-                    )}
-                </>
-            }
-        >
-            {hint && (
-                <Notice tone="warning">
-                    {hint}
-                    {previous && plan.lastReportedAt && (
-                        <>
-                            {" "}
-                            Last measured <Timestamp value={plan.lastReportedAt} />.
-                        </>
-                    )}
-                </Notice>
-            )}
-            {reason && reason !== plan.impact && (
-                <p className="text-primary-400">{reason}</p>
-            )}
-        </CatalogRow>
+                        {host ? "Reboot host" : "Restart"}
+                    </Button>
+                )}
+            </div>
+            <div className="col-span-full min-w-0 space-y-2 empty:hidden">
+                {hint && (
+                    <Notice tone="warning">
+                        {hint}
+                        {previous && plan.lastReportedAt && (
+                            <>
+                                {" "}
+                                Last measured <Timestamp value={plan.lastReportedAt} />.
+                            </>
+                        )}
+                    </Notice>
+                )}
+                {reason && reason !== plan.impact && (
+                    <p className="text-primary-400">{reason}</p>
+                )}
+            </div>
+        </li>
     );
 }

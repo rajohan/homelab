@@ -1,6 +1,6 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { UpdateItem } from "@homelab/contracts/updates";
-import { ConfirmDialog, ErrorNotice, LoadingState } from "@homelab/ui";
+import { ConfirmDialog, ErrorNotice, LoadingState, Notice } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -30,14 +30,16 @@ function ordinaryInstallationDescription(kind: UpdateItem["kind"]): string {
 
 /**
  * Refresh one target before presenting its exact current version for approval.
- * @param props - Initially selected item, deployment-owned target and close callback.
+ * @param props - Selected source and package, deployment-owned target and close callback.
  * @returns A cancellable confirmation disabled until the common worker check succeeds.
  */
 export function UpdateDialog({
     item,
+    source,
     target,
     onClose,
 }: {
+    readonly source: string;
     readonly item: UpdateItem;
     readonly target: string;
     readonly onClose: () => void;
@@ -59,6 +61,12 @@ export function UpdateDialog({
             api.updates.request.mutate(input, { signal })
     );
     const plan = query.data;
+    const changed =
+        plan &&
+        (plan.source !== source ||
+            plan.item.id !== item.id ||
+            plan.control.target !== target);
+    const name = plan ? plan.item.name + " on " + plan.sourceLabel : item.name;
     let description = "";
     let confirmLabel = item.id === "ha:os" ? "Update and restart VM" : "Update";
     if (plan?.control.latestOnly) {
@@ -68,13 +76,17 @@ export function UpdateDialog({
         description = `Install ${updateVersion(plan.item, "available")}. ${installationDescription(plan.item)}${plan.control.change === "major" ? " This is a major upgrade." : ""}`;
     }
     const disabled =
-        query.isPending || query.isFetching || query.isError || !plan?.control.allowed;
+        query.isPending ||
+        query.isFetching ||
+        query.isError ||
+        changed ||
+        !plan?.control.allowed;
     return (
         <ConfirmDialog
             title={
                 plan?.control.latestOnly
-                    ? `Install the latest ${item.name} release?`
-                    : `Update ${item.name}?`
+                    ? `Install the latest ${plan.item.name} release on ${plan.sourceLabel}?`
+                    : `Update ${name}?`
             }
             description={description}
             confirmLabel={confirmLabel}
@@ -98,6 +110,11 @@ export function UpdateDialog({
                 <LoadingState label="Reading current package versions and preparing the update plan…" />
             )}
             {query.isError && <ErrorNotice error={query.error} />}
+            {changed && (
+                <Notice tone="warning">
+                    The target changed. Close this dialog and check the source again.
+                </Notice>
+            )}
             {plan?.control.reason && (
                 <p className="text-sm text-primary-400">{plan.control.reason}</p>
             )}

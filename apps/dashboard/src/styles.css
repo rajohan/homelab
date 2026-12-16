@@ -6,6 +6,7 @@
 @import "./browser/features/alerts/incidents.css";
 @import "./browser/features/reports/reports.css";
 @import "./browser/features/jobs/jobs.css";
+@import "./browser/features/operations/inventory.css";
 @source "./browser";
 
 @theme {

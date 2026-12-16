@@ -4,7 +4,7 @@ import { GitPullRequest, Terminal } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
-import { WorkRow } from "../jobs/WorkRow";
+import { InventoryRow } from "../operations/InventoryRow";
 import { type ActionRequest, ActionReview } from "./ActionReview";
 import { ActionStatus } from "./ActionStatus";
 import { codeJobPhase } from "./codeJobPresentation";
@@ -57,7 +57,7 @@ export function CodeHistory() {
                                 ? codeJobPhase(row)
                                 : row.message;
                         return (
-                            <WorkRow
+                            <InventoryRow
                                 id={"code-record-" + row.kind + ":" + row.id}
                                 title={row.title}
                                 selected={
@@ -78,7 +78,7 @@ export function CodeHistory() {
                                 description={progress}
                             >
                                 <span>{detail}</span>
-                            </WorkRow>
+                            </InventoryRow>
                         );
                     }}
                     continuation={listContinuation(query, "Loading older code activity…")}

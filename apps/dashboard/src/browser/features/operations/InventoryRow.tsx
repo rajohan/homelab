@@ -1,11 +1,11 @@
 import { BreakableName, OpenArrow, Timestamp } from "@homelab/ui";
 import type { ReactNode } from "react";
 
-/** Put the latest work message and its timing beside one opener, independent of secondary actions.
+/** Keep the opener, observation time and state aligned independently of secondary actions.
  * @param props - Identity and status, when this item was recorded and the action to inspect it.
- * @returns A keyboard-accessible row shared by scheduled, queued, agent and code work.
+ * @returns A keyboard-accessible row shared by inventories, runs and schedules.
  */
-export function WorkRow({
+export function InventoryRow({
     id,
     title,
     icon,
@@ -13,7 +13,7 @@ export function WorkRow({
     onSelect,
     selected,
     accessory,
-    reserveStop = false,
+    reserveAction,
     time,
     timeLabel,
     description,
@@ -26,7 +26,7 @@ export function WorkRow({
     readonly onSelect: () => void;
     readonly selected?: boolean;
     readonly accessory?: ReactNode;
-    readonly reserveStop?: boolean;
+    readonly reserveAction?: "button" | "icon" | undefined;
     readonly time: string | null;
     readonly timeLabel: string;
     readonly description?: ReactNode;
@@ -34,36 +34,38 @@ export function WorkRow({
 }) {
     return (
         <div
-            className="action-row job-row @container"
+            className="action-row inventory-row @container"
             data-selected={selected || undefined}
         >
             <button
                 type="button"
-                className="job-open"
+                className="inventory-open"
                 id={id}
                 onClick={onSelect}
                 aria-current={selected ? "true" : undefined}
             >
-                <span aria-hidden="true" className="job-icon">
+                <span aria-hidden="true" className="inventory-icon">
                     {icon}
                 </span>
-                <span className="job-name">
+                <span className="inventory-name">
                     <span className="sr-only">Open details for </span>
                     <BreakableName>{title}</BreakableName>
                 </span>
                 {description && (
-                    <span className="job-message line-clamp-2">{description}</span>
+                    <span className="inventory-message line-clamp-2">{description}</span>
                 )}
-                {children && <span className="job-facts">{children}</span>}
-                <span className="job-time">
-                    <span>{timeLabel}</span>
-                    {time && <Timestamp value={time} />}
-                </span>
-                <span className="job-state">{status}</span>
+                {children && <span className="inventory-facts">{children}</span>}
+                {timeLabel && (
+                    <span className="inventory-time">
+                        <span>{timeLabel}</span>
+                        {time && <Timestamp value={time} />}
+                    </span>
+                )}
+                <span className="inventory-state">{status}</span>
                 <OpenArrow className="text-primary-400" />
             </button>
-            {(accessory || reserveStop) && (
-                <div data-stop-slot={reserveStop || undefined} className="job-action">
+            {(accessory || reserveAction) && (
+                <div data-action-slot={reserveAction} className="inventory-action">
                     {accessory}
                 </div>
             )}

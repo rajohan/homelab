@@ -70,6 +70,14 @@ pub(super) fn is_hex_64(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
 
+const STATES: &[&str] = &[
+    "all",
+    "attention",
+    "available",
+    "security",
+    "unknown",
+    "held",
+];
 const ORDER: &[&str] = &["name", "kind", "installed", "available", "status"];
 pub(in crate::ops) use homelab_versions::{APT_REVIEW, NEXTCLOUD_NOT_OFFERED};
 pub(in crate::ops) const REVIEW: &str = "Manual approval required. The automatic installation was cancelled before making changes.";
@@ -94,7 +102,7 @@ async fn list(pool: &PgPool, conf: &Config, p: List) -> Result<Value, Error> {
     let status = p.state.as_deref().unwrap_or("attention");
     let search = p.search.as_deref().unwrap_or("");
     if !matches!(category, "all" | "toolchains" | "software")
-        || !matches!(status, "attention" | "all")
+        || !STATES.contains(&status)
         || search.encode_utf16().count() > 160
     {
         return Err(Error::bad("Invalid software inventory selection."));
@@ -109,7 +117,13 @@ async fn list(pool: &PgPool, conf: &Config, p: List) -> Result<Value, Error> {
         .filter(|r| {
             (category == "all"
                 || ((category == "toolchains") == (r["kind"] == "runtime")))
-                && (status == "all" || r["status"] != "current" || stale)
+                && match status {
+                    "all" => true,
+                    "attention" => r["status"] != "current" || stale,
+                    "security" => r["status"] == "available" && r["security"] == true,
+                    "held" => r["held"] == true,
+                    _ => r["status"] == status,
+                }
                 && r["name"]
                     .as_str()
                     .is_some_and(|n| n.to_lowercase().contains(&search))
@@ -273,10 +287,7 @@ pub(super) fn schema(op: &str) -> Value {
             for (k, v) in [
                 ("source", text(100)),
                 ("search", json!({"type":"string","maxLength":160})),
-                (
-                    "state",
-                    json!({"enum":["all","attention"],"default":"attention"}),
-                ),
+                ("state", json!({"enum":STATES,"default":"attention"})),
                 (
                     "category",
                     json!({"enum":["all","software","toolchains"],"default":"all"}),
@@ -360,7 +371,15 @@ pub(super) async fn call(
                 .ok_or_else(|| {
                     Error::missing("This software observation is no longer available.")
                 })?;
-            Ok(json!({"item":i,"control":selection::control(t,&r,i)}))
+            let source = conf
+                .sources
+                .iter()
+                .find(|s| s.id == t.source)
+                .ok_or_else(|| Error::missing("This update source is not configured."))?;
+            Ok(json!({
+              "source":source.id,"sourceLabel":source.label,"item":i,
+              "control":selection::control(t,&r,i)
+            }))
         }
         _ => Err(Error::missing("Unknown update operation.")),
     }

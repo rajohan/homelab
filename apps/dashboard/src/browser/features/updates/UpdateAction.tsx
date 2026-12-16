@@ -8,12 +8,14 @@ import { UpdateDialog } from "./UpdateDialog";
 /**
  * Confirm one exact observed update and reveal its accepted job in shared worker activity.
  * @param props - Software observation and server-owned admission state.
- * @returns A manual update action; it never installs merely by opening the dialog.
+ * @returns A manual update action that always asks for confirmation before installation.
  */
 export function UpdateAction({
     item,
+    source,
     disabled,
 }: {
+    readonly source: string;
     readonly item: UpdateRow;
     readonly disabled: boolean;
 }) {
@@ -34,6 +36,7 @@ export function UpdateAction({
             </Button>
             {open && (
                 <UpdateDialog
+                    source={source}
                     item={item}
                     target={control.target}
                     onClose={() => setOpen(false)}

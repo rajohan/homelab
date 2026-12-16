@@ -5,6 +5,9 @@ export type RequirementFilter =
     | "attention"
     | "all"
     | "required"
+    | "managed"
+    | "manual"
+    | "reboots"
     | "unknown"
     | "not-required";
 export type RestartLocationFilter = "all" | "dashboard" | "external";
@@ -39,6 +42,7 @@ export function incompleteRestart(plan: RestartPlan): boolean {
  */
 export function restartTargetName(plan: RestartPlan) {
     if (plan.kind === "host") return plan.host.label;
+    if (plan.label.startsWith(plan.host.label + " · ")) return plan.label;
     const located = plan.label
         .toLowerCase()
         .endsWith(` on ${plan.host.label.toLowerCase()}`);
@@ -115,6 +119,11 @@ export function restartGroups(
             !words.every((word) => text.includes(word)) ||
             (requirement === "attention" && !reported && !unknown) ||
             (requirement === "required" && reported !== true) ||
+            (requirement === "managed" &&
+                (!reported || plan.kind !== "service" || plan.external)) ||
+            (requirement === "manual" &&
+                (!reported || plan.kind !== "service" || !plan.external)) ||
+            (requirement === "reboots" && (!reported || plan.kind !== "host")) ||
             (requirement === "unknown" && !unknown) ||
             (requirement === "not-required" && (plan.required !== false || unknown)) ||
             (location === "external" && !plan.external) ||

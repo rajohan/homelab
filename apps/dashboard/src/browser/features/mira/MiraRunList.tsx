@@ -5,7 +5,7 @@ import { Bot } from "lucide-react";
 import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { WorkDuration } from "../jobs/WorkDuration";
-import { WorkRow } from "../jobs/WorkRow";
+import { InventoryRow } from "../operations/InventoryRow";
 import { MIRA, namedAgent } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { AgentRunStatus } from "./AgentRunStatus";
@@ -47,7 +47,7 @@ export function MiraRunList({
                 renderItem={(run) => {
                     const picture = namedAgent(run.agent, profiles.data);
                     return (
-                        <WorkRow
+                        <InventoryRow
                             id={"agent-run-" + run.id}
                             title={run.title}
                             selected={selected === run.id}
@@ -78,7 +78,7 @@ export function MiraRunList({
                             )}
                             {!embedded && <span>{runSource(run)}</span>}
                             <WorkDuration run={run} stale={stale} />
-                        </WorkRow>
+                        </InventoryRow>
                     );
                 }}
             />
