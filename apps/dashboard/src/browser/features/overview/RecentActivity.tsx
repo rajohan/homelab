@@ -10,6 +10,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { Activity } from "lucide-react";
 
+import { useDetailLink } from "../../layout/detailLink";
 import {
     describeNotification,
     notificationTones,
@@ -25,6 +26,7 @@ export function RecentActivity({
     recent: query,
     disconnected,
 }: Pick<OverviewReadings, "recent" | "disconnected">) {
+    const detailLink = useDetailLink();
     const rows = query.data?.notifications ?? [];
     if (disconnected && rows.length === 0) return null;
     return (
@@ -37,7 +39,7 @@ export function RecentActivity({
             <EventTimeline
                 presentation="feed"
                 events={rows.map((n) => {
-                    const target = notificationTarget(n);
+                    const target = notificationTarget(n, detailLink);
                     const { title, label, detail } = describeNotification(n);
                     return {
                         id: n.id,

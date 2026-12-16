@@ -13,9 +13,9 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { jobPage } from "../../api/tablePages";
+import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { JobRunList } from "./JobRunList";
-import { RunDetailDialog } from "./RunDetailDialog";
 
 const emptyMessages = {
     active: "No queued or running jobs.",
@@ -74,9 +74,9 @@ export function JobHistory({
                 <EmptyState message={emptyMessages[view]} />
             )}
             {selected && (
-                <RunDetailDialog
+                <DetailPanel
                     key={selected}
-                    id={selected}
+                    initial={{ kind: "job", id: selected }}
                     onClose={() => setSelected(undefined)}
                 />
             )}

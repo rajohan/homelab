@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { type KeyboardEvent, useId, useState } from "react";
 
+import { useDetailLink } from "../../layout/detailLink";
 import { inventorySearch } from "../operations/inventoryLocation";
 import { resourceLabel } from "../operations/resourceLabel";
 import type { OverviewReadings } from "./useOverviewReadings";
@@ -91,6 +92,7 @@ function move(event: KeyboardEvent<HTMLAnchorElement>) {
  * @returns Three named links with exact healthy counts and inspectable segments.
  */
 export function FleetCoverage({ readings: r }: { readonly readings: OverviewReadings }) {
+    const detailLink = useDetailLink();
     const hint = useId();
     const [pointed, setPointed] = useState<{ hash: string; id: string }>();
     const clear = () => setPointed(undefined);
@@ -168,17 +170,20 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                                                 return (
                                                     <Link
                                                         key={id}
-                                                        to="/infrastructure"
-                                                        hash={hash}
-                                                        hashScrollIntoView={false}
-                                                        search={
-                                                            target
-                                                                ? inventorySearch(
+                                                        {...(target
+                                                            ? detailLink({
+                                                                  kind: "inventory",
+                                                                  section: hash,
+                                                                  search: inventorySearch(
                                                                       hash,
                                                                       target
-                                                                  )
-                                                                : {}
-                                                        }
+                                                                  ),
+                                                              })
+                                                            : {
+                                                                  to: "/infrastructure" as const,
+                                                                  hash,
+                                                                  hashScrollIntoView: false,
+                                                              })}
                                                         tabIndex={-1}
                                                         aria-label={
                                                             hash === "hosts"

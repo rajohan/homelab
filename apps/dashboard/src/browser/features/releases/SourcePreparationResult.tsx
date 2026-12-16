@@ -5,6 +5,7 @@ import { ListTodo, MessageSquare } from "lucide-react";
 import { useRef } from "react";
 
 import { api } from "../../api/client";
+import { RelatedLink } from "../../layout/RelatedLink";
 
 /** Show which task was created or reused and open its conversation once the scheduler links it.
  * @returns A live confirmation with a direct link to the preparation task.
@@ -45,15 +46,14 @@ export function SourcePreparationResult({
                     )}
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
-                    <Link
+                    <RelatedLink
                         ref={taskLink}
-                        to="/tasks"
-                        search={{ task: task.number }}
+                        detail={{ kind: "task", id: task.number }}
                         className={buttonStyles({ variant: "secondary", size: "sm" })}
                     >
                         <ListTodo size={16} aria-hidden="true" />
                         Open task
-                    </Link>
+                    </RelatedLink>
                     {detail.isError && (
                         <RefreshButton
                             size="sm"

@@ -1,4 +1,3 @@
-import type { CalendarRange } from "@homelab/contracts/miraCalendar";
 import {
     addDays,
     addMonths,
@@ -15,18 +14,17 @@ import {
     startOfMonth,
     useClock,
 } from "@homelab/ui";
-import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { CalendarDays, Plus } from "lucide-react";
 import { useState } from "react";
 import * as v from "valibot";
 
-import { api } from "../api/client";
 import { CalendarAgenda } from "../features/calendar/CalendarAgenda";
 import { calendarDays, localDay } from "../features/calendar/calendarDays";
 import { CalendarEditor } from "../features/calendar/CalendarEditor";
 import { calendarLocation } from "../features/calendar/calendarLocation";
 import { CalendarMonth } from "../features/calendar/CalendarMonth";
+import { useCalendarEvent, useCalendarRange } from "../features/calendar/calendarQueries";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /** Show the calendar shared by the operator and Mira.
@@ -40,13 +38,7 @@ export function Calendar() {
     } = v.parse(calendarLocation, useSearch({ from: "/calendar" }));
     useLinkedDialogFocus(eventId, "event");
     const navigate = useNavigate({ from: "/calendar" });
-    const linked = useQuery({
-        queryKey: ["operations", "mira", "calendar-event", eventId],
-        queryFn: eventId
-            ? ({ signal }) => api.mira.calendar.get.query({ id: eventId }, { signal })
-            : skipToken,
-    });
-
+    const linked = useCalendarEvent(eventId);
     const [creating, setCreating] = useState(false);
     const event = eventId ? linked.data : null;
     const today = useClock("day");
@@ -58,22 +50,7 @@ export function Calendar() {
     const month = startOfMonth(day);
     const start = gridStart(month);
     const end = gridStart(addDays(start, 42));
-    const range = {
-        start: start.toISOString(),
-        end: end.toISOString(),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    };
-    const query = useInfiniteQuery({
-        queryKey: ["operations", "mira", "calendar", range],
-        initialPageParam: undefined as CalendarRange["after"],
-        queryFn: ({ pageParam, signal }) =>
-            api.mira.calendar.list.query(
-                { ...range, ...(pageParam ? { after: pageParam } : {}) },
-                { signal }
-            ),
-        getNextPageParam: (page) => page.next ?? undefined,
-        refetchInterval: 120_000,
-    });
+    const query = useCalendarRange(start, end);
     const appointments = calendarDays(
         query.data?.pages.flatMap((page) => page.items) ?? [],
         start,

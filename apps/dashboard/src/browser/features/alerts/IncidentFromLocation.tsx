@@ -1,13 +1,8 @@
-import { EmptyState, Inspector, QueryStatus } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import * as v from "valibot";
 
-import { api } from "../../api/client";
-import { useLinkedDialogFocus } from "../../layout/useLinkedDialogFocus";
-import { IncidentDetails } from "./IncidentDetails";
 import { incidentLocation } from "./incidentLocation";
-import { incidentSummary } from "./incidentQueries";
+import { LinkedIncident } from "./LinkedIncident";
 
 /** Open one incident from a notification or bookmarked occurrence and return to its feed on close.
  * @returns The selected detail view, including lookup and missing-record states.
@@ -17,55 +12,23 @@ export function IncidentFromLocation() {
     const navigate = useNavigate({ from: "/alerts" });
     const focus = params.notice ?? params.incident;
     const kind = params.notice ? "notification" : "incident";
-    const occurrence = useQuery({
-        queryKey: ["operations", "alerts", "occurrence", kind, focus],
-        enabled: Boolean(focus),
-        queryFn: ({ signal }) =>
-            api.alerts.occurrence.query({ kind, id: focus ?? "" }, { signal }),
-        retry: false,
-        refetchInterval: focus ? 15_000 : false,
-    });
-    useLinkedDialogFocus(focus && (occurrence.data?.id ?? focus), "incident");
-    const current = useQuery({
-        ...incidentSummary,
-        enabled: Boolean(focus) && occurrence.data?.state !== "resolved",
-    });
-    const unavailable =
-        occurrence.isError ||
-        current.isError ||
-        !current.data?.capturedAt ||
-        !current.data.configured ||
-        current.data.stale;
-    const close = () => {
-        let view = params.view ?? "current";
-        if (occurrence.data)
-            view = occurrence.data.state === "resolved" ? "resolved" : "current";
-        void navigate({
-            to: "/alerts",
-            search: { view },
-            hash: view === "resolved" ? "resolved" : "incidents",
-            resetScroll: false,
-            hashScrollIntoView: false,
-            replace: true,
-        });
-    };
+
     return (
-        <>
-            {focus && occurrence.data && (
-                <IncidentDetails
-                    incident={occurrence.data}
-                    unavailable={unavailable && occurrence.data.state !== "resolved"}
-                    onClose={close}
-                />
-            )}
-            {focus && !occurrence.data && (
-                <Inspector title="Incident details" onClose={close}>
-                    <QueryStatus query={occurrence} label="Loading this incident…" />
-                    {occurrence.isSuccess && (
-                        <EmptyState message="This occurrence is no longer in the monitoring history." />
-                    )}
-                </Inspector>
-            )}
-        </>
+        <LinkedIncident
+            fromFeed
+            focus={focus}
+            kind={kind}
+            onClose={(state) => {
+                const view = state ?? params.view ?? "current";
+                void navigate({
+                    to: "/alerts",
+                    search: { view },
+                    hash: view === "resolved" ? "resolved" : "incidents",
+                    resetScroll: false,
+                    hashScrollIntoView: false,
+                    replace: true,
+                });
+            }}
+        />
     );
 }

@@ -8,11 +8,11 @@ import {
 } from "@homelab/ui";
 import { Bot } from "lucide-react";
 
+import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { MIRA, namedAgent } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { AgentRunStatus } from "./AgentRunStatus";
-import { MiraRunDetails } from "./MiraRunDetails";
 import { useAgents } from "./useAgents";
 
 function runSource(run: MiraRunSummary) {
@@ -104,9 +104,9 @@ export function MiraRunList({
                 }}
             />
             {selected && (
-                <MiraRunDetails
+                <DetailPanel
                     key={selected}
-                    id={selected}
+                    initial={{ kind: "agent", id: selected }}
                     onClose={() => setSelected(undefined)}
                 />
             )}

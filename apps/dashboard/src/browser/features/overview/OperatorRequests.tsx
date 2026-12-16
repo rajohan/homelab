@@ -8,6 +8,7 @@ import {
     ShieldCheck,
 } from "lucide-react";
 
+import { RelatedLink } from "../../layout/RelatedLink";
 import { MIRA } from "../mira/agentAppearance";
 import { ATTENTION_PRIORITY } from "../mira/attention";
 import { taskOwner } from "../mira/taskPresentation";
@@ -123,10 +124,9 @@ export function OperatorRequests({
                         <li key={task.id}>
                             <FeedRow
                                 render={(props) => (
-                                    <Link
+                                    <RelatedLink
                                         {...props}
-                                        to="/tasks"
-                                        search={{ task: task.number }}
+                                        detail={{ kind: "task", id: task.number }}
                                     />
                                 )}
                                 icon={<CirclePause className="text-amber-300" />}

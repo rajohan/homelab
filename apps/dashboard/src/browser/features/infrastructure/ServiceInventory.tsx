@@ -1,10 +1,8 @@
 import type { ServiceMetric } from "@homelab/contracts/infrastructure";
 import {
-    DetailSection,
     EmptyState,
     FeedRow,
     FilterBar,
-    Inspector,
     ScrollList,
     SearchInput,
     SectionPanel,
@@ -12,12 +10,12 @@ import {
     SortControl,
     useInventorySort,
 } from "@homelab/ui";
-import { Activity, History } from "lucide-react";
+import { Activity } from "lucide-react";
 import { useState } from "react";
 
 import { resourceLabel } from "../operations/resourceLabel";
-import { AvailabilityReadings } from "./AvailabilityReadings";
 import { ResourceStatus } from "./ResourceStatus";
+import { ServiceDetails } from "./ServiceDetails";
 import { useInfrastructureSelection } from "./useInfrastructureSelection";
 
 /**
@@ -128,28 +126,12 @@ export function ServiceInventory({
                 />
             )}
             {selection.id && (
-                <Inspector
-                    compactTitle="Check"
+                <ServiceDetails
                     key={selection.id}
-                    title={resourceLabel(current?.name) || "Service check"}
-                    icon={Activity}
-                    titleAccessory={
-                        current && (
-                            <ResourceStatus state={stale ? "unknown" : current.state} />
-                        )
-                    }
-                    description={resourceLabel(current?.host)}
-                    returnTo="service checks"
+                    current={current}
+                    stale={stale}
                     onClose={selection.close}
-                >
-                    {current ? (
-                        <DetailSection title="Availability" icon={History} framed={false}>
-                            <AvailabilityReadings kind="service" id={current.id} />
-                        </DetailSection>
-                    ) : (
-                        <EmptyState message="This check is no longer in the inventory." />
-                    )}
-                </Inspector>
+                />
             )}
         </SectionPanel>
     );

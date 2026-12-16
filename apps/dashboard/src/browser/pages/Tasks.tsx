@@ -1,26 +1,16 @@
 import { type MiraTask } from "@homelab/contracts/mira";
-import {
-    Button,
-    EmptyState,
-    FilterBar,
-    Inspector,
-    PageHeader,
-    QueryStatus,
-    SearchInput,
-    Select,
-} from "@homelab/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, FilterBar, PageHeader, SearchInput, Select } from "@homelab/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ListTodo, Plus, Users } from "lucide-react";
 import { useState } from "react";
 import * as v from "valibot";
 
+import { LinkedTask } from "../features/mira/LinkedTask";
 import { TaskBoard } from "../features/mira/TaskBoard";
 import { taskByNumber, taskLocation } from "../features/mira/taskByNumber";
-import { TaskDetail } from "../features/mira/TaskDetail";
 import { TaskEditor } from "../features/mira/TaskEditor";
 import { useTaskColumn } from "../features/mira/useTaskColumn";
-import { useTaskProgress } from "../features/mira/useTaskProgress";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /**
@@ -40,12 +30,7 @@ export function Tasks() {
     useLinkedDialogFocus(number, "task");
     const navigate = useNavigate({ from: "/tasks" });
     const client = useQueryClient();
-    const linked = useQuery({
-        ...taskByNumber(number ?? 0),
-        enabled: number !== undefined,
-    });
     const [commentOn, setCommentOn] = useState<number>();
-    const composer = useTaskProgress(linked.data?.id);
     const [creating, setCreating] = useState(false);
     const close = () => {
         setCommentOn(undefined);
@@ -108,23 +93,7 @@ export function Tasks() {
                 }}
             />
             {creating && <TaskEditor onClose={() => setCreating(false)} />}
-            {number &&
-                (linked.data ? (
-                    <TaskDetail
-                        composerState={composer}
-                        key={linked.data.id}
-                        task={linked.data}
-                        comment={commentOn === number}
-                        onClose={close}
-                    />
-                ) : (
-                    <Inspector icon={ListTodo} title={"Task #" + number} onClose={close}>
-                        <QueryStatus query={linked} label="Opening task…" />
-                        {linked.isSuccess && (
-                            <EmptyState message="This task is no longer available." />
-                        )}
-                    </Inspector>
-                ))}
+            <LinkedTask number={number} comment={commentOn === number} onClose={close} />
         </div>
     );
 }

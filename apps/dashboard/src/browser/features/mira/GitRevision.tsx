@@ -1,6 +1,5 @@
 import type { GitEntry, GitTarget } from "@homelab/contracts/mira";
 import { Badge, Button, buttonStyles, ErrorNotice, Notice, Timestamp } from "@homelab/ui";
-import { Link } from "@tanstack/react-router";
 import {
     CheckCheck,
     ChevronDown,
@@ -15,6 +14,7 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { api } from "../../api/client";
+import { RelatedLink } from "../../layout/RelatedLink";
 import { useOperation } from "../operations/useOperation";
 import { GitLocalChanges } from "./GitLocalChanges";
 import { GitPullFiles } from "./GitPullFiles";
@@ -69,13 +69,10 @@ export function GitRevision({
         <>
             <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&>*]:min-w-11 @max-[27rem]/diff:[&>*]:gap-1.5 @max-[27rem]/diff:[&>*]:px-2">
                 {entry.checkId && (
-                    <Link
-                        to="/jobs"
+                    <RelatedLink
+                        detail={{ kind: "check", id: entry.checkId }}
                         title={checkLabel}
                         aria-label={checkLabel}
-                        search={{ history: "code", check: entry.checkId }}
-                        hash="history"
-                        hashScrollIntoView={false}
                         className={buttonStyles({
                             size: "sm",
                             variant: "secondary",
@@ -88,7 +85,7 @@ export function GitRevision({
                                 {entry.passed ? "Passed" : "Check"}
                             </span>
                         </span>
-                    </Link>
+                    </RelatedLink>
                 )}
                 {entry.number && (
                     <a
