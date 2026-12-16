@@ -23,7 +23,8 @@ export function MailReview({
     draft,
     current,
     onClose,
-}: ReviewControls & {
+}: Omit<ReviewControls, "current"> & {
+    readonly current?: ReviewControls["current"];
     readonly draft: MiraMailDraft;
 }) {
     const { reply, to, cc, bcc } = draft.content;

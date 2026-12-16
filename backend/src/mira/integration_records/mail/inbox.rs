@@ -5,6 +5,7 @@ use crate::{mail, ops::http};
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use sqlx::PgConnection;
+pub(in crate::mira) mod client;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -30,7 +31,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
     ),
 ];
 pub(in crate::mira) fn handles(op: &str) -> bool {
-    OPS.iter().any(|o| o.name == op)
+    OPS.iter().any(|o| o.name == op) || client::handles(op)
 }
 pub(in crate::mira) fn for_owner(owner: &str) -> bool {
     Provider::configured()
@@ -69,6 +70,8 @@ struct Message {
     agent_armor: Option<mail::Armor>,
     from: String,
     #[serde(default)]
+    to: Vec<String>,
+    #[serde(default)]
     subject: String,
     #[serde(default)]
     preview: String,
@@ -81,6 +84,8 @@ impl Message {
             || self.labels.len() > 100
             || self.labels.iter().any(|l| !limited(l, 100))
             || !limited(&self.from, 1000)
+            || self.to.len() > 100
+            || self.to.iter().any(|s| !limited(s, 1000))
             || !limited(&self.subject, 5000)
             || !limited(&self.preview, 5000)
         {
@@ -169,8 +174,6 @@ pub(super) struct Detail {
     #[serde(default)]
     reply_to: Vec<String>,
     #[serde(default)]
-    to: Vec<String>,
-    #[serde(default)]
     cc: Vec<String>,
     text: Option<String>,
     html: Option<String>,
@@ -186,25 +189,29 @@ impl Detail {
             .get(&["messages", id], &[], false)
             .await?
             .ok_or_else(http::failed)?;
-        let m = &detail.message;
-        m.validate(p)?;
-        if m.message_id != id
-            || !m.eligible()
-            || detail.attachments.len() > 100
-            || detail.attachments.iter().any(|a| {
+        detail.validate(p)?;
+        if detail.message.message_id != id || !detail.message.eligible() {
+            return Err(http::failed());
+        }
+        Ok(detail)
+    }
+    fn validate(&self, p: &Provider) -> Result<(), Error> {
+        self.message.validate(p)?;
+        if self.attachments.len() > 100
+            || self.attachments.iter().any(|a| {
                 !mail::valid_id(&a.id)
                     || a.bytes > 1_000_000_000
                     || !limited(&a.name, 1000)
                     || a.media.as_deref().is_some_and(|s| !limited(s, 200))
             })
-            || [&detail.reply_to, &detail.to, &detail.cc]
+            || [&self.reply_to, &self.cc]
                 .iter()
                 .any(|v| v.len() > 100 || v.iter().any(|s| !limited(s, 1000)))
             || [
-                &detail.text,
-                &detail.extracted_text,
-                &detail.html,
-                &detail.extracted_html,
+                &self.text,
+                &self.extracted_text,
+                &self.html,
+                &self.extracted_html,
             ]
             .into_iter()
             .flatten()
@@ -212,7 +219,7 @@ impl Detail {
         {
             return Err(http::failed());
         }
-        Ok(detail)
+        Ok(())
     }
     pub(super) fn reply(&self) -> Reply {
         let m = &self.message;
@@ -224,8 +231,7 @@ impl Detail {
             subject: m.subject.clone(),
         }
     }
-    fn projection(&self) -> Value {
-        let m = &self.message;
+    fn body(&self) -> (&str, bool) {
         let plain = self
             .extracted_text
             .as_deref()
@@ -236,19 +242,62 @@ impl Detail {
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .or(self.html.as_deref().filter(|s| !s.trim().is_empty()));
-        let (body, truncated) = Page::prefix(plain.or(html).unwrap_or(""), 48_000);
-        json!({"messageId":m.message_id,"threadId":m.thread_id,"from":m.from,"replyTo":self.reply_to,"to":self.to,"cc":self.cc,"subject":m.subject,"format":if plain.is_some(){"untrusted_text"}else{"untrusted_html_text"},"content":body,"truncated":truncated,"attachments":self.attachments})
+        (
+            plain.or(html).unwrap_or(""),
+            plain.is_none() && html.is_some(),
+        )
+    }
+    fn projection(&self) -> Value {
+        let m = &self.message;
+        let (source, html) = self.body();
+        let (body, truncated) = Page::prefix(source, 48_000);
+        json!({"messageId":m.message_id,"threadId":m.thread_id,"from":m.from,"replyTo":self.reply_to,"to":m.to,"cc":self.cc,"subject":m.subject,"format":if html{"untrusted_html_text"}else{"untrusted_text"},"content":body,"truncated":truncated,"attachments":self.attachments})
     }
 }
+pub(super) async fn reply_context(
+    p: &Provider,
+    id: &str,
+) -> Result<(String, Reply), Error> {
+    let reply = Detail::get(p, id).await?.reply();
+    if p.latest(&reply.thread_id).await? != id {
+        return Err(Error::conflict(
+            "The thread has a newer message. Read it before preparing a reply.",
+        ));
+    }
+    let clean = reply
+        .subject
+        .split(['\r', '\n'])
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let subject = Page::prefix(clean.trim(), 200).0;
+    Ok((
+        if subject.is_empty() {
+            "(no subject)"
+        } else {
+            subject
+        }
+        .to_owned(),
+        reply,
+    ))
+}
+
 pub(in crate::mira) async fn read(
     pool: &PgPool,
+    owner: &str,
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
-    let run = active_run()?;
-    let p = Provider::for_run(&run)?;
+    let (p, run) = if crate::is_external() {
+        let run = active_run()?;
+        (Provider::for_run(&run)?, Some(run))
+    } else {
+        (client::for_operator(owner)?, None)
+    };
     let check = async || {
-        if !run.refresh_for(pool, op).await?.allows(op) {
+        if let Some(run) = &run
+            && !run.refresh_for(pool, op).await?.allows(op)
+        {
             return Err(paused());
         }
         p.access(&mut *pool.acquire().await?).await
@@ -259,10 +308,13 @@ pub(in crate::mira) async fn read(
         "mira_mail_read" => Detail::get(&p, &ById::deserialize(input)?.message_id)
             .await?
             .projection(),
-        _ => return Err(Error::missing("Unknown inbox operation.")),
+        _ => client::read(&p, op, input).await?,
     };
     if version != check().await? {
         return Err(paused());
+    }
+    if run.is_none() {
+        client::verify_session().await?;
     }
     Ok(result)
 }

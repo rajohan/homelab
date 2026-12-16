@@ -210,28 +210,9 @@ impl Prepared {
             }
             "mira_mail_reply" => {
                 let q = Outgoing::<Original>::deserialize(input)?;
-                let reply = Detail::get(&p, &q.target.message_id).await?.reply();
-                if p.latest(&reply.thread_id).await? != q.target.message_id {
-                    return Err(Error::conflict(
-                        "The thread has a newer message. Read it before preparing a reply.",
-                    ));
-                }
-                let clean = reply
-                    .subject
-                    .split(['\r', '\n'])
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let subject = Page::prefix(clean.trim(), 200).0;
-                q.into_change(
-                    if subject.is_empty() {
-                        "(no subject)"
-                    } else {
-                        subject
-                    }
-                    .into(),
-                    Some(reply),
-                )
+                let (subject, reply) =
+                    inbox::reply_context(&p, &q.target.message_id).await?;
+                q.into_change(subject, Some(reply))
             }
             _ => return Err(Error::missing("Unknown mail action.")),
         };

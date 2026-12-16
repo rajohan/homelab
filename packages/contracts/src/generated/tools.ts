@@ -857,7 +857,6 @@ export type ArrayOf_OperatorSkill = {
     }[];
     id:
         | "task-tracking"
-        | "agentmail"
         | "github"
         | "here-now"
         | "moltbook"
@@ -877,7 +876,6 @@ export type ArrayOf_RunSkill = {
     entrypoint: string;
     id:
         | "task-tracking"
-        | "agentmail"
         | "github"
         | "here-now"
         | "moltbook"
@@ -1801,6 +1799,10 @@ export interface ToolContracts {
         input: Import;
         output: Imported;
     };
+    mira_mail_browse: {
+        input: Browse1;
+        output: Mailbox;
+    };
     mira_mail_cancel: {
         input: Versioned;
         output: null;
@@ -1817,6 +1819,10 @@ export interface ToolContracts {
         input: Window;
         output: Inbox;
     };
+    mira_mail_prepare: {
+        input: Compose;
+        output: Mail;
+    };
     mira_mail_read: {
         input: ById;
         output: MessageDetail;
@@ -1832,6 +1838,10 @@ export interface ToolContracts {
     mira_mail_send: {
         input: Outgoing1;
         output: Mail1 | Mail2;
+    };
+    mira_mail_thread: {
+        input: ThreadQuery;
+        output: ThreadPage;
     };
     mira_memory_create: {
         input: Create2;
@@ -6363,6 +6373,28 @@ export interface Imported {
     };
     trust: "untrusted_mail_attachment";
 }
+export interface Browse1 {
+    cursor?: string | null;
+    folder: "inbox" | "sent" | "all" | "starred" | "important" | "unread";
+    inboxId?: string | null;
+    subject?: string | null;
+}
+export interface Mailbox {
+    inboxId: string;
+    messages: {
+        from: string;
+        messageId: string;
+        preview: string;
+        sent: boolean;
+        starred: boolean;
+        subject: string;
+        threadId: string;
+        timestamp: string;
+        to: string[];
+        unread: boolean;
+    }[];
+    nextCursor: string | null;
+}
 export interface Page11 {
     nextCursor: string | null;
     rows: {
@@ -6414,6 +6446,20 @@ export interface Inbox {
         timestamp: string;
     }[];
     nextCursor: string | null;
+}
+export interface Compose {
+    content: Draft;
+    id: string;
+    inboxId: string;
+    replyMessageId?: string | null;
+}
+export interface Draft {
+    attachmentIds?: string[];
+    bcc?: string[];
+    cc?: string[];
+    subject: string;
+    text: string;
+    to: string[];
 }
 export interface ById {
     messageId: string;
@@ -6515,12 +6561,12 @@ export interface Mail2 {
     version: number;
 }
 export interface Save3 {
-    content: Draft;
+    content: Draft1;
     conversationId?: string | null;
     id: string;
     version: number;
 }
-export interface Draft {
+export interface Draft1 {
     attachmentIds?: string[];
     bcc?: string[];
     cc?: string[];
@@ -6536,6 +6582,39 @@ export interface Outgoing1 {
     subject: string;
     text: string;
     to: string[];
+}
+export interface ThreadQuery {
+    cursor?: string | null;
+    inboxId: string;
+    threadId: string;
+}
+export interface ThreadPage {
+    inboxId: string;
+    messages: {
+        attachments: {
+            bytes: number;
+            declaredMediaType: string | null;
+            id: string;
+            name: string;
+        }[];
+        canReply: boolean;
+        cc: string[];
+        content: string;
+        from: string;
+        htmlSource: boolean;
+        messageId: string;
+        replyTo: string[];
+        sent: boolean;
+        starred: boolean;
+        subject: string;
+        threadId: string;
+        timestamp: string;
+        to: string[];
+        truncated: boolean;
+        unread: boolean;
+    }[];
+    nextCursor: string | null;
+    threadId: string;
 }
 export interface Create2 {
     content: string;
@@ -7381,7 +7460,6 @@ export interface Read3 {
     file?: string | null;
     id:
         | "task-tracking"
-        | "agentmail"
         | "github"
         | "here-now"
         | "moltbook"
@@ -7395,7 +7473,6 @@ export interface Document {
     content: string;
     id:
         | "task-tracking"
-        | "agentmail"
         | "github"
         | "here-now"
         | "moltbook"

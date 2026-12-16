@@ -331,6 +331,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(integration_records::execution::OPS)
         .chain(integration_records::mail::OPS)
         .chain(integration_records::mail::inbox::OPS)
+        .chain(integration_records::mail::inbox::client::OPS)
         .chain(integration_records::mail::chat::OPS)
         .chain(integration_records::social::OPS)
         .chain(integration_records::publication::OPS)
@@ -484,7 +485,7 @@ pub async fn call(
         return integration_records::conversation::read(pool, op, input).await;
     }
     if integration_records::mail::inbox::handles(op) {
-        return integration_records::mail::inbox::read(pool, op, input).await;
+        return integration_records::mail::inbox::read(pool, owner, op, input).await;
     }
     if integrations::moltbook::handles(op) {
         return integrations::moltbook::read(pool, op, input).await;
@@ -563,7 +564,7 @@ pub async fn call(
         "mira_social_save" | "mira_social_verify" | "mira_social_approve" => {
             integration_records::social::call(pool, owner, op, input).await
         }
-        "mira_mail_save" | "mira_mail_approve" => {
+        "mira_mail_prepare" | "mira_mail_save" | "mira_mail_approve" => {
             integration_records::mail::call(pool, owner, op, input).await
         }
         "mira_proposals_inbox" => questions::inbox(pool, owner, input).await,
@@ -651,7 +652,8 @@ pub(crate) fn run_only(operation: &str) -> bool {
         || operations::handles(operation)
         || crate::companion::model::handles(operation)
         || integration_records::mail::chat::handles(operation)
-        || integration_records::mail::inbox::handles(operation)
+        || (integration_records::mail::inbox::handles(operation)
+            && !integration_records::mail::inbox::client::handles(operation))
         || integrations::moltbook::handles(operation)
         || integrations::herenow::handles(operation)
         || github::handles(operation)

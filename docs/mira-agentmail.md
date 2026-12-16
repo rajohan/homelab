@@ -1,5 +1,19 @@
 # Mira AgentMail integration
 
+Mail uses native Rust operations. There is no AgentMail skill to install.
+Open **Mail** to pause or resume access, search subjects, read conversations,
+compose, reply or inspect delivery history. The shared inbox is bound to the
+operator. The server checks that binding again for subsequent pages and replies.
+The dashboard and authorized runs use `mira_mail_browse` and `mira_mail_thread`.
+Inbox, Sent, All mail, Unread, Starred and Important are read-only views.
+Held mail is excluded. Opening a thread does not change provider labels.
+The reader displays passive text and attachment metadata. Reading does not load
+remote images or run email HTML. Provider messages and files are untrusted.
+
+The operator reviews the exact recipients, content and reply target before
+dispatch. Local delivery history includes pending approvals, which are separate
+from the provider's Sent folder. The existing agent permissions still apply.
+
 The repository owns the webhook receiver, bounded read adapter, catch-up cursor,
 product tools and integration controls. The Rust receiver verifies Svix-compatible
 signatures with the `standardwebhooks` dependency recorded in `Cargo.lock`.
@@ -14,14 +28,14 @@ and the dashboard requires an exact match before activation. An inbox change
 requires pausing and enabling the integration again; mismatches block reads and
 return a retryable webhook failure. Inject credentials privately:
 
-- Dashboard receives only `HOMELAB_MIRA_AGENTMAIL_WEBHOOK_SECRET`, the webhook's
+- Only Dashboard receives `HOMELAB_MIRA_AGENTMAIL_WEBHOOK_SECRET`, the webhook's
   own Svix signing secret.
-- Mira receives `HOMELAB_MIRA_AGENTMAIL_API_KEY`, scoped to reading the selected inbox.
-- Outgoing delivery additionally requires `HOMELAB_MIRA_AGENTMAIL_SEND_API_KEY`,
+- Dashboard and Mira receive `HOMELAB_MIRA_AGENTMAIL_API_KEY`, scoped to reading the selected inbox.
+- Only Mira receives the outgoing credential `HOMELAB_MIRA_AGENTMAIL_SEND_API_KEY`,
   scoped to `message_send` for that same inbox under the provider's
   [permission model](https://docs.agentmail.to/permissions). Keep the read key read-only.
   Missing send credentials disable approval and dispatch while incoming mail continues.
-  Neither credential is sent to the dashboard or inherited by the native model child.
+  No credential reaches the browser or the native model child.
   Before activation, verify the send key's inbox and permission restrictions in AgentMail;
   a synthetic development credential does not establish live send permission.
 
@@ -34,7 +48,7 @@ body and `svix-id`, `svix-timestamp`, `svix-signature` without a login redirect.
 Unsigned, expired or oversized deliveries are rejected; database failures return
 503 so the provider can retry. The receiver acknowledges after the event commits.
 
-Enable AgentMail in Automations → Integrations and enable a separate automation
+Enable the connection on **Mail** and enable a separate automation
 with the AgentMail message trigger. New controls and automations are paused.
 Availability shows configuration and executor freshness; successful recovery is
 recorded separately. No real credentials, hooks or mail subscriptions are activated

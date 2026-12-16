@@ -8,6 +8,7 @@ import {
     LayoutDashboard,
     ListChecks,
     ListTodo,
+    Mail,
     MessageSquare,
     PackageCheck,
     ScrollText,
@@ -21,6 +22,7 @@ export const navigationGroups = [
     [
         ["/", "Overview", LayoutDashboard],
         ["/mira", "Chat", MessageSquare],
+        ["/mail", "Mail", Mail],
         ["/tasks", "Tasks", ListTodo],
         ["/calendar", "Calendar", CalendarDays],
         ["/reports", "Reports", FileText],

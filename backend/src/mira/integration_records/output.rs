@@ -309,7 +309,9 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         "mira_mail_drafts_list" | "mira_mail_deliveries" => {
             serialized_schema::<Page<Mail>>()
         }
-        "mira_mail_save" | "mira_mail_approve" => serialized_schema::<Mail>(),
+        "mira_mail_prepare" | "mira_mail_save" | "mira_mail_approve" => {
+            serialized_schema::<Mail>()
+        }
         "mira_publications_list" | "mira_herenow_publications" => {
             serialized_schema::<Page<Publication>>()
         }
