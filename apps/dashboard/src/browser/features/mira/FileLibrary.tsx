@@ -231,7 +231,7 @@ export function FileLibrary({
             value={category}
             onChange={changeCategory}
             options={categories.map((entry) => {
-                // Beside the source select, plain "All" would read as all files.
+                // Distinguish the file type from the "All files" source.
                 const label = entry.value === "all" ? "All types" : entry.label;
                 return {
                     value: entry.value,

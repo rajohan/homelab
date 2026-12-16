@@ -236,7 +236,7 @@ export function Inspector({
             data-ui="inspector"
             data-expanded={editor || undefined}
             data-editor={editor || undefined}
-            className="@container/inspector flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-primary-700 bg-surface-panel text-primary-50 data-editor:h-auto data-editor:max-h-full"
+            className="group/inspector @container/inspector flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-primary-700 bg-surface-panel text-primary-50 data-editor:h-auto data-editor:max-h-full"
         >
             <header className="@container/section-header relative flex max-h-[42dvh] shrink-0 flex-wrap items-start gap-2 overflow-y-auto border-b border-primary-700 bg-surface-heading p-3">
                 <IconButton

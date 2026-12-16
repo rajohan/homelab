@@ -142,7 +142,7 @@ export function AttachmentPreview({
         return () => document.removeEventListener("keydown", listener);
     }, [stepping]);
     const content = (
-        <div key={file.id} className="@container/file-preview space-y-4">
+        <div key={file.id} className="space-y-4">
             {navigation?.nextError && navigation.onNext && (
                 <RetryNotice busy={navigation.nextPending} onRetry={navigation.onNext}>
                     <ErrorNotice source="Next file" error={navigation.nextError} />
@@ -199,8 +199,8 @@ export function AttachmentPreview({
             <ActionGroup
                 className={
                     actions
-                        ? "ml-auto max-w-lg"
-                        : "ml-auto @min-[30rem]/file-preview:max-w-xs"
+                        ? "ml-auto group-data-expanded/inspector:max-w-lg"
+                        : "ml-auto group-data-expanded/inspector:max-w-xs"
                 }
             >
                 <a
