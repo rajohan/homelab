@@ -127,6 +127,7 @@ export function AccountSettings({
                               {
                                   id: "connections",
                                   label: "Connections",
+                                  list: true,
                                   content: children,
                               },
                           ]

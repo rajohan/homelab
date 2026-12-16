@@ -1,17 +1,17 @@
-import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import type { AutomationAccount, Capability } from "@homelab/contracts/operations";
-import { DetailFacts, FieldsForm, Modal } from "@homelab/ui";
+import { type AutomationAccount, type Capability } from "@homelab/contracts/operations";
+import { Badge, FormField, Input, Notice } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { nonEmpty } from "../../api/nonEmpty";
+import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
 import { CapabilityPicker } from "./CapabilityPicker";
 import { TokenLifetime } from "./TokenLifetime";
 
-/**
- * Create a scoped machine account or edit its permissions using the shared form controls.
- * @returns A cancellation-safe editor with one-time token delivery to its owner.
+/** Edit an API account with the same guarded dismissal and verification as other settings.
+ * @param props - Snapshot of the selected account, assignable permissions and one-time token handoff.
+ * @returns A scrollable editor with an always available selection count and save action.
  */
 export function AutomationEditor({
     account,
@@ -24,78 +24,94 @@ export function AutomationEditor({
     readonly onClose: () => void;
     readonly onToken: (token: string) => void;
 }) {
+    const [label, setLabel] = useState("");
     const [permissions, setPermissions] = useState<Capability[]>(() =>
         available.filter((grant) => account?.capabilities.includes(grant))
     );
     const [lifetime, setLifetime] = useState<number | null>(90);
-    const create = useOperation(
-        (input: ToolContracts["automation_create"]["input"], signal) =>
-            api.automation.create.mutate(input, { signal })
+    const name = label.trim();
+    const missing = account?.capabilities.some(
+        (code) => !available.some((grant) => grant === code)
     );
-    const update = useOperation(
-        (input: ToolContracts["automation_permissions"]["input"], signal) =>
-            api.automation.permissions.mutate(input, { signal })
-    );
+    const changed = account
+        ? permissions.length !== account.capabilities.length ||
+          permissions.some((grant) => !account.capabilities.includes(grant))
+        : label.length > 0 || permissions.length > 0 || lifetime !== 90;
+    const save = useOperation(async (_: void, signal) => {
+        const capabilities = nonEmpty(permissions);
+        if (account) {
+            await api.automation.permissions.mutate(
+                { id: account.id, version: account.version, capabilities },
+                { signal }
+            );
+            return;
+        }
+        const created = await api.automation.create.mutate(
+            {
+                label: name,
+                capabilities,
+                expiresAt: lifetime === null ? null : Date.now() + lifetime * 86_400_000,
+            },
+            { signal }
+        );
+        onToken(created.token);
+    });
     return (
-        <Modal
-            title={account ? "Edit automation permissions" : "Create automation account"}
-            description="Grant only the permissions this script or service needs. Tokens cannot manage their own access."
+        <RecordEditor
+            kind="API account"
+            editing={!!account}
+            submitLabel={account ? "Save permissions" : "Create account"}
+            accessory={
+                <output>
+                    <Badge tone="info">{permissions.length} selected</Badge>
+                </output>
+            }
+            dirty={() => changed && !missing}
+            invalid={
+                !!missing || !changed || (!account && !name) || permissions.length === 0
+            }
+            pending={save.isPending}
+            error={save.error}
             onClose={onClose}
-            dismissible={!create.isPending && !update.isPending}
+            onSave={() => save.mutateAsync(undefined)}
         >
-            <FieldsForm
-                fields={
-                    account
-                        ? []
-                        : [
-                              {
-                                  name: "label",
-                                  label: "Account name",
-                                  placeholder: "For example, Backup monitor",
-                                  maximum: 80,
-                              },
-                          ]
-                }
-                submitLabel={account ? "Save permissions" : "Create account"}
-                onCancel={onClose}
-                isSubmitDisabled={() => permissions.length === 0}
-                onSubmit={async (values) => {
-                    if (account) {
-                        await update.mutateAsync({
-                            id: account.id,
-                            version: account.version,
-                            capabilities: nonEmpty(permissions),
-                        });
-                        onClose();
-                    } else {
-                        const result = await create.mutateAsync({
-                            label: values.label ?? "",
-                            capabilities: nonEmpty(permissions),
-                            expiresAt:
-                                lifetime === null
-                                    ? null
-                                    : Date.now() + lifetime * 86_400_000,
-                        });
-                        onToken(result.token);
-                    }
-                }}
-            >
-                <div className="flex flex-col gap-6">
-                    {account && (
-                        <DetailFacts
-                            items={[{ label: "Account", value: account.label }]}
+            {account ? (
+                <h3 className="text-base font-semibold wrap-anywhere">{account.label}</h3>
+            ) : (
+                <>
+                    <FormField
+                        label="Account name"
+                        error={label && !name ? "Account name is required." : undefined}
+                    >
+                        <Input
+                            name="label"
+                            required
+                            maxLength={80}
+                            placeholder="For example, Backup monitor"
+                            value={label}
+                            onChange={(event) => setLabel(event.target.value)}
                         />
-                    )}
-                    <CapabilityPicker
-                        available={available}
-                        value={permissions}
-                        onChange={setPermissions}
-                    />
-                    {!account && (
-                        <TokenLifetime value={lifetime} onChange={setLifetime} />
-                    )}
-                </div>
-            </FieldsForm>
-        </Modal>
+                    </FormField>
+                    <TokenLifetime value={lifetime} onChange={setLifetime} />
+                </>
+            )}
+            <p className="text-sm leading-6 text-primary-400">
+                Grant only the permissions this script or service needs. Tokens cannot
+                manage their own access.
+            </p>
+            {missing && (
+                <Notice tone="warning">
+                    Some existing permissions are unavailable. Reopen the account after
+                    refreshing to check its current access.
+                </Notice>
+            )}
+            {!missing && (
+                <CapabilityPicker
+                    available={available}
+                    value={permissions}
+                    onChange={setPermissions}
+                />
+            )}
+        </RecordEditor>
     );
 }

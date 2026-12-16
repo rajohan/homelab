@@ -1,15 +1,15 @@
 import type { MiraComputerSummary } from "@homelab/contracts/miraComputers";
 import {
+    ActionGroup,
     Badge,
     Button,
-    Card,
     ConfirmDialog,
     EmptyState,
-    ErrorNotice,
-    LoadingState,
-    readFailed,
-    RetryNotice,
-    SectionHeader,
+    IconButton,
+    InventoryToolbar,
+    QueryStatus,
+    Timestamp,
+    useClock,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Monitor, Plus, Unplug } from "lucide-react";
@@ -24,15 +24,17 @@ import { olderComputerVersion } from "./computerVersions";
 import { DesktopComputer } from "./DesktopComputer";
 import { computerName, useComputers } from "./useComputers";
 
-/**
- * Manage the signed-in operator's paired computers using the existing Settings card design.
- * @returns Bounded inventory, one-use pairing and confirmed versioned revocation.
+const platforms = { win32: "Windows", darwin: "macOS", linux: "Linux" };
+
+/** Keep pairing, Windows controls and the operator's connected devices on one scroll surface.
+ * @returns Device activity and versioned removal actions, with a verified download while it is fresh.
  */
 export function MiraComputers() {
     const [pairing, setPairing] = useState(false);
     const [selected, setSelected] = useState<MiraComputerSummary>();
     const { query, fresh } = useComputers(15_000);
     const computers = query.data ?? [];
+    const checkedAt = Math.max(query.dataUpdatedAt, useClock("minute").getTime());
     const release = useQuery({
         queryKey: ["operations", "mira", "computer-download"],
         queryFn: ({ signal }) => api.mira.computers.download.query(undefined, { signal }),
@@ -48,106 +50,147 @@ export function MiraComputers() {
             { signal }
         )
     );
+    const changed =
+        !!selected &&
+        !computers.some(
+            (pc) =>
+                pc.id === selected.id &&
+                pc.version === selected.version &&
+                pc.state === selected.state
+        );
     return (
-        <Card className="@container/computers space-y-4">
-            <div className="grid gap-3 @min-[48rem]/computers:grid-cols-[minmax(0,1fr)_auto] @min-[48rem]/computers:items-center">
-                <SectionHeader title="Computers" icon={Monitor} />
-                <div
-                    className={`grid gap-2 ${download ? "@min-[48rem]/computers:grid-cols-2" : ""}`}
-                >
-                    {download && (
-                        <WindowsDownload
-                            url={download.url}
-                            expiresAt={expiresAt}
-                            refresh={() => void release.refetch()}
-                        />
-                    )}
-                    <Button size="sm" fullWidth onClick={() => setPairing(true)}>
-                        <Plus size={16} aria-hidden="true" />
-                        Pair computer
-                    </Button>
-                </div>
+        <>
+            <InventoryToolbar
+                title="Computers"
+                icon={Monitor}
+                actions={
+                    <ActionGroup>
+                        {download && (
+                            <WindowsDownload
+                                url={download.url}
+                                expiresAt={expiresAt}
+                                refresh={() => void release.refetch()}
+                            />
+                        )}
+                        <Button icon={Plus} size="sm" onClick={() => setPairing(true)}>
+                            Pair computer
+                        </Button>
+                    </ActionGroup>
+                }
+            >
+                <QueryStatus
+                    query={release}
+                    label="Checking Windows download…"
+                    source="Windows download"
+                />
+                {release.isSuccess && (
+                    <p className="text-xs leading-5 wrap-anywhere text-primary-400 @min-[47rem]/inventory-tools:-mt-2 @min-[47rem]/inventory-tools:ps-8">
+                        {download
+                            ? `Windows 10 or later · x64 · Version ${download.version}`
+                            : "Windows download unavailable. Refresh Releases to check for a verified installer."}
+                    </p>
+                )}
+            </InventoryToolbar>
+            <div className="space-y-3 bg-surface-panel p-4 sm:p-5">
+                <DesktopComputer />
+                <QueryStatus
+                    query={query}
+                    label="Loading computers…"
+                    source="Computers"
+                />
+                {fresh && computers.length === 0 && (
+                    <EmptyState icon={Monitor} message="No computers paired yet." />
+                )}
+                {computers.length > 0 && (
+                    <ul
+                        aria-label="Paired computers"
+                        className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3"
+                    >
+                        {computers.map((computer) => {
+                            const name = computerName(computer, computers);
+                            const pending = computer.state === "pending";
+                            const ended = Date.parse(computer.expiresAt) <= checkedAt;
+                            const state = computerState(computer, fresh, ended);
+                            const pairingHint = ended
+                                ? "Pairing window closed."
+                                : "Complete pairing in the companion app.";
+                            const update =
+                                fresh &&
+                                download &&
+                                !pending &&
+                                !ended &&
+                                computer.platform === "win32" &&
+                                olderComputerVersion(
+                                    computer.companionVersion,
+                                    download.version
+                                );
+                            return (
+                                <li
+                                    key={computer.id}
+                                    className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-primary-700 bg-surface-card p-3"
+                                >
+                                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                        <Monitor
+                                            size={18}
+                                            className="mt-0.5 w-5 shrink-0 text-primary-400"
+                                            aria-hidden="true"
+                                        />
+                                        <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
+                                            <h3 className="text-sm font-semibold">
+                                                {name}
+                                            </h3>
+                                            <p className="text-xs text-primary-300">
+                                                {computer.platform
+                                                    ? `${platforms[computer.platform]} · ${computer.companionVersion ?? "Unknown version"}`
+                                                    : pairingHint}
+                                            </p>
+                                        </div>
+                                        <IconButton
+                                            icon={Unplug}
+                                            variant="danger"
+                                            label={
+                                                pending
+                                                    ? `Cancel pairing for ${name}`
+                                                    : `Revoke ${name}`
+                                            }
+                                            disabled={!fresh}
+                                            onClick={() =>
+                                                setSelected({ ...computer, label: name })
+                                            }
+                                        />
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <Badge tone={state.tone}>{state.label}</Badge>
+                                        {update && (
+                                            <Badge tone="warning">Update available</Badge>
+                                        )}
+                                    </div>
+                                    <div className="space-y-1 border-t border-white/10 pt-2 text-xs text-primary-400">
+                                        {!pending && (
+                                            <p>
+                                                {computer.lastSeenAt ? (
+                                                    <>
+                                                        Last seen{" "}
+                                                        <Timestamp
+                                                            value={computer.lastSeenAt}
+                                                        />
+                                                    </>
+                                                ) : (
+                                                    "Not seen yet"
+                                                )}
+                                            </p>
+                                        )}
+                                        <p>
+                                            {ended ? "Expired" : "Expires"}{" "}
+                                            <Timestamp value={computer.expiresAt} />
+                                        </p>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
             </div>
-            <DesktopComputer />
-            {release.isPending && <LoadingState label="Checking Windows download…" />}
-            {release.error && <ErrorNotice error={release.error} />}
-            {release.isSuccess && (
-                <p className="text-sm text-primary-400">
-                    {download
-                        ? `Windows 10 or later · x64 · Version ${download.version}`
-                        : "Windows download unavailable. Refresh Releases to check for a verified installer."}
-                </p>
-            )}
-            {readFailed(query) && <RetryNotice query={query} />}
-            {query.isPending && !readFailed(query) && (
-                <LoadingState label="Loading computers…" />
-            )}
-            {fresh && computers.length === 0 && (
-                <EmptyState message="No computers paired yet." />
-            )}
-            {computers.length > 0 && (
-                <div className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
-                    {computers.map((computer) => {
-                        const status = fresh
-                            ? computerStatus(computer, query.dataUpdatedAt)
-                            : "Status unavailable";
-                        return (
-                            <section
-                                key={computer.id}
-                                className="@container/computer p-4"
-                            >
-                                <div className="grid gap-3 @min-[32rem]/computer:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/computer:items-center">
-                                    <SectionHeader
-                                        title={computerName(computer, computers)}
-                                        icon={Monitor}
-                                        badge={
-                                            <div className="flex flex-wrap gap-2">
-                                                <Badge tone={computerStatusTone(status)}>
-                                                    {status}
-                                                </Badge>
-                                                {fresh &&
-                                                    download &&
-                                                    computer.state === "paired" &&
-                                                    Date.parse(computer.expiresAt) >
-                                                        query.dataUpdatedAt &&
-                                                    computer.platform === "win32" &&
-                                                    olderComputerVersion(
-                                                        computer.companionVersion,
-                                                        download.version
-                                                    ) && (
-                                                        <Badge tone="warning">
-                                                            Update available
-                                                        </Badge>
-                                                    )}
-                                            </div>
-                                        }
-                                        description={
-                                            computer.platform
-                                                ? `${platformLabel(computer.platform)} · ${computer.companionVersion ?? "Unknown version"}`
-                                                : "Complete pairing in the companion app."
-                                        }
-                                    />
-                                    <Button
-                                        variant="secondary"
-                                        className="w-full @min-[32rem]/computer:w-auto"
-                                        onClick={() =>
-                                            setSelected({
-                                                ...computer,
-                                                label: computerName(computer, computers),
-                                            })
-                                        }
-                                    >
-                                        <Unplug size={16} aria-hidden="true" />
-                                        {computer.state === "pending"
-                                            ? "Cancel pairing"
-                                            : "Revoke"}
-                                    </Button>
-                                </div>
-                            </section>
-                        );
-                    })}
-                </div>
-            )}
             {pairing && <ComputerPairDialog onClose={() => setPairing(false)} />}
             {selected && (
                 <ConfirmDialog
@@ -156,7 +199,12 @@ export function MiraComputers() {
                             ? "Cancel this pairing?"
                             : "Revoke this computer?"
                     }
-                    description={`${selected.label} will no longer be able to connect with this pairing.`}
+                    description={
+                        changed
+                            ? "The pairing changed. Close this dialog and check the current computer."
+                            : `${selected.label} will no longer be able to connect with this pairing.`
+                    }
+                    confirmDisabled={changed || !fresh}
                     confirmLabel={
                         selected.state === "pending"
                             ? "Cancel pairing"
@@ -169,21 +217,15 @@ export function MiraComputers() {
                     }}
                 />
             )}
-        </Card>
+        </>
     );
 }
-
-function computerStatus(computer: MiraComputerSummary, checkedAt: number): string {
-    if (Date.parse(computer.expiresAt) <= checkedAt) return "Pairing expired";
-    if (computer.state === "pending") return "Waiting for pairing";
-    return computer.connected ? "Connected" : "Disconnected";
-}
-function platformLabel(platform: string): string {
-    if (platform === "win32") return "Windows";
-    return platform === "darwin" ? "macOS" : "Linux";
-}
-
-function computerStatusTone(status: string) {
-    if (status === "Connected") return "positive";
-    return status === "Waiting for pairing" ? "info" : "warning";
+function computerState(computer: MiraComputerSummary, fresh: boolean, expired: boolean) {
+    if (!fresh) return { label: "Stale", tone: "warning" } as const;
+    if (expired) return { label: "Pairing expired", tone: "warning" } as const;
+    if (computer.state === "pending")
+        return { label: "Waiting for pairing", tone: "info" } as const;
+    return computer.connected
+        ? ({ label: "Connected", tone: "positive" } as const)
+        : ({ label: "Disconnected", tone: "warning" } as const);
 }

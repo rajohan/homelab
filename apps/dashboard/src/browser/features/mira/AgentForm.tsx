@@ -13,11 +13,11 @@ import {
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
+import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
 import { FallbackModel } from "./FallbackModel";
 import { FlowField } from "./FlowField";
-import { MiraEditor } from "./MiraEditor";
 import { compatibleEffort, modelOptions, thinkingOptions } from "./modelChoices";
 import type { WorkChoices } from "./useWorkChoices";
 
@@ -102,7 +102,7 @@ export function AgentForm({
         modelChanged ||
         fallbackChanged;
     return (
-        <MiraEditor
+        <RecordEditor
             kind="agent"
             editing={!!agent}
             dirty={dirty}
@@ -246,6 +246,6 @@ export function AgentForm({
                     reopen the agent to see the latest version.
                 </Notice>
             )}
-        </MiraEditor>
+        </RecordEditor>
     );
 }

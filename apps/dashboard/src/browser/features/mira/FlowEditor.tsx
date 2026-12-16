@@ -4,10 +4,10 @@ import { Plus, ShieldPlus } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
+import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
 import { FlowPath } from "./FlowPath";
 import { FlowStep } from "./FlowStep";
-import { MiraEditor } from "./MiraEditor";
 import { useFlows } from "./useFlows";
 
 type Step = MiraFlow["steps"][number];
@@ -141,7 +141,7 @@ export function FlowEditor({
         focus(key);
     }
     return (
-        <MiraEditor
+        <RecordEditor
             kind="flow"
             editing={!!flow}
             dirty={() =>
@@ -219,6 +219,6 @@ export function FlowEditor({
                     {warning}
                 </Notice>
             )}
-        </MiraEditor>
+        </RecordEditor>
     );
 }

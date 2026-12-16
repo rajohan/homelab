@@ -14,11 +14,11 @@ import { UserMinus } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
+import { EditorActions } from "../operations/EditorActions";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
 import { AgentPicture } from "./AgentPicture";
-import { EditorActions } from "./EditorActions";
 import { useAgents } from "./useAgents";
 
 /** One fewer than a message can address, so `@all` reaches every member and the leader. */
