@@ -106,6 +106,7 @@ export function Inspector({
     navigation,
     listSort = false,
     contentRef,
+    footer,
     onClose,
     dismissible = true,
     children,
@@ -125,6 +126,7 @@ export function Inspector({
     readonly navigation?: ReactNode;
     readonly listSort?: boolean;
     readonly contentRef?: Ref<HTMLElement>;
+    readonly footer?: ReactNode;
     readonly onClose: () => void;
     readonly dismissible?: boolean;
     readonly children: ReactNode;
@@ -344,6 +346,11 @@ export function Inspector({
                     </InspectorPage>
                 </InspectorParent>
             </section>
+            {footer && (
+                <div className="shrink-0 border-t border-primary-700 bg-surface-heading p-3">
+                    {footer}
+                </div>
+            )}
         </section>
     );
     return host ? createPortal(view, host) : view;

@@ -5,8 +5,8 @@ import {
     Button,
     ErrorNotice,
     Input,
+    Inspector,
     MarkdownField,
-    Modal,
 } from "@homelab/ui";
 import { MailCheck, PenLine, Reply } from "lucide-react";
 import { useState } from "react";
@@ -90,8 +90,9 @@ export function MailComposer({
         !!text.trim() &&
         text.length <= 48_000;
     return (
-        <Modal
-            size="lg"
+        <Inspector
+            editor
+            returnTo="Mail"
             title={reply ? "Reply" : "New message"}
             description={inboxId}
             icon={reply ? Reply : PenLine}
@@ -218,6 +219,6 @@ export function MailComposer({
                 </fieldset>
                 {prepare.error && <ErrorNotice error={prepare.error} />}
             </form>
-        </Modal>
+        </Inspector>
     );
 }

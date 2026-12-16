@@ -16,6 +16,7 @@ import { useRef, useState } from "react";
 import { api } from "../../api/client";
 import { AttachmentFileActions } from "./AttachmentFileActions";
 import type { BrowserFileCommand, BrowserFileTarget } from "./BrowserFileDialog";
+import { useAttachmentViewer } from "./useAttachmentViewer";
 
 /** Confirm a specific download and expose local preview/save only after its verified attachment exists.
  * @returns File naming, explicit confirmation, and the actual downloaded file's actions.
@@ -37,6 +38,7 @@ export function BrowserDownloadControls({
     readonly onSubmitted: (origin: string) => void;
     readonly onClose: () => void;
 }) {
+    const viewer = useAttachmentViewer("chat");
     const [name, setName] = useState(() =>
         browserDownloadName(suggestedName) ? suggestedName : ""
     );
@@ -70,7 +72,11 @@ export function BrowserDownloadControls({
                         <p className="text-sm wrap-anywhere text-primary-200">
                             {file.name} was saved in this chat.
                         </p>
-                        <AttachmentFileActions file={file} />
+                        <AttachmentFileActions
+                            file={file}
+                            onPreview={() => viewer.open(file)}
+                        />
+                        {viewer.preview}
                     </>
                 )}
                 {!file && files.error && <ErrorNotice error={files.error} />}

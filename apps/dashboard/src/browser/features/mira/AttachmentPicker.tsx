@@ -11,7 +11,6 @@ import {
 } from "react";
 
 import { AttachmentDialog } from "./AttachmentDialog";
-import { AttachmentPreview } from "./AttachmentPreview";
 import { AttachmentRow } from "./AttachmentRow";
 import { PendingUploadRow } from "./PendingUploadRow";
 import {
@@ -20,6 +19,7 @@ import {
     chatLimits,
 } from "./uploadChatAttachment";
 import { useAttachmentUploads } from "./useAttachmentUploads";
+import { useAttachmentViewer } from "./useAttachmentViewer";
 
 export interface AttachmentPickerHandle {
     /** Upload files as dropped ones are. False when the picker takes none now. */
@@ -65,7 +65,7 @@ export function AttachmentPicker({
     const choose = useRef<HTMLButtonElement>(null);
     const retryRow = useRef<HTMLElement | null>(null);
     const [open, setOpen] = useState(false);
-    const [preview, setPreview] = useState<MiraAttachment>();
+    const { open: showFile, preview } = useAttachmentViewer("message");
 
     const upload = useAttachmentUploads({
         limits,
@@ -158,7 +158,7 @@ export function AttachmentPicker({
                                 <AttachmentRow
                                     file={item}
                                     disabled={disabled || busy}
-                                    onPreview={() => setPreview(item)}
+                                    onPreview={() => showFile(item, value)}
                                     onRemove={() => remove(index)}
                                 />
                             )}
@@ -256,7 +256,7 @@ export function AttachmentPicker({
                     </div>
                 )}
             </div>
-            {!open && !preview && files}
+            {!open && files}
             {open && !preview && (
                 <AttachmentDialog
                     limits={limits}
@@ -279,9 +279,7 @@ export function AttachmentPicker({
                     {files}
                 </AttachmentDialog>
             )}
-            {preview && (
-                <AttachmentPreview file={preview} onClose={() => setPreview(undefined)} />
-            )}
+            {preview}
         </FileDropZone>
     );
 }

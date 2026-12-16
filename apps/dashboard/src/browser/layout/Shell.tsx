@@ -160,10 +160,10 @@ export function Shell() {
                                     <main
                                         id="main-content"
                                         tabIndex={-1}
-                                        className="flex min-h-0 min-w-0 flex-1"
+                                        className={`flex min-h-0 min-w-0 flex-1 ${chatWorkspace ? "sm:[--chat-inset:0.75rem] xl:[--chat-inset:1.25rem]" : ""}`}
                                     >
                                         <div
-                                            className={`workspace-primary mx-auto w-full min-w-0 flex-1 ${viewportWorkspace || fillPage ? "flex flex-col" : ""} ${chatWorkspace ? "min-h-0 overflow-hidden sm:p-3 xl:p-5" : "max-w-400 p-3.5 sm:p-5 xl:p-6"} ${logWorkspace ? "min-h-0 overflow-y-auto" : ""}`}
+                                            className={`workspace-primary mx-auto w-full min-w-0 flex-1 ${viewportWorkspace || fillPage ? "flex flex-col" : ""} ${chatWorkspace ? "min-h-0 overflow-hidden sm:p-(--chat-inset)" : "max-w-400 p-3.5 sm:p-5 xl:p-6"} ${logWorkspace ? "min-h-0 overflow-y-auto" : ""}`}
                                         >
                                             <Outlet />
                                         </div>

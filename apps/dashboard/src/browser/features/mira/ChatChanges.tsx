@@ -1,7 +1,4 @@
-import type {
-    MiraChatFileCursor,
-    MiraChatFileEntry,
-} from "@homelab/contracts/miraChatChanges";
+import type { MiraChatFileCursor } from "@homelab/contracts/miraChatChanges";
 import {
     EmptyState,
     fileTypeIcon,
@@ -11,14 +8,13 @@ import {
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { FileDiff, Files } from "lucide-react";
-import { useState } from "react";
 
 import { api } from "../../api/client";
-import { AttachmentPreview } from "./AttachmentPreview";
 import { ChatActivityDisclosure } from "./ChatActivityDisclosure";
 import { chatActivityMaxHeight } from "./chatActivityStyles";
 import { ChatFileRow } from "./ChatFileRow";
 import type { WorkPanels } from "./ChatWork";
+import { useAttachmentViewer } from "./useAttachmentViewer";
 
 /** Show confirmed workspace edits and files returned or shared in this conversation.
  * @returns A compact disclosure with owned file previews and downloads when the artifact is available.
@@ -32,7 +28,7 @@ export function ChatChanges({
     readonly active: boolean;
     readonly panels: WorkPanels;
 }) {
-    const [selected, setSelected] = useState<MiraChatFileEntry>();
+    const viewer = useAttachmentViewer("chat");
     const expanded = panels.panel === "files";
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "chat-files", conversationId, expanded],
@@ -87,7 +83,15 @@ export function ChatChanges({
                                         ? FileDiff
                                         : fileTypeIcon(entry.file ?? { name: "" })
                                 }
-                                onPreview={setSelected}
+                                onPreview={({ file }) => {
+                                    if (file)
+                                        viewer.open(
+                                            file,
+                                            entries.flatMap((item) =>
+                                                item.file ? [item.file] : []
+                                            )
+                                        );
+                                }}
                             />
                         )}
                         className={`${chatActivityMaxHeight} rounded-none border-x-0 border-t border-b-0 border-primary-700 bg-surface-card`}
@@ -100,12 +104,7 @@ export function ChatChanges({
                     />
                 )}
             </ChatActivityDisclosure>
-            {selected?.file && (
-                <AttachmentPreview
-                    file={selected.file}
-                    onClose={() => setSelected(undefined)}
-                />
-            )}
+            {viewer.preview}
         </>
     );
 }

@@ -14,6 +14,7 @@ import { useOperation } from "../operations/useOperation";
 import { ActionStatus } from "./ActionStatus";
 import { AttachmentFileActions } from "./AttachmentFileActions";
 import { type ReviewControls, ReviewModal } from "./ReviewModal";
+import { useAttachmentViewer } from "./useAttachmentViewer";
 
 /**
  * Show the exact public destination and selected bytes before publication approval.
@@ -26,6 +27,7 @@ export function PublicationReview({
 }: ReviewControls & {
     readonly draft: MiraPublication;
 }) {
+    const viewer = useAttachmentViewer("review");
     const cancel = useOperation(() =>
         api.mira.publications.cancel.mutate({ id: draft.id, version: draft.version })
     );
@@ -39,6 +41,7 @@ export function PublicationReview({
     );
     return (
         <ReviewModal
+            inline
             current={current}
             title={draft.state === "draft" ? "Review publication" : "Publication details"}
             onClose={onClose}
@@ -63,6 +66,7 @@ export function PublicationReview({
                                 key={file.path}
                                 file={file}
                                 path={file.path}
+                                onPreview={() => viewer.open(file, draft.content.files)}
                             />
                         ))}
                     </div>
@@ -135,6 +139,7 @@ export function PublicationReview({
                     )}
                 </ActionGroup>
             </div>
+            {viewer.preview}
         </ReviewModal>
     );
 }

@@ -6,7 +6,6 @@ import {
     ErrorNotice,
     IconButton,
     Inspector,
-    Modal,
     QueryStatus,
     RetryNotice,
     TextFilePreview,
@@ -38,17 +37,19 @@ import { readFilePreview } from "./readFilePreview";
 /**
  * Show images and SVG drawings as passive images in the library or a chat,
  * PDFs as a passive page or in the native viewer, and documents as bounded text.
- * With navigation it becomes a large viewer that steps through a list of files with its
+ * Groups of files can be browsed using the navigation
  * buttons and the left and right arrow keys.
  * @returns A safe preview and a direct authenticated download of the original file.
  */
 export function AttachmentPreview({
     file,
+    returnTo = "files",
     onClose,
     navigation,
     actions,
 }: {
     readonly file: ReadableFile;
+    readonly returnTo?: string;
     readonly onClose: () => void;
     /** The file's place in a list, and the steps to its neighbours when there are any. */
     readonly navigation?:
@@ -66,8 +67,13 @@ export function AttachmentPreview({
 }) {
     const body = useRef<HTMLElement>(null);
     useLayoutEffect(() => {
-        // A file switch can remove the focused control or disable the last arrow.
-        body.current?.focus({ preventScroll: true });
+        // Keep keyboard focus on an enabled arrow, or restore it to the
+        // reader when stepping removes or disables the focused control.
+        if (
+            document.activeElement === document.body ||
+            document.activeElement?.matches("button:disabled")
+        )
+            body.current?.focus({ preventScroll: true });
         body.current?.scrollTo(0, 0);
     }, [file.id]);
     // Only stored files have byte-verified metadata. For mail, let the
@@ -162,7 +168,6 @@ export function AttachmentPreview({
             {(image || (pdf && !nativePDF && !asText)) && (
                 <AttachmentImage
                     file={file}
-                    large={!!navigation}
                     src={detected?.kind === "text" ? undefined : detected?.src}
                 />
             )}
@@ -170,7 +175,7 @@ export function AttachmentPreview({
                 <iframe
                     src={fileUrl(file, "inline")}
                     title={file.name}
-                    className={`w-full rounded-lg bg-white ${navigation ? "h-[70dvh]" : "h-[60dvh]"}`}
+                    className="h-[70dvh] w-full rounded-lg bg-white"
                 />
             )}
             {(file.mail || requestText) && (
@@ -213,39 +218,35 @@ export function AttachmentPreview({
             </ActionGroup>
         </div>
     );
-    if (!navigation)
-        return (
-            <Modal contentRef={body} title={file.name} onClose={onClose} size="wide">
-                {content}
-            </Modal>
-        );
     return (
         <Inspector
             compactTitle="File"
-            returnTo="files"
-            triggerId={navigation.triggerId}
+            returnTo={returnTo}
+            triggerId={navigation?.triggerId}
             contentRef={body}
             title={file.name}
             onClose={onClose}
             navigation={
-                <div className="flex items-center justify-between gap-1 @min-[32rem]/inspector:justify-start">
-                    <IconButton
-                        icon={ChevronLeft}
-                        label="Previous file"
-                        disabled={!navigation.onPrevious}
-                        onClick={navigation.onPrevious}
-                    />
-                    <span className="min-w-16 text-center text-sm text-primary-400 tabular-nums">
-                        {navigation.position}
-                    </span>
-                    <IconButton
-                        icon={navigation.nextError ? RotateCw : ChevronRight}
-                        label={navigation.nextError ? "Retry next file" : "Next file"}
-                        busy={navigation.nextPending}
-                        disabled={!navigation.onNext}
-                        onClick={navigation.onNext}
-                    />
-                </div>
+                navigation && (
+                    <div className="flex items-center justify-between gap-1 @min-[32rem]/inspector:justify-start">
+                        <IconButton
+                            icon={ChevronLeft}
+                            label="Previous file"
+                            disabled={!navigation.onPrevious}
+                            onClick={navigation.onPrevious}
+                        />
+                        <span className="text-center text-sm whitespace-nowrap text-primary-400 tabular-nums @max-[18rem]/inspector:sr-only @min-[24rem]/inspector:min-w-16">
+                            {navigation.position}
+                        </span>
+                        <IconButton
+                            icon={navigation.nextError ? RotateCw : ChevronRight}
+                            label={navigation.nextError ? "Retry next file" : "Next file"}
+                            busy={navigation.nextPending}
+                            disabled={!navigation.onNext}
+                            onClick={navigation.onNext}
+                        />
+                    </div>
+                )
             }
         >
             {content}

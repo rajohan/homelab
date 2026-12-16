@@ -4,16 +4,14 @@ import { useState } from "react";
 import { attachmentUrl, fileUrl, type ReadableFile } from "./attachmentUrl";
 
 /** Decode the authenticated file as a passive image, including drawings.
- * @param props - The selected attachment and the room available in its viewer.
+ * @param props - The selected attachment and optional verified image data for mail.
  * @returns A bounded preview with loading and retry feedback for this file.
  */
 export function AttachmentImage({
     file,
-    large,
     src,
 }: {
     readonly file: ReadableFile;
-    readonly large: boolean;
     readonly src?: string | undefined;
 }) {
     const [state, setState] = useState<"loading" | "ready" | "failed" | "retrying">(
@@ -45,7 +43,7 @@ export function AttachmentImage({
                     hidden={state !== "ready"}
                     onLoad={() => setState("ready")}
                     onError={() => setState("failed")}
-                    className={`mx-auto max-w-full rounded-lg object-contain ${large ? "max-h-[70dvh]" : "max-h-[60dvh]"}`}
+                    className="mx-auto max-h-[70dvh] max-w-full rounded-lg object-contain"
                 />
             )}
         </>

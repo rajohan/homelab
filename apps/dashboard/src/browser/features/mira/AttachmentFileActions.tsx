@@ -1,9 +1,8 @@
 import { describeFile } from "@homelab/contracts/files";
 import { BreakableName, buttonStyles, fileTypeIcons, formatMetric } from "@homelab/ui";
 import { Download, Eye } from "lucide-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
-import { AttachmentPreview } from "./AttachmentPreview";
 import { fileUrl, type ReadableFile } from "./attachmentUrl";
 
 /**
@@ -14,11 +13,12 @@ import { fileUrl, type ReadableFile } from "./attachmentUrl";
 export function AttachmentFileActions({
     file,
     path,
+    onPreview,
 }: {
     readonly file: ReadableFile;
+    readonly onPreview: () => void;
     readonly path?: string;
 }) {
-    const [open, setOpen] = useState(false);
     const Icon = fileTypeIcons[describeFile(file).kind];
     const description = useId();
     return (
@@ -33,7 +33,7 @@ export function AttachmentFileActions({
                 aria-label={`Preview ${path ?? file.name}`}
                 aria-describedby={description}
                 title={`Preview ${path ?? file.name}`}
-                onClick={() => setOpen(true)}
+                onClick={onPreview}
             >
                 <Icon
                     size={18}
@@ -58,8 +58,10 @@ export function AttachmentFileActions({
                         )}
                         <span className="whitespace-nowrap">
                             {formatMetric(file.bytes, "bytes")}
-                        </span>{" "}
-                        · {file.mediaType}
+                        </span>
+                        {file.mediaType !== "application/octet-stream" && (
+                            <> · {file.mediaType}</>
+                        )}
                     </span>
                 </span>
                 <Eye size={19} aria-hidden="true" className="m-1 shrink-0" />
@@ -76,7 +78,6 @@ export function AttachmentFileActions({
             >
                 <Download size={19} aria-hidden="true" />
             </a>
-            {open && <AttachmentPreview file={file} onClose={() => setOpen(false)} />}
         </div>
     );
 }

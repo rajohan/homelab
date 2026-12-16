@@ -17,6 +17,7 @@ import { useOperation } from "../operations/useOperation";
 import { ActionStatus } from "./ActionStatus";
 import { AttachmentFileActions } from "./AttachmentFileActions";
 import { type ReviewControls, ReviewModal } from "./ReviewModal";
+import { useAttachmentViewer } from "./useAttachmentViewer";
 
 /**
  * Present the recipients, message and selected files before approval.
@@ -34,6 +35,7 @@ export function MailReview({
 }) {
     const { reply, to, cc, bcc } = draft.content;
     const [view, setView] = useState<"formatted" | "plain">("formatted");
+    const viewer = useAttachmentViewer("review");
     const cancel = useOperation((_intent: "edit" | "cancel") =>
         api.mira.mail.cancel.mutate({ id: draft.id, version: draft.version })
     );
@@ -49,6 +51,7 @@ export function MailReview({
     );
     return (
         <ReviewModal
+            inline
             current={current}
             title={
                 draft.state === "draft" ? "Review email before sending" : "Email delivery"
@@ -135,7 +138,13 @@ export function MailReview({
                             <SectionHeader title="Attachments" icon={Paperclip} />
                             <div className="divide-y divide-primary-700">
                                 {draft.content.attachments.map((file) => (
-                                    <AttachmentFileActions key={file.id} file={file} />
+                                    <AttachmentFileActions
+                                        key={file.id}
+                                        file={file}
+                                        onPreview={() =>
+                                            viewer.open(file, draft.content.attachments)
+                                        }
+                                    />
                                 ))}
                             </div>
                         </div>
@@ -206,6 +215,7 @@ export function MailReview({
                     )}
                 </ActionGroup>
             </div>
+            {viewer.preview}
         </ReviewModal>
     );
 }
