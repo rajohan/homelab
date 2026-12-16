@@ -93,35 +93,37 @@ export function MailInbox() {
     return (
         <>
             <Card className="@container/mail">
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="mr-auto flex min-w-0 flex-1 items-center gap-2 text-sm font-medium wrap-anywhere text-primary-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-[1_1_14rem] items-center gap-2 text-sm font-medium text-primary-200">
                         <Inbox
                             aria-hidden="true"
                             size={17}
                             className="shrink-0 text-accent-300"
                         />
-                        {mailbox ?? "Mailbox"}
+                        <bdi className="wrap-anywhere">{mailbox ?? "Mailbox"}</bdi>
                     </div>
-                    <IconButton
-                        label="Delivery history"
-                        icon={History}
-                        onClick={() => setPanel("history")}
-                        disabled={!query.isSuccess}
-                    />
-                    <IconButton
-                        label="Refresh mail"
-                        icon={RefreshCw}
-                        busy={query.isFetching && !query.isFetchingNextPage}
-                        onClick={() => void query.refetch()}
-                    />
-                    <Button
-                        icon={PenLine}
-                        size="sm"
-                        disabled={!query.isSuccess}
-                        onClick={() => setPanel("compose")}
-                    >
-                        Compose
-                    </Button>
+                    <div className="ml-auto flex items-center gap-2">
+                        <IconButton
+                            label="Delivery history"
+                            icon={History}
+                            onClick={() => setPanel("history")}
+                            disabled={!query.isSuccess}
+                        />
+                        <IconButton
+                            label="Refresh mail"
+                            icon={RefreshCw}
+                            busy={query.isFetching && !query.isFetchingNextPage}
+                            onClick={() => void query.refetch()}
+                        />
+                        <Button
+                            icon={PenLine}
+                            size="sm"
+                            disabled={!query.isSuccess}
+                            onClick={() => setPanel("compose")}
+                        >
+                            Compose
+                        </Button>
+                    </div>
                 </div>
                 <div className="mt-3 grid min-w-0 gap-2 @min-[25rem]/mail:grid-cols-[10rem_1fr]">
                     <Select<Folder>
@@ -205,9 +207,12 @@ export function MailInbox() {
                                             >
                                                 <span className="min-w-0 flex-1 space-y-1">
                                                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                                        <span className="flex min-w-0 flex-1 items-center gap-2 text-sm text-primary-300">
+                                                        <span className="flex min-w-0 flex-[1_1_14rem] items-center gap-2 text-sm text-primary-300">
                                                             {row.unread && (
-                                                                <Badge tone="info">
+                                                                <Badge
+                                                                    className="shrink-0"
+                                                                    tone="info"
+                                                                >
                                                                     Unread
                                                                 </Badge>
                                                             )}

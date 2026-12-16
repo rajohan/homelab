@@ -1,4 +1,4 @@
-//! The dashboard and authorized runs share the same bounded, read-only provider views.
+//! Browser-only mailbox views include outgoing correspondence. Keep them outside run discovery.
 use super::*;
 
 #[derive(Deserialize, JsonSchema)]
@@ -264,10 +264,27 @@ async fn thread(p: &Provider, q: ThreadQuery) -> Result<ThreadPage, Error> {
         next_cursor: page.next_page_token,
     })
 }
-pub(super) async fn read(p: &Provider, op: &str, input: Value) -> Result<Value, Error> {
-    Ok(match op {
-        "mira_mail_browse" => json!(browse(p, serde_json::from_value(input)?).await?),
-        "mira_mail_thread" => json!(thread(p, serde_json::from_value(input)?).await?),
+pub(in crate::mira) async fn read(
+    pool: &PgPool,
+    owner: &str,
+    op: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    if crate::is_external() {
+        return Err(Error::forbidden(
+            "Open Mail in the dashboard to browse this mailbox.",
+        ));
+    }
+    let p = for_operator(owner)?;
+    let version = p.access(&mut *pool.acquire().await?).await?;
+    let result = match op {
+        "mira_mail_browse" => json!(browse(&p, serde_json::from_value(input)?).await?),
+        "mira_mail_thread" => json!(thread(&p, serde_json::from_value(input)?).await?),
         _ => return Err(Error::missing("Unknown inbox operation.")),
-    })
+    };
+    if p.access(&mut *pool.acquire().await?).await? != version {
+        return Err(paused());
+    }
+    verify_session().await?;
+    Ok(result)
 }

@@ -31,7 +31,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
     ),
 ];
 pub(in crate::mira) fn handles(op: &str) -> bool {
-    OPS.iter().any(|o| o.name == op) || client::handles(op)
+    OPS.iter().any(|o| o.name == op)
 }
 pub(in crate::mira) fn for_owner(owner: &str) -> bool {
     Provider::configured()
@@ -284,20 +284,13 @@ pub(super) async fn reply_context(
 
 pub(in crate::mira) async fn read(
     pool: &PgPool,
-    owner: &str,
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
-    let (p, run) = if crate::is_external() {
-        let run = active_run()?;
-        (Provider::for_run(&run)?, Some(run))
-    } else {
-        (client::for_operator(owner)?, None)
-    };
+    let run = active_run()?;
+    let p = Provider::for_run(&run)?;
     let check = async || {
-        if let Some(run) = &run
-            && !run.refresh_for(pool, op).await?.allows(op)
-        {
+        if !run.refresh_for(pool, op).await?.allows(op) {
             return Err(paused());
         }
         p.access(&mut *pool.acquire().await?).await
@@ -308,13 +301,10 @@ pub(in crate::mira) async fn read(
         "mira_mail_read" => Detail::get(&p, &ById::deserialize(input)?.message_id)
             .await?
             .projection(),
-        _ => client::read(&p, op, input).await?,
+        _ => return Err(Error::missing("Unknown inbox operation.")),
     };
     if version != check().await? {
         return Err(paused());
-    }
-    if run.is_none() {
-        client::verify_session().await?;
     }
     Ok(result)
 }

@@ -4,7 +4,7 @@ Mail uses native Rust operations. There is no AgentMail skill to install.
 Open **Mail** to pause or resume access, search subjects, read conversations,
 compose, reply or inspect delivery history. The shared inbox is bound to the
 operator. The server checks that binding again for subsequent pages and replies.
-The dashboard and authorized runs use `mira_mail_browse` and `mira_mail_thread`.
+Only a verified dashboard session can use `mira_mail_browse` and `mira_mail_thread`.
 Inbox, Sent, All mail, Unread, Starred and Important are read-only views.
 Held mail is excluded. Opening a thread does not change provider labels.
 The reader displays passive text and attachment metadata. Reading does not load
@@ -12,7 +12,7 @@ remote images or run email HTML. Provider messages and files are untrusted.
 
 The operator reviews the exact recipients, content and reply target before
 dispatch. Local delivery history includes pending approvals, which are separate
-from the provider's Sent folder. The existing agent permissions still apply.
+from the provider's Sent folder. Authorized runs retain their received-message list and read operations. They cannot browse Sent or retrieve outgoing correspondence through the dashboard reader.
 
 The repository owns the webhook receiver, bounded read adapter, catch-up cursor,
 product tools and integration controls. The Rust receiver verifies Svix-compatible

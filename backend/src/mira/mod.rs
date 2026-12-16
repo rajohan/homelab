@@ -485,7 +485,11 @@ pub async fn call(
         return integration_records::conversation::read(pool, op, input).await;
     }
     if integration_records::mail::inbox::handles(op) {
-        return integration_records::mail::inbox::read(pool, owner, op, input).await;
+        return integration_records::mail::inbox::read(pool, op, input).await;
+    }
+    if integration_records::mail::inbox::client::handles(op) {
+        return integration_records::mail::inbox::client::read(pool, owner, op, input)
+            .await;
     }
     if integrations::moltbook::handles(op) {
         return integrations::moltbook::read(pool, op, input).await;
@@ -652,8 +656,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
         || operations::handles(operation)
         || crate::companion::model::handles(operation)
         || integration_records::mail::chat::handles(operation)
-        || (integration_records::mail::inbox::handles(operation)
-            && !integration_records::mail::inbox::client::handles(operation))
+        || integration_records::mail::inbox::handles(operation)
         || integrations::moltbook::handles(operation)
         || integrations::herenow::handles(operation)
         || github::handles(operation)
