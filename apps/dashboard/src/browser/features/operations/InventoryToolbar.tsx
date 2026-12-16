@@ -12,12 +12,14 @@ export function InventoryToolbar({
     badge,
     order,
     search,
+    filter,
     children,
 }: {
     readonly title: string;
     readonly icon: LucideIcon;
     readonly badge?: ReactNode;
-    readonly order: ReactNode;
+    readonly order?: ReactNode;
+    readonly filter?: ReactNode;
     readonly search?: ReactNode;
     readonly children?: ReactNode;
 }) {
@@ -27,14 +29,29 @@ export function InventoryToolbar({
                 <div className="min-w-0 flex-1 @max-[34rem]/inventory-tools:[&_h2]:flex @max-[34rem]/inventory-tools:[&_h2]:min-h-11 @max-[34rem]/inventory-tools:[&_h2]:items-center">
                     <SectionHeader icon={icon} title={title} badge={badge} />
                 </div>
-                {search && (
-                    <div className="order-last w-full @min-[28rem]/inventory-tools:order-0 @min-[28rem]/inventory-tools:w-48 @min-[40rem]/inventory-tools:w-60">
+                {filter ? (
+                    <div
+                        className={
+                            search
+                                ? "order-last grid w-full min-w-0 gap-2 @min-[31rem]/inventory-tools:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[55rem]/inventory-tools:order-0 @min-[55rem]/inventory-tools:w-124"
+                                : "order-last w-full @min-[30rem]/inventory-tools:order-0 @min-[30rem]/inventory-tools:w-64"
+                        }
+                    >
+                        {filter}
                         {search}
                     </div>
+                ) : (
+                    search && (
+                        <div className="order-last w-full @min-[28rem]/inventory-tools:order-0 @min-[28rem]/inventory-tools:w-48 @min-[40rem]/inventory-tools:w-60">
+                            {search}
+                        </div>
+                    )
                 )}
-                <div className="flex w-23 items-center @max-[34rem]/inventory-tools:min-h-11 @min-[35rem]/inventory-tools:w-46 @min-[35rem]/inventory-tools:[&_fieldset>button:first-child]:flex-1">
-                    {order}
-                </div>
+                {order && (
+                    <div className="flex w-23 items-center @max-[34rem]/inventory-tools:min-h-11 @max-[22rem]/inventory-tools:not-has-[[data-sorted]]:w-11 @min-[35rem]/inventory-tools:w-46 @min-[35rem]/inventory-tools:[&_fieldset>button:first-child]:flex-1">
+                        {order}
+                    </div>
+                )}
             </div>
             {children}
         </div>

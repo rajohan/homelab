@@ -14,9 +14,11 @@ import { useJobOperation } from "./useJobOperation";
  */
 export function ScheduleActions({
     schedule,
+    stale,
     onError,
     onEdit,
 }: {
+    readonly stale: boolean;
     readonly schedule: ScheduleSummary;
     readonly onEdit: () => void;
     readonly onError: (error: Error) => void;
@@ -36,7 +38,7 @@ export function ScheduleActions({
         <>
             <DropdownMenu
                 label={`Actions for ${schedule.label}`}
-                disabled={run.isPending || enable.isPending}
+                disabled={stale || run.isPending || enable.isPending}
                 actions={[
                     {
                         id: "run",

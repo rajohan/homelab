@@ -30,15 +30,16 @@ function processState(worker: { readonly draining: boolean; readonly online: boo
 export function WorkerDetails({
     query,
     count,
+    stale,
     onClose,
 }: {
     readonly query: UseQueryResult<ToolContracts["ops_worker_overview"]["unpagedOutput"]>;
+    readonly stale: boolean;
     readonly count: (state: JobState) => number;
     readonly onClose: () => void;
 }) {
     const data = query.data;
     const failures = count("failed") + count("timed_out");
-    const stale = query.isRefetchError;
 
     return (
         <Inspector
@@ -99,6 +100,10 @@ export function WorkerDetails({
                                                 label: "Active / capacity",
                                                 value: `${stale ? "—" : worker.active} / ${worker.capacity}`,
                                             },
+                                            {
+                                                label: "Reserved for short jobs",
+                                                value: worker.reservedCapacity,
+                                            },
                                             { label: "Version", value: worker.version },
                                             {
                                                 label: "Started",
@@ -131,10 +136,10 @@ export function WorkerDetails({
                                     ] as const
                                 ).map((state) => ({
                                     label: jobStateLabels[state],
-                                    value: count(state),
+                                    value: stale ? "—" : count(state),
                                 }))}
                             />
-                            {failures > 0 && (
+                            {!stale && failures > 0 && (
                                 <RelatedLink
                                     detail={{
                                         kind: "failures",

@@ -90,6 +90,7 @@ export function TaskExecution({
             )}
             {rows.length > 0 && (
                 <MiraRunList
+                    stale={query.isRefetchError}
                     rows={rows}
                     embedded
                     continuation={listContinuation(query, "Loading older task runs…")}

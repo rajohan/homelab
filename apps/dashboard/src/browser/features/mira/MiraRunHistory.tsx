@@ -1,11 +1,25 @@
 import type { MiraAutomation } from "@homelab/contracts/mira";
 import type { TableSort } from "@homelab/contracts/tableSort";
-import { Button, EmptyState, QueryStatus, SearchInput, SectionPanel } from "@homelab/ui";
+import {
+    Button,
+    EmptyState,
+    QueryStatus,
+    SearchInput,
+    Select,
+    SortControl,
+} from "@homelab/ui";
 import { Bot, History, X } from "lucide-react";
 import { useDeferredValue, useLayoutEffect, useRef, useState } from "react";
 
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { MiraRunList } from "./MiraRunList";
 import { useAgentRuns } from "./useAgentRuns";
+
+const agentRunFields = [
+    { value: "conversation", label: "Conversation" },
+    { value: "state", label: "Status" },
+    { value: "time", label: "Submitted" },
+] as const;
 
 /** Keep Jobs complete while limiting Automations to scheduled and manual invocations.
  * @returns Searchable run outcomes, stop controls and conversation links.
@@ -18,14 +32,17 @@ export function MiraRunHistory({
     /** Only the Automations page can switch back to all schedules. */
     readonly onClear?: () => void;
 }) {
-    const empty = onClear ? "No automation runs yet." : "No agent runs yet.";
+    const [view, setView] = useState<"history" | "active">("history");
+    const emptyHistory =
+        view === "active" ? "No active agent runs." : "No agent runs yet.";
+    const empty = onClear ? "No automation runs yet." : emptyHistory;
     const [sort, setSort] = useState<TableSort | null>(null);
     const [search, setSearch] = useState("");
     const filter = useDeferredValue(search).trim();
     const opened = useRef<typeof automation>(undefined);
     const clear = useRef<HTMLButtonElement>(null);
     const { query, rows, continuation } = useAgentRuns(
-        onClear ? "automations" : "history",
+        onClear ? "automations" : view,
         sort,
         {
             search: filter,
@@ -43,45 +60,71 @@ export function MiraRunHistory({
         }
     }, [automation]);
     return (
-        <SectionPanel
-            listSort
-            icon={onClear ? History : Bot}
-            title={onClear ? "Run history" : "Agent runs"}
-        >
-            {automation && (
-                <Button
-                    ref={clear}
-                    variant="secondary"
-                    size="sm"
-                    className="max-w-full self-start whitespace-normal"
-                    aria-label={`Show all schedules, clear ${automation.title}`}
-                    onClick={onClear}
-                >
-                    <span className="min-w-0 text-left wrap-anywhere">
-                        {automation.title}
-                    </span>
-                    <X size={16} className="shrink-0" aria-hidden="true" />
-                </Button>
-            )}
-            <SearchInput
-                label={onClear ? "Search automation runs" : "Search agent runs"}
-                placeholder="Search runs or status"
-                maxLength={160}
-                value={search}
-                onChange={setSearch}
-            />
-            {query.isSuccess && rows.length === 0 && (
-                <EmptyState message={filter ? "No matching runs." : empty} />
-            )}
-            {rows.length === 0 && <QueryStatus query={query} label="Loading runs…" />}
+        <>
+            <InventoryToolbar
+                icon={onClear ? History : Bot}
+                title={onClear ? "Run history" : "Agent runs"}
+                filter={
+                    !onClear && (
+                        <Select
+                            label="Agent run filter"
+                            value={view}
+                            options={[
+                                { value: "history", label: "All runs" },
+                                { value: "active", label: "Active runs" },
+                            ]}
+                            onChange={setView}
+                        />
+                    )
+                }
+                search={
+                    <SearchInput
+                        label={onClear ? "Search automation runs" : "Search agent runs"}
+                        placeholder="Search runs or status"
+                        maxLength={160}
+                        value={search}
+                        onChange={setSearch}
+                    />
+                }
+                order={
+                    <SortControl
+                        label="Agent runs"
+                        sort={sort}
+                        options={agentRunFields}
+                        onChange={setSort}
+                        onReset={() => setSort(null)}
+                    />
+                }
+            >
+                {automation && (
+                    <Button
+                        ref={clear}
+                        variant="secondary"
+                        size="sm"
+                        className="max-w-full self-start whitespace-normal"
+                        aria-label={`Show all schedules, clear ${automation.title}`}
+                        onClick={onClear}
+                    >
+                        <span className="min-w-0 text-left wrap-anywhere">
+                            {automation.title}
+                        </span>
+                        <X size={16} className="shrink-0" aria-hidden="true" />
+                    </Button>
+                )}
+            </InventoryToolbar>
+            <div className="p-4 empty:hidden sm:p-5">
+                {query.isSuccess && rows.length === 0 && (
+                    <EmptyState message={filter ? "No matching runs." : empty} />
+                )}
+                {rows.length === 0 && <QueryStatus query={query} label="Loading runs…" />}
+            </div>
             {rows.length > 0 && (
                 <MiraRunList
                     rows={rows}
-                    sort={sort}
-                    onSortChange={setSort}
+                    stale={query.isRefetchError}
                     continuation={continuation}
                 />
             )}
-        </SectionPanel>
+        </>
     );
 }

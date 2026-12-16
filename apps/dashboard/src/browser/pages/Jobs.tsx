@@ -1,10 +1,4 @@
-import {
-    PageHeader,
-    SectionContent,
-    SectionPanel,
-    SectionViews,
-    Select,
-} from "@homelab/ui";
+import { PageHeader, SectionViews, Select } from "@homelab/ui";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { History, ListChecks } from "lucide-react";
 import * as v from "valibot";
@@ -18,6 +12,8 @@ import { ActionReview } from "../features/mira/ActionReview";
 import { CodeHistory } from "../features/mira/CodeHistory";
 import { MiraRunDetails } from "../features/mira/MiraRunDetails";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
+import { InventoryToolbar } from "../features/operations/InventoryToolbar";
+import { useInspectorRoute } from "../layout/useInspectorSelection";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /**
@@ -31,10 +27,9 @@ export function Jobs() {
     );
     const codeRecord = (check && "job:" + check) || (change && "code:" + change);
     const runKind = agentRun ? "agent-run" : "job";
-    useLinkedDialogFocus(
-        agentRun ?? run ?? codeRecord,
-        agentRun || run ? runKind : "code-record"
-    );
+    const record = agentRun ?? run ?? codeRecord;
+    useInspectorRoute(record, closeRun);
+    useLinkedDialogFocus(record, agentRun || run ? runKind : "code-record");
     const navigate = useNavigate({ from: "/jobs" });
     function closeRun() {
         void navigate({
@@ -46,6 +41,40 @@ export function Jobs() {
             replace: true,
         });
     }
+    const historyFilter = (
+        <Select
+            label="Job history filter"
+            value={history ?? "recent"}
+            options={[
+                {
+                    value: "recent",
+                    label: "All completed jobs",
+                },
+                {
+                    value: "failures24h",
+                    label: "Failures and timeouts · 24h",
+                },
+                {
+                    value: "failures",
+                    label: "All failures and timeouts",
+                },
+                {
+                    value: "warnings",
+                    label: "Warnings",
+                },
+                { value: "code", label: "Code runs and PRs" },
+            ]}
+            onChange={(view) =>
+                void navigate({
+                    to: "/jobs",
+                    search: view === "recent" ? {} : { history: view },
+                    hash: "history",
+                    hashScrollIntoView: false,
+                    resetScroll: false,
+                })
+            }
+        />
+    );
     return (
         <>
             <PageHeader icon={ListChecks} title="Jobs" />
@@ -54,23 +83,9 @@ export function Jobs() {
                 sections={[
                     {
                         id: "workers",
+                        list: true,
                         label: "Activity",
-                        content: (
-                            <>
-                                <WorkerPanel />
-                                <div
-                                    id="queue"
-                                    className="scroll-mt-18 [overflow-anchor:none]"
-                                >
-                                    <SectionContent label="Queued and running" embedded>
-                                        <JobHistory
-                                            view="active"
-                                            title="Queued and running"
-                                        />
-                                    </SectionContent>
-                                </div>
-                            </>
-                        ),
+                        content: <WorkerPanel />,
                     },
                     {
                         id: "schedules",
@@ -82,57 +97,22 @@ export function Jobs() {
                         id: "history",
                         list: true,
                         label: "Job history",
-                        content: (
-                            <SectionPanel
-                                title="Job history"
-                                icon={History}
-                                listSort
-                                actions={
-                                    <div className="w-full @min-[35rem]/section-header:w-64">
-                                        <Select
-                                            label="Job history filter"
-                                            value={history ?? "recent"}
-                                            options={[
-                                                {
-                                                    value: "recent",
-                                                    label: "All completed jobs",
-                                                },
-                                                {
-                                                    value: "failures24h",
-                                                    label: "Failures and timeouts · 24h",
-                                                },
-                                                {
-                                                    value: "failures",
-                                                    label: "All failures and timeouts",
-                                                },
-                                                {
-                                                    value: "code",
-                                                    label: "Code runs and PRs",
-                                                },
-                                            ]}
-                                            onChange={(view) =>
-                                                void navigate({
-                                                    to: "/jobs",
-                                                    search:
-                                                        view === "recent"
-                                                            ? {}
-                                                            : { history: view },
-                                                    hash: "history",
-                                                    hashScrollIntoView: false,
-                                                    resetScroll: false,
-                                                })
-                                            }
-                                        />
-                                    </div>
-                                }
-                            >
-                                {history === "code" ? (
+                        content:
+                            history === "code" ? (
+                                <>
+                                    <InventoryToolbar
+                                        title="Job history"
+                                        icon={History}
+                                        filter={historyFilter}
+                                    />
                                     <CodeHistory />
-                                ) : (
-                                    <JobHistory embedded view={history ?? "recent"} />
-                                )}
-                            </SectionPanel>
-                        ),
+                                </>
+                            ) : (
+                                <JobHistory
+                                    filter={historyFilter}
+                                    view={history ?? "recent"}
+                                />
+                            ),
                     },
                     {
                         id: "mira-runs",

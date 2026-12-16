@@ -4,20 +4,22 @@ import {
     Badge,
     Button,
     ConfirmDialog,
+    Notice,
     OpenArrow,
     QueryStatus,
-    SectionPanel,
-    SummaryStrip,
+    SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert, Cpu, PanelRightOpen, Pause, Play } from "lucide-react";
+import { Activity, CircleAlert, ListChecks, Pause, Play, Timer } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { RelatedLink } from "../../layout/RelatedLink";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import { useExpired } from "../operations/useExpired";
 import { useOperation } from "../operations/useOperation";
-import { jobStateLabels } from "./jobPresentation";
+import { JobHistory } from "./JobHistory";
+import { WorkerCapacity } from "./WorkerCapacity";
 import { WorkerDetails } from "./WorkerDetails";
 import { workerOverviewQuery } from "./workerOverviewQuery";
 
@@ -40,7 +42,12 @@ export function WorkerPanel() {
     const count = (state: JobState) =>
         data?.counts.find((entry) => entry.state === state)?.count ?? 0;
     const online = data?.workers.filter((worker) => worker.online).length ?? 0;
-    const stale = query.isRefetchError;
+    const expired = useExpired(query.dataUpdatedAt + 30_000);
+    const stale = query.isRefetchError || expired;
+    const [scope, select] = useState<"active" | "queued" | "running">("active");
+    const changed =
+        confirmation && (!data || stale || data.control.version !== confirmation.version);
+    const command = data?.control.paused ? "Resume worker" : "Pause worker";
     const paused = !stale && data?.control.paused;
     const available = !stale && online > 0;
     const availability = available ? "Online" : "Offline";
@@ -48,103 +55,137 @@ export function WorkerPanel() {
     const tone = available ? "positive" : "warning";
     return (
         <>
-            <SectionPanel
-                title="Workers"
-                icon={Cpu}
-                badge={
-                    data && (
-                        <Badge tone={paused ? "neutral" : tone}>
-                            {paused ? "Paused" : state}
-                        </Badge>
-                    )
-                }
-                actions={
-                    data && (
-                        <div className="flex items-center gap-2">
-                            <Button
-                                size="sm"
-                                icon={PanelRightOpen}
-                                variant="secondary"
-                                aria-label="Worker details"
-                                title="Worker details"
-                                className="@max-[25rem]/section-header:size-11 @max-[25rem]/section-header:px-0"
-                                onClick={() => setDetails(true)}
-                            >
-                                <span className="@max-[25rem]/section-header:sr-only">
-                                    Details
-                                </span>
-                            </Button>
-                            <Button
-                                size="sm"
-                                className="@max-[25rem]/section-header:size-11 @max-[25rem]/section-header:px-0"
-                                title={
-                                    data.control.paused ? "Resume worker" : "Pause worker"
-                                }
-                                icon={data.control.paused ? Play : Pause}
-                                variant="secondary"
-                                aria-label={
-                                    data.control.paused ? "Resume worker" : "Pause worker"
-                                }
-                                disabled={stale}
-                                onClick={() => setConfirmation(data.control)}
-                            >
-                                <span className="@max-[25rem]/section-header:sr-only">
-                                    {data.control.paused ? "Resume" : "Pause"}
-                                </span>
-                            </Button>
-                        </div>
-                    )
-                }
-            >
-                <QueryStatus query={query} label="Loading worker status…" />
+            <div className="@container/worker">
+                <header className="border-b border-primary-700 px-4 py-3 sm:px-5">
+                    <SectionHeader
+                        icon={ListChecks}
+                        title="Workers"
+                        compactActions
+                        badge={
+                            data && (
+                                <Badge tone={paused ? "neutral" : tone}>
+                                    {paused ? "Paused" : state}
+                                </Badge>
+                            )
+                        }
+                        actions={
+                            data && (
+                                <div className="flex">
+                                    <Button
+                                        size="sm"
+                                        className="@max-[22rem]/worker:size-11 @max-[22rem]/worker:px-0"
+                                        icon={data.control.paused ? Play : Pause}
+                                        variant="secondary"
+                                        title={command}
+                                        aria-label={command}
+                                        disabled={stale || toggle.isPending}
+                                        onClick={() => setConfirmation(data.control)}
+                                    >
+                                        <span className="@max-[22rem]/worker:sr-only">
+                                            {data.control.paused ? "Resume" : "Pause"}
+                                        </span>
+                                    </Button>
+                                </div>
+                            )
+                        }
+                    />
+                </header>
+                <div className="p-4 empty:hidden sm:p-5">
+                    <QueryStatus query={query} label="Loading workers…" />
+                </div>
                 {data && (
                     <>
-                        <SummaryStrip
-                            label="Current workload"
-                            items={[
-                                {
-                                    label: jobStateLabels.queued,
-                                    value: stale ? "—" : count("queued"),
-                                },
-                                {
-                                    label: jobStateLabels.running,
-                                    value: stale ? "—" : count("running"),
-                                    tone: "info",
-                                },
-                                { label: "Online", value: stale ? "—" : online },
-                            ]}
-                        />
-                        {!stale && data.failuresLastDay > 0 && (
-                            <RelatedLink
-                                detail={{ kind: "failures", view: "failures24h" }}
-                                className="flex min-h-11 items-center gap-2 rounded-lg bg-amber-400/10 px-3 py-2 text-sm font-medium text-amber-300 hover:text-amber-100"
+                        <div className="worker-status">
+                            <fieldset
+                                className="worker-counts"
+                                aria-label="Current workload"
                             >
-                                <CircleAlert
-                                    size={17}
-                                    className="shrink-0"
-                                    aria-hidden="true"
-                                />
-                                <span className="min-w-0 flex-1">
-                                    {data.failuresLastDay}{" "}
-                                    {data.failuresLastDay === 1 ? "job" : "jobs"} failed
-                                    or timed out in the last 24 hours
-                                </span>
-                                <OpenArrow />
-                            </RelatedLink>
-                        )}
+                                {(
+                                    [
+                                        ["queued", "Queued", Timer],
+                                        ["running", "Running", Activity],
+                                    ] as const
+                                ).map(([key, label, Icon]) => (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        aria-pressed={scope === key}
+                                        disabled={
+                                            scope !== key && (stale || count(key) === 0)
+                                        }
+                                        onClick={() =>
+                                            select(scope === key ? "active" : key)
+                                        }
+                                    >
+                                        <span>
+                                            <Icon size={15} aria-hidden="true" />
+                                            {label}
+                                        </span>
+                                        <strong
+                                            className={
+                                                key === "running" &&
+                                                !stale &&
+                                                count(key) > 0
+                                                    ? "text-accent-300"
+                                                    : undefined
+                                            }
+                                        >
+                                            {stale ? "—" : count(key)}
+                                        </strong>
+                                    </button>
+                                ))}
+                                <RelatedLink
+                                    detail={{ kind: "failures", view: "failures24h" }}
+                                    title="Failures and timeouts in the last 24 hours"
+                                >
+                                    <span>
+                                        <CircleAlert size={15} aria-hidden="true" />
+                                        Failed · 24h
+                                    </span>
+                                    <strong
+                                        className={
+                                            !stale && data.failuresLastDay > 0
+                                                ? "text-rose-400"
+                                                : undefined
+                                        }
+                                    >
+                                        {stale ? "—" : data.failuresLastDay}
+                                    </strong>
+                                    <span className="sr-only">
+                                        Including timed out jobs
+                                    </span>
+                                    <OpenArrow />
+                                </RelatedLink>
+                            </fieldset>
+                            <WorkerCapacity
+                                workers={data.workers}
+                                oldest={data.oldestQueuedAt}
+                                stale={stale}
+                                onOpen={() => setDetails(true)}
+                            />
+                        </div>
                         {paused && (
-                            <p className="rounded-lg border border-primary-700 bg-surface-card p-3 text-sm text-primary-300">
-                                Scheduled submissions and new job claims are paused.
-                                Manual requests stay queued until you resume. Running jobs
-                                finish normally.
-                            </p>
+                            <div className="px-4 pb-3 sm:px-5">
+                                <Notice tone="neutral">
+                                    Scheduled submissions and new job claims are paused.
+                                    Manual requests stay queued until you resume. Running
+                                    jobs finish normally.
+                                </Notice>
+                            </div>
                         )}
                     </>
                 )}
-            </SectionPanel>
+            </div>
+            <div
+                id="queue"
+                className="scroll-mt-18 border-t border-primary-700 [overflow-anchor:none]"
+            >
+                <JobHistory view={scope} />
+            </div>
             {details && (
                 <WorkerDetails
                     query={query}
+                    stale={stale}
                     count={count}
                     onClose={() => setDetails(undefined)}
                 />
@@ -159,15 +200,24 @@ export function WorkerPanel() {
                     }
                     confirmLabel={confirmation.paused ? "Resume worker" : "Pause worker"}
                     variant="primary"
+                    confirmDisabled={!!changed}
                     onClose={() => setConfirmation(undefined)}
                     onConfirm={async () => {
+                        if (changed) return;
                         await toggle.mutateAsync({
                             version: confirmation.version,
                             paused: !confirmation.paused,
                         });
                         setConfirmation(undefined);
                     }}
-                />
+                >
+                    {changed && (
+                        <Notice tone="warning">
+                            Worker status changed or is unavailable. Close and check
+                            again.
+                        </Notice>
+                    )}
+                </ConfirmDialog>
             )}
         </>
     );

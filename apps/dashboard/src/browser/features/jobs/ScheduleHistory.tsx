@@ -3,6 +3,7 @@ import { describeSchedule } from "@homelab/contracts/schedules";
 import { Inspector } from "@homelab/ui";
 
 import { JobHistory } from "./JobHistory";
+import { jobIcon } from "./jobIcon";
 
 /**
  * Inspect one schedule's run history alongside the current cadence.
@@ -18,6 +19,7 @@ export function ScheduleHistory({
     return (
         <Inspector
             compactTitle="Schedule"
+            icon={jobIcon(schedule.action)}
             returnTo="schedules"
             description={describeSchedule(schedule.schedule)}
             listSort

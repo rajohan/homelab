@@ -30,8 +30,8 @@ pub(super) fn schema(op: &str) -> Value {
         "ops_jobs_list" => {
             let mut args = page::params(FIELDS);
             args["action"] = json!({"type":"string","minLength":1,"maxLength":80});
-            args["view"] =
-                json!({"enum":["active","recent","all","failures","failures24h"]});
+            args["view"] = json!({"enum":["active","queued","running","recent","all","failures","failures24h","warnings"]});
+            args["search"] = json!({"type":"string","maxLength":120,"description":"Match the job label, action or requester before pagination."});
             object(args, &[])
         }
         "ops_jobs_detail" => object(
@@ -75,6 +75,7 @@ struct JobList {
     cursor: Option<Cursor>,
     action: Option<String>,
     view: Option<String>,
+    search: Option<String>,
 }
 
 async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
@@ -94,9 +95,25 @@ async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
         }
         q.push(" AND action=").push_bind(action);
     }
+    if let Some(search) = req.search {
+        if search.chars().count() > 120 || search.contains('\0') {
+            return Err(Error::bad("Invalid job search."));
+        }
+        if !search.trim().is_empty() {
+            q.push(" AND strpos(lower(concat_ws(' ', label, action, replace(requested_by,'human:', 'User: '))), lower(")
+                .push_bind(search.trim().to_owned())
+                .push("))>0");
+        }
+    }
     match req.view.as_deref().unwrap_or("all") {
         "active" => {
             q.push(" AND state IN ('queued','running')");
+        }
+        state @ ("queued" | "running") => {
+            q.push(" AND state=").push_bind(state);
+        }
+        "warnings" => {
+            q.push(" AND state='succeeded' AND job_runs.results @? '$[*].warnings[*]'");
         }
         "recent" => {
             q.push(" AND state NOT IN ('queued','running')");

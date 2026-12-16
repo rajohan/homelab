@@ -7856,11 +7856,23 @@ export interface OpsJobsListInput {
          */
         path?: string[];
     };
+    /**
+     * Match the job label, action or requester before pagination.
+     */
+    search?: string;
     sort?: {
         direction: "ascending" | "descending";
         id: "job" | "state" | "size" | "attempt" | "time" | "actor";
     };
-    view?: "active" | "recent" | "all" | "failures" | "failures24h";
+    view?:
+        | "active"
+        | "queued"
+        | "running"
+        | "recent"
+        | "all"
+        | "failures"
+        | "failures24h"
+        | "warnings";
 }
 export interface JobHistory {
     nextCursor: {
