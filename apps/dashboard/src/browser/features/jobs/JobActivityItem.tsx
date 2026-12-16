@@ -56,7 +56,11 @@ export function JobActivityItem({
                 onClick={onSelect}
                 className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
             >
-                <Icon size={18} aria-hidden="true" className={`shrink-0 ${color}`} />
+                <Icon
+                    size={18}
+                    aria-hidden="true"
+                    className={`h-5 shrink-0 self-start ${color}`}
+                />
                 <span className="min-w-0 flex-1">
                     <span className="flow-root text-sm font-semibold wrap-anywhere">
                         <span className="float-end ms-2 flex max-w-1/2">
