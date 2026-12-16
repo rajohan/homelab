@@ -2,6 +2,7 @@ import { type MouseEvent, useState } from "react";
 
 /** Where a context menu opens, and what takes focus when it closes. */
 export interface MenuPoint {
+    readonly pointer?: boolean;
     readonly x: number;
     readonly y: number;
     readonly restoreFocus: () => void;
@@ -46,6 +47,7 @@ export function useMenuPoint() {
         setPoint(
             pointer
                 ? {
+                      pointer: true,
                       x: event.clientX,
                       y: event.clientY,
                       restoreFocus: () => element.focus({ preventScroll: true }),
