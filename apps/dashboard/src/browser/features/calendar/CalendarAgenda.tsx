@@ -68,7 +68,7 @@ export function CalendarAgenda({
             className="self-start overflow-clip"
         >
             {events.length > 0 ? (
-                <ul className="-mx-4 grid min-w-0 gap-2 px-4 motion-safe:animate-[plan-in_0.18s_var(--ease-panel)] sm:-mx-5 sm:px-5 @min-[44rem]/calendar:max-h-[max(15rem,calc(100dvh-19rem))] @min-[44rem]/calendar:overflow-y-auto">
+                <ul className="relative -mx-4 grid min-w-0 gap-2 px-4 motion-safe:animate-[plan-in_0.18s_var(--ease-panel)] sm:-mx-5 sm:px-5 @min-[44rem]/calendar:max-h-[max(15rem,calc(100dvh-19rem))] @min-[44rem]/calendar:overflow-y-auto">
                     {events.map((event) => {
                         const live =
                             !event.allDay &&
