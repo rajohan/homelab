@@ -5,6 +5,7 @@ import {
     ConfirmDialog,
     EmptyState,
     IconButton,
+    Notice,
     QueryStatus,
     SectionPanel,
 } from "@homelab/ui";
@@ -13,113 +14,130 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { FlowEditor } from "./FlowEditor";
-import { FlowPath } from "./FlowPath";
-import { useFlows } from "./useFlows";
+import { FlowSequence } from "./FlowSequence";
+import type { useFlows } from "./useFlows";
 
-/** Manage reusable flows alongside their specialists.
- * @param props.agents - Existing profiles that may work or review.
- * @returns The flow library and the selected editing surface.
+/** Keep flow order and lead assignments visible next to the directory.
+ * @param props - Full directory, flows matching the search and editor entry points.
+ * @returns Saved definitions with read-only review steps and a versioned delete confirmation.
  */
 export function FlowLibrary({
     agents,
+    query,
+    flows,
+    onEdit,
+    onAgent,
 }: {
     readonly agents: readonly MiraAgent[] | undefined;
+    readonly query: ReturnType<typeof useFlows>;
+    readonly flows: readonly MiraFlow[];
+    readonly onEdit: (flow?: MiraFlow) => void;
+    readonly onAgent: (agent: MiraAgent) => void;
 }) {
-    const query = useFlows();
-    const flows = query.data;
-    const [editing, setEditing] = useState<MiraFlow | "new">();
     const [removing, setRemoving] = useState<MiraFlow>();
     const remove = useOperation((flow: MiraFlow, signal) =>
         api.mira.flows.delete.mutate({ id: flow.id, version: flow.version }, { signal })
     );
+    const owner = (id: string) => agents?.find((agent) => agent.flowId === id);
+    const lead = removing && owner(removing.id);
+    let empty = "No matching flows.";
+    if (!query.data?.length)
+        empty =
+            agents?.length === 0
+                ? "Add a specialist before creating a flow."
+                : "No saved flows. Combine work and independent reviews.";
     return (
         <>
             <SectionPanel
                 title="Flows"
                 icon={GitFork}
-                compactActions
                 actions={
-                    <Button
-                        size="sm"
-                        icon={Plus}
-                        disabled={!agents?.length}
-                        onClick={() => setEditing("new")}
-                    >
-                        New flow
-                    </Button>
+                    <span>
+                        <Button
+                            aria-label="New flow"
+                            className="@max-[22rem]/team:size-11 @max-[22rem]/team:p-0"
+                            size="sm"
+                            icon={Plus}
+                            disabled={!agents?.length}
+                            onClick={() => onEdit()}
+                        >
+                            <span className="@max-[22rem]/team:sr-only">New flow</span>
+                        </Button>
+                    </span>
                 }
             >
                 <QueryStatus query={query} label="Loading flows…" />
-                {query.isSuccess && !flows?.length && (
-                    <EmptyState
-                        message={
-                            agents?.length === 0
-                                ? "Add a specialist before creating a flow."
-                                : "No saved flows. Combine work and independent reviews."
-                        }
-                    />
+                {query.isSuccess && flows.length === 0 && (
+                    <EmptyState icon={GitFork} message={empty} />
                 )}
-                {!!flows?.length && (
-                    <ul className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] gap-3">
+                {flows.length > 0 && (
+                    <ul
+                        aria-label="Saved flows"
+                        className="grid min-w-0 grid-cols-1 gap-3"
+                    >
                         {flows.map((flow) => {
-                            const lead = agents?.find((a) => a.flowId === flow.id);
+                            const pinned = owner(flow.id);
                             return (
                                 <li
                                     key={flow.id}
-                                    className="grid min-w-0 content-start gap-2.5 rounded-2xl border border-primary-700/80 bg-surface-card p-3 sm:p-4"
+                                    className="min-w-0 space-y-2 rounded-xl border border-white/8 bg-surface-card p-3"
                                 >
-                                    <div className="flex min-w-0 items-start justify-between gap-1">
-                                        <div className="flex min-w-0 flex-wrap items-center gap-2 self-center">
-                                            <h4 className="text-sm font-semibold wrap-anywhere text-primary-50">
+                                    <div className="flex min-w-0 items-start gap-2 border-b border-white/8 pb-2">
+                                        <div className="min-w-0 flex-1 space-y-1 self-center">
+                                            <h3 className="text-sm font-semibold wrap-anywhere">
                                                 {flow.name}
-                                            </h4>
-                                            {lead && <Badge tone="info">Default</Badge>}
+                                            </h3>
+                                            {pinned && (
+                                                <Badge tone="info">
+                                                    Default for {pinned.name}
+                                                </Badge>
+                                            )}
                                         </div>
                                         <div className="flex shrink-0 gap-1">
                                             <IconButton
-                                                label={"Edit " + flow.name + " flow"}
+                                                label={`Edit ${flow.name} flow`}
                                                 icon={Pencil}
                                                 disabled={!agents}
-                                                onClick={() => setEditing(flow)}
+                                                onClick={() => onEdit(flow)}
                                             />
                                             <IconButton
-                                                label={"Delete " + flow.name + " flow"}
+                                                label={`Delete ${flow.name} flow`}
                                                 icon={Trash2}
                                                 variant="danger"
                                                 onClick={() => setRemoving(flow)}
                                             />
                                         </div>
                                     </div>
-                                    <FlowPath steps={flow.steps} agents={agents ?? []} />
+                                    <FlowSequence
+                                        steps={flow.steps}
+                                        agents={agents ?? []}
+                                        onAgent={onAgent}
+                                    />
                                 </li>
                             );
                         })}
                     </ul>
                 )}
             </SectionPanel>
-            {editing && agents && (
-                <FlowEditor
-                    agents={agents}
-                    flow={editing === "new" ? undefined : editing}
-                    onClose={() => setEditing(undefined)}
-                />
-            )}
             {removing && (
                 <ConfirmDialog
                     title="Delete flow"
-                    description={
-                        "Delete " +
-                        removing.name +
-                        "? Completed assignments keep their history."
-                    }
+                    description={`Delete ${removing.name}? Completed assignments keep their history.`}
                     confirmLabel="Delete flow"
+                    confirmDisabled={!!lead}
                     onConfirm={async () => {
                         await remove.mutateAsync(removing);
                         setRemoving(undefined);
                     }}
                     onClose={() => setRemoving(undefined)}
-                />
+                >
+                    {lead && (
+                        <Notice tone="warning">
+                            Change the default flow for {lead.name} before deleting this
+                            flow.
+                        </Notice>
+                    )}
+                </ConfirmDialog>
             )}
         </>
     );

@@ -11,7 +11,7 @@ export function FlowPath({
     steps,
     agents,
 }: {
-    readonly steps: MiraFlow["steps"];
+    readonly steps: readonly MiraFlow["steps"][number][];
     readonly agents: readonly MiraAgent[];
 }) {
     return (
