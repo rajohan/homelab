@@ -68,6 +68,7 @@ export function SoundSettings() {
                             label={label}
                             description={description}
                             checked={settings[key]}
+                            disabled={!settings.enabled}
                             onChange={(value) => change(key, value)}
                         />
                     </div>

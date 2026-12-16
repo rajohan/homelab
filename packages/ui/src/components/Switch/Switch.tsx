@@ -60,6 +60,7 @@ export function Switch({
             <div className={cn("min-w-0 flex-1", hideLabel && "sr-only")}>
                 <label
                     htmlFor={id}
+                    data-disabled={disabled || undefined}
                     className="block cursor-pointer text-sm font-medium wrap-break-word text-primary-200 data-disabled:cursor-not-allowed data-disabled:opacity-60"
                 >
                     {label}
@@ -67,6 +68,7 @@ export function Switch({
                 {description !== undefined && (
                     <div
                         id={id + "-hint"}
+                        data-disabled={disabled || undefined}
                         className="mt-0.5 text-xs leading-5 wrap-break-word text-primary-400 data-disabled:opacity-60"
                     >
                         {description}
@@ -107,7 +109,7 @@ export function Switch({
                 <span
                     aria-hidden="true"
                     className={cn(
-                        "pointer-events-none flex h-6 w-11 items-center rounded-full bg-primary-600 shadow-inner transition-colors peer-checked:bg-accent-600 peer-hover:bg-primary-500 peer-checked:peer-hover:bg-accent-500 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-300 peer-disabled:opacity-50 forced-colors:hidden",
+                        "pointer-events-none flex h-6 w-11 items-center rounded-full bg-primary-600 shadow-inner transition-colors peer-checked:bg-accent-600 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-300 peer-enabled:peer-hover:bg-primary-500 peer-checked:peer-enabled:peer-hover:bg-accent-500 peer-disabled:opacity-50 forced-colors:hidden",
                         indeterminate && "bg-accent-800",
                         resolvedInvalid && "ring-1 ring-red-400"
                     )}
