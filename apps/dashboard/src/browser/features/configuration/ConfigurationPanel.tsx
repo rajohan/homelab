@@ -4,6 +4,7 @@ import {
     EmptyState,
     ErrorNotice,
     Inspector,
+    InventoryToolbar,
     QueryStatus,
     RefreshButton,
     ScrollList,
@@ -26,7 +27,6 @@ import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { InventoryRow } from "../operations/InventoryRow";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import type { ConfigurationChange } from "./configurationChange";
 import { ConfigurationDialog } from "./ConfigurationDialog";
 import { ConfigurationHost } from "./ConfigurationHost";

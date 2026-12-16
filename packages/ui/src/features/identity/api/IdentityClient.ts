@@ -17,7 +17,7 @@ import {
 } from "@simplewebauthn/browser";
 
 import { IdentityError } from "./IdentityError";
-import type { AccountSnapshot, ActivityPage } from "./schemas";
+import type { AccountSnapshot, ActivityCategory, ActivityPage } from "./schemas";
 import { VerificationCoordinator } from "./verificationCoordinator";
 
 type RouteName = {
@@ -214,19 +214,22 @@ export class IdentityClient {
      * Read a cancellable page of this account's security events.
      * @param cursor - The server-supplied continuation token, or null for the newest page.
      * @param signal - Cancellation tied to the current list query.
-     * @param sort - Optional server-side ordering of the complete account history.
+     * @param sort - Optional ordering of the matching account history.
+     * @param category - Optional filter applied before pagination by Auth.
      * @returns Validated redacted events and the next page boundary.
      */
     async activity(
         cursor: string | null,
         signal?: AbortSignal,
-        sort?: TableSort | null
+        sort?: TableSort | null,
+        category?: ActivityCategory
     ): Promise<ActivityPage> {
         return this.request(
             authActivity,
             {
                 ...(cursor ? { cursor } : {}),
                 ...(sort ? { sort: JSON.stringify(sort) } : {}),
+                ...(category && { category }),
             },
             signal
         );

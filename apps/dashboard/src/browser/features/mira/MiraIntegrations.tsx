@@ -4,6 +4,7 @@ import {
     CatalogRow,
     EmptyState,
     ErrorNotice,
+    InventoryToolbar,
     Notice,
     OpenArrow,
     QueryStatus,
@@ -13,7 +14,6 @@ import { Link } from "@tanstack/react-router";
 import { GitPullRequest, type LucideIcon, Plug, Terminal } from "lucide-react";
 
 import { api } from "../../api/client";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { MiraControlButton } from "./MiraControlButton";
 import { pauseDetails, useEnableControl } from "./useEnableControl";
 

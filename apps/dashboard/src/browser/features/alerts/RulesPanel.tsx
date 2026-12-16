@@ -2,6 +2,7 @@ import {
     BreakableName,
     EmptyState,
     formatMetric,
+    InventoryToolbar,
     QueryStatus,
     ScrollList,
     SearchInput,
@@ -13,7 +14,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, BellRing, CircleAlert, Timer } from "lucide-react";
 import { useState } from "react";
 
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { useExpired } from "../operations/useExpired";
 import { monitoringRules } from "./incidentQueries";

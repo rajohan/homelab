@@ -1212,6 +1212,19 @@ export interface ActivityEvent {
     id: string;
 }
 export interface Query {
+    /**
+     * Restrict the account history before applying the time or event cursor.
+     */
+    category?:
+        | (
+              | "failures"
+              | "sessions"
+              | "methods"
+              | "passwords"
+              | "recovery"
+              | "applications"
+          )
+        | null;
     cursor?: string;
     sort?: string;
     [k: string]: unknown;

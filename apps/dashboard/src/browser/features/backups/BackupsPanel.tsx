@@ -1,6 +1,7 @@
 import {
     Button,
     EmptyState,
+    InventoryToolbar,
     ScrollList,
     SearchInput,
     SortControl,
@@ -9,7 +10,6 @@ import {
 import { Archive, Layers, X } from "lucide-react";
 import { useState } from "react";
 
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { BackupMeter } from "./BackupMeter";
 import { BackupRow } from "./BackupRow";
 import {

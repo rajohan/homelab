@@ -1,6 +1,7 @@
 import type { ServiceMetric } from "@homelab/contracts/infrastructure";
 import {
     EmptyState,
+    InventoryToolbar,
     ScrollList,
     SearchInput,
     Select,
@@ -17,7 +18,6 @@ import {
 import { useState } from "react";
 
 import { InventoryFilters } from "../operations/InventoryFilters";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { resourceLabel } from "../operations/resourceLabel";
 import { ProbeReadings } from "./ProbeReadings";
 import { ResourceEntry } from "./ResourceEntry";

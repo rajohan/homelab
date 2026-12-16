@@ -1,8 +1,7 @@
 import type { MiraSwitch } from "@homelab/contracts/mira";
-import { Badge, ErrorNotice, LoadingState, Notice } from "@homelab/ui";
+import { Badge, ErrorNotice, InventoryToolbar, LoadingState, Notice } from "@homelab/ui";
 import { Globe } from "lucide-react";
 
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { BrowserProfileControls } from "./BrowserProfileControls";
 import { MiraControlButton } from "./MiraControlButton";
 import { pauseDetails, useEnableControl } from "./useEnableControl";

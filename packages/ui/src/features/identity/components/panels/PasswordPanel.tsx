@@ -1,8 +1,7 @@
 import { KeyRound } from "lucide-react";
 
-import { Button, SuccessNotice } from "../../../../index";
+import { Button, SectionPanel, SuccessNotice } from "../../../../index";
 import type { AccountPanelProps } from "../../types";
-import { SettingsSection } from "./SettingsSection";
 
 /**
  * Present the password action separately from the recovery email and second factors.
@@ -10,10 +9,11 @@ import { SettingsSection } from "./SettingsSection";
  */
 export function PasswordPanel({ onAction, notice }: AccountPanelProps) {
     return (
-        <SettingsSection
+        <SectionPanel
+            compactActions={false}
             id="account-password"
             title="Account password"
-            description="Changing it signs out all other sessions. Forgotten passwords use a short-lived email link."
+            description="Changing your password signs out all other sessions. For a reset, use the short-lived link sent by email."
             icon={KeyRound}
             actions={
                 <Button
@@ -27,6 +27,6 @@ export function PasswordPanel({ onAction, notice }: AccountPanelProps) {
             }
         >
             {notice && <SuccessNotice>{notice}</SuccessNotice>}
-        </SettingsSection>
+        </SectionPanel>
     );
 }

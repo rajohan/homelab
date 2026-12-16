@@ -1,6 +1,7 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     EmptyState,
+    InventoryToolbar,
     listContinuation,
     LoadingState,
     OpenArrow,
@@ -15,7 +16,6 @@ import { BellOff, BellRing, CheckCheck, History, Radio } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import * as v from "valibot";
 
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { useExpired } from "../operations/useExpired";
 import { IncidentActivity } from "./IncidentActivity";

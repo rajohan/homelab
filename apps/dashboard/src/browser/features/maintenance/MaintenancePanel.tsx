@@ -3,6 +3,7 @@ import {
     Button,
     EmptyState,
     ErrorNotice,
+    InventoryToolbar,
     queryRefresh,
     QueryStatus,
     readFailed,
@@ -18,7 +19,6 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { InventoryFilters } from "../operations/InventoryFilters";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { RestartBatchDialog } from "./RestartBatchDialog";
 import { RestartDialog } from "./RestartDialog";
 import { RestartHostGroup } from "./RestartHostGroup";
