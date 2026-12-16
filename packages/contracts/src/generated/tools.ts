@@ -3429,6 +3429,10 @@ export interface Settings {
 export interface List {
     cursor?: Cursor | null;
     /**
+     * Inspect one current definition even when it has moved past the loaded pages.
+     */
+    id?: string | null;
+    /**
      * Search the name, instructions, trigger and (with agent access) assigned specialist.
      */
     search?: string;
@@ -3452,7 +3456,7 @@ export interface Sort {
 }
 export interface Schedules {
     /**
-     * Whole collection before filters, on the first page only.
+     * Whole collection before filters, only on the first page of a list without an ID.
      */
     counts?: {
         all: number;

@@ -9,7 +9,7 @@ import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useOperation } from "../operations/useOperation";
 import { useEnableControl } from "./useEnableControl";
 
-type Selection = { id: string } | { edit: MiraAutomation | "new" };
+type Selection = { inspect: MiraAutomation } | { edit: MiraAutomation | "new" };
 type Confirmation =
     | { kind: "pause"; control: MiraSwitch; title: string }
     | { kind: "coding" | "delete"; automation: MiraAutomation };

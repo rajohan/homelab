@@ -6,14 +6,16 @@ import {
     DropdownMenu,
     EmptyState,
     ErrorNotice,
+    Inspector,
     listContinuation,
+    queryRefresh,
     QueryStatus,
     ScrollList,
     SearchInput,
     SortControl,
     sortedListQuery,
 } from "@homelab/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
     CalendarClock,
     CalendarPlus,
@@ -88,16 +90,35 @@ export function AutomationSchedules({
             page.rows.map((item) => [item.id, item] as const)
         )
     );
-    const inspecting = selected && "id" in selected ? selected.id : undefined;
-    const current = inspecting ? index.get(inspecting) : undefined;
-    function present(item: MiraAutomation) {
-        const reading = automationSchedule(item, switches, stale);
+    const initial = selected && "inspect" in selected ? selected.inspect : undefined;
+    const inspecting = initial?.id;
+    const visible = inspecting ? index.get(inspecting) : undefined;
+    // Only read the individual definition when the list no longer supplies it.
+    // Keep the same inspector (and any open run) mounted during the handoff.
+    const detachedId = visible ? undefined : inspecting;
+    const detail = useQuery({
+        queryKey: ["operations", "mira", "automations", "inspect", detachedId],
+        enabled: !!detachedId,
+        queryFn: async ({ signal }) => {
+            if (!detachedId) return null;
+            const result = await api.mira.automations.list.query(
+                { id: detachedId },
+                { signal }
+            );
+            return result.rows[0] ?? null;
+        },
+        gcTime: 0,
+        ...queryRefresh("normal"),
+    });
+    const current = visible ?? (detail.data === undefined ? initial : detail.data);
+    function present(item: MiraAutomation, outdated = stale) {
+        const reading = automationSchedule(item, switches, outdated);
         return {
             automation: item,
             reading,
             agent: agents.data?.find((agent) => agent.id === item.settings.agent),
             assignment: workSummary(item.settings, agents.data, catalog.data),
-            commands: actions(item, reading.control, stale),
+            commands: actions(item, reading.control, outdated),
         };
     }
     const close = () => select(undefined);
@@ -243,7 +264,7 @@ export function AutomationSchedules({
                         <AutomationRow
                             {...row}
                             selected={inspecting === item.id}
-                            onSelect={() => select({ id: item.id })}
+                            onSelect={() => select({ inspect: item })}
                             menu={
                                 <DropdownMenu
                                     label={`Actions for ${item.title}`}
@@ -260,12 +281,22 @@ export function AutomationSchedules({
                     );
                 }}
             />
-            {current && (
+            {initial && current && (
                 <AutomationDetails
                     key={current.id}
-                    {...present(current)}
+                    {...present(current, visible ? stale : !detail.isSuccess)}
                     onClose={close}
                 />
+            )}
+            {initial && current === null && (
+                <Inspector
+                    title="Automation"
+                    icon={CalendarClock}
+                    returnTo="schedules"
+                    onClose={close}
+                >
+                    <EmptyState message="This schedule is no longer available." />
+                </Inspector>
             )}
             {selected && "edit" in selected && (
                 <AutomationEditor

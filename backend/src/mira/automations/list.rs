@@ -12,6 +12,8 @@ enum View {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct List {
+    /// Inspect one current definition even when it has moved past the loaded pages.
+    id: Option<Uuid>,
     /// Timed and event schedules include paused definitions. Omit for all.
     view: Option<View>,
     /// Search the name, instructions, trigger and (with agent access) assigned specialist.
@@ -36,7 +38,7 @@ struct Counts {
 pub(in crate::mira) struct Schedules {
     rows: Vec<Automation>,
     next_cursor: Option<Cursor>,
-    /// Whole collection before filters, on the first page only.
+    /// Whole collection before filters, only on the first page of a list without an ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     counts: Option<Counts>,
 }
@@ -77,6 +79,9 @@ pub(super) async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value,
         )
         .push(FROM)
         .push_bind(owner);
+    if let Some(id) = req.id {
+        query.push(" AND a.id=").push_bind(id);
+    }
     match req.view {
         Some(View::Timed) => query.push(" AND a.schedule->>'kind'<>'event'"),
         Some(View::Events) => query.push(" AND a.schedule->>'kind'='event'"),
@@ -99,7 +104,7 @@ pub(super) async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value,
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let counts = if req.cursor.is_none() {
+    let counts = if req.id.is_none() && req.cursor.is_none() {
         let (all, events, paused) = sqlx::QueryBuilder::new(
             "SELECT count(*),count(*) FILTER (WHERE a.schedule->>'kind'='event'),
             count(*) FILTER (WHERE NOT s.enabled)",
