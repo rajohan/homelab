@@ -103,7 +103,7 @@
         "mira_github_tree": "List repository files",
         "mira_mail_list": "List inbox messages",
         "mira_mail_read": "Read email",
-        "mira_mail_organize": "Organize email",
+        "mira_mail_organize_propose": "Request a mail change",
         "mira_mail_reply": "Request email reply",
         "mira_mail_send": "Request email delivery",
         "mira_mail_deliveries": "Check email deliveries",

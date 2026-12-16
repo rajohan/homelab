@@ -322,7 +322,7 @@ pub(in crate::mira) async fn read(
     let trash = window.as_ref().is_some_and(|w| w.trash);
     let check = async || {
         let current = run.refresh_for(pool, op).await?;
-        if !current.allows(op) || trash && !current.allows(organize::NAME) {
+        if !current.allows(op) || trash && !current.allows(organize::PROPOSE) {
             return Err(paused());
         }
         p.access(&mut *pool.acquire().await?).await

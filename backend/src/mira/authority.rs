@@ -165,7 +165,7 @@ impl RunPrincipal {
             "mira_herenow_publish" => {
                 self.manual && super::integrations::herenow::for_owner(&self.owner)
             }
-            super::integration_records::mail::inbox::organize::NAME => {
+            super::integration_records::mail::inbox::organize::PROPOSE => {
                 self.manual
                     && super::integration_records::mail::inbox::organize::for_owner(
                         &self.owner,
@@ -444,7 +444,7 @@ impl RunPrincipal {
 fn delegated_change(op: &str) -> bool {
     matches!(
         op,
-        super::integration_records::mail::inbox::organize::NAME
+        super::integration_records::mail::inbox::organize::PROPOSE
             | "tasks.create"
             | "tasks.update"
             | "tasks.addProgress"

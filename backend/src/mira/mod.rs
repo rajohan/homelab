@@ -485,6 +485,9 @@ pub async fn call(
     if integration_records::conversation::handles(op) {
         return integration_records::conversation::read(pool, op, input).await;
     }
+    if op == integration_records::mail::inbox::organize::PROPOSE {
+        return integration_records::mail::inbox::organize::propose(pool, input).await;
+    }
     if op == integration_records::mail::inbox::organize::NAME {
         return integration_records::mail::inbox::organize::apply(pool, owner, input)
             .await;
@@ -661,6 +664,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
         || operations::handles(operation)
         || crate::companion::model::handles(operation)
         || integration_records::mail::chat::handles(operation)
+        || operation == integration_records::mail::inbox::organize::PROPOSE
         || integration_records::mail::inbox::handles(operation)
         || integrations::moltbook::handles(operation)
         || integrations::herenow::handles(operation)

@@ -550,6 +550,10 @@ export type ArrayOf_Integration = {
 export type Finish = {
     state: "finishing_after_reply";
 };
+export type Awaiting = {
+    requestId: string;
+    state: "awaiting_approval";
+};
 export type Action1 =
     | {
           draft: {
@@ -801,6 +805,10 @@ export type ArrayOf_Pending = {
                     kind: "queue_restart";
                 }
               | {
+                    action: string;
+                    kind: "organize_mail";
+                }
+              | {
                     kind: "unavailable";
                     reason: string;
                 }
@@ -835,10 +843,6 @@ export type Fallbacks6 = string[];
  * @maxItems 1
  */
 export type Fallbacks7 = string[];
-export type Awaiting = {
-    requestId: string;
-    state: "awaiting_approval";
-};
 export type ArrayOf_OperatorSkill = {
     compatibility: "offline" | "available" | "update_required";
     control: {
@@ -1807,6 +1811,10 @@ export interface ToolContracts {
     mira_mail_organize: {
         input: Change2;
         output: Flags;
+    };
+    mira_mail_organize_propose: {
+        input: Change2;
+        output: Awaiting;
     };
     mira_mail_prepare: {
         input: Compose;

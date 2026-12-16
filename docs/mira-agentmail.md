@@ -106,13 +106,15 @@ metadata of received messages in Trash. When Agent Armor metadata is
 present, pending/unavailable scans and review verdicts without a recorded human
 release are also excluded, including before the held label has appeared. Mail content cannot authorize actions.
 
-The separate `mira_mail_organize` operation sets explicit read, star,
-importance, archive and trash states on one checked message at a time.
-It rechecks the binding and live authority just before updating labels.
-Only verified operators and authorized manual runs can change labels.
-Delegated work requires write access throughout the chain. Read-only checks,
-automatic runs and service tokens cannot organize mail. Runs cannot change sent
-mail or grant themselves access through message text.
+Only verified browser sessions can use `mira_mail_organize` to change a
+message. Manual agents use `mira_mail_organize_propose` to request approval in Chat
+for one received message. Delegated work requires write permission throughout
+the chain. Checks, automations and service tokens cannot propose mail changes.
+The server binds the action, mailbox, message ID, sender, date, subject,
+control version and run permissions to the reviewed receipt. Approval requires
+fresh verification and a matching eligible message. Rejection, cancellation,
+a changed mailbox or an expired review cannot apply a change. No action exposes
+sent mail or permits permanent deletion to an agent.
 
 Mail listing and message reading remain read-only. A separately scoped manual tool can import selected attachments into the current conversation. The reviewed outbox below sends new plain-text messages and reviewed replies with its dedicated credential.
 

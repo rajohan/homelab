@@ -14,17 +14,6 @@ pub(super) struct Request {
     revision: String,
 }
 
-#[derive(Serialize, JsonSchema)]
-#[serde(
-    tag = "state",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(super) enum Awaiting {
-    AwaitingApproval { request_id: Uuid },
-}
-
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Reviewed {
@@ -98,18 +87,7 @@ pub(super) async fn propose(
         return Err(unavailable());
     }
     let mut tx = pool.begin().await?;
-    proposals::lock_owner(&mut tx, who.owner()).await?;
-    let count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
-      WHERE r.owner=$1 AND r.conversation_id=$2 AND t.state='awaiting_approval' AND t.created_at>now()-interval '24 hours'")
-        .bind(who.owner())
-        .bind(who.chat())
-        .fetch_one(&mut *tx)
-        .await?;
-    if count >= 20 {
-        return Err(Error::precondition(
-            "Review an existing request before proposing another.",
-        ));
-    }
+    proposals::reserve(&mut tx, who).await?;
     let observed = plan["capturedAt"].as_str().ok_or_else(|| {
         Error::conflict("Refresh the service status before proposing this restart.")
     })?;
@@ -127,45 +105,15 @@ pub(super) async fn propose(
             "This exact service restart already has a decision or pending request ({id})."
         )));
     }
-    let saved = sqlx::query("UPDATE mira_tool_receipts t SET state='awaiting_approval',proposal=$6,input_hash=$7,
-        message='Waiting for the operator to confirm this service restart.',finished_at=clock_timestamp()
-        WHERE t.id=$1 AND t.run_id=$2 AND t.tool=$4 AND t.state='running' AND EXISTS(SELECT FROM mira_runs r
-        WHERE r.id=t.run_id AND r.owner=$8 AND r.conversation_id=$9 AND r.manual AND r.automation_id IS NULL AND r.state='running'
-        AND r.lease_token=$3 AND r.lease_expires_at>clock_timestamp() AND NOT r.cancel_requested
-        AND r.approval_revoked_at::text IS NOT DISTINCT FROM $5 AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id
-        AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at)) FOR UPDATE)")
-        .bind(receipt)
-        .bind(who.id())
-        .bind(who.lease())
-        .bind(PROPOSE)
-        .bind(reviewed.permission_epoch.as_deref())
-        .bind(json!(reviewed))
-        .bind(turns::fingerprint(&reviewed)?)
-        .bind(who.owner())
-        .bind(who.chat())
-        .execute(&mut *tx)
-        .await?;
-    if saved.rows_affected() != 1 {
-        return Err(unavailable());
-    }
-    crate::events::append(
-        &mut tx,
-        who.owner(),
-        "conversation.proposal_requested",
-        &who.chat().to_string(),
+    proposals::publish(
+        tx,
+        who,
+        receipt,
+        PROPOSE,
+        &reviewed,
+        "Waiting for the operator to confirm this service restart.",
     )
-    .await?;
-    crate::events::append(
-        &mut tx,
-        who.owner(),
-        "attention.approval",
-        &who.chat().to_string(),
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(json!(Awaiting::AwaitingApproval {
-        request_id: receipt
-    }))
+    .await
 }
 
 pub(in crate::mira) async fn queue_restart(

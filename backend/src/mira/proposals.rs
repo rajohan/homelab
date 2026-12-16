@@ -1,3 +1,4 @@
+use super::integration_records::mail::inbox::organize;
 use super::*;
 use sqlx::{Postgres, Row, Transaction};
 
@@ -33,6 +34,7 @@ pub(super) fn valid_hash(value: &str) -> bool {
 )]
 pub(super) enum Review {
     QueueRestart,
+    OrganizeMail { action: String },
     Unavailable { reason: String },
 }
 
@@ -42,6 +44,12 @@ pub(super) fn review(tool: &str, payload: &Value, hash: &str) -> Option<Review> 
         operations::PROPOSE if operations::valid_restart(payload, hash) => {
             Review::QueueRestart
         }
+        organize::PROPOSE => organize::review(payload, hash).map_or_else(
+            |_| Review::Unavailable {
+                reason: "This mail change needs a fresh review.".into(),
+            },
+            |action| Review::OrganizeMail { action },
+        ),
         "mira_homelab_command" => Review::Unavailable {
             reason:
                 "Saved inspections can no longer run. Request a new inspection in Chat."
@@ -82,6 +90,91 @@ pub(super) enum DecisionResult {
     Queued(MaintenanceReceipt),
 }
 
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(in crate::mira) enum Awaiting {
+    AwaitingApproval { request_id: Uuid },
+}
+
+// A request must be published with a live run, the checked permission epoch,
+// and a fingerprint of the exact server-constructed review.
+pub(in crate::mira) async fn reserve(
+    tx: &mut Tx<'_>,
+    who: &authority::RunPrincipal,
+) -> Result<(), Error> {
+    lock_owner(tx, who.owner()).await?;
+    let count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
+      WHERE r.owner=$1 AND r.conversation_id=$2 AND t.state='awaiting_approval' AND t.created_at>now()-interval '24 hours'")
+        .bind(who.owner())
+        .bind(who.chat())
+        .fetch_one(&mut **tx)
+        .await?;
+    if count >= 20 {
+        return Err(Error::precondition(
+            "Review an existing request before proposing another.",
+        ));
+    }
+    Ok(())
+}
+
+pub(in crate::mira) async fn publish(
+    mut tx: Tx<'_>,
+    who: &authority::RunPrincipal,
+    receipt: Uuid,
+    tool: &str,
+    reviewed: &impl serde::Serialize,
+    message: &str,
+) -> Result<Value, Error> {
+    let value = serde_json::to_value(reviewed)?;
+    let saved = sqlx::query("UPDATE mira_tool_receipts t SET state='awaiting_approval',proposal=$6,input_hash=$7,
+        message=$10,finished_at=clock_timestamp()
+        WHERE t.id=$1 AND t.run_id=$2 AND t.tool=$4 AND t.state='running' AND EXISTS(SELECT FROM mira_runs r
+        WHERE r.id=t.run_id AND r.owner=$8 AND r.conversation_id=$9 AND r.manual AND r.automation_id IS NULL AND r.state='running'
+        AND r.lease_token=$3 AND r.lease_expires_at>clock_timestamp() AND NOT r.cancel_requested
+        AND r.approval_revoked_at::text IS NOT DISTINCT FROM $5 AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id
+        AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at)) FOR UPDATE)")
+        .bind(receipt)
+        .bind(who.id())
+        .bind(who.lease())
+        .bind(tool)
+        .bind(value["permissionEpoch"].as_str())
+        .bind(&value)
+        .bind(turns::fingerprint(reviewed)?)
+        .bind(who.owner())
+        .bind(who.chat())
+        .bind(message)
+        .execute(&mut *tx)
+        .await?;
+    if saved.rows_affected() != 1 {
+        return Err(Error::conflict(
+            "The proposal lost its active run or permission.",
+        ));
+    }
+    crate::events::append(
+        &mut tx,
+        who.owner(),
+        "conversation.proposal_requested",
+        &who.chat().to_string(),
+    )
+    .await?;
+    crate::events::append(
+        &mut tx,
+        who.owner(),
+        "attention.approval",
+        &who.chat().to_string(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(json!(Awaiting::AwaitingApproval {
+        request_id: receipt
+    }))
+}
+
 /// Keep proposal publication, resolution and deletion in the same owner order.
 pub(crate) async fn lock_owner(tx: &mut Tx<'_>, owner: &str) -> Result<(), Error> {
     sqlx::query(
@@ -107,23 +200,28 @@ pub(super) async fn lock_request(
 
 pub(super) async fn expire(pool: &PgPool) -> Result<(), Error> {
     let mut tx = pool.begin().await?;
-    let expired = sqlx::query_as::<_, (String, Uuid)>(
+    let expired = sqlx::query_as::<_, (String, Uuid, String)>(
         "WITH expired AS (
             UPDATE mira_tool_receipts SET proposal=NULL,state='expired',
                 message='The proposed change expired without approval.',finished_at=now()
             WHERE state='awaiting_approval' AND created_at<=now()-interval '24 hours'
             RETURNING tool,run_id
          )
-         SELECT r.owner,r.id FROM expired e JOIN mira_runs r ON r.id=e.run_id
-         WHERE e.tool=$1 AND r.task_id IS NOT NULL",
+         SELECT r.owner,r.id,e.tool FROM expired e JOIN mira_runs r ON r.id=e.run_id
+         WHERE e.tool IN ($1,$2) AND r.task_id IS NOT NULL",
     )
     .bind(operations::PROPOSE)
+    .bind(organize::PROPOSE)
     .fetch_all(&mut *tx)
     .await?;
-    for (owner, run) in expired {
+    for (owner, run, tool) in expired {
         follow::task_progress(
             &mut tx, &owner, run, "system:review",
-            "The service restart request expired without approval. No restart was queued.",
+            if tool == organize::PROPOSE {
+                "The mail change expired without approval."
+            } else {
+                "The service restart request expired without approval. No restart was queued."
+            },
         ).await?;
     }
     tx.commit().await?;
@@ -206,7 +304,9 @@ pub(super) async fn decide(
             "The operator rejected this change.".to_owned(),
         )
     } else {
-        if tool == operations::PROPOSE && !receipt.try_get::<bool, _>("allowed")? {
+        if matches!(tool.as_str(), operations::PROPOSE | organize::PROPOSE)
+            && !receipt.try_get::<bool, _>("allowed")?
+        {
             return Err(Error::conflict(
                 "The original run or task no longer permits this operation.",
             ));
@@ -239,6 +339,19 @@ pub(super) async fn decide(
                     ),
                 )
             }
+            Some(Review::OrganizeMail { .. }) => {
+                // Bound provider time while this exact decision is serialized with
+                // cancellation, revocation and competing decisions.
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(8),
+                    organize::approve(&mut tx,owner,&payload,&hash),
+                ).await.map_err(|_| Error::conflict("The mail change timed out. Check the message in Mail before trying again."))??;
+                (
+                    DecisionResult::Approved,
+                    "The operator approved the mail change and the message was verified."
+                        .to_owned(),
+                )
+            }
             Some(Review::Unavailable { reason }) => {
                 return Err(Error::precondition(&reason));
             }
@@ -254,6 +367,20 @@ pub(super) async fn decide(
         .bind(message)
         .execute(&mut *tx)
         .await?;
+    if tool == organize::PROPOSE {
+        follow::task_progress(
+            &mut tx,
+            owner,
+            receipt.try_get("run_id")?,
+            "system:review",
+            if decision.approve {
+                "The requested mail change was approved and verified."
+            } else {
+                "The operator declined the mail change."
+            },
+        )
+        .await?;
+    }
     if !decision.approve && tool == operations::PROPOSE {
         follow::task_progress(
             &mut tx,

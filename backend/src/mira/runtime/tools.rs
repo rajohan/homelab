@@ -128,7 +128,11 @@ fn policy(op: &str) -> Policy {
         "mira_computer_wait" => Policy::ScreenWait,
         "mira_browser_tabs" => Policy::Tabs,
         operations::PUBLISH => Policy::Remote,
-        "mira_request_user_input" | operations::PROPOSE => Policy::Transaction,
+        "mira_request_user_input"
+        | operations::PROPOSE
+        | crate::mira::integration_records::mail::inbox::organize::PROPOSE => {
+            Policy::Transaction
+        }
         _ if product::change(op) => Policy::Transaction,
         // A wait that consumes answers promotes its receipt in the same transaction.
         "mira_flows_available"

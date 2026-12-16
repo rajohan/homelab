@@ -64,6 +64,9 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         "mira_integrations" => crate::mira::integrations::output_schema(),
         "mira_mail_browse" => serialized_schema::<mail::inbox::client::Mailbox>(),
         "mira_mail_thread" => serialized_schema::<mail::inbox::client::ThreadPage>(),
+        mail::inbox::organize::PROPOSE => {
+            serialized_schema::<crate::mira::proposals::Awaiting>()
+        }
         mail::inbox::organize::NAME => {
             serialized_schema::<mail::inbox::organize::Flags>()
         }
