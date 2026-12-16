@@ -1,5 +1,5 @@
 use super::{schedule::MiraSchedule, *};
-use crate::mira::skills;
+use crate::mira::{integration_records::mail::inbox::organize, skills};
 
 pub(in crate::mira) const OPS: &[Operation] = &[
     Operation::new::<Empty>(
@@ -15,6 +15,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
 const KEYS: &[&str] = &[
     "autonomy",
     "integration:agentmail",
+    organize::CONTROL,
     "code:main",
     "integration:here-now",
     "integration:github",
@@ -29,6 +30,8 @@ const KEYS: &[&str] = &[
 #[serde(deny_unknown_fields)]
 struct Change {
     key: String,
+    #[serde(rename = "inboxId")]
+    inbox_id: Option<String>,
     #[schemars(range(min = 1))]
     version: i32,
     enabled: bool,
@@ -128,6 +131,15 @@ fn requires_binding(key: &str) -> bool {
 async fn pause(tx: &mut Tx<'_>, owner: &str, key: &str) -> Result<(), Error> {
     let automation = key.strip_prefix("automation:");
     let event = (key == "integration:agentmail").then_some("agentmail");
+    if event.is_some() {
+        // A pause or rebind must never transfer standing permission to a new mailbox.
+        sqlx::query("WITH revoked AS (
+            UPDATE mira_switches SET enabled=false,reason='Mail paused.',version=version+1,changed_at=clock_timestamp()
+            WHERE owner=$1 AND key=$2 AND enabled RETURNING changed_at)
+            UPDATE mira_control_windows SET ended_at=revoked.changed_at FROM revoked
+            WHERE owner=$1 AND key=$2 AND ended_at IS NULL")
+            .bind(owner).bind(organize::CONTROL).execute(&mut **tx).await?;
+    }
     if key == "autonomy" {
         sqlx::query("UPDATE mira_runs r SET cancel_requested=true WHERE r.owner=$1 AND r.state='running' AND EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.owner=r.owner AND e.mira_reminder_run_id=r.id)").bind(owner).execute(&mut **tx).await?;
     } else if automation.is_none() && event.is_none() {
@@ -172,7 +184,15 @@ async fn set(pool: &PgPool, owner: &str, q: Change) -> Result<Value, Error> {
             "Mira must be connected with the same skill catalog.",
         ));
     }
-    let hash = if q.enabled && requires_binding(&q.key) {
+    let hash = if q.key == organize::CONTROL {
+        if q.until.is_some() {
+            return Err(Error::bad(
+                "Agent mail management requires explicit consent.",
+            ));
+        }
+        organize::control_binding(&mut tx, owner, q.inbox_id.as_deref(), q.enabled)
+            .await?
+    } else if q.enabled && requires_binding(&q.key) {
         Some(binding(&mut tx, owner, &q.key).await?.ok_or_else(|| {
             Error::precondition("The integration needs a matching connected target.")
         })?)

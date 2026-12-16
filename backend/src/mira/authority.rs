@@ -10,6 +10,9 @@ pub(crate) struct RunPrincipal {
     chat: Uuid,
     lease: Uuid,
     manual: bool,
+    /// Granted for this mailbox only. Incoming mail runs are also bound to their event.
+    mail_management: Option<i32>,
+    mail_event: Option<String>,
     browser: bool,
     report: bool,
     optional_report: bool,
@@ -62,6 +65,17 @@ impl RunPrincipal {
     }
     pub(crate) fn owner(&self) -> &str {
         &self.owner
+    }
+    pub(in crate::mira) fn mail_management(&self) -> Option<i32> {
+        self.mail_management
+    }
+    pub(in crate::mira) fn may_label_mail(&self, inbox: &str, id: &str) -> bool {
+        (!self.delegated || self.working)
+            && (self.manual
+                || self
+                    .mail_event
+                    .as_ref()
+                    .is_some_and(|event| event == &crate::mail::reference(inbox, id)))
     }
     pub(in crate::mira) fn manual_activity(&self) -> bool {
         self.manual
@@ -165,8 +179,16 @@ impl RunPrincipal {
             "mira_herenow_publish" => {
                 self.manual && super::integrations::herenow::for_owner(&self.owner)
             }
+            super::integration_records::mail::inbox::organize::MANAGE => {
+                (self.manual || self.mail_event.is_some())
+                    && self.mail_management.is_some()
+                    && super::integration_records::mail::inbox::organize::for_owner(
+                        &self.owner,
+                    )
+            }
             super::integration_records::mail::inbox::organize::PROPOSE => {
                 self.manual
+                    && self.mail_management.is_none()
                     && super::integration_records::mail::inbox::organize::for_owner(
                         &self.owner,
                     )
@@ -328,6 +350,14 @@ impl RunPrincipal {
             limits AS (SELECT owner,parent_run_id,settings FROM chain
                 UNION ALL SELECT owner,parent_run_id,settings FROM ceiling)
             SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
+            (SELECT s.version FROM mira_switches s JOIN mira_switches m ON m.owner=s.owner
+                AND m.key='integration:agentmail' AND m.enabled AND m.binding_hash=s.binding_hash
+                WHERE s.owner=r.owner AND s.key=$3 AND s.enabled AND s.changed_at<=r.created_at) AS mail_management,
+            CASE WHEN r.automation_id IS NOT NULL THEN (
+                SELECT min(e.reference) FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id
+                WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND d.state='dispatched'
+                    AND e.owner=r.owner AND e.kind='agentmail' HAVING count(*)=1
+            ) END AS mail_event,
             EXISTS(SELECT 1 FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL
                 AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
@@ -358,7 +388,8 @@ impl RunPrincipal {
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))"))
-            .bind(id).bind(lease).fetch_optional(pool).await?.ok_or_else(||Error::forbidden("This Mira run no longer has an active lease or permission."))?;
+            .bind(id).bind(lease).bind(super::integration_records::mail::inbox::organize::CONTROL)
+        .fetch_optional(pool).await?.ok_or_else(||Error::forbidden("This Mira run no longer has an active lease or permission."))?;
         let owner: String = row.get("owner");
         let automated = row.get::<Option<Uuid>, _>("automation_id").is_some();
         let kind = row.get::<Option<String>, _>("automation_kind");
@@ -407,6 +438,8 @@ impl RunPrincipal {
             id,
             lease,
             manual,
+            mail_management: row.get("mail_management"),
+            mail_event: row.get("mail_event"),
             report,
             improvement: automated
                 && !assessment
@@ -445,6 +478,7 @@ fn delegated_change(op: &str) -> bool {
     matches!(
         op,
         super::integration_records::mail::inbox::organize::PROPOSE
+            | super::integration_records::mail::inbox::organize::MANAGE
             | "tasks.create"
             | "tasks.update"
             | "tasks.addProgress"
