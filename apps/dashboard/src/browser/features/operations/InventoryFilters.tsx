@@ -16,10 +16,13 @@ const tones = {
 export function InventoryFilters<T extends string>({
     label,
     items,
+    compact = false,
     value,
     onChange,
 }: {
     readonly label: string;
+    /** Four short filter names may share one line even on a phone. */
+    readonly compact?: boolean;
     readonly items: readonly {
         readonly id: T;
         readonly label: string;
@@ -33,7 +36,10 @@ export function InventoryFilters<T extends string>({
 }) {
     return (
         <fieldset aria-label={label} className="@container/counts">
-            <div className="grid grid-cols-2 gap-1.5 @min-[35rem]/counts:auto-cols-fr @min-[35rem]/counts:grid-flow-col @min-[35rem]/counts:grid-cols-none @min-[35rem]/counts:gap-2">
+            <div
+                data-compact={compact || undefined}
+                className="grid grid-cols-2 gap-1.5 @min-[14.5rem]/counts:@max-[35rem]/counts:data-compact:grid-cols-4 @min-[35rem]/counts:auto-cols-fr @min-[35rem]/counts:grid-flow-col @min-[35rem]/counts:grid-cols-none @min-[35rem]/counts:gap-2 @max-[26rem]/counts:data-compact:[&_button]:flex @max-[26rem]/counts:data-compact:[&_button]:flex-col @max-[26rem]/counts:data-compact:[&_button]:justify-center @max-[26rem]/counts:data-compact:[&_button]:px-1 @max-[26rem]/counts:data-compact:[&_svg]:hidden"
+            >
                 {items.map(({ id, label: name, count, icon: Icon, tone, hint }) => (
                     <button
                         type="button"

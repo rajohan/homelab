@@ -13,6 +13,8 @@ mod continuations;
 pub(in crate::mira) use continuations::request_continuation;
 pub(super) mod controls;
 pub(in crate::mira) mod events;
+mod list;
+pub(super) use list::Schedules;
 mod schedule;
 use super::{
     turns::{Turn, Tx},
@@ -23,11 +25,6 @@ pub(crate) use schedule::tick;
 use serde::Serialize;
 use sqlx::Row;
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct List {
-    before: Option<Uuid>,
-}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Run {
@@ -91,9 +88,9 @@ struct Update {
 }
 
 pub(super) const OPS: &[Operation] = &[
-    Operation::new::<List>(
+    Operation::new::<list::List>(
         "mira_automations_list",
-        "List the owner's automation definitions, model choices and next scheduled run.",
+        "Search the owner's automations and model choices. Ordered by next run unless sorted by title or trigger.",
         "mira:automations:read",
     ),
     Operation::operator::<Definition>(
@@ -325,9 +322,7 @@ pub(super) async fn call(
 ) -> Result<Value, Error> {
     match op {
         "mira_automations_list" => {
-            let q: List = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,sqlx::types::Json<Automation>>(r#"SELECT to_jsonb(a) FROM (SELECT id,title,prompt,kind,delivery,schedule,settings,fallback_models AS "fallbackModels",budget_seconds AS "budgetSeconds",version,next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT 31) a"#).bind(owner).bind(q.before).fetch_all(pool).await?;
-            Ok(output::Page::from_rows(rows, 30, |item| item.id))
+            list::list(pool, owner, serde_json::from_value(input)?).await
         }
         "mira_automations_create" => {
             save(pool, owner, serde_json::from_value(input)?, None).await

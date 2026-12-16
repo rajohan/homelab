@@ -27,13 +27,13 @@ export function BrowserProfileDelete({
             onClose={onClose}
             confirmDisabled={!!blocked}
         >
-            <div className="space-y-1 rounded-xl bg-surface-empty p-3 text-sm">
+            <div className="space-y-1 rounded-xl bg-surface-empty p-3 text-sm wrap-anywhere">
                 <p className="font-medium text-primary-100">
                     {profile.name} · {profile.id.slice(-8)}
                 </p>
                 <p className="text-primary-300">
-                    {profile.homeNetwork ? "Internet and home network" : "Internet"} ·
-                    Created <Timestamp value={profile.createdAt} />
+                    {profile.homeNetwork ? "Internet and home network" : "Internet only"}{" "}
+                    · Created <Timestamp value={profile.createdAt} />
                 </p>
                 <p className="text-primary-300">{browserProfileSites(profile.origins)}</p>
             </div>

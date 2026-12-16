@@ -1,0 +1,309 @@
+import type { MiraAutomation, MiraSwitch } from "@homelab/contracts/mira";
+import type { TableSort } from "@homelab/contracts/tableSort";
+import {
+    Button,
+    ConfirmDialog,
+    DropdownMenu,
+    EmptyState,
+    ErrorNotice,
+    listContinuation,
+    QueryStatus,
+    ScrollList,
+    SearchInput,
+    SortControl,
+    sortedListQuery,
+} from "@homelab/ui";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+    CalendarClock,
+    CalendarPlus,
+    Clock,
+    Layers,
+    Pause,
+    Plus,
+    Zap,
+} from "lucide-react";
+import { useDeferredValue, useState } from "react";
+
+import { api } from "../../api/client";
+import { InventoryFilters } from "../operations/InventoryFilters";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
+import { useOperation } from "../operations/useOperation";
+import { AutomationDetails } from "./AutomationDetails";
+import { AutomationEditor } from "./AutomationEditor";
+import { AutomationRow } from "./AutomationRow";
+import { automationSchedule } from "./automationSchedule";
+import { ImprovementPermission } from "./ImprovementPermission";
+import { MiraDisableDialog } from "./MiraDisableDialog";
+import { workSummary } from "./modelChoices";
+import { useAutomationActions } from "./useAutomationActions";
+import { useWorkChoices } from "./useWorkChoices";
+
+type View = "all" | "timed" | "events" | "paused";
+const orderBy = [
+    { value: "next", label: "Next run" },
+    { value: "title", label: "Title" },
+    { value: "trigger", label: "Trigger" },
+];
+
+/** Browse time and event triggers without loading every saved prompt or running any of them.
+ * @returns Live, searchable schedules, one inspector, and the operator's versioned confirmations.
+ */
+export function AutomationSchedules({
+    controls,
+    onHistory,
+}: {
+    readonly controls: readonly MiraSwitch[] | undefined;
+    readonly onHistory: (item: MiraAutomation) => void;
+}) {
+    const [view, setView] = useState<View>("all");
+    const [search, setSearch] = useState("");
+    const [sort, setSort] = useState<TableSort | null>(null);
+    const term = useDeferredValue(search).trim();
+    const query = useInfiniteQuery({
+        ...sortedListQuery(["operations", "mira", "automations", view, term], sort),
+        queryFn: ({ pageParam, signal }) =>
+            api.mira.automations.list.query(
+                {
+                    ...(view !== "all" && { view }),
+                    search: term,
+                    ...(sort && { sort }),
+                    ...(pageParam && { cursor: pageParam }),
+                },
+                { signal }
+            ),
+        refetchInterval: 15_000,
+    });
+    const { agents, catalog } = useWorkChoices();
+    const { selected, select, actions, confirm, setConfirm, remove } =
+        useAutomationActions(onHistory);
+    const presets = useOperation(() => api.mira.automations.presets.mutate());
+    const counts = query.data?.pages[0]?.counts;
+    const stale = query.isRefetchError;
+    const browse = term.length > 0 || view !== "all" || (counts?.all ?? 0) > 0;
+    const switches = new Map(controls?.map((item) => [item.key, item]));
+    // The scheduler can advance a definition across the page boundary between reads.
+    const index = new Map(
+        query.data?.pages.flatMap((page) =>
+            page.rows.map((item) => [item.id, item] as const)
+        )
+    );
+    const inspecting = selected && "id" in selected ? selected.id : undefined;
+    const current = inspecting ? index.get(inspecting) : undefined;
+    function present(item: MiraAutomation) {
+        const reading = automationSchedule(item, switches, stale);
+        return {
+            automation: item,
+            reading,
+            agent: agents.data?.find((agent) => agent.id === item.settings.agent),
+            assignment: workSummary(item.settings, agents.data, catalog.data),
+            commands: actions(item, reading.control, stale),
+        };
+    }
+    const close = () => select(undefined);
+    const dismiss = () => setConfirm(undefined);
+    return (
+        <>
+            <InventoryToolbar
+                icon={CalendarClock}
+                title="Schedules"
+                search={
+                    browse && (
+                        <SearchInput
+                            label="Search schedules"
+                            placeholder="Schedule or agent"
+                            maxLength={160}
+                            value={search}
+                            onChange={(value) => {
+                                close();
+                                setSearch(value);
+                            }}
+                        />
+                    )
+                }
+                order={
+                    browse && (
+                        <SortControl
+                            label="schedules"
+                            sort={sort}
+                            options={orderBy}
+                            onChange={setSort}
+                            onReset={() => setSort(null)}
+                        />
+                    )
+                }
+                primary={
+                    <Button
+                        size="sm"
+                        aria-label="New automation"
+                        title="New automation"
+                        onClick={() => select({ edit: "new" })}
+                        icon={Plus}
+                        className="@max-[22rem]/inventory-tools:size-11 @max-[22rem]/inventory-tools:px-0"
+                    >
+                        <span className="@max-[22rem]/inventory-tools:hidden">
+                            New
+                            <span className="@max-[43rem]/inventory-tools:hidden">
+                                {" "}
+                                automation
+                            </span>
+                        </span>
+                    </Button>
+                }
+            >
+                {browse && (
+                    <InventoryFilters<View>
+                        label="Filter schedules"
+                        compact
+                        items={[
+                            {
+                                id: "all",
+                                label: "All",
+                                icon: Layers,
+                                count: counts?.all ?? null,
+                            },
+                            {
+                                id: "timed",
+                                label: "Timed",
+                                icon: Clock,
+                                count: counts ? counts.all - counts.events : null,
+                                tone: "info",
+                            },
+                            {
+                                id: "events",
+                                label: "Events",
+                                icon: Zap,
+                                count: counts?.events ?? null,
+                                tone: "positive",
+                            },
+                            {
+                                id: "paused",
+                                label: "Paused",
+                                icon: Pause,
+                                count: counts?.paused ?? null,
+                            },
+                        ]}
+                        value={view}
+                        onChange={(next) => {
+                            if (next !== view) close();
+                            setView(next);
+                        }}
+                    />
+                )}
+            </InventoryToolbar>
+            <div className="space-y-3 p-4 empty:hidden sm:p-5">
+                {!query.isFetchNextPageError && (
+                    <QueryStatus
+                        query={query}
+                        label="Loading automations…"
+                        source="Schedules"
+                    />
+                )}
+                {query.isSuccess &&
+                    index.size === 0 &&
+                    (counts?.all === 0 && !term && view === "all" ? (
+                        <EmptyState
+                            icon={CalendarClock}
+                            title="No schedules yet"
+                            description="Add daily summaries, dashboard improvement, heartbeat and memory routines. All start paused."
+                            action={
+                                <Button
+                                    icon={CalendarPlus}
+                                    variant="secondary"
+                                    busy={presets.isPending}
+                                    onClick={() => presets.mutate(undefined)}
+                                >
+                                    Add Mira schedules
+                                </Button>
+                            }
+                        />
+                    ) : (
+                        <EmptyState
+                            icon={CalendarClock}
+                            message="No matching schedules."
+                        />
+                    ))}
+                {presets.error && <ErrorNotice error={presets.error} />}
+            </div>
+            <ScrollList
+                framed
+                className="rounded-none border-0 bg-transparent"
+                label="Automation schedules"
+                triggerPrefix="automation"
+                rows={[...index.values()]}
+                getKey={(item) => item.id}
+                continuation={listContinuation(
+                    query,
+                    "Loading more automations…",
+                    "next"
+                )}
+                renderItem={(item) => {
+                    const { commands, ...row } = present(item);
+                    return (
+                        <AutomationRow
+                            {...row}
+                            selected={inspecting === item.id}
+                            onSelect={() => select({ id: item.id })}
+                            menu={
+                                <DropdownMenu
+                                    label={`Actions for ${item.title}`}
+                                    actions={commands.menu}
+                                />
+                            }
+                            feedback={
+                                commands.error &&
+                                inspecting !== item.id && (
+                                    <ErrorNotice error={commands.error} />
+                                )
+                            }
+                        />
+                    );
+                }}
+            />
+            {current && (
+                <AutomationDetails
+                    key={current.id}
+                    {...present(current)}
+                    onClose={close}
+                />
+            )}
+            {selected && "edit" in selected && (
+                <AutomationEditor
+                    key={selected.edit === "new" ? "new" : selected.edit.id}
+                    automation={selected.edit === "new" ? undefined : selected.edit}
+                    onClose={close}
+                />
+            )}
+            {confirm?.kind === "pause" && (
+                <MiraDisableDialog
+                    control={confirm.control}
+                    title={confirm.title}
+                    onClose={dismiss}
+                />
+            )}
+            {confirm?.kind === "coding" && (
+                <ImprovementPermission
+                    automation={confirm.automation}
+                    onClose={dismiss}
+                />
+            )}
+            {confirm?.kind === "delete" && (
+                <ConfirmDialog
+                    title="Delete automation"
+                    description="Stop future and queued runs. A running invocation can be stopped separately."
+                    confirmLabel="Delete automation"
+                    onClose={dismiss}
+                    onConfirm={async () => {
+                        await remove.mutateAsync(confirm.automation);
+                        if (confirm.automation.id === inspecting) close();
+                        dismiss();
+                    }}
+                >
+                    <p className="text-sm font-semibold wrap-anywhere">
+                        {confirm.automation.title}
+                    </p>
+                </ConfirmDialog>
+            )}
+        </>
+    );
+}
