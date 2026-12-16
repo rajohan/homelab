@@ -234,7 +234,7 @@ impl Reader<'_> {
             .await?;
         let author = Author {
             name: "Mira".into(),
-            email: "mira-2026@agentmail.to".into(),
+            email: "mira@ai.rajohan.no".into(),
             date: a.authored,
         };
         let actor = json!({"name":author.name,"email":author.email,"date":author.date});

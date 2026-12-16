@@ -12,7 +12,7 @@ deploy, provision credentials or enable a paused integration.
 
 ## Fixed identity and destination
 
-The only destination is the public `rajohan/homelab` repository (numeric ID `1370070466`), based on `main`. Every mutation rechecks that the explicit credential belongs to `mira-2026` (account ID `264348558`) and has push access to that repository. Both Git author and committer are separately fixed and verified as `Mira <mira-2026@agentmail.to>`.
+The only destination is the public `rajohan/homelab` repository (numeric ID `1370070466`), based on `main`. Every mutation rechecks that the explicit credential belongs to `mira-2026` (account ID `264348558`) and has push access to that repository. Both Git author and committer are separately fixed and verified as `Mira <mira@ai.rajohan.no>`.
 
 Runtime configuration accepts only a dedicated `HOMELAB_MIRA_GITHUB_TOKEN` and explicit `HOMELAB_MIRA_GITHUB_OWNER` through a supplied settings object. It does not discover CLI sessions, `GH_TOKEN`, `GITHUB_TOKEN`, a host checkout or credentials in a model/sandbox. The binding fingerprint excludes the token so rotation does not silently change the account, repository or operator mapping. A future deployment must provision repository-scoped Contents and Pull requests write permissions for Mira; workflow changes may require separate provider permissions. The adapter never grants permissions or falls back to another account.
 
