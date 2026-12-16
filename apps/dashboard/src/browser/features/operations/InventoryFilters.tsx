@@ -41,7 +41,7 @@ export function InventoryFilters<T extends string>({
                         aria-pressed={value === id}
                         onClick={() => onChange(id)}
                         title={hint}
-                        className="group relative grid min-h-12 min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 overflow-hidden rounded-xl border border-primary-700 bg-surface-card px-3 py-2 text-left text-sm transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-300 aria-pressed:border-accent-400/70 aria-pressed:bg-accent-500/10 motion-reduce:transition-none @max-[41rem]/counts:grid-cols-[auto_minmax(0,1fr)] @max-[21rem]/counts:gap-x-1.5 @max-[21rem]/counts:px-2 @min-[49rem]/counts:min-h-16 @min-[49rem]/counts:px-4"
+                        className="group relative grid min-h-12 min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 overflow-hidden rounded-xl border border-primary-700 bg-surface-card px-3 py-2 text-left text-sm transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-300 aria-pressed:border-accent-400/70 aria-pressed:bg-accent-500/10 motion-reduce:transition-none @max-[41rem]/counts:grid-cols-[auto_minmax(0,1fr)] @max-[21rem]/counts:gap-x-1.5 @max-[21rem]/counts:px-2 @max-[16rem]/counts:gap-x-0 @min-[49rem]/counts:min-h-16 @min-[49rem]/counts:px-4 @max-[16rem]/counts:[&>span]:col-span-full @max-[16rem]/counts:[&>span]:col-start-1 @max-[16rem]/counts:[&>svg]:hidden"
                     >
                         <Icon
                             size={17}

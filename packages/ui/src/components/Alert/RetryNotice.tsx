@@ -60,7 +60,7 @@ export function RetryNotice(props: RetryProps) {
             : props.onRetry;
     return (
         <div className="@container/retry min-w-0 shrink-0">
-            <div className="grid items-center gap-3 @min-[34rem]/retry:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="grid items-center gap-3 @min-[34rem]/retry:grid-cols-[minmax(0,1fr)_auto] [@media(max-height:25rem)]:@min-[28rem]/retry:grid-cols-[minmax(0,1fr)_auto]">
                 <div id={notice} className="min-w-0">
                     {props.children ?? (
                         <ErrorNotice

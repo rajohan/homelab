@@ -112,6 +112,12 @@ export function ApplicationActions({
                         </Notice>
                     ) : (
                         <>
+                            {intent.selection.kind === "project" && (
+                                <p className="text-sm text-primary-300">
+                                    This applies to the entire project, including
+                                    containers hidden by filters.
+                                </p>
+                            )}
                             {intent.selection.kind === "project" &&
                                 intent.operation === "restart" && (
                                     <Notice tone="warning">

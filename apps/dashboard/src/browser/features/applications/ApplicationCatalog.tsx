@@ -1,32 +1,35 @@
 import type { InfrastructureInventory } from "@homelab/contracts/infrastructure";
 import {
     EmptyState,
-    formatMetric,
-    GroupedDirectory,
     Inspector,
     Notice,
     QueryStatus,
     SearchInput,
-    SectionPanel,
     SortControl,
-    SummaryStrip,
     useInventorySort,
 } from "@homelab/ui";
-import { Boxes } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import {
+    Box,
+    Boxes,
+    CheckCircle2,
+    Cpu,
+    Layers,
+    Server,
+    TriangleAlert,
+} from "lucide-react";
+import { useState } from "react";
 
-import { ApplicationReadings } from "../infrastructure/ApplicationReadings";
-import { resourceStateLabels } from "../infrastructure/resourceStateLabels";
-import { ResourceStatus } from "../infrastructure/ResourceStatus";
 import { useInfrastructureSelection } from "../infrastructure/useInfrastructureSelection";
+import { InventoryFilters } from "../operations/InventoryFilters";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { resourceLabel } from "../operations/resourceLabel";
 import { ApplicationActions } from "./ApplicationActions";
-import { applicationDirectory } from "./applicationDirectory";
+import { applicationDirectory, containerNeedsAttention } from "./applicationDirectory";
 import { ApplicationInspector } from "./ApplicationInspector";
-import { ApplicationStatus } from "./ApplicationStatus";
-import { ContainerActions } from "./ContainerActions";
+import { ApplicationRow } from "./ApplicationRow";
 import { useApplicationControl } from "./useApplicationControl";
 
+type Scope = "all" | "attention" | "native" | "managed";
 const projectKey = (host: string, project: string) => JSON.stringify([host, project]);
 
 /** Present monitored services, managed containers and Compose projects in one searchable directory.
@@ -54,7 +57,8 @@ export function ApplicationCatalog({
     );
     const term = search.trim().toLowerCase();
     const matches = (value: string) => !term || value.toLowerCase().includes(term);
-    const rows = term
+    const [scope, setScope] = useState<Scope>("all");
+    const results = term
         ? entries.filter((row) =>
               matches(
                   [
@@ -67,6 +71,19 @@ export function ApplicationCatalog({
               )
           )
         : entries;
+    const attention = results.filter(
+        (row) =>
+            (row.metric && !stale && row.metric.state !== "healthy") ||
+            (row.container &&
+                containerNeedsAttention(row.container, control.available(row.host)))
+    );
+    const scopes = {
+        all: results,
+        attention,
+        native: results.filter((row) => row.metric?.resourceSource === "native"),
+        managed: results.filter((row) => row.container),
+    };
+    const rows = scopes[scope];
     const members = Map.groupBy(control.containers, (row) =>
         projectKey(row.host, row.project)
     );
@@ -104,35 +121,19 @@ export function ApplicationCatalog({
             value: (row) => members.get(projectKey(row.host, row.project))?.length,
         },
     ]);
+    const grouped = Map.groupBy(ordered, (row) => projectKey(row.host, row.project));
     const allEntries = Map.groupBy(entries, (row) => projectKey(row.host, row.project));
-    const groups = new Map<
-        string,
-        { label: string; detail: string; action?: ReactNode; total: number }
-    >();
-    for (const row of ordered)
-        groups.set(projectKey(row.host, row.project), {
-            label: resourceLabel(row.project) || "No project reported",
-            detail: resourceLabel(row.host),
-            total: allEntries.get(projectKey(row.host, row.project))?.length ?? 0,
-        });
-    for (const project of control.projects) {
-        const key = projectKey(project.host, project.name);
-        if (groups.has(key) || matches(project.host + " " + project.name))
-            groups.set(key, {
-                label: resourceLabel(project.name),
-                detail: resourceLabel(project.host),
-                total: allEntries.get(key)?.length ?? 0,
-                action: (
-                    <ApplicationActions
-                        host={project.host}
-                        selection={{ kind: "project", target: project.name }}
-                        revision={project.revision}
-                        name={`project ${project.name} on ${project.host}`}
-                        states={(members.get(key) ?? []).map((row) => row.state)}
-                        disabled={!control.available(project.host)}
-                    />
-                ),
-            });
+    const projects = new Map(
+        control.projects.map((project) => [
+            projectKey(project.host, project.name),
+            project,
+        ])
+    );
+    // A project can have no matching service (or no monitoring data) and still offer controls.
+    if (scope === "managed" || scope === "all") {
+        for (const [key, project] of projects)
+            if (!grouped.has(key) && matches(project.host + " " + project.name))
+                grouped.set(key, []);
     }
     const monitored = inventory?.applications;
     const managed = control.query.data?.inventory;
@@ -140,130 +141,173 @@ export function ApplicationCatalog({
         ? "—"
         : monitored?.filter((item) => item.state === "healthy").length;
     return (
-        <SectionPanel
-            title="Applications"
-            icon={Boxes}
-            order={<SortControl label="applications" {...sort} />}
-        >
-            {(monitored || managed) && (
-                <SummaryStrip
-                    label="Application inventory"
-                    items={[
-                        {
-                            label: "Healthy / monitored",
-                            value: monitored ? `${healthy} / ${monitored.length}` : "—",
-                        },
-                        {
-                            label: "Managed containers",
-                            value: managed ? control.containers.length : "—",
-                        },
-                        {
-                            label: "Compose projects",
-                            value: managed ? control.projects.length : "—",
-                        },
-                        {
-                            label: "Managed hosts",
-                            value: managed ? control.hosts.length : "—",
-                        },
-                    ]}
-                />
-            )}
-            <SearchInput
-                value={search}
-                onChange={setSearch}
-                label="Search applications, images, projects or hosts"
-                clearLabel="Clear application search"
-                placeholder="Search applications…"
-            />
-            <QueryStatus query={control.query} label="Loading application inventory…" />
-            {control.query.data && !control.query.data.configured && (
-                <p className="text-sm text-primary-400">
-                    Container control is not configured.
-                </p>
-            )}
-            {control.query.data?.configured &&
-                (!control.ready || control.hosts.some((host) => !host.available)) && (
-                    <Notice tone="warning">
-                        Container controls are unavailable on hosts without a fresh worker
-                        observation.
-                    </Notice>
-                )}
-            <GroupedDirectory
-                triggerPrefix="inspect-application"
-                ordered
-                items={ordered}
-                group={(row) => projectKey(row.host, row.project)}
-                groupInfo={groups}
-                getKey={(row) => row.id}
-                name={(row) => resourceLabel(row.name)}
-                detail={(row) => (
+        <>
+            <InventoryToolbar
+                title="Applications"
+                icon={Boxes}
+                order={<SortControl label="applications" {...sort} />}
+                search={
+                    <SearchInput
+                        value={search}
+                        onChange={setSearch}
+                        label="Search applications, images, projects or hosts"
+                        clearLabel="Clear application search"
+                        placeholder="Find applications…"
+                    />
+                }
+            >
+                {(monitored || managed) && (
                     <>
-                        {row.container && (
-                            <span className="block truncate" title={row.container.image}>
-                                {row.container.image.split("@")[0]}
-                            </span>
-                        )}
-                        {row.metric ? (
-                            <span>
+                        <InventoryFilters<Scope>
+                            label="Application scope"
+                            value={scope}
+                            onChange={setScope}
+                            items={[
                                 {
-                                    resourceStateLabels[
-                                        stale ? "unknown" : row.metric.state
-                                    ]
-                                }{" "}
-                                · Restarts{" "}
-                                {formatMetric(stale ? null : row.metric.restarts)}
-                            </span>
-                        ) : (
-                            row.container?.containerName
-                        )}
+                                    id: "all",
+                                    label: "All apps",
+                                    icon: Boxes,
+                                    count: results.length,
+                                },
+                                {
+                                    id: "attention",
+                                    label: "Attention",
+                                    icon: TriangleAlert,
+                                    tone: "warning",
+                                    count:
+                                        !stale || control.ready ? attention.length : null,
+                                },
+                                {
+                                    id: "native",
+                                    label: "Native",
+                                    icon: Cpu,
+                                    count: monitored ? scopes.native.length : null,
+                                },
+                                {
+                                    id: "managed",
+                                    label: "Managed",
+                                    icon: Box,
+                                    count: managed ? scopes.managed.length : null,
+                                },
+                            ]}
+                        />
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-primary-400 tabular-nums">
+                            {monitored && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <CheckCircle2 size={14} aria-hidden="true" />
+                                    Monitored · {healthy} of {monitored.length} healthy
+                                </span>
+                            )}
+                            {managed && (
+                                <>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <Layers size={14} aria-hidden="true" />
+                                        {control.projects.length}{" "}
+                                        {control.projects.length === 1
+                                            ? "Compose project"
+                                            : "Compose projects"}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <Server size={14} aria-hidden="true" />
+                                        {control.hosts.length} managed{" "}
+                                        {control.hosts.length === 1 ? "host" : "hosts"}
+                                    </span>
+                                </>
+                            )}
+                        </div>
                     </>
                 )}
-                status={(row) =>
-                    row.metric ? (
-                        <ResourceStatus
-                            marker
-                            state={stale ? "unknown" : row.metric.state}
-                        />
-                    ) : (
-                        row.container && (
-                            <ApplicationStatus
-                                available={control.available(row.host)}
-                                state={row.container.state}
-                                health={row.container.health}
-                            />
-                        )
-                    )
-                }
-                readings={(row) =>
-                    row.metric ? (
-                        <ApplicationReadings
-                            application={row.metric}
-                            stale={stale}
-                            cores={cores.get(row.host) ?? null}
-                        />
-                    ) : (
-                        <span className="text-xs text-primary-400">
-                            No monitoring observation
-                        </span>
-                    )
-                }
-                actions={(row) =>
-                    row.container && (
-                        <ContainerActions
-                            container={row.container}
-                            available={control.available(row.host)}
-                        />
-                    )
-                }
-                onSelect={(row) => selection.select(row.id)}
-            />
-            {groups.size === 0 && control.query.isSuccess && (managed || monitored) && (
-                <EmptyState
-                    icon={Boxes}
-                    title={
-                        search ? "No matching applications" : "No applications reported"
-                    }
+                <QueryStatus
+                    query={control.query}
+                    label="Loading application inventory…"
                 />
+                {control.query.data && !control.query.data.configured && (
+                    <p className="text-sm text-primary-400">
+                        Container control is not configured.
+                    </p>
+                )}
+                {control.query.data?.configured &&
+                    (!control.ready || control.hosts.some((host) => !host.available)) && (
+                        <Notice tone="warning">
+                            Container controls are unavailable on hosts without a fresh
+                            worker observation.
+                        </Notice>
+                    )}
+            </InventoryToolbar>
+            <div className="@container/directory">
+                {[...grouped].map(([key, items]) => {
+                    const project = projects.get(key);
+                    const name =
+                        resourceLabel(project?.name ?? items[0]?.project) ||
+                        "No project reported";
+                    const host = resourceLabel(project?.host ?? items[0]?.host);
+                    const total = allEntries.get(key)?.length ?? 0;
+                    return (
+                        <section key={key} aria-label={[name, host].join(" · ")}>
+                            <div className="resource-subheading justify-between">
+                                <Layers aria-hidden="true" size={17} />
+                                <h3 className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                    <span>{name}</span>
+                                    <span className="text-xs font-normal text-primary-400 tabular-nums">
+                                        {host} ·{" "}
+                                        {items.length < total
+                                            ? [items.length, "of", total].join(" ")
+                                            : total}
+                                    </span>
+                                </h3>
+                                {project && (
+                                    <ApplicationActions
+                                        host={project.host}
+                                        selection={{
+                                            kind: "project",
+                                            target: project.name,
+                                        }}
+                                        revision={project.revision}
+                                        name={
+                                            "project " +
+                                            project.name +
+                                            " on " +
+                                            project.host
+                                        }
+                                        states={(members.get(key) ?? []).map(
+                                            (row) => row.state
+                                        )}
+                                        disabled={!control.available(project.host)}
+                                    />
+                                )}
+                            </div>
+                            {items.length > 0 && (
+                                <ul className="divide-y divide-white/9">
+                                    {items.map((entry) => (
+                                        <li key={entry.id}>
+                                            <ApplicationRow
+                                                entry={entry}
+                                                stale={stale}
+                                                available={control.available(entry.host)}
+                                                cores={cores.get(entry.host) ?? null}
+                                                onSelect={() =>
+                                                    selection.select(entry.id)
+                                                }
+                                            />
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    );
+                })}
+            </div>
+            {grouped.size === 0 && control.query.isSuccess && (managed || monitored) && (
+                <div className="p-4 sm:p-5">
+                    <EmptyState
+                        icon={Boxes}
+                        title={
+                            term || scope !== "all"
+                                ? "No matching applications"
+                                : "No applications reported"
+                        }
+                    />
+                </div>
             )}
             {selection.id && !active && (
                 <Inspector title="Application details" onClose={selection.close}>
@@ -288,6 +332,6 @@ export function ApplicationCatalog({
                     onClose={selection.close}
                 />
             )}
-        </SectionPanel>
+        </>
     );
 }

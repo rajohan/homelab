@@ -57,3 +57,21 @@ export function applicationDirectory(
     }
     return entries;
 }
+
+/**
+ * Distinguish a current unhealthy or interrupted container from an unavailable worker.
+ * @param container - The corresponding worker observation.
+ * @param available - Whether the host has supplied a usable snapshot.
+ * @returns Whether the observed container needs inspection.
+ */
+export function containerNeedsAttention(
+    container: ManagedApplication,
+    available: boolean
+) {
+    return (
+        available &&
+        (container.state !== "running" ||
+            container.health === "unhealthy" ||
+            container.health === "starting")
+    );
+}

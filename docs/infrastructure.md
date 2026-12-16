@@ -4,6 +4,24 @@ Infrastructure reads monitoring data without a Proxmox administrator credential.
 The monitoring integration is read-only. [Application controls](applications.md)
 and [host maintenance](maintenance.md) use separate permissions and worker jobs.
 
+## Inspecting the inventory
+
+Hosts and guests can be filtered by type, name, node or guest ID. The three
+meters compare CPU, memory and the system volume against the limits reported
+for that machine. Sorts apply within the physical host and guest groups.
+The device selectors sit beside the network and disk history charts.
+
+Storage keeps logical pools separate from SMART devices. Remaining capacity
+is the difference between the reported size and used bytes for one pool.
+Pools can share underlying storage, so there is no aggregate free-space total.
+Select a pool or a disk to see its own availability history.
+
+Applications distinguishes native workloads and worker-managed containers.
+The attention filter includes fresh monitoring states other than healthy and
+current container problems. The directory and inspector both highlight a
+container failure even when the last monitoring check passed. Project operations
+still cover the entire Compose project, including rows hidden by a filter.
+
 ## Collection and history
 
 The existing `infrastructure.metrics` job runs every minute. It writes the compact
@@ -109,7 +127,9 @@ If the historical monitor is unavailable, saved daily observations remain readab
   battery charge and runtime, load, input and battery voltage, and the limits the UPS
   reports itself (rated power, low-battery thresholds, transfer voltages). Infrastructure
   → Power shows them with charge, runtime, load and voltage history. Estimated draw is
-  load multiplied by rated power, not a measurement.
+  load multiplied by rated power. The history uses separate scales for input and
+  battery voltage. Estimated runtime and the UPS low thresholds do not specify
+  when a host will shut down.
 - Application collector: expected/present/running/ready state, restart count,
   start time and healthcheck presence, guarded by collector freshness.
 - Docker resources: the existing host collector reads one-shot stats over its local

@@ -1,6 +1,7 @@
 import type { InfrastructureHistory } from "@homelab/contracts/infrastructure";
 import { DetailFacts, HeadingLabel, TimeSeriesChart } from "@homelab/ui";
 import { Cpu, HardDrive, MemoryStick, Network } from "lucide-react";
+import type { ReactNode } from "react";
 
 /**
  * Render the same resource chart layout for hosts and applications.
@@ -10,6 +11,8 @@ export function ResourceHistoryCharts({
     name,
     history,
     readings,
+    networkPicker,
+    diskPicker,
     networkLabel = "Network",
     diskLabel = "Disk I/O",
 }: {
@@ -22,6 +25,8 @@ export function ResourceHistoryCharts({
         >
     >;
 
+    readonly networkPicker?: ReactNode;
+    readonly diskPicker?: ReactNode;
     readonly networkLabel?: string;
     readonly diskLabel?: string;
 }) {
@@ -41,28 +46,38 @@ export function ResourceHistoryCharts({
                             key: "network",
                             icon: Network,
                             label: networkLabel,
+                            selection: networkPicker,
+                            title: "Network",
                             unit: "bytes/s",
                         },
                         {
                             key: "disk",
                             icon: HardDrive,
                             label: diskLabel,
+                            selection: diskPicker,
+                            title: "Disk I/O",
                             unit: "bytes/s",
                         },
                     ] as const
                 ).map((chart) => {
                     const extra = readings?.[chart.key];
-                    if (!history && (extra?.items.length ?? 0) === 0) return null;
+                    const picker = "selection" in chart && chart.selection;
+                    const label = picker && "title" in chart ? chart.title : chart.label;
+                    if (!history && !picker && (extra?.items.length ?? 0) === 0)
+                        return null;
                     return (
                         <section
                             key={chart.key}
                             className="min-w-0 border-b border-primary-700/70 pb-3"
                         >
-                            <h3 className="mb-2 text-sm font-semibold">
-                                <HeadingLabel icon={chart.icon} size={18}>
-                                    {chart.label}
-                                </HeadingLabel>
-                            </h3>
+                            <div className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-2">
+                                <h4 className="min-w-0 text-sm font-semibold wrap-anywhere">
+                                    <HeadingLabel icon={chart.icon} size={18}>
+                                        {label}
+                                    </HeadingLabel>
+                                </h4>
+                                {picker}
+                            </div>
                             {history && (
                                 <TimeSeriesChart
                                     label={`${name}: ${chart.label}`}

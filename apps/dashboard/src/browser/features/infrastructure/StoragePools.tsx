@@ -1,46 +1,81 @@
 import type { StoragePoolMetric } from "@homelab/contracts/infrastructure";
-import { DetailEntry, DetailList } from "@homelab/ui";
+import { DetailSection, EmptyState, OpenArrow } from "@homelab/ui";
 import { Database } from "lucide-react";
 
 import { resourceLabel } from "../operations/resourceLabel";
+import { PoolCapacity } from "./PoolCapacity";
 import { ResourceStatus } from "./ResourceStatus";
-import { ResourceUsage } from "./ResourceUsage";
 
-/** Show independently measured pool capacity, status and node for a host or the whole inventory.
- * @returns A name-ordered list of storage pools with measured capacity bars.
+/**
+ * Reuse the same independent pool capacities in Storage and in a host inspector.
+ * @param props - Ordered pools and either a host anchor or an inventory selection handler.
+ * @returns One card per pool, linked to availability in the storage inventory.
  */
 export function StoragePools({
     stale,
     pools,
     anchor,
+    onSelect,
 }: {
     readonly stale: boolean;
     readonly pools: readonly StoragePoolMetric[];
-    readonly anchor?: string;
-}) {
+} & (
+    | { readonly anchor: string; readonly onSelect?: never }
+    | { readonly anchor?: never; readonly onSelect: (id: string) => void }
+)) {
+    const cards = (
+        <ul
+            aria-label="Storage pool capacity"
+            className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3"
+        >
+            {pools.map((pool) => {
+                const content = (
+                    <>
+                        <span className="resource-heading">
+                            <Database size={18} aria-hidden="true" />
+                            <span className="min-w-0">
+                                <span className="block text-sm leading-6 font-medium wrap-anywhere">
+                                    {pool.name}
+                                </span>
+                                <span className="block text-xs wrap-anywhere text-primary-400">
+                                    {resourceLabel(pool.node)} · {pool.type}
+                                </span>
+                            </span>
+                            <ResourceStatus state={stale ? "unknown" : pool.state} />
+                            {onSelect && <OpenArrow className="text-primary-400" />}
+                        </span>
+                        <span className="mt-auto block pt-3">
+                            <PoolCapacity pool={pool} stale={stale} />
+                        </span>
+                    </>
+                );
+                return (
+                    <li key={pool.id} className="min-w-0">
+                        {onSelect ? (
+                            <button
+                                type="button"
+                                className="resource-card @container/dial"
+                                id={"inspect-storage-pool:" + pool.id}
+                                onClick={() => onSelect("pool:" + pool.id)}
+                            >
+                                {content}
+                            </button>
+                        ) : (
+                            <div className="resource-card @container/dial">{content}</div>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+    if (onSelect) return cards;
     return (
-        <DetailList
-            panel={!anchor}
-            icon={Database}
-            title="Storage pools"
-            anchor={anchor}
-            rows={pools}
-            getKey={(row) => row.id}
-            empty="No storage pools reported."
-            showSort={false}
-            sorts={[{ label: "Pool", value: (row) => row.name }]}
-            render={(row) => (
-                <DetailEntry
-                    name={row.name}
-                    description={`${resourceLabel(row.node)} · ${row.type}`}
-                    accessory={<ResourceStatus state={stale ? "unknown" : row.state} />}
-                >
-                    <ResourceUsage
-                        used={stale ? null : row.used}
-                        total={stale ? null : row.size}
-                    />
-                </DetailEntry>
+        <DetailSection title="Storage pools" anchor={anchor} icon={Database}>
+            {pools.length > 0 ? (
+                cards
+            ) : (
+                <EmptyState message="No storage pools reported." />
             )}
-        />
+        </DetailSection>
     );
 }

@@ -34,7 +34,10 @@ export function Infrastructure() {
                 }
             />
             {query.isPending && !readFailed(query) ? (
-                <LoadingState label="Loading infrastructure…" />
+                <LoadingState
+                    label="Loading infrastructure…"
+                    className="min-h-[min(10rem,30dvh)]"
+                />
             ) : (
                 <InfrastructureOverview
                     inventory={inventory}

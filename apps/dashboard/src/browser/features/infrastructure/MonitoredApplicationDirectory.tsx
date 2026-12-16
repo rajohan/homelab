@@ -20,7 +20,6 @@ export function MonitoredApplicationDirectory({
     const stateOf = (item: ApplicationMetric) => (stale ? "unknown" : item.state);
     return (
         <GroupedDirectory
-            layout="index"
             items={applications}
             group={(item) => item.project || "No project reported"}
             groupLabel={resourceLabel}
