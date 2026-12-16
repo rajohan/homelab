@@ -282,8 +282,12 @@ pub(super) async fn epoch(
     sqlx::query_scalar("SELECT r.approval_revoked_at::text FROM mira_runs r JOIN mira_tool_receipts t ON t.run_id=r.id
       WHERE r.id=$1 AND r.owner=$2 AND r.lease_token=$3 AND r.lease_expires_at>clock_timestamp() AND r.state='running'
       AND NOT r.cancel_requested AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())
-      AND t.id=$4 AND t.tool=$5 AND t.state='running' AND NOT EXISTS(SELECT FROM mira_switches WHERE owner=r.owner AND key='autonomy' AND NOT enabled)")
-      .bind(who.id()).bind(who.owner()).bind(who.lease()).bind(receipt).bind(op).fetch_optional(pool).await?.ok_or_else(unavailable)
+      AND t.id=$4 AND t.tool=$5 AND t.state='running'
+      AND (($6::boolean AND r.manual AND NOT r.task_resumed)
+           OR NOT EXISTS(SELECT FROM mira_switches WHERE owner=r.owner AND key='autonomy' AND NOT enabled))")
+      .bind(who.id()).bind(who.owner()).bind(who.lease()).bind(receipt).bind(op)
+      .bind(op == super::integration_records::mail::inbox::organize::PROPOSE)
+      .fetch_optional(pool).await?.ok_or_else(unavailable)
 }
 pub(super) async fn call(
     pool: &PgPool,

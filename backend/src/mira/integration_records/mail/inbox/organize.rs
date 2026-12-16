@@ -203,7 +203,8 @@ async fn claim_change(
         AND r.lease_expires_at>clock_timestamp() AND NOT r.cancel_requested
         AND r.approval_revoked_at IS NULL
         AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())
-        AND NOT EXISTS(SELECT FROM mira_switches WHERE owner=r.owner AND key='autonomy' AND NOT enabled)
+        AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(
+            SELECT FROM mira_switches WHERE owner=r.owner AND key='autonomy' AND NOT enabled))
         AND ($6::boolean OR EXISTS(SELECT FROM mira_switches WHERE owner=r.owner AND key=$7
             AND enabled AND version=$8 AND binding_hash=$9))")
         .bind(receipt).bind(run.id()).bind(run.lease()).bind(run.owner()).bind(op)

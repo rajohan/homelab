@@ -129,7 +129,9 @@ open the mailbox address to grant **Let agents organize mail** once for this
 mailbox. The switch starts off. In new runs, `mira_mail_manage` can then apply
 one reversible action to an eligible received message. An event run can change
 only the message in its server-recorded trigger. Pausing the mailbox withdraws
-the grant. Changing the binding cannot transfer consent. This grant permits
+the grant. Pausing automatic work leaves manual mail actions available, including
+approval requests. Resumed tasks and incoming message automations still respect
+the pause. Changing the binding cannot transfer consent. This grant permits
 neither sending nor permanent deletion.
 
 Without that grant, a manual run can request operator approval in Chat for one
