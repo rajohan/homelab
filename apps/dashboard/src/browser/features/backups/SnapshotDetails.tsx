@@ -6,15 +6,15 @@ import {
     DetailSection,
     EmptyState,
     formatMetric,
-    Inspector,
     listContinuation,
     queryRefresh,
     QueryStatus,
     SortControl,
     sortedListQuery,
+    Timestamp,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Archive, Layers } from "lucide-react";
+import { Layers } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -22,17 +22,16 @@ import { snapshotPage } from "../../api/tablePages";
 import { SnapshotList } from "./SnapshotList";
 
 /**
- * Inspect retained snapshot metadata with automatic bounded continuation, never archive access.
- * @returns Group metadata and a single scrollable snapshot list inside the shared modal.
+ * Inspect one PBS group with the same sort and pagination for short and long histories.
+ * @param props - Snapshot group and availability of the catalog observation.
+ * @returns The latest verification evidence, logical size and paged snapshot list.
  */
 export function SnapshotDetails({
     group,
     stale,
-    onClose,
 }: {
     readonly group: BackupGroup;
     readonly stale: boolean;
-    readonly onClose: () => void;
 }) {
     const [sort, setSort] = useState<TableSort>({
         id: "created",
@@ -51,66 +50,81 @@ export function SnapshotDetails({
     const rows = query.data?.pages.flatMap((page) => page.snapshots) ?? [];
     const unavailable =
         stale || query.isError || (query.data?.pages.some((page) => page.stale) ?? true);
+    const summary = unavailable ? undefined : group.summary;
     return (
-        <Inspector compactTitle="Backup" title={group.name} onClose={onClose}>
-            <div className="space-y-4">
-                <DetailSection icon={Archive} title="Backup group">
-                    <DetailFacts
-                        items={[
-                            { label: "Datastore", value: group.datastore },
-                            { label: "Namespace", value: group.namespace || "Root" },
-                            { label: "Snapshots", value: group.snapshotCount },
-                            {
-                                label: "Latest snapshot size",
-                                value: formatMetric(group.latestSizeBytes, "bytes"),
-                                detail: "Before deduplication and compression",
-                            },
-                        ]}
+        <div className="space-y-3">
+            <DetailSection
+                icon={Layers}
+                title="Snapshots"
+                count={group.snapshotCount}
+                framed={false}
+                actions={
+                    rows.length > 0 && (
+                        <div className="ms-auto max-w-full">
+                            <SortControl
+                                label="snapshots"
+                                sort={sort}
+                                onChange={setSort}
+                                options={[
+                                    { value: "created", label: "Created" },
+                                    { value: "size", label: "Logical size" },
+                                    { value: "verification", label: "Verification" },
+                                    { value: "protected", label: "Protected" },
+                                ]}
+                            />
+                        </div>
+                    )
+                }
+            >
+                <DetailFacts
+                    layout="row"
+                    items={[
+                        {
+                            label: "Logical size",
+                            value: formatMetric(group.latestSizeBytes, "bytes"),
+                            detail: "Latest snapshot before deduplication",
+                        },
+                        ...(summary
+                            ? [
+                                  {
+                                      label: "Latest verified copy",
+                                      value: summary.lastVerifiedAt ? (
+                                          <Timestamp value={summary.lastVerifiedAt} />
+                                      ) : (
+                                          "None"
+                                      ),
+                                  },
+                                  {
+                                      label: "Protected",
+                                      value:
+                                          summary.protected +
+                                          " of " +
+                                          group.snapshotCount,
+                                  },
+                              ]
+                            : []),
+                    ]}
+                />
+                {rows.length === 0 && (
+                    <QueryStatus query={query} label="Loading snapshots…" />
+                )}
+                {unavailable && !query.isPending && !query.isError && (
+                    <Badge tone="warning">Snapshot status unavailable</Badge>
+                )}
+                {rows.length > 0 ? (
+                    <SnapshotList
+                        snapshots={rows}
+                        unavailable={unavailable}
+                        continuation={listContinuation(query, "Loading snapshots…")}
                     />
-                </DetailSection>
-                <DetailSection
-                    icon={Layers}
-                    title="Snapshots"
-                    actions={
-                        group.snapshotCount > 12 &&
-                        rows.length > 0 && (
-                            <div className="ms-auto max-w-full">
-                                <SortControl
-                                    label="snapshots"
-                                    sort={sort}
-                                    onChange={setSort}
-                                    options={[
-                                        { value: "created", label: "Created" },
-                                        { value: "size", label: "Logical size" },
-                                        { value: "verification", label: "Verification" },
-                                        { value: "protected", label: "Protected" },
-                                    ]}
-                                />
-                            </div>
-                        )
-                    }
-                >
-                    {rows.length === 0 && (
-                        <QueryStatus query={query} label="Loading snapshots…" />
-                    )}
-                    {unavailable && !query.isPending && !query.isError && (
-                        <Badge tone="warning">Snapshot status unavailable</Badge>
-                    )}
-                    {rows.length > 0 ? (
-                        <SnapshotList
-                            snapshots={rows}
-                            unavailable={unavailable}
-                            continuation={listContinuation(query, "Loading snapshots…")}
-                        />
-                    ) : (
-                        !query.isPending &&
-                        !query.isError &&
-                        !unavailable && (
-                            <EmptyState message="No snapshots are available for this backup group." />
-                        )
-                    )}
-                </DetailSection>
-            </div>
-        </Inspector>
+                ) : (
+                    !query.isPending &&
+                    !query.isError &&
+                    !unavailable && (
+                        <EmptyState message="No snapshots are available for this backup group." />
+                    )
+                )}
+            </DetailSection>
+        </div>
     );
 }

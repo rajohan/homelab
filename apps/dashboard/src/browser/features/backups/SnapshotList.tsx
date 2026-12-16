@@ -1,18 +1,17 @@
 import type { BackupSnapshot } from "@homelab/contracts/backups";
 import {
-    DetailEntry,
-    DetailFacts,
     formatMetric,
     type InfiniteScrollContinuation,
     ScrollList,
     Timestamp,
 } from "@homelab/ui";
+import { LockKeyhole, LockKeyholeOpen } from "lucide-react";
 
 import { SnapshotStatus } from "./SnapshotStatus";
 
-/**
- * Present read-only snapshot rows without treating retained mutable state as current.
- * @returns A paginated metadata list whose health and protection share one availability boundary.
+/** Keep dates, logical size and both independent PBS states in the same compact row.
+ * @param props - Retained copies, mutable state availability and the next page.
+ * @returns The virtualized history inside the inspector's scroll area.
  */
 export function SnapshotList({
     snapshots,
@@ -23,39 +22,44 @@ export function SnapshotList({
     readonly unavailable: boolean;
     readonly continuation?: InfiniteScrollContinuation;
 }) {
-    const protection = (value: boolean) => {
-        if (unavailable) return "Unknown";
-        return value ? "Yes" : "No";
-    };
     return (
         <ScrollList
             label="Backup snapshots"
             rows={snapshots}
             getKey={(row) => row.id}
             {...(continuation ? { continuation } : {})}
-            className="@container/entries"
             framed
+            className="@container/copies"
             itemClassName="p-3 sm:px-4"
-            renderItem={(row) => (
-                <DetailEntry
-                    name={<Timestamp value={row.createdAt} />}
-                    accessory={<SnapshotStatus snapshot={row} stale={unavailable} />}
-                >
-                    <DetailFacts
-                        layout="inline"
-                        items={[
-                            {
-                                label: "Logical size",
-                                value: formatMetric(row.sizeBytes, "bytes"),
-                            },
-                            {
-                                label: "Protected",
-                                value: protection(row.protected),
-                            },
-                        ]}
-                    />
-                </DetailEntry>
-            )}
+            renderItem={(row) => {
+                const Icon = row.protected ? LockKeyhole : LockKeyholeOpen;
+                return (
+                    <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 text-sm">
+                        <div className="min-w-0 flex-1 basis-32">
+                            <Timestamp value={row.createdAt} className="font-medium" />
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-primary-400">
+                                <span
+                                    className="tabular-nums"
+                                    title="Logical size before deduplication"
+                                >
+                                    {formatMetric(row.sizeBytes, "bytes")}
+                                </span>
+                                {unavailable ? (
+                                    <span>Protection unknown</span>
+                                ) : (
+                                    <span
+                                        className={`inline-flex items-center gap-1 ${row.protected ? "text-accent-300" : ""}`}
+                                    >
+                                        <Icon size={13} aria-hidden="true" />
+                                        {row.protected ? "Protected" : "Unprotected"}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                        <SnapshotStatus snapshot={row} stale={unavailable} />
+                    </div>
+                );
+            }}
         />
     );
 }

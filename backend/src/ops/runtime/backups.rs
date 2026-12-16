@@ -3,12 +3,20 @@ use crate::{
     ops::{
         http::{Endpoint, failed, hash_identity},
         metrics::{Samples, instant},
+        responses::monitoring::{BackupGroup, SnapshotSummary, Verification},
     },
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+
+#[path = "../../../host/src/backup/targets.rs"]
+mod targets;
+
+fn task_id(host: &str, task: &str) -> Result<String, Error> {
+    Ok(serde_json::to_string(&[host, task])?)
+}
 
 fn stamp(seconds: f64) -> Option<String> {
     if !seconds.is_finite() || seconds <= 0.0 || seconds >= 8_640_000_000_000.0 {
@@ -111,7 +119,7 @@ fn report(
         } else {
             "unknown"
         };
-        let id = serde_json::to_string(&[&host, &task])?;
+        let id = task_id(&host, &task)?;
         backups.push(json!({"id":id,"host":host,"task":task,"state":state,"lastSuccessAt":success.and_then(stamp),"lastFailureAt":measure("last_failure_timestamp_seconds").and_then(stamp),"maximumAgeSeconds":max_age}));
     }
     Ok(
@@ -135,10 +143,10 @@ struct Snapshot {
     size: Option<u64>,
     #[serde(default)]
     protected: bool,
-    verification: Option<Verification>,
+    verification: Option<PbsVerification>,
 }
 #[derive(Deserialize)]
-struct Verification {
+struct PbsVerification {
     state: String,
 }
 #[derive(Deserialize)]
@@ -152,6 +160,53 @@ fn segment(s: &str) -> bool {
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
 }
+// PBS worker IDs identify the root namespace. An identically named group
+// in another namespace must never inherit that task's health.
+fn monitored_task(store: &Store, name: &str) -> Result<Option<String>, Error> {
+    if !store.namespace.is_empty() {
+        return Ok(None);
+    }
+    let worker = format!("{}:{name}", store.datastore);
+    targets::PBS_BACKUPS
+        .iter()
+        .find(|(key, _)| *key == worker)
+        .map(|(_, task)| task_id("pbs", task))
+        .transpose()
+}
+
+impl BackupGroup {
+    fn record(
+        &mut self,
+        row: &Snapshot,
+        at: &str,
+        verification: Verification,
+    ) -> Result<(), Error> {
+        self.snapshot_count += 1;
+        let summary = self.summary.as_mut().ok_or_else(failed)?;
+        if at > self.latest_at.as_str() {
+            self.latest_at = at.to_owned();
+            self.latest_size_bytes = row.size;
+            summary.latest_verification = verification;
+        }
+        summary.protected += u32::from(row.protected);
+        match verification {
+            Verification::Verified => {
+                summary.verified += 1;
+                if summary
+                    .last_verified_at
+                    .as_deref()
+                    .is_none_or(|old| at > old)
+                {
+                    summary.last_verified_at = Some(at.to_owned());
+                }
+            }
+            Verification::Failed => summary.failed += 1,
+            Verification::Unverified => {}
+        }
+        Ok(())
+    }
+}
+
 pub(super) async fn catalog(source: &Endpoint) -> Result<Value, Error> {
     let stores: Vec<Store> = serde_json::from_str(
         &std::env::var("HOMELAB_DASHBOARD_PBS_STORES").unwrap_or_else(|_| "[]".into()),
@@ -164,7 +219,7 @@ pub(super) async fn catalog(source: &Endpoint) -> Result<Value, Error> {
         return Err(failed());
     }
     let now = Utc::now();
-    let mut groups = BTreeMap::<(String, String, String), Value>::new();
+    let mut groups = BTreeMap::<(String, String, String), BackupGroup>::new();
     let mut snapshots = Vec::new();
     let mut seen = BTreeSet::new();
     for store in stores {
@@ -197,29 +252,47 @@ pub(super) async fn catalog(source: &Endpoint) -> Result<Value, Error> {
                 return Err(failed());
             }
             let name = format!("{}/{}", row.backup_type, row.backup_id);
-            let group =
-                hash_identity(&[&source.raw, &store.datastore, &store.namespace, &name])?;
             let at = stamp(row.backup_time as f64).ok_or_else(failed)?;
-            let id = format!("{group}:{}", row.backup_time);
+            let verification = match row.verification.as_ref().map(|v| v.state.as_str()) {
+                Some("ok") => Verification::Verified,
+                Some("failed") => Verification::Failed,
+                _ => Verification::Unverified,
+            };
+            let group = match groups.entry((
+                store.datastore.clone(),
+                store.namespace.clone(),
+                name.clone(),
+            )) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(BackupGroup {
+                    id: hash_identity(&[
+                        &source.raw,
+                        &store.datastore,
+                        &store.namespace,
+                        &name,
+                    ])?,
+                    datastore: store.datastore.clone(),
+                    namespace: store.namespace.clone(),
+                    snapshot_count: 0,
+                    latest_at: String::new(),
+                    latest_size_bytes: None,
+                    summary: Some(SnapshotSummary {
+                        task_id: monitored_task(&store, &name)?,
+                        verified: 0,
+                        failed: 0,
+                        protected: 0,
+                        last_verified_at: None,
+                        latest_verification: verification,
+                    }),
+                    name,
+                }),
+            };
+            let id = format!("{}:{}", group.id, row.backup_time);
             if !seen.insert(id.clone()) {
                 return Err(failed());
             }
-            let verification = match row.verification.as_ref().map(|v| v.state.as_str()) {
-                Some("ok") => "verified",
-                Some("failed") => "failed",
-                _ => "unverified",
-            };
-            let item=groups.entry((store.datastore.clone(),store.namespace.clone(),name.clone())).or_insert_with(||json!({"id":group,"datastore":store.datastore,"namespace":store.namespace,"name":name,"snapshotCount":0}));
-            item["snapshotCount"] =
-                json!(item["snapshotCount"].as_u64().unwrap_or(0) + 1);
-            if item["latestAt"]
-                .as_str()
-                .is_none_or(|old| at.as_str() > old)
-            {
-                item["latestAt"] = json!(at);
-                item["latestSizeBytes"] = json!(row.size);
-            }
-            snapshots.push(json!({"id":id,"groupId":group,"createdAt":at,"sizeBytes":row.size,"protected":row.protected,"verification":verification}));
+            group.record(&row, &at, verification)?;
+            snapshots.push(json!({"id":id,"groupId":group.id,"createdAt":at,"sizeBytes":row.size,"protected":row.protected,"verification":verification}));
         }
     }
     snapshots.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));

@@ -2,7 +2,7 @@ import { Inspector } from "@homelab/ui";
 import { History, ScrollText } from "lucide-react";
 
 import { LinkedIncident } from "../features/alerts/LinkedIncident";
-import { BackupDetails } from "../features/backups/BackupDetails";
+import { LinkedBackup } from "../features/backups/LinkedBackup";
 import { LinkedDay } from "../features/calendar/LinkedDay";
 import { LinkedEvent } from "../features/calendar/LinkedEvent";
 import { LinkedResource } from "../features/infrastructure/LinkedResource";
@@ -96,7 +96,7 @@ export function LinkedDetail({
             );
         }
         case "backup": {
-            return <BackupDetails id={detail.id} onClose={onClose} />;
+            return <LinkedBackup id={detail.id} onClose={onClose} />;
         }
         case "inventory": {
             return <LinkedResource search={detail.search} onClose={onClose} />;

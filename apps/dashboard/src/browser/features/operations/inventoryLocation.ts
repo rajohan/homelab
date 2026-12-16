@@ -7,7 +7,10 @@ export const infrastructureLocation = v.pipe(
     v.object({ host: id, application: id, check: id }),
     v.check((target) => Object.keys(target).length <= 1)
 );
-export const backupLocation = v.object({ backup: id });
+export const backupLocation = v.pipe(
+    v.object({ backup: id, group: id }),
+    v.check((target) => !target.backup || !target.group)
+);
 
 /** Link a monitoring ID to its owning inventory, preserving the application directory namespace.
  * @param section - The inventory behind the reading.

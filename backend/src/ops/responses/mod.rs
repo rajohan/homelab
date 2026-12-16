@@ -77,7 +77,7 @@ pub(in crate::ops) mod applications;
 pub(in crate::ops) mod infrastructure;
 pub(in crate::ops) mod logs;
 mod maintenance;
-mod monitoring;
+pub(in crate::ops) mod monitoring;
 mod releases;
 pub(in crate::ops) mod updates;
 mod work;

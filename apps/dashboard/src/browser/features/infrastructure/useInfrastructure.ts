@@ -4,7 +4,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { useExpired } from "../operations/useExpired";
 
-const inventoryQuery = queryOptions({
+export const inventoryQuery = queryOptions({
     queryKey: ["operations", "infrastructure", "inventory"],
     queryFn: ({ signal }) => api.infrastructure.inventory.query(undefined, { signal }),
     ...queryRefresh("fast"),

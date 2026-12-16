@@ -1,123 +1,139 @@
 import {
-    buttonStyles,
+    Button,
     EmptyState,
-    GroupedDirectory,
-    QueryStatus,
-    SectionPanel,
-    SummaryStrip,
-    Timestamp,
+    ScrollList,
+    SearchInput,
+    SectionHeader,
+    SortControl,
+    useInventorySort,
 } from "@homelab/ui";
-import { Link, useSearch } from "@tanstack/react-router";
-import { Archive, List } from "lucide-react";
-import * as v from "valibot";
+import { Archive, Layers, X } from "lucide-react";
+import { useState } from "react";
 
-import { backupLocation } from "../operations/inventoryLocation";
-import { ObservationBadge } from "../operations/ObservationBadge";
-import { useBackupInventory } from "./backupInventoryQuery";
-import { BackupStatus } from "./BackupStatus";
+import { BackupMeter } from "./BackupMeter";
+import { BackupRow } from "./BackupRow";
+import {
+    type BackupFilter,
+    backupPriority,
+    type BackupTarget,
+    matchesBackup,
+} from "./backupTargets";
+import type { BackupsSource } from "./useBackups";
 
-const metrics = [
-    ["healthy", "Healthy", "positive"],
-    ["running", "Running", "info"],
-    ["attention", "Needs attention", "warning"],
-    ["unknown", "Unknown", "warning"],
-] as const;
+const filterNames = {
+    tasks: "All tasks",
+    healthy: "Healthy tasks",
+    running: "Running tasks",
+    attention: "Tasks needing attention",
+    unknown: "Unknown task status",
+    snapshots: "All snapshot groups",
+    verified: "With verified snapshots",
+    unverified: "With unverified snapshots",
+    failed: "With failed verification",
+    protected: "With protected snapshots",
+};
 
-/**
- * Present backup and verification observations without granting archive or restore access.
- * @returns Independent freshness, status totals and tasks grouped by host.
+/** Present tasks and retained copies together, without requiring a tab switch.
+ * @param props - Combined observations and the route's selection action.
+ * @returns Summary filters, independent read feedback and a virtualized directory.
  */
-export function BackupsPanel() {
-    const { query, rows, stale, counts } = useBackupInventory();
-    const data = query.data;
-    const { backup } = v.parse(backupLocation, useSearch({ from: "/backups" }));
-    const visible = backup ? rows.filter((row) => row.id === backup) : rows;
-    const items = metrics.map(([key, label, tone]) => ({
-        label,
-        tone,
-        value: stale && key !== "unknown" ? "—" : counts[key],
-    }));
+export function BackupsPanel({
+    source,
+    onSelect,
+}: {
+    readonly source: BackupsSource;
+    readonly onSelect: (row: BackupTarget) => void;
+}) {
+    const [filter, setFilter] = useState<BackupFilter>();
+    const [search, setSearch] = useState("");
+    const query = search.trim().toLowerCase();
+    const rows = source.targets.filter((row) => matchesBackup(row, filter, query));
+    const { ordered, control } = useInventorySort(rows, [
+        { label: "Priority", value: backupPriority },
+        { label: "Name", value: (row) => row.title },
+        { label: "Last success", value: (row) => row.task?.lastSuccessAt ?? null },
+        { label: "Latest snapshot", value: (row) => row.group?.latestAt ?? null },
+        { label: "Logical size", value: (row) => row.group?.latestSizeBytes ?? null },
+        { label: "Snapshots", value: (row) => row.group?.snapshotCount ?? null },
+    ]);
+    const pending = source.jobs.query.isPending || source.catalog.query.isPending;
+    const failed = source.jobs.query.isError && source.catalog.query.isError;
     return (
-        <SectionPanel
-            title="Protection"
-            icon={Archive}
-            badge={
-                data && (
-                    <ObservationBadge
-                        configured={data?.configured ?? true}
-                        available={Boolean(data?.inventory)}
-                        stale={stale}
+        <div className="backup-workspace">
+            <div className="backup-meters">
+                {(["tasks", "snapshots"] as const).map((kind) => (
+                    <BackupMeter
+                        key={kind}
+                        source={source}
+                        kind={kind}
+                        filter={filter}
+                        onFilter={(next) => setFilter(next === filter ? undefined : next)}
                     />
-                )
-            }
-        >
-            <QueryStatus query={query} label="Loading backup status…" />
-            {data && (
-                <>
-                    {rows.length > 0 && (
-                        <SummaryStrip label="Backup job status" items={items} />
-                    )}
-                    {backup && (
-                        <Link
-                            to="/backups"
-                            search={{}}
-                            hash="protection"
-                            replace
-                            resetScroll={false}
-                            hashScrollIntoView={false}
-                            className={buttonStyles({
-                                variant: "secondary",
-                                size: "sm",
-                                className: "self-start",
-                            })}
+                ))}
+            </div>
+            {(source.targets.length > 0 || filter || query) && (
+                <div className="space-y-3 border-y border-primary-700 px-4 py-3 sm:px-5">
+                    <SectionHeader
+                        compactActions
+                        icon={Layers}
+                        title="Targets"
+                        badge={
+                            <span
+                                aria-live="polite"
+                                className="text-xs text-primary-400 tabular-nums"
+                            >
+                                {rows.length}
+                            </span>
+                        }
+                        order={<SortControl label="backup targets" {...control} />}
+                        actions={
+                            <SearchInput
+                                label="Search backup targets"
+                                value={search}
+                                onChange={setSearch}
+                                placeholder="Search targets…"
+                                className="w-full @min-3xl/section-header:w-60"
+                            />
+                        }
+                    />
+                    {filter && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setFilter(undefined)}
+                            aria-label={"Clear filter: " + filterNames[filter]}
                         >
-                            <List size={16} aria-hidden="true" />
-                            Show all backup tasks
-                        </Link>
+                            {filterNames[filter]}
+                            <X size={14} aria-hidden="true" />
+                        </Button>
                     )}
-                    {visible.length > 0 && (
-                        <GroupedDirectory
-                            items={visible}
-                            group={(row) => row.host}
-                            getKey={(row) => row.id}
-                            name={(row) => row.task}
-                            detail={(row) => (
-                                <>
-                                    Last success{" "}
-                                    {row.lastSuccessAt ? (
-                                        <Timestamp value={row.lastSuccessAt} />
-                                    ) : (
-                                        "not reported"
-                                    )}
-                                    {row.lastFailureAt && (
-                                        <span className="block">
-                                            Last failure{" "}
-                                            <Timestamp value={row.lastFailureAt} />
-                                        </span>
-                                    )}
-                                </>
-                            )}
-                            status={(row) => (
-                                <BackupStatus state={stale ? "unknown" : row.state} />
-                            )}
-                        />
-                    )}
-                    {visible.length === 0 && backup && (
-                        <EmptyState message="This backup task is no longer in the inventory." />
-                    )}
-                    {visible.length === 0 && !backup && (
+                </div>
+            )}
+            {rows.length > 0 ? (
+                <ScrollList
+                    label="Backup targets"
+                    rows={ordered}
+                    getKey={(row) => row.key}
+                    triggerPrefix="backup-target"
+                    framed
+                    className="rounded-none border-0 bg-transparent"
+                    renderItem={(row) => <BackupRow row={row} onSelect={onSelect} />}
+                />
+            ) : (
+                !pending &&
+                !failed && (
+                    <div className="p-4 sm:p-5">
                         <EmptyState
                             icon={Archive}
-                            title="No backup observations available"
-                            description={
-                                data.configured
-                                    ? "Backup tasks appear after the first observation."
-                                    : "Backup monitoring is not configured."
+                            message={
+                                filter || query
+                                    ? "No targets match this filter."
+                                    : "No backup targets reported."
                             }
                         />
-                    )}
-                </>
+                    </div>
+                )
             )}
-        </SectionPanel>
+        </div>
     );
 }

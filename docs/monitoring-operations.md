@@ -45,8 +45,18 @@ identity survives an exporter outage or a failed source check. A collector file
 180 seconds old or more than 60 seconds ahead also makes the current state
 unknown, even when node exporter keeps serving it. PVE guest history, PBS
 task history and each host's backup service are checked independently.
-This page does not list backup contents, download archives, restore data or grant
-PBS administration. It depends on the existing collector/timer health monitoring.
+
+The Backups page combines this feed with the PBS catalog. Only an exact
+datastore, root namespace and group in the host collector's target list can
+link a snapshot group to a task. Other groups and tasks remain visible on
+their own. A current guest name is only a display label. It never selects
+a backup. Task state expires after three minutes and the catalog after
+fifteen minutes. Stale results cannot contribute a healthy or verified count.
+
+The counters filter the same target list. Verification is a result per
+snapshot, independent of task success and protection. The latest verified
+copy is dated by its creation time. Verification does not prove a restore.
+The catalog does not list backup contents, download archives or restore data.
 
 ## Software inventory
 

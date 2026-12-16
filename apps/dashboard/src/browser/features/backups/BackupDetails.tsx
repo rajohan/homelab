@@ -1,58 +1,106 @@
-import { DetailFacts, EmptyState, Inspector, QueryStatus, Timestamp } from "@homelab/ui";
-import { Archive } from "lucide-react";
+import {
+    DetailFacts,
+    DetailSection,
+    EmptyState,
+    formatMetric,
+    Inspector,
+    QueryStatus,
+    Timestamp,
+} from "@homelab/ui";
+import { Archive, Clock3 } from "lucide-react";
 
 import { resourceLabel } from "../operations/resourceLabel";
-import { useBackupInventory } from "./backupInventoryQuery";
 import { BackupStatus } from "./BackupStatus";
+import type { BackupTarget } from "./backupTargets";
+import { SnapshotDetails } from "./SnapshotDetails";
+import type { BackupsSource } from "./useBackups";
 
-/** Inspect one backup observation without changing the current workspace.
- * @param props - Monitored task and return action.
- * @returns The inventory timestamps and freshness-aware status.
+/** Inspect both sources in one panel, including tasks that do not produce a PBS snapshot.
+ * @param props - Selected record, independent read outcomes and return action.
+ * @returns The latest job times and the selected group's paged history when available.
  */
 export function BackupDetails({
-    id,
+    source,
+    row,
     onClose,
 }: {
-    readonly id: string;
+    readonly source: BackupsSource;
+    readonly row: BackupTarget | undefined;
     readonly onClose: () => void;
 }) {
-    const { query, rows, stale } = useBackupInventory();
-    const row = rows.find((item) => item.id === id);
+    const { jobs, catalog } = source;
+    const task = row?.task;
+    const group = row?.group;
     return (
         <Inspector
-            title={row?.task ?? "Backup details"}
-            icon={Archive}
+            title={row?.title ?? "Backup details"}
+            icon={row?.icon ?? Archive}
+            compactTitle="Backup"
             onClose={onClose}
-            titleAccessory={row && <BackupStatus state={stale ? "unknown" : row.state} />}
+            description={
+                group
+                    ? [group.datastore, group.namespace, group.name]
+                          .filter(Boolean)
+                          .join(" / ")
+                    : row?.detail
+            }
+            titleAccessory={row?.state && <BackupStatus state={row.state} />}
+            triggerId={row && "backup-target-" + row.key}
         >
-            <QueryStatus query={query} label="Loading backup status…" />
-            {row ? (
-                <DetailFacts
-                    items={[
-                        { label: "Host", value: resourceLabel(row.host) },
-                        {
-                            label: "Last success",
-                            value: row.lastSuccessAt ? (
-                                <Timestamp value={row.lastSuccessAt} />
-                            ) : (
-                                "Not reported"
-                            ),
-                        },
-                        {
-                            label: "Last failure",
-                            value: row.lastFailureAt ? (
-                                <Timestamp value={row.lastFailureAt} />
-                            ) : (
-                                "Not reported"
-                            ),
-                        },
-                    ]}
+            <div className="space-y-4">
+                <QueryStatus
+                    query={jobs.query}
+                    label="Loading backup status…"
+                    source="Backup tasks"
                 />
-            ) : (
-                query.isSuccess && (
-                    <EmptyState message="This backup task is no longer in the inventory." />
-                )
-            )}
+                {task && (
+                    <DetailSection icon={Clock3} title="Task" framed={false}>
+                        <DetailFacts
+                            layout="row"
+                            items={[
+                                {
+                                    label: "Source",
+                                    value: resourceLabel(task.host) + " · " + task.task,
+                                },
+                                {
+                                    label: "Last success",
+                                    value: task.lastSuccessAt ? (
+                                        <Timestamp value={task.lastSuccessAt} />
+                                    ) : (
+                                        "Not reported"
+                                    ),
+                                },
+                                {
+                                    label: "Last failure",
+                                    value: task.lastFailureAt ? (
+                                        <Timestamp value={task.lastFailureAt} />
+                                    ) : (
+                                        "Not reported"
+                                    ),
+                                },
+                                {
+                                    label: "Maximum age",
+                                    value: formatMetric(
+                                        task.maximumAgeSeconds,
+                                        "seconds"
+                                    ),
+                                },
+                            ]}
+                        />
+                    </DetailSection>
+                )}
+                <QueryStatus
+                    query={catalog.query}
+                    label="Loading backup groups…"
+                    source="Snapshot catalog"
+                />
+                {group && (
+                    <SnapshotDetails key={group.id} group={group} stale={catalog.stale} />
+                )}
+                {!row && jobs.query.isSuccess && catalog.query.isSuccess && (
+                    <EmptyState message="This backup target is no longer in the inventory." />
+                )}
+            </div>
         </Inspector>
     );
 }
