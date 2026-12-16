@@ -89,7 +89,6 @@
         "mira_checkout_edit": "Edit file on Main",
         "mira_checkout_search": "Search files on Main",
         "mira_code_workspace_snapshot": "Capture workspace changes",
-        "mira_skill_update_plan": "Prepare skill update",
         "mira_dependency_package": "Verify dependency package",
         "mira_improvement_status": "Check improvement status",
         "mira_improvement_submit": "Submit improvement",

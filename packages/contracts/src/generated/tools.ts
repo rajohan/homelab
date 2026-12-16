@@ -855,18 +855,10 @@ export type ArrayOf_OperatorSkill = {
         path: string;
         sha256: string;
     }[];
-    id:
-        | "task-tracking"
-        | "github"
-        | "here-now"
-        | "moltbook"
-        | "frontend-improvement"
-        | "impeccable"
-        | "intent";
+    id: "task-tracking" | "github" | "here-now" | "moltbook" | "frontend-improvement";
     integration?: string;
     packageHash: string;
     repositoryContext: boolean;
-    revision?: string;
     sources: string[];
     title: string;
     version: string;
@@ -874,14 +866,7 @@ export type ArrayOf_OperatorSkill = {
 export type ArrayOf_RunSkill = {
     description: string;
     entrypoint: string;
-    id:
-        | "task-tracking"
-        | "github"
-        | "here-now"
-        | "moltbook"
-        | "frontend-improvement"
-        | "impeccable"
-        | "intent";
+    id: "task-tracking" | "github" | "here-now" | "moltbook" | "frontend-improvement";
     packageHash: string;
 }[];
 export type Nullable_Offer = {
@@ -1991,10 +1976,6 @@ export interface ToolContracts {
         input: Request8;
         output: Awaiting;
     };
-    mira_skill_update_plan: {
-        input: Request9;
-        output: Output;
-    };
     mira_skills_list: {
         input: Empty;
         operatorOutput: ArrayOf_OperatorSkill;
@@ -2115,8 +2096,8 @@ export interface ToolContracts {
     };
     ops_infrastructure_availability: {
         input: OpsInfrastructureAvailabilityInput;
-        output: Output1 | Projected;
-        unpagedOutput: Output1;
+        output: Output | Projected;
+        unpagedOutput: Output;
     };
     ops_infrastructure_history: {
         input: OpsInfrastructureHistoryInput;
@@ -7433,52 +7414,15 @@ export interface Request8 {
     revision: string;
     target: string;
 }
-export interface Request9 {
-    commit: string;
-    editsId?: string | null;
-    /**
-     * @minItems 1
-     */
-    skills: [Choice, ...Choice[]];
-}
-export interface Choice {
-    pinned: string;
-    skill: string;
-    version: string;
-}
-export interface Output {
-    editsId: string;
-    releases: {
-        contentHash: string;
-        files: number;
-        revision: string;
-        skill: string;
-        tag: string;
-    }[];
-}
 export interface Read3 {
     file?: string | null;
-    id:
-        | "task-tracking"
-        | "github"
-        | "here-now"
-        | "moltbook"
-        | "frontend-improvement"
-        | "impeccable"
-        | "intent";
+    id: "task-tracking" | "github" | "here-now" | "moltbook" | "frontend-improvement";
     offset?: number;
     packageHash: string;
 }
 export interface Document {
     content: string;
-    id:
-        | "task-tracking"
-        | "github"
-        | "here-now"
-        | "moltbook"
-        | "frontend-improvement"
-        | "impeccable"
-        | "intent";
+    id: "task-tracking" | "github" | "here-now" | "moltbook" | "frontend-improvement";
     integration?: string;
     nextOffset: number | null;
     offset: number;
@@ -8167,7 +8111,7 @@ export interface OpsInfrastructureAvailabilityInput {
         path?: string[];
     };
 }
-export interface Output1 {
+export interface Output {
     capturedAt: string;
     firstSampleAt: string | null;
     longHistory: {

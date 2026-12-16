@@ -523,15 +523,9 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
     let host: std::net::IpAddr = env::var("HOMELAB_DASHBOARD_HOST")
         .unwrap_or_else(|_| "127.0.0.1".into())
         .parse()?;
-    let live = env::var("HOMELAB_PREVIEW_IMPECCABLE").as_deref() == Ok("true");
-    if live && !(development && host.is_loopback()) {
-        return Err("Impeccable Live requires a loopback development server.".into());
-    }
-    let helper = if live { " http://localhost:8400" } else { "" };
-    let image = if live { " blob:" } else { "" };
-    let csp = HeaderValue::from_str(&format!(
-        "default-src 'self'; script-src 'self'{helper}; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:{image}; connect-src 'self'{helper}; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'"
-    ))?;
+    let csp = HeaderValue::from_static(
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'",
+    );
     let identity = Arc::new(Identity::load(development).map_err(|e| e.message)?);
     let assets = PathBuf::from(
         env::var("HOMELAB_DASHBOARD_WEB_DIST")

@@ -58,25 +58,15 @@ pub(in crate::mira) fn catalog(packages: &[SkillPackage]) -> Option<String> {
     ))
 }
 
-/// The names `text` mentions skills by: each `$name` in it, and the other name Codex
-/// knows a few of them by.
+/// Extract explicit skill names from the request or steering message.
 pub(in crate::mira) fn mentioned(text: &str) -> BTreeSet<&str> {
     static MENTION: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"\$([a-zA-Z0-9][a-zA-Z0-9:_-]*)").expect("valid skill mention")
     });
-    let mut names: BTreeSet<_> = MENTION
+    MENTION
         .captures_iter(text)
         .map(|c| c.get(1).unwrap().as_str())
-        .collect();
-    // `$intent` opens Intent's entrypoint. Codex names Impeccable after its plugin when
-    // the operator copies a mention from it.
-    if names.contains("intent") {
-        names.insert("intent:intent");
-    }
-    if names.contains("impeccable:impeccable") {
-        names.insert("impeccable");
-    }
-    names
+        .collect()
 }
 
 /// The directory that holds a skill's own directory, when `path` is that skill's SKILL.md.

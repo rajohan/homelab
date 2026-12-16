@@ -218,17 +218,6 @@ pub(in crate::mira) fn summarize(tool: &str, input: &Value, result: &Value) -> V
                 ));
                 detail.truncated |= result["truncated"] == true;
             }
-            if tool == "mira_skill_update_plan"
-                && let Some(releases) = result["releases"].as_array()
-            {
-                for release in releases {
-                    fields(
-                        &mut detail.lines,
-                        release,
-                        &["skill", "tag", "revision", "contentHash", "files"],
-                    );
-                }
-            }
             for key in [
                 "file",
                 "change",

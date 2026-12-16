@@ -37,8 +37,7 @@ Audit packages already on alpha, beta or RC channels separately from `latest`. C
 The Rust worker talks directly to Chromium. The web viewer of the server browser has no dependency of its own. Dependabot covers the terminal's `@xterm/xterm` and `@xterm/addon-fit`. The terminal host uses the Debian `openssh-client` already in the Main image. Windows input retains `@trycua/cua-driver` and its platform libraries. There is no separate browser CLI download or unmanaged installer.
 Chromium comes from a Debian package in the Main Dockerfile. The existing release job refreshes that package layer using `PACKAGES_WEEK`; the weekly cache key takes effect when a release is built, rather than scheduling an independent deployment. The development Compose check covers the PostgreSQL image shared by local development and CI. Installed Homelab images update through releases.
 Windows build-tool pins are centralized in `package.json` under `config.windows`,
-including their checksum, publisher and official update feed. Skill source versions,
-revisions and source paths live under `config.skills`. The updater checks all these
+including their checksum, publisher and official update feed. The updater checks all these
 entries, the pinned Bun release and Rust toolchain feeds and the moby/profiles release behind the
 vendored Docker seccomp profile every hour. The installed companion
 continues to use the standard Homelab release updater; no locally installed helper is introduced.
@@ -52,26 +51,15 @@ individual feed failure stays unknown without hiding successful checks or blocki
 Homelab release verification. The snapshot is bound to the exact manifest, so a new
 release or rollback cannot show another version's pins as current.
 
-Impeccable and Intent use their official stable GitHub releases. Inno Setup uses its
+Inno Setup uses its
 official GitHub release tags. The WebView2 Runtime uses Microsoft's fixed-version
 feed and the SDK uses NuGet. All reads are bounded, and GitHub uses the existing
 release credential, cache and backoff.
 
-New source entries in `config.windows` or `config.skills` must include a supported
-official update feed; the offline repository check validates this metadata. Skill
-source links are generated from the same root revision instead of carrying another
-pin in the bundled catalog. Internal Homelab guidance follows this repository, while
-Codex's system skills follow the root Codex dependency and generated build manifest.
+New source entries in `config.windows` need a supported official update feed.
+The offline repository check validates this metadata. [Mira skills](mira-skills.md)
+follow the repository. Codex system skills follow the pinned Codex package
+and generated build manifest.
 
-For a task opened from Updates, `mira_skill_update_plan` resolves the selected
-official release tag, verifies the original file contents against its Git tree,
-and prepares a compact edit plan against the selected Homelab commit. The same
-plan feeds the code checks and PR publication. A mixed batch can include the
-other dependencies’ edit plan in this step.
-
-An available source update still needs the appropriate code/content/checksum change,
-review and Homelab release. For skills, `cargo xtask skills sync` imports the complete original source trees at the
-root pins and updates their content fingerprint. Normal checks reject metadata-only
-version/revision bumps or changed original text. See [Mira skills](mira-skills.md).
-No remote skill installer or upstream executable runs during discovery. Existing
-schedule pauses and installation policies remain separate.
+A source update still needs the corresponding changes to code and checksums,
+review and a Homelab release. Schedule pauses and installation policies remain separate.

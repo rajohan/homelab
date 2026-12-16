@@ -26,7 +26,5 @@ ssh_host_*_key
 .DS_Store
 Thumbs.db
 
-# Keep only reviewed Impeccable project configuration, never live tokens or sessions.
-.impeccable/live/*
-!.impeccable/live/config.json
+.impeccable/
 /target/

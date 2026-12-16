@@ -193,15 +193,13 @@ fn check() -> Result {
         );
     }
     check_bun()?;
-    for group in ["windows", "skills"] {
-        let pins = package["config"][group]
-            .as_object()
-            .ok_or("Missing source dependency configuration.")?;
-        for (name, value) in pins {
-            let pin: source_pin::Pin = serde_json::from_value(value.clone())?;
-            pin.validate()
-                .map_err(|err| format!("{group}.{name}: {err}"))?;
-        }
+    let pins = package["config"]["windows"]
+        .as_object()
+        .ok_or("Missing Windows source dependency configuration.")?;
+    for (name, value) in pins {
+        let pin: source_pin::Pin = serde_json::from_value(value.clone())?;
+        pin.validate()
+            .map_err(|err| format!("windows.{name}: {err}"))?;
     }
     site::check()?;
     skills::run(&["verify".into()])?;
