@@ -31,6 +31,31 @@ fn address(raw: &str, image: bool) -> Result<String, Error> {
     Ok(url.into())
 }
 
+// The editor places a presentation comment immediately after its image.
+// Accept only its fixed grammar and emit bounded attributes, never the comment.
+fn presentation(value: &str) -> Option<String> {
+    let size = value.strip_prefix("<!-- image: ")?.strip_suffix(" -->")?;
+    let (mode, pixels) = size
+        .split_once(' ')
+        .map_or((size, None), |(m, n)| (m, Some(n)));
+    let mut attrs = match mode {
+        "auto" => String::new(),
+        "inline" => String::from(" style=\"display:inline-block\""),
+        "block" => String::from(" style=\"display:block\""),
+        _ => return None,
+    };
+    if let Some(n) = pixels {
+        if n.is_empty() || n.len() > 4 || !n.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let width = n.parse::<u16>().ok()?;
+        if (1..=4096).contains(&width) {
+            attrs.push_str(&format!(" width=\"{width}\""));
+        }
+    }
+    Some(attrs)
+}
+
 #[derive(Default)]
 struct Body<'a> {
     text: String,
@@ -65,8 +90,27 @@ impl<'a> Body<'a> {
 
     fn children(&mut self, node: &Node) -> Result<(), Error> {
         if let Some(children) = node.children() {
-            for child in children {
-                self.render(child)?;
+            let mut siblings = children.iter().peekable();
+            while let Some(child) = siblings.next() {
+                let (alt, url) = match child {
+                    Node::Image(v) => (v.alt.as_str(), v.url.as_str()),
+                    Node::ImageReference(v) => {
+                        (v.alt.as_str(), self.reference(&v.identifier)?)
+                    }
+                    _ => {
+                        self.render(child)?;
+                        continue;
+                    }
+                };
+                let attrs = match siblings.peek() {
+                    Some(Node::Html(v)) => presentation(&v.value),
+                    _ => None,
+                };
+                if attrs.is_some() {
+                    siblings.next();
+                }
+                self.image(alt, url, attrs.as_deref().unwrap_or_default())?;
+                self.check_size()?;
             }
         }
         Ok(())
@@ -104,10 +148,10 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
-    fn image(&mut self, alt: &str, raw: &str) -> Result<(), Error> {
+    fn image(&mut self, alt: &str, raw: &str, attrs: &str) -> Result<(), Error> {
         let href = address(raw, true)?;
         self.html.push_str(&format!(
-            "<img src=\"{}\" alt=\"{}\">",
+            "<img src=\"{}\" alt=\"{}\"{attrs}>",
             escape(&href),
             escape(alt)
         ));
@@ -143,10 +187,6 @@ impl<'a> Body<'a> {
             }
             Node::Link(v) => self.link(node, &v.url)?,
             Node::LinkReference(v) => self.link(node, self.reference(&v.identifier)?)?,
-            Node::Image(v) => self.image(&v.alt, &v.url)?,
-            Node::ImageReference(v) => {
-                self.image(&v.alt, self.reference(&v.identifier)?)?
-            }
             Node::Break(_) => self.literal("\n"),
             Node::ThematicBreak(_) => {
                 self.html.push_str("<hr>");
@@ -224,6 +264,10 @@ impl<'a> Body<'a> {
             }
             _ => return Err(Error::bad("Unsupported email formatting.")),
         }
+        self.check_size()
+    }
+
+    fn check_size(&self) -> Result<(), Error> {
         if self.html.len() > MAX_HTML || self.text.len() > MAX_HTML {
             return Err(Error::bad("Shorten the email or simplify its formatting."));
         }
