@@ -5,11 +5,6 @@ export const miraActions = {
         approve: mutation("mira_code_jobs_approve"),
         cancel: mutation("mira_code_jobs_cancel"),
     },
-    social: {
-        approve: mutation("mira_social_approve"),
-        verify: mutation("mira_social_verify"),
-        cancel: mutation("mira_social_cancel"),
-    },
     code: {
         history: query("mira_code_history"),
         approve: mutation("mira_code_approve"),

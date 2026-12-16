@@ -1107,43 +1107,6 @@ CREATE TABLE public.mira_runtime_status (
     CONSTRAINT mira_runtime_status_singleton CHECK ((id = 1))
 );
 
-CREATE TABLE public.mira_social_cooldowns (
-    owner text NOT NULL,
-    until timestamp with time zone NOT NULL
-);
-
-CREATE TABLE public.mira_social_drafts (
-    id uuid NOT NULL,
-    owner text NOT NULL,
-    conversation_id uuid,
-    agent_name text NOT NULL,
-    binding_hash text NOT NULL,
-    version integer DEFAULT 1 NOT NULL,
-    state text DEFAULT 'draft'::text NOT NULL,
-    content jsonb NOT NULL,
-    content_hash text NOT NULL,
-    approved_version integer,
-    approved_by text,
-    approved_at timestamp with time zone,
-    control_stamp text,
-    attempt_token uuid,
-    retry_after timestamp with time zone,
-    started_at timestamp with time zone,
-    provider_id text,
-    verification_code text,
-    challenge text,
-    expires_at timestamp with time zone,
-    answer text,
-    message text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    approval_run_id uuid,
-    CONSTRAINT mira_social_drafts_approval CHECK (((state = ANY (ARRAY['draft'::text, 'cancelled'::text])) OR ((approved_version IS NOT NULL) AND (approved_by IS NOT NULL) AND (approved_at IS NOT NULL) AND (control_stamp IS NOT NULL)))),
-    CONSTRAINT mira_social_drafts_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'publishing'::text, 'verification_required'::text, 'queued_verification'::text, 'verifying'::text, 'submitted'::text, 'needs_attention'::text, 'cancelled'::text]))),
-    CONSTRAINT mira_social_drafts_verification CHECK (((state <> ALL (ARRAY['verification_required'::text, 'queued_verification'::text, 'verifying'::text])) OR ((provider_id IS NOT NULL) AND (verification_code IS NOT NULL) AND (challenge IS NOT NULL) AND (expires_at IS NOT NULL)))),
-    CONSTRAINT mira_social_drafts_version CHECK ((version >= 1))
-);
-
 CREATE TABLE public.mira_switches (
     owner text NOT NULL,
     key text NOT NULL,
@@ -1544,12 +1507,6 @@ ALTER TABLE ONLY public.mira_runs
 ALTER TABLE ONLY public.mira_runtime_status
     ADD CONSTRAINT mira_runtime_status_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.mira_social_cooldowns
-    ADD CONSTRAINT mira_social_cooldowns_pkey PRIMARY KEY (owner);
-
-ALTER TABLE ONLY public.mira_social_drafts
-    ADD CONSTRAINT mira_social_drafts_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY public.mira_switches
     ADD CONSTRAINT mira_switches_pkey PRIMARY KEY (owner, key);
 
@@ -1822,12 +1779,6 @@ CREATE INDEX mira_runs_queue ON public.mira_runs USING btree (state, priority, i
 
 CREATE INDEX mira_runs_task ON public.mira_runs USING btree (owner, task_id, id);
 
-CREATE UNIQUE INDEX mira_social_drafts_active_owner ON public.mira_social_drafts USING btree (owner) WHERE (state = ANY (ARRAY['publishing'::text, 'verifying'::text]));
-
-CREATE INDEX mira_social_drafts_dispatch ON public.mira_social_drafts USING btree (state, id);
-
-CREATE INDEX mira_social_drafts_owner ON public.mira_social_drafts USING btree (owner, created_at, id);
-
 CREATE UNIQUE INDEX mira_tasks_active_preparation ON public.mira_tasks USING btree (owner, preparation_key) WHERE ((preparation_key IS NOT NULL) AND (deleted_at IS NULL));
 
 CREATE INDEX mira_tasks_conversation ON public.mira_tasks USING btree (owner, conversation_id, id) WHERE (deleted_at IS NULL);
@@ -2080,12 +2031,6 @@ ALTER TABLE ONLY public.mira_runs
 
 ALTER TABLE ONLY public.mira_runs
     ADD CONSTRAINT mira_runs_user_message_id_mira_messages_id_fkey FOREIGN KEY (user_message_id) REFERENCES public.mira_messages(id);
-
-ALTER TABLE ONLY public.mira_social_drafts
-    ADD CONSTRAINT mira_social_drafts_approval_run_id_mira_runs_id_fkey FOREIGN KEY (approval_run_id) REFERENCES public.mira_runs(id);
-
-ALTER TABLE ONLY public.mira_social_drafts
-    ADD CONSTRAINT mira_social_drafts_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
 
 ALTER TABLE ONLY public.mira_tasks
     ADD CONSTRAINT mira_tasks_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);

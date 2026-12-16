@@ -207,3 +207,37 @@ ALTER TABLE public.mira_messages
     ADD COLUMN work_context jsonb
     CHECK (work_context IS NULL OR
            (role = 'user' AND jsonb_typeof(work_context) = 'object'));
+
+-- Retire the local Moltbook integration. The operator's external account,
+-- conversations, reports and tool history are independent of the outbox.
+LOCK TABLE public.mira_social_drafts IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM public.mira_social_drafts WHERE state IN ('publishing', 'verifying')) THEN
+        RAISE EXCEPTION 'Finish or reconcile active Moltbook requests before upgrading.';
+    END IF;
+END;
+$$;
+
+DELETE FROM public.homelab_event_webhooks WHERE stream = 'social';
+DELETE FROM public.homelab_domain_events WHERE stream = 'social';
+DELETE FROM public.homelab_event_heads WHERE stream = 'social';
+WITH changed AS (
+    UPDATE public.automation_accounts
+    SET capabilities = capabilities - 'mira:social:read',
+        version = version + 1,
+        disabled_at = CASE WHEN capabilities - 'mira:social:read' = '[]'::jsonb
+            THEN coalesce(disabled_at, now()) ELSE disabled_at END
+    WHERE capabilities ? 'mira:social:read'
+    RETURNING id, capabilities
+)
+UPDATE public.automation_credentials AS c
+SET revoked_at = now()
+FROM changed
+WHERE c.account_id = changed.id AND c.revoked_at IS NULL AND changed.capabilities = '[]'::jsonb;
+DELETE FROM public.mira_integration_receivers WHERE key IN ('moltbook', 'moltbook-publish');
+DELETE FROM public.mira_control_windows
+    WHERE key IN ('integration:moltbook', 'integration:moltbook-publish', 'skill:moltbook');
+DELETE FROM public.mira_switches
+    WHERE key IN ('integration:moltbook', 'integration:moltbook-publish', 'skill:moltbook');
+DROP TABLE public.mira_social_drafts, public.mira_social_cooldowns;

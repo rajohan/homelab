@@ -54,11 +54,11 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 **Before installation or upgrade**, inspect each database with the tool
 from its current release and back up both databases. The 2.0 tool supports
-identity revision 1 and dashboard revisions 27 and 36. Homelab 1.18.0 and
-1.18.1 use revision 27. A fresh dashboard starts at 36.
+identity revision 1 and dashboard revisions 27 and 37. Homelab 1.18.0 and
+1.18.1 use revision 27. A fresh dashboard starts at 37.
 
 Drain browser sessions and pause writes. For the dashboard, the
-[upgrade from 1.18](../backend/sql/migrations/dashboard/0036-from-1.18.sql)
+[upgrade from 1.18](../backend/sql/migrations/dashboard/0037-from-1.18.sql)
 runs once in a transaction. It retires the conversation model cache, task run
 review table, `reviewed_run_id` and `followup_resolution`. It replaces four
 exact system notices about the former review process. Conversation and run
@@ -68,11 +68,17 @@ editable only with matching operator and audit evidence. The upgrade also
 adds shared browser commands, plan guidance, specialist flows, Git links
 and public activity events.
 
-Run `inspect` as the respective application roles. Require dashboard 36
-and identity 1 before starting services. Revisions 28–35 were development
-snapshots. To keep one, first upgrade a **copy** with the
-[development tool containing the full chain](https://github.com/rajohan/homelab/tree/b15bc3eb153a315bfb666ed5f5248bb5d7be290d/backend/database)
-and verify revision 36 with the 2.0 tool. Never relabel a schema by hand.
+The upgrade removes the local Moltbook outbox and cooldown, its controls,
+event subscriptions and read grant. It leaves reports, tool history and the
+external account alone. Check pending publications before upgrading. An active
+submission or verification stops the upgrade. Reconcile it before retrying.
+An automation account that loses its only grant is disabled and its credentials
+are revoked. Accounts with other grants keep them and retain their credentials.
+
+Run `inspect` as the respective application roles. Require dashboard 37
+and identity 1 before starting services. Revisions 28–36 were development
+snapshots. Recreate disposable databases with the new baseline. Never relabel
+a schema by hand.
 Recovering the retired fields or rolling back to 1.18 requires the matching
 pre-upgrade backup.
 For earlier revisions or unversioned installations, use the [1.18.0 procedures](https://github.com/rajohan/homelab/blob/v1.18.0/docs/operations.md)
@@ -122,7 +128,7 @@ writer changes the revision or recorded fingerprint during an upgrade,
 the tool rolls its own work back. Keep writes paused while investigating.
 
 To change a schema during development, write the next SQL file under
-`backend/sql/migrations/<component>/`, for example `0037-add-index.sql`.
+`backend/sql/migrations/<component>/`, for example `0038-add-index.sql`.
 Register the target in `MIGRATIONS` in
 [the database tool](../backend/database/src/main.rs). Use transactional SQL.
 Update the component's `revision` and add the target number under both
@@ -219,7 +225,7 @@ PostgreSQL 19 restore. Never run it on a live database.
 4. Commit the repair on the copy. Require a successful 1.18.1
    `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
    again at 27. Compare data and grants as above. For rollback to 1.18.1
-   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 36.
+   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 37.
    Discard the copy and investigate any unexpected result.
 
 ### Extension versions

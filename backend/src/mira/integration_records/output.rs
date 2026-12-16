@@ -162,24 +162,6 @@ struct Publication {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Submission {
-    #[serde(flatten)]
-    fields: Fields<social::Content, SocialState>,
-    agent_name: String,
-    provider_id: Option<String>,
-    expires_at: Option<String>,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Social {
-    #[serde(flatten)]
-    submission: Submission,
-    challenge: Option<String>,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CheckedSource {
     content_hash: String,
     plan: homelab_workspace::Plan,
@@ -224,20 +206,6 @@ pub(super) enum PublicationState {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum SocialState {
-    Draft,
-    Queued,
-    Publishing,
-    VerificationRequired,
-    QueuedVerification,
-    Verifying,
-    Submitted,
-    NeedsAttention,
-    Cancelled,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
 enum MailState {
     Draft,
     Queued,
@@ -274,7 +242,6 @@ enum Action {
     Job(Job),
     Mail(Mail),
     Publication(Publication),
-    Social(Social),
 }
 
 /// Automatic review can return the stored draft with a pending decision.
@@ -318,16 +285,10 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         "mira_publications_save" | "mira_publications_approve" => {
             serialized_schema::<Publication>()
         }
-        "mira_social_list" => serialized_schema::<Page<Social>>(),
-        "mira_social_save" | "mira_social_approve" | "mira_social_verify" => {
-            serialized_schema::<Social>()
-        }
-        "mira_moltbook_submissions" => serialized_schema::<Page<Submission>>(),
         "mira_code_cancel"
         | "mira_code_inspect"
         | "mira_mail_cancel"
-        | "mira_publications_cancel"
-        | "mira_social_cancel" => serialized_schema::<()>(),
+        | "mira_publications_cancel" => serialized_schema::<()>(),
         "mira_code_workspace_open" => serialized_schema::<Workspace>(),
         "mira_code_workspace_snapshot" => serialized_schema::<Snapshot>(),
         "mira_checkout_exec" => serialized_schema::<homelab_workspace::tool::Ran>(),
@@ -346,7 +307,6 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         }
         "mira_github_create_pr" => requested::<Code>(),
         "mira_herenow_publish" => requested::<Publication>(),
-        "mira_moltbook_publish" => requested::<Submission>(),
         "mira_mail_reply" | "mira_mail_send" => requested::<Mail>(),
         _ => return providers::schema(name),
     })

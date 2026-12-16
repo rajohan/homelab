@@ -322,7 +322,6 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(runtime::workspace::OPS)
         .chain(github::OPS)
         .chain(integrations::herenow::OPS)
-        .chain(integrations::moltbook::OPS)
         .chain(history::OPS)
         .chain(integration_records::conversation::OPS)
         .chain(integration_records::actions::OPS)
@@ -335,7 +334,6 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(integration_records::mail::inbox::client::OPS)
         .chain(integration_records::mail::inbox::organize::OPS)
         .chain(integration_records::mail::chat::OPS)
-        .chain(integration_records::social::OPS)
         .chain(integration_records::publication::OPS)
         .chain(integration_records::reviews::OPS)
         .chain(integrations::OPS)
@@ -390,7 +388,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_code_jobs_list"
             | "mira_code_list"
             | "mira_mail_drafts_list"
-            | "mira_social_list"
             | "mira_publications_list"
             | "mira_code_jobs_input"
             | "mira_code_jobs_read"
@@ -408,9 +405,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_mail_cancel"
             | "mira_mail_save"
             | "mira_publications_save"
-            | "mira_social_save"
-            | "mira_social_verify"
-            | "mira_social_cancel"
             | "mira_publications_cancel"
             | "mira_voice_models"
             | "mira_voice_preview"
@@ -503,9 +497,6 @@ pub async fn call(
         return integration_records::mail::inbox::client::read(pool, owner, op, input)
             .await;
     }
-    if integrations::moltbook::handles(op) {
-        return integrations::moltbook::read(pool, op, input).await;
-    }
     if integrations::herenow::handles(op) {
         return integrations::herenow::read(pool, op, input).await;
     }
@@ -576,9 +567,6 @@ pub async fn call(
         }
         "mira_publications_save" | "mira_publications_approve" => {
             integration_records::publication::call(pool, owner, op, input).await
-        }
-        "mira_social_save" | "mira_social_verify" | "mira_social_approve" => {
-            integration_records::social::call(pool, owner, op, input).await
         }
         "mira_mail_prepare" | "mira_mail_save" | "mira_mail_approve" => {
             integration_records::mail::call(pool, owner, op, input).await
@@ -671,7 +659,6 @@ pub(crate) fn run_only(operation: &str) -> bool {
         || operation == integration_records::mail::inbox::organize::PROPOSE
         || operation == integration_records::mail::inbox::organize::MANAGE
         || integration_records::mail::inbox::handles(operation)
-        || integrations::moltbook::handles(operation)
         || integrations::herenow::handles(operation)
         || github::handles(operation)
         || integration_records::conversation::handles(operation)

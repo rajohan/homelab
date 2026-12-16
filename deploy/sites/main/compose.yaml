@@ -121,8 +121,6 @@ services:
             HOMELAB_MIRA_FILES_DIR: /var/lib/mira/files
             HOMELAB_MIRA_HERENOW_OWNER: null
             HOMELAB_MIRA_HERENOW_ACCOUNT_ID: null
-            HOMELAB_MIRA_MOLTBOOK_OWNER: null
-            HOMELAB_MIRA_MOLTBOOK_AGENT_NAME: null
             HOMELAB_MIRA_AGENTMAIL_OWNER: null
             HOMELAB_MIRA_AGENTMAIL_INBOX: null
             HOMELAB_MIRA_AGENTMAIL_WEBHOOK_SECRET: null
@@ -278,8 +276,6 @@ services:
             HOMELAB_MIRA_FILES_DIR: /var/lib/mira/files
             HOMELAB_MIRA_HERENOW_OWNER: null
             HOMELAB_MIRA_HERENOW_ACCOUNT_ID: null
-            HOMELAB_MIRA_MOLTBOOK_OWNER: null
-            HOMELAB_MIRA_MOLTBOOK_AGENT_NAME: null
             HOMELAB_MIRA_AGENTMAIL_OWNER: null
             HOMELAB_MIRA_AGENTMAIL_INBOX: null
             HOMELAB_MIRA_HEALTH_PORT: "3440"
@@ -287,8 +283,6 @@ services:
             HOMELAB_MIRA_AGENTMAIL_SEND_API_KEY: null
             HOMELAB_MIRA_AGENTMAIL_API_KEY: null
             HOMELAB_MIRA_AGENTMAIL_UPDATE_API_KEY: null
-            HOMELAB_MIRA_MOLTBOOK_API_KEY: null
-            HOMELAB_MIRA_MOLTBOOK_PUBLISH_API_KEY: null
             HOMELAB_MIRA_HERENOW_API_KEY: null
             HOMELAB_MIRA_HERENOW_PUBLISH_API_KEY: null
             HOMELAB_MIRA_GITHUB_TOKEN: null

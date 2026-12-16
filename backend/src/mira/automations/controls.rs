@@ -19,8 +19,6 @@ const KEYS: &[&str] = &[
     "code:main",
     "integration:here-now",
     "integration:github",
-    "integration:moltbook",
-    "integration:moltbook-publish",
     "computer:windows",
     "computer:browser",
     "voice",

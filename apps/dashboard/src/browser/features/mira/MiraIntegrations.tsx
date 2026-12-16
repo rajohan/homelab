@@ -9,23 +9,13 @@ import {
     SectionPanel,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import {
-    GitPullRequest,
-    Globe,
-    type LucideIcon,
-    MessagesSquare,
-    Plug,
-    Send,
-    Terminal,
-} from "lucide-react";
+import { GitPullRequest, Globe, type LucideIcon, Plug, Terminal } from "lucide-react";
 
 import { api } from "../../api/client";
 import { MiraControlButton } from "./MiraControlButton";
 import { pauseDetails, useEnableControl } from "./useEnableControl";
 
 const integrationIcons: Partial<Record<string, LucideIcon>> = {
-    "integration:moltbook": MessagesSquare,
-    "integration:moltbook-publish": Send,
     "integration:here-now": Globe,
     "integration:github": GitPullRequest,
     "code:main": Terminal,

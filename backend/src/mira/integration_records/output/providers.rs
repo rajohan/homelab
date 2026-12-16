@@ -1,6 +1,5 @@
 use super::*;
 mod github;
-mod moltbook;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -82,7 +81,6 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         "mira_mail_attachment_import" => serialized_schema::<Imported>(),
         _ => {
             return github::schema(name)
-                .or_else(|| moltbook::schema(name))
                 .or_else(|| crate::mira::integrations::herenow::output_schema(name));
         }
     })

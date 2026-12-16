@@ -15,11 +15,6 @@ pub(super) struct Binding {
 pub(super) fn env_value(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|s| !s.is_empty())
 }
-pub(in crate::mira) fn identifier(s: &str) -> bool {
-    (1..=128).contains(&s.len())
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
 fn account(
     owner_var: &str,
     account_var: &str,
@@ -39,13 +34,6 @@ fn account(
 pub(super) type Bindings = BTreeMap<&'static str, Binding>;
 fn load() -> Result<Bindings, &'static str> {
     let mut map = Bindings::new();
-    if let Some(binding) = account(
-        "HOMELAB_MIRA_MOLTBOOK_OWNER",
-        "HOMELAB_MIRA_MOLTBOOK_AGENT_NAME",
-        identifier,
-    )? {
-        map.insert("moltbook", binding);
-    }
     if let Some(binding) = account(
         "HOMELAB_MIRA_HERENOW_OWNER",
         "HOMELAB_MIRA_HERENOW_ACCOUNT_ID",
@@ -75,14 +63,6 @@ pub(super) fn configured() -> Result<&'static Bindings, &'static str> {
     static BINDINGS: OnceLock<Result<Bindings, &'static str>> = OnceLock::new();
     BINDINGS.get_or_init(load).as_ref().map_err(|error| *error)
 }
-pub(super) fn get<'a>(bindings: &'a Bindings, key: &str) -> Option<&'a Binding> {
-    bindings.get(if key == "moltbook-publish" {
-        "moltbook"
-    } else {
-        key
-    })
-}
-
 pub(super) fn bearer(raw: String) -> Result<HeaderValue, Error> {
     if !(20..=2048).contains(&raw.len()) || !raw.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(Error::precondition("Invalid integration credential."));
