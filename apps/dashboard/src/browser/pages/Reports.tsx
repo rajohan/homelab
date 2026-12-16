@@ -1,42 +1,35 @@
-import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { reportPreviews } from "@homelab/markdown/preview";
 import {
-    Badge,
-    BreakableName,
     Button,
-    DatePicker,
     EmptyState,
-    EventTimeline,
-    FilterBar,
-    InfiniteScrollTrigger,
+    formatDateTimeParts,
     listContinuation,
     Notice,
-    OpenArrow,
     PageHeader,
     QueryStatus,
-    SearchInput,
+    ScrollList,
     SectionContent,
-    SectionPanel,
-    Select,
-    Switch,
+    useClock,
 } from "@homelab/ui";
-import { type InfiniteData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useParams } from "@tanstack/react-router";
-import { FileText, FilterX, History, MessageCircleQuestion } from "lucide-react";
-import { useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Outlet, useParams } from "@tanstack/react-router";
+import { Archive, CircleCheck, FileText, FilterX } from "lucide-react";
+import { useDeferredValue, useState } from "react";
 import * as v from "valibot";
 
-import { api } from "../api/client";
 import { operatorInbox } from "../features/mira/operatorInbox";
-import { outcomeOptions, reportOutcomes } from "../features/mira/reportOutcomes";
-import { miraStatusTone } from "../features/mira/statusTone";
+import { defaultFilters, reportLibrary } from "../features/reports/reportLibrary";
+import { ReportRow } from "../features/reports/ReportRow";
+import { ReportToolbar } from "../features/reports/ReportToolbar";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
-type ReportFilter = ToolContracts["mira_reports_list"]["input"];
+const empty = {
+    library: [FileText, "No reports yet"],
+    issues: [CircleCheck, "No reports with run issues"],
+    archive: [Archive, "No archived reports"],
+} as const;
 
-/**
- * Browse immutable report snapshots with source, outcome, type and date filters.
- * @returns Searchable report history with stable detail links and bounded pagination.
+/** Browse saved reports by publication day, keeping the underlying library mounted during inspection.
+ * @returns One virtualized, searchable collection with independent report and conversation links.
  */
 export function Reports() {
     const detail = v.parse(
@@ -44,273 +37,93 @@ export function Reports() {
         useParams({ from: "/reports/$reportId", shouldThrow: false })
     );
     useLinkedDialogFocus(detail?.reportId, "report");
-    const [search, setSearch] = useState("");
-    const [kind, setKind] = useState<NonNullable<ReportFilter["kind"]> | "all">("all");
-    const [source, setSource] = useState<NonNullable<ReportFilter["source"]> | "all">(
-        "all"
-    );
-    const [outcome, setOutcome] = useState<NonNullable<ReportFilter["outcome"]> | "all">(
-        "all"
-    );
-    const [archived, setArchived] = useState(false);
-    const [dated, setDated] = useState(false);
-    const [from, setFrom] = useState(() => new Date(Date.now() - 7 * 86_400_000));
-    const [until, setUntil] = useState(() => new Date());
-    const activeFilters = [
-        kind !== "all",
-        source !== "all",
-        outcome !== "all",
-        archived,
-        dated,
-    ].filter(Boolean).length;
-    function clearFilters() {
-        setSearch("");
-        setKind("all");
-        setSource("all");
-        setOutcome("all");
-        setArchived(false);
-        setDated(false);
-    }
-    const filter = {
-        search,
-        archived,
-        ...(kind === "all" ? {} : { kind }),
-        ...(source === "all" ? {} : { source }),
-        ...(outcome === "all" ? {} : { outcome }),
-        ...(dated
-            ? {
-                  from: new Date(
-                      from.getFullYear(),
-                      from.getMonth(),
-                      from.getDate()
-                  ).toISOString(),
-                  until: new Date(
-                      until.getFullYear(),
-                      until.getMonth(),
-                      until.getDate() + 1
-                  ).toISOString(),
-              }
-            : {}),
-    };
-    const query = useInfiniteQuery({
-        queryKey: ["operations", "mira", "reports", "history", filter],
-        initialPageParam: undefined as string | undefined,
-        queryFn: async ({ client, queryKey, pageParam, signal }) => {
-            const page = await api.mira.reports.list.query(
-                { ...filter, ...(pageParam ? { before: pageParam } : {}) },
-                { signal }
-            );
-            signal.throwIfAborted();
-            const prior =
-                client.getQueryData<InfiniteData<ReturnType<typeof reportPreviews>>>(
-                    queryKey
-                );
-            return reportPreviews(
-                page,
-                prior?.pages[prior.pageParams.indexOf(pageParam)]?.rows
-            );
-        },
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
-    });
+    const [filters, setFilters] = useState(defaultFilters);
+    const { view, kind, source, outcome, range } = filters;
+    const search = useDeferredValue(filters.search);
+    const filtered =
+        !!search.trim() ||
+        kind !== "all" ||
+        source !== "all" ||
+        outcome !== "all" ||
+        !!range;
+    const query = useInfiniteQuery(reportLibrary({ ...filters, search }));
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
     const linked = rows.some((report) => Boolean(report.conversationId));
-    const inbox = useQuery({
-        ...operatorInbox,
-        enabled: linked,
-    });
+    const inbox = useQuery({ ...operatorInbox, enabled: linked });
     const pending = new Set(
         inbox.isError ? [] : inbox.data?.map((item) => item.conversationId)
     );
+    const today = useClock("day");
+    const [Icon, message] = empty[view];
     return (
         <>
             <PageHeader icon={FileText} title="Reports" />
             <SectionContent label="Reports">
-                <SectionPanel icon={History} title="Report history">
-                    <FilterBar
-                        activeFilters={activeFilters}
-                        search={
-                            <SearchInput
-                                label="Search reports"
-                                placeholder="Search…"
-                                value={search}
-                                onChange={setSearch}
-                                maxLength={160}
-                            />
-                        }
-                    >
-                        <div className="grid gap-3 sm:grid-cols-3">
-                            <Select
-                                label="Report type"
-                                value={kind}
-                                onChange={setKind}
-                                options={[
-                                    { value: "all", label: "All types" },
-                                    { value: "brief", label: "Brief" },
-                                    { value: "summary", label: "Summary" },
-                                    { value: "improvement", label: "Improvement" },
-                                    { value: "task", label: "Task" },
-                                    { value: "other", label: "Other" },
-                                ]}
-                            />
-                            <Select
-                                label="Report source"
-                                value={source}
-                                onChange={setSource}
-                                options={[
-                                    { value: "all", label: "All sources" },
-                                    { value: "manual", label: "Written manually" },
-                                    { value: "chat", label: "Conversation" },
-                                    { value: "automation", label: "Automation" },
-                                ]}
-                            />
-                            <Select
-                                label="Execution outcome"
-                                value={outcome}
-                                onChange={setOutcome}
-                                options={[
-                                    { value: "all", label: "All outcomes" },
-                                    ...outcomeOptions,
-                                ]}
-                            />
-                        </div>
-                        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-x-8">
-                            <Switch
-                                className="items-center sm:w-auto"
-                                label="Archived reports"
-                                checked={archived}
-                                onChange={setArchived}
-                            />
-                            <Switch
-                                className="items-center sm:w-auto"
-                                label="Filter by date"
-                                checked={dated}
-                                onChange={setDated}
-                            />
-                        </div>
-                        {dated && (
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <DatePicker
-                                    label="From"
-                                    value={from}
-                                    onChange={(date) => {
-                                        setFrom(date);
-                                        if (date > until) setUntil(date);
-                                    }}
-                                />
-                                <DatePicker
-                                    label="Until"
-                                    value={until}
-                                    minimumDate={from}
-                                    onChange={setUntil}
-                                />
-                            </div>
+                <div className="@container/reports">
+                    <ReportToolbar filters={filters} onChange={setFilters} />
+                    <div className="space-y-3 p-4 empty:hidden sm:p-5">
+                        {inbox.isError && linked && (
+                            <Notice tone="warning">
+                                Could not check for requests in linked chats.
+                            </Notice>
                         )}
-                    </FilterBar>
-                    {inbox.isError && linked && (
-                        <Notice tone="warning">
-                            Could not check for requests in linked chats.
-                        </Notice>
-                    )}
-                    {!query.isFetchNextPageError && (
-                        <QueryStatus query={query} label="Loading reports…" />
-                    )}
-                    {rows.length > 0 && (
-                        <EventTimeline
-                            presentation="feed"
-                            events={rows.map((report) => ({
-                                id: report.id,
-                                time: report.createdAt,
-                                tone: report.outcome
-                                    ? miraStatusTone(report.outcome)
-                                    : "neutral",
-                                title: (
-                                    <Link
-                                        id={`report-${report.id}`}
-                                        to="/reports/$reportId"
-                                        resetScroll={false}
-                                        params={{ reportId: report.id }}
-                                        className="title-link inline-block leading-snug"
-                                    >
-                                        <BreakableName>{report.title}</BreakableName>
-                                        <OpenArrow />
-                                    </Link>
-                                ),
-                                badge: report.outcome && (
-                                    <Badge tone={miraStatusTone(report.outcome)}>
-                                        {reportOutcomes[report.outcome]}
-                                    </Badge>
-                                ),
-                                detail: (
-                                    <>
-                                        {report.conversationId &&
-                                            pending.has(report.conversationId) && (
-                                                <Link
-                                                    to="/mira/$conversationId"
-                                                    params={{
-                                                        conversationId:
-                                                            report.conversationId,
-                                                    }}
-                                                    className="inline-flex min-h-11 items-center gap-2 rounded text-sm font-medium text-amber-300 hover:text-amber-100 focus-visible:outline-2 focus-visible:outline-accent-300"
-                                                >
-                                                    <MessageCircleQuestion
-                                                        size={16}
-                                                        aria-hidden="true"
-                                                        className="shrink-0"
-                                                    />
-                                                    Review request in linked chat
-                                                </Link>
-                                            )}
-                                        {report.preview && (
-                                            <p className="line-clamp-2 max-w-prose text-sm leading-relaxed wrap-anywhere text-primary-300">
-                                                {report.preview}
-                                            </p>
-                                        )}
-                                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-primary-400">
-                                            <span className="capitalize">
-                                                {report.kind}
-                                            </span>
-                                            <span aria-hidden="true">·</span>
-                                            <span className="capitalize">
-                                                {report.source}
-                                            </span>
-                                        </div>
-                                    </>
-                                ),
-                            }))}
-                        />
-                    )}
-                    {!query.isPending && !query.isError && rows.length === 0 && (
-                        <EmptyState
-                            icon={FileText}
-                            title={
-                                search || activeFilters
-                                    ? "No matching reports"
-                                    : "No reports yet"
-                            }
-                            description={
-                                search || activeFilters
-                                    ? "Try another search or clear your filters."
-                                    : "Published reports will appear here."
-                            }
-                            action={
-                                (search || activeFilters > 0) && (
-                                    <Button
-                                        icon={FilterX}
-                                        variant="secondary"
-                                        size="sm"
-                                        onClick={clearFilters}
-                                    >
-                                        Clear filters
-                                    </Button>
-                                )
-                            }
-                        />
-                    )}
-                    <InfiniteScrollTrigger
-                        itemCount={query.data?.pages.length ?? 0}
-                        {...listContinuation(query, "Loading more reports…", "next")}
+                        {!query.isFetchNextPageError && (
+                            <QueryStatus query={query} label="Loading reports…" />
+                        )}
+                        {query.isSuccess && rows.length === 0 && (
+                            <EmptyState
+                                icon={filtered ? FileText : Icon}
+                                message={filtered ? "No matching reports." : message}
+                                action={
+                                    filtered && (
+                                        <Button
+                                            icon={FilterX}
+                                            variant="secondary"
+                                            size="sm"
+                                            onClick={() =>
+                                                setFilters({ ...defaultFilters, view })
+                                            }
+                                        >
+                                            Clear filters
+                                        </Button>
+                                    )
+                                }
+                            />
+                        )}
+                    </div>
+                    <ScrollList
+                        label="Report history"
+                        rows={rows}
+                        getKey={(report) => report.id}
+                        triggerPrefix="report"
+                        framed
+                        className="rounded-none border-0 bg-transparent"
+                        continuation={listContinuation(
+                            query,
+                            "Loading more reports…",
+                            "next"
+                        )}
+                        renderItem={(report, index) => {
+                            const previous = rows[index - 1];
+                            const [day] = formatDateTimeParts(report.createdAt);
+                            const firstOfDay =
+                                !previous ||
+                                formatDateTimeParts(previous.createdAt)[0] !== day;
+                            return (
+                                <ReportRow
+                                    report={report}
+                                    day={firstOfDay ? day : undefined}
+                                    today={formatDateTimeParts(today)[0] === day}
+                                    selected={detail?.reportId === report.id}
+                                    pending={
+                                        !!report.conversationId &&
+                                        pending.has(report.conversationId)
+                                    }
+                                />
+                            );
+                        }}
                     />
-                </SectionPanel>
+                </div>
             </SectionContent>
             <Outlet />
         </>

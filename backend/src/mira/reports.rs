@@ -67,6 +67,9 @@ struct List {
     search: String,
     #[serde(default)]
     archived: bool,
+    /// Include only reports from failed or interrupted runs and runs needing attention.
+    #[serde(default)]
+    issues: bool,
     kind: Option<Kind>,
     source: Option<Source>,
     outcome: Option<Outcome>,
@@ -118,15 +121,17 @@ pub(super) async fn call(
             let q: List = serde_json::from_value(input)?;
             let rows=sqlx::query_scalar::<_,sqlx::types::Json<Report>>(report_query!("","
                 AND p.deleted_at IS NULL AND (p.archived_at IS NOT NULL)=$2
-                AND ($3::uuid IS NULL OR p.id<$3) AND strpos(lower(p.title || ' ' || p.markdown || ' ' || p.kind),lower($4))>0
+                AND ($3::uuid IS NULL OR p.id<$3)
+                AND ($4::text='' OR strpos(lower(p.title || ' ' || p.markdown || ' ' || p.kind),lower($4))>0)
                 AND ($5::text IS NULL OR p.kind=$5) AND ($6::text IS NULL OR r.state=$6)
                 AND ($7::text IS NULL OR (CASE WHEN r.automation_id IS NOT NULL THEN 'automation' WHEN r.id IS NOT NULL THEN 'chat' ELSE 'manual' END)=$7)
                 AND ($8::timestamptz IS NULL OR p.created_at >= $8)
                 AND ($9::timestamptz IS NULL OR p.created_at < $9)
+                AND (NOT $10 OR r.state IN ('failed','interrupted','needs_attention'))
                 ORDER BY p.id DESC LIMIT 31"))
                 .bind(owner).bind(q.archived).bind(q.before).bind(bounded(&q.search,0,160)?)
                 .bind(q.kind.as_ref().map(Kind::value)).bind(q.outcome.as_ref().map(Outcome::value))
-                .bind(q.source.as_ref().map(Source::value)).bind(q.from).bind(q.until).fetch_all(pool).await?;
+                .bind(q.source.as_ref().map(Source::value)).bind(q.from).bind(q.until).bind(q.issues).fetch_all(pool).await?;
             Ok(output::Page::from_rows(rows, 30, |r| r.id))
         }
         "mira_reports_read" => {
