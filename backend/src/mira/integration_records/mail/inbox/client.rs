@@ -149,7 +149,7 @@ struct Letter {
     attachments: Vec<Attached>,
     content: String,
     truncated: bool,
-    html_source: bool,
+    html: Option<String>,
     can_reply: bool,
 }
 #[derive(Serialize, JsonSchema)]
@@ -269,17 +269,19 @@ async fn browse(p: &Provider, q: Browse) -> Result<Mailbox, Error> {
 }
 impl Detail {
     fn letter(self, can_reply: bool) -> Letter {
-        let (body, html_source) = self.body();
-        let (text, truncated) = Page::prefix(body, 48_000);
+        let (plain, markup) = self.bodies();
+        let (text, shortened) = Page::prefix(plain.unwrap_or(""), 48_000);
         let content = text.to_owned();
+        let (fragment, clipped) = Page::prefix(markup.unwrap_or(""), 48_000);
+        let html = markup.map(|_| fragment.to_owned());
         Letter {
             envelope: self.message.envelope(),
             cc: self.cc,
             reply_to: self.reply_to,
             attachments: self.attachments,
             content,
-            truncated,
-            html_source,
+            truncated: shortened || clipped,
+            html,
             can_reply,
         }
     }

@@ -35,6 +35,9 @@ struct Outgoing<T> {
     #[serde(default)]
     bcc: Vec<String>,
     text: String,
+    /// Send the message with Markdown formatting as well as plain text.
+    #[serde(default)]
+    markdown: bool,
     #[serde(default)]
     attachment_ids: Vec<Uuid>,
 }
@@ -51,6 +54,7 @@ impl<T> Outgoing<T> {
                     text: self.text,
                 },
                 attachment_ids: self.attachment_ids,
+                markdown: self.markdown,
             },
             reply,
         }
@@ -67,7 +71,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Outgoing<Subject>>(
         "mira_mail_send",
-        "Send the plain-text message requested by the operator to explicit recipients. Reuse its action UUID on retry. Only files shared in this chat can be attached.",
+        "Send the message requested by the operator to explicit recipients. Set markdown=true for rich text. Reuse its action UUID on retry. Only files shared in this chat can be attached.",
     ),
 ];
 pub(in crate::mira) fn handles(op: &str) -> bool {
@@ -207,7 +211,7 @@ impl Prepared {
                 )
             }
             Change::Mail { id, draft, reply } => {
-                if draft.attachment_ids.len() > 5 {
+                if draft.attachment_ids.len() > crate::mail::MAX_ATTACHMENTS {
                     return Err(Error::bad("Choose at most five files."));
                 }
                 for file in &draft.attachment_ids {
@@ -241,6 +245,7 @@ impl Prepared {
                             version: d.version,
                             content_hash: d.content_hash,
                             reviewed_reply: d.content.reply,
+                            reviewed_html: d.content.html,
                             reviewed_attachments: d.content.attachments,
                         },
                         Some(run.id()),

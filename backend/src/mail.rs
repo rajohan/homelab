@@ -9,6 +9,9 @@ use serde_json::json;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+pub(crate) const MAX_ATTACHMENTS: usize = 5;
+pub(crate) const ATTACHMENT_BYTES: usize = 4 * 1024 * 1024;
+
 pub(crate) fn valid_id(value: &str) -> bool {
     !matches!(value, "." | "..")
         && (1..=320).contains(&value.len())

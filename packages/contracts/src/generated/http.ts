@@ -2134,6 +2134,8 @@ export const httpOperations = {
     attachmentUpload: {
         idHeader: "x-file-id",
         maxBytes: 26214400,
+        maxEmailBytes: 4194304,
+        maxPerEmail: 5,
         maxPerMessage: 8,
         method: "POST",
         nameHeader: "x-file-name",

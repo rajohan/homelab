@@ -2,6 +2,7 @@ use super::*;
 use sqlx::Row;
 pub(in crate::mira) mod chat;
 mod content;
+mod format;
 pub(in crate::mira) mod inbox;
 pub(in crate::mira) mod outbox;
 pub(in crate::mira) mod poll;
@@ -32,6 +33,7 @@ struct Approve {
     version: i32,
     content_hash: String,
     reviewed_reply: Option<Reply>,
+    reviewed_html: Option<String>,
     #[serde(default)]
     reviewed_attachments: Vec<Attachment>,
 }
@@ -62,6 +64,13 @@ async fn save(
         return Err(Error::bad("Invalid draft version."));
     }
     q.content.fields.normalize()?;
+    let html = if q.content.markdown {
+        let (text, html) = format::alternatives(&q.content.fields.text)?;
+        q.content.fields.text = bounded(&text, 1, 48_000)?.to_owned();
+        Some(html)
+    } else {
+        None
+    };
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("mira:mail:{owner}:{}", q.id))
         .execute(&mut **tx)
@@ -87,6 +96,7 @@ async fn save(
                 .as_ref()
                 .is_none_or(|r| previous.reply.as_ref() == Some(r))
             && previous.fields == q.content.fields
+            && previous.html == html
             && previous.file_ids() == q.content.attachment_ids
         {
             return Ok(q.id);
@@ -122,6 +132,7 @@ async fn save(
     let attachments = capture(tx, owner, &q.content.attachment_ids).await?;
     let content = Content {
         fields: q.content.fields,
+        html,
         reply,
         attachments,
     };
@@ -152,7 +163,7 @@ async fn approve(
 ) -> Result<Uuid, Error> {
     if q.version < 1
         || !proposals::valid_hash(&q.content_hash)
-        || q.reviewed_attachments.len() > 5
+        || q.reviewed_attachments.len() > crate::mail::MAX_ATTACHMENTS
     {
         return Err(Error::bad("Invalid draft approval."));
     }
@@ -164,7 +175,10 @@ async fn approve(
         .bind(q.id).bind(owner).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Mail draft not found."))?;
     let mut content: Content = serde_json::from_value(row.try_get("content")?)?;
     content.fields.normalize()?;
-    if row.try_get::<String, _>("content_hash")? != q.content_hash {
+    if row.try_get::<String, _>("content_hash")? != q.content_hash
+        || turns::fingerprint(&content)? != q.content_hash
+        || content.html != q.reviewed_html
+    {
         return Err(Error::conflict(
             "The email changed. Review the current recipients and content before sending.",
         ));

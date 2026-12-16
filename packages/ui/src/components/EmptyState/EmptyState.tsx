@@ -10,7 +10,7 @@ import { cn } from "../../lib/classNames";
  */
 export function EmptyState(
     props:
-        | { readonly message: string }
+        | { readonly message: string; readonly className?: string }
         | {
               readonly icon: LucideIcon;
               readonly title: string;
@@ -23,7 +23,10 @@ export function EmptyState(
         return (
             <p
                 data-ui="empty-state"
-                className="min-w-0 rounded-xl border border-dashed border-primary-700 bg-surface-empty p-4 text-center text-sm wrap-anywhere text-primary-400"
+                className={cn(
+                    "min-w-0 rounded-xl border border-dashed border-primary-700 bg-surface-empty p-4 text-center text-sm wrap-anywhere text-primary-400",
+                    props.className
+                )}
             >
                 {props.message}
             </p>

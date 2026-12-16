@@ -8,14 +8,14 @@ export function MailBody({
     html,
 }: {
     readonly text: string;
-    readonly html?: string | undefined;
+    readonly html?: string | null | undefined;
 }) {
     const plain = text.trim() ? (
         <div dir="auto" className="leading-relaxed whitespace-pre-wrap">
             {text}
         </div>
     ) : (
-        <EmptyState message="No message text." />
+        <EmptyState message="No message text." className="px-3 py-2.5 text-start" />
     );
     if (html) return <MessageHtml fallback={plain}>{html}</MessageHtml>;
     return plain;

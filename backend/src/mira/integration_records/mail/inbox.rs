@@ -259,7 +259,7 @@ impl Detail {
             subject: m.subject.clone(),
         }
     }
-    fn body(&self) -> (&str, bool) {
+    fn bodies(&self) -> (Option<&str>, Option<&str>) {
         let plain = self
             .extracted_text
             .as_deref()
@@ -270,14 +270,13 @@ impl Detail {
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .or(self.html.as_deref().filter(|s| !s.trim().is_empty()));
-        (
-            plain.or(html).unwrap_or(""),
-            plain.is_none() && html.is_some(),
-        )
+        (plain, html)
     }
     fn projection(&self) -> Value {
         let m = &self.message;
-        let (source, html) = self.body();
+        let (plain, markup) = self.bodies();
+        let source = plain.or(markup).unwrap_or("");
+        let html = plain.is_none() && markup.is_some();
         let (body, truncated) = Page::prefix(source, 48_000);
         json!({"messageId":m.message_id,"threadId":m.thread_id,"from":m.from,"replyTo":self.reply_to,"to":m.to,"cc":self.cc,"subject":m.subject,"format":if html{"untrusted_html_text"}else{"untrusted_text"},"content":body,"truncated":truncated,"attachments":self.attachments})
     }

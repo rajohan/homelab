@@ -2,7 +2,7 @@ import { Button, FileDropZone, FileFan, Modal } from "@homelab/ui";
 import { Check, Files, FolderOpen, Paperclip } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
-import { attachmentSizeLabel, messageFileLimit } from "./uploadChatAttachment";
+import { type AttachmentLimits, attachmentSizeLabel } from "./uploadChatAttachment";
 
 /**
  * Present local uploads and previously stored files in a scrollable attachment chooser.
@@ -10,6 +10,7 @@ import { attachmentSizeLabel, messageFileLimit } from "./uploadChatAttachment";
  */
 export function AttachmentDialog({
     disabled,
+    limits,
     count,
     children,
     onFiles,
@@ -21,6 +22,7 @@ export function AttachmentDialog({
 }: {
     readonly disabled: boolean;
     readonly count: number;
+    readonly limits: AttachmentLimits;
     readonly children: ReactNode;
     readonly onFiles: (files: File[]) => void;
     readonly chooseRef: Ref<HTMLButtonElement>;
@@ -37,7 +39,7 @@ export function AttachmentDialog({
             footer={
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-primary-300 tabular-nums">
-                        {count} / {messageFileLimit} selected
+                        {count} / {limits.count} selected
                     </span>
                     <Button icon={Check} onClick={onClose}>
                         Done
@@ -48,7 +50,7 @@ export function AttachmentDialog({
             <FileDropZone disabled={disabled} onFiles={onFiles} className="grid gap-3">
                 {(dragging) => (
                     <>
-                        {count >= messageFileLimit ? (
+                        {count >= limits.count ? (
                             <p className="text-sm text-primary-300">
                                 Remove a file to add another.
                             </p>
@@ -82,7 +84,11 @@ export function AttachmentDialog({
                                             : "Drop files here"}
                                     </p>
                                     <p className="text-xs leading-5 text-primary-400">
-                                        Images, PDF or text · {attachmentSizeLabel} each
+                                        Images, PDF or text ·{" "}
+                                        {limits.totalBytes
+                                            ? limits.totalBytes / (1024 * 1024) +
+                                              " MiB total"
+                                            : attachmentSizeLabel + " each"}
                                     </p>
                                 </div>
                                 <div className="flex w-full flex-wrap justify-center gap-2">

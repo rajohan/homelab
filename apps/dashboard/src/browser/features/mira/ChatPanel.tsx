@@ -947,7 +947,7 @@ export function ChatPanel({
                 {requests.dialog}
                 {selectingFile && (
                     <FileLibraryPicker
-                        attached={attachments.length}
+                        attached={attachments}
                         onAttach={addFile}
                         onClose={() => setSelectingFile(false)}
                     />

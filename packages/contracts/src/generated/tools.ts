@@ -655,6 +655,7 @@ export type Action1 =
                   }[];
                   bcc: string[];
                   cc: string[];
+                  html?: string;
                   reply?: {
                       from: string;
                       messageId: string;
@@ -6301,6 +6302,7 @@ export interface Approve2 {
     contentHash: string;
     id: string;
     reviewedAttachments?: AttachmentSnapshot[];
+    reviewedHtml?: string | null;
     reviewedReply?: Reply | null;
     version: number;
 }
@@ -6329,6 +6331,7 @@ export interface Mail {
         }[];
         bcc: string[];
         cc: string[];
+        html?: string;
         reply?: {
             from: string;
             messageId: string;
@@ -6417,6 +6420,7 @@ export interface Page11 {
             }[];
             bcc: string[];
             cc: string[];
+            html?: string;
             reply?: {
                 from: string;
                 messageId: string;
@@ -6497,6 +6501,10 @@ export interface Draft {
     attachmentIds?: string[];
     bcc?: string[];
     cc?: string[];
+    /**
+     * Render text as Markdown and deliver both HTML and plain text.
+     */
+    markdown?: boolean;
     subject: string;
     text: string;
     to: string[];
@@ -6527,6 +6535,10 @@ export interface Outgoing {
     bcc?: string[];
     cc?: string[];
     id: string;
+    /**
+     * Send the message with Markdown formatting as well as plain text.
+     */
+    markdown?: boolean;
     messageId: string;
     text: string;
     to: string[];
@@ -6542,6 +6554,7 @@ export interface Mail1 {
         }[];
         bcc: string[];
         cc: string[];
+        html?: string;
         reply?: {
             from: string;
             messageId: string;
@@ -6577,6 +6590,7 @@ export interface Mail2 {
         }[];
         bcc: string[];
         cc: string[];
+        html?: string;
         reply?: {
             from: string;
             messageId: string;
@@ -6610,6 +6624,10 @@ export interface Draft1 {
     attachmentIds?: string[];
     bcc?: string[];
     cc?: string[];
+    /**
+     * Render text as Markdown and deliver both HTML and plain text.
+     */
+    markdown?: boolean;
     subject: string;
     text: string;
     to: string[];
@@ -6619,6 +6637,10 @@ export interface Outgoing1 {
     bcc?: string[];
     cc?: string[];
     id: string;
+    /**
+     * Send the message with Markdown formatting as well as plain text.
+     */
+    markdown?: boolean;
     subject: string;
     text: string;
     to: string[];
@@ -6643,7 +6665,7 @@ export interface ThreadPage {
         cc: string[];
         content: string;
         from: string;
-        htmlSource: boolean;
+        html: string | null;
         important: boolean;
         messageId: string;
         replyTo: string[];

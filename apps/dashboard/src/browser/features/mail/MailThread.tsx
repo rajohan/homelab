@@ -99,10 +99,7 @@ export function MailThread({
                     renderItem={(m) => (
                         <Card className="@container/mail-item space-y-3 text-sm wrap-anywhere">
                             <MailHeader message={m} controls={controls} />
-                            <MailBody
-                                text={m.htmlSource ? "" : m.content}
-                                html={m.htmlSource ? m.content : undefined}
-                            />
+                            <MailBody text={m.content} html={m.html} />
                             {m.truncated && (
                                 <Notice tone="warning">
                                     This message exceeds the display limit. Only the first
