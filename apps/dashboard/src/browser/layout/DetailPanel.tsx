@@ -44,9 +44,9 @@ export function DetailPanel({
                     hashScrollIntoView={false}
                     title="Open full page"
                     aria-label="Open full page"
-                    className="grid size-11 shrink-0 place-items-center rounded-lg text-primary-300 hover:bg-primary-800 hover:text-primary-50 focus-visible:outline-2 focus-visible:outline-accent-300"
+                    className="grid size-11 shrink-0 place-items-center rounded-lg text-primary-300 transition-colors hover:bg-primary-800 hover:text-primary-50 focus-visible:outline-2 focus-visible:outline-accent-300 motion-reduce:transition-none"
                 >
-                    <ArrowUpRight size={18} aria-hidden="true" />
+                    <ArrowUpRight size={20} aria-hidden="true" />
                 </Link>
             }
         >

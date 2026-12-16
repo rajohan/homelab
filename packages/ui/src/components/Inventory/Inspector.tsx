@@ -250,13 +250,13 @@ export function Inspector({
                         </span>
                     )}
                     <div className="min-w-0 flex-1">
-                        <div className="flex items-start gap-2">
+                        <div className="flex items-start gap-2 @max-[26rem]/inspector:flex-col @max-[26rem]/inspector:gap-1">
                             <h2
                                 ref={heading}
                                 id={id}
                                 tabIndex={-1}
                                 aria-label={title}
-                                className={`relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none ${titleInBody ? "flex-1 overflow-hidden" : ""}`}
+                                className={`relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none @max-[26rem]/inspector:w-full @max-[26rem]/inspector:flex-none ${titleInBody ? "flex-1 overflow-hidden" : ""}`}
                             >
                                 <span
                                     ref={label}
@@ -271,7 +271,7 @@ export function Inspector({
                                 {titleInBody && compactTitle}
                             </h2>
                             {titleAccessory && (
-                                <div className="flex max-w-[48%] shrink-0 flex-wrap items-start gap-1">
+                                <div className="flex max-w-full shrink-0 flex-wrap items-start gap-1 @min-[26rem]/inspector:max-w-[48%]">
                                     {titleAccessory}
                                 </div>
                             )}
