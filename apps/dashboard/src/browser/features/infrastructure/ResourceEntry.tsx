@@ -1,6 +1,6 @@
 import { BreakableName, OpenArrow } from "@homelab/ui";
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 /**
  * Align an inventory item's identity, status and measurements independently of its menu.
@@ -28,6 +28,7 @@ export function ResourceEntry({
     readonly controls?: ReactNode;
     readonly onSelect: () => void;
 }) {
+    const description = useId();
     return (
         <div className="action-row resource-entry">
             <button
@@ -36,9 +37,9 @@ export function ResourceEntry({
                 className="resource-open"
                 aria-label={`Inspect ${name}${context ? " on " + context : ""}`}
                 aria-describedby={[
-                    id + "-info",
-                    id + "-status",
-                    children && id + "-values",
+                    description + "-info",
+                    description + "-status",
+                    children && description + "-values",
                 ]
                     .filter(Boolean)
                     .join(" ")}
@@ -50,17 +51,17 @@ export function ResourceEntry({
                         <BreakableName>{name}</BreakableName>
                     </span>
                     <span
-                        id={id + "-info"}
+                        id={description + "-info"}
                         className="mt-1 block min-w-0 text-xs leading-relaxed text-primary-400"
                     >
                         {detail}
                     </span>
                 </span>
-                <span className="resource-state" id={id + "-status"}>
+                <span className="resource-state" id={description + "-status"}>
                     {status}
                 </span>
                 {children && (
-                    <span className="resource-values" id={id + "-values"}>
+                    <span className="resource-values" id={description + "-values"}>
                         {children}
                     </span>
                 )}

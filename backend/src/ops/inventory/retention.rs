@@ -17,11 +17,6 @@ pub(super) fn apply(current: &mut Value, previous: &Value, samples: &Samples, no
     let node = down("node", "host");
     let ha = down("homeassistant", "host");
     let smart = down("smartctl", "host");
-    let probes: HashSet<_> = samples
-        .rows("up")
-        .filter(|(_, v)| *v != Some(1.0))
-        .filter_map(|(l, _)| label(l, "check"))
-        .collect();
     let monitored: HashSet<_> = samples
         .labels("up")
         .filter(|l| label(l, "job") == Some("node"))
@@ -93,11 +88,9 @@ pub(super) fn apply(current: &mut Value, previous: &Value, samples: &Samples, no
                         ha.contains(host)
                     }
                 }
-                "services" => {
-                    (r["kind"] == "service" && node.contains(host))
-                        || (r["kind"] == "probe"
-                            && r["name"].as_str().is_some_and(|n| probes.contains(n)))
-                }
+                // Probes come directly from the current target list, including
+                // failed scrapes. Never restore their previous measurements.
+                "services" => r["kind"] == "service" && node.contains(host),
                 "diskHealth" => smart.contains(host),
                 // A partial read can still report a critical battery flag.
                 "power" => !out.contains_key(id) && !samples.host_health_fresh(host, now),

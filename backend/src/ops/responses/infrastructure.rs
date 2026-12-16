@@ -212,6 +212,18 @@ pub(super) struct Service {
     name: String,
     kind: ServiceKind,
     state: Health,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "ProbeObservation")]
+    probe: Option<ProbeObservation>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct ProbeObservation {
+    scrape_ok: Option<bool>,
+    duration_seconds: Option<f64>,
+    http_status: Option<u16>,
+    certificate_expires_at: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -1,138 +1,249 @@
 import type { ServiceMetric } from "@homelab/contracts/infrastructure";
 import {
     EmptyState,
-    FeedRow,
-    FilterBar,
     ScrollList,
     SearchInput,
-    SectionPanel,
     Select,
     SortControl,
     useInventorySort,
 } from "@homelab/ui";
-import { Activity } from "lucide-react";
+import {
+    Activity,
+    CircleCheck,
+    CircleHelp,
+    ListChecks,
+    TriangleAlert,
+} from "lucide-react";
 import { useState } from "react";
 
+import { InventoryFilters } from "../operations/InventoryFilters";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { resourceLabel } from "../operations/resourceLabel";
+import { ProbeReadings } from "./ProbeReadings";
+import { ResourceEntry } from "./ResourceEntry";
 import { ResourceStatus } from "./ResourceStatus";
+import { checkOrder, checkReason, checkTypes, currentProbe } from "./serviceChecks";
 import { ServiceDetails } from "./ServiceDetails";
 import { useInfrastructureSelection } from "./useInfrastructureSelection";
 
+type Scope = "all" | "healthy" | "inactive" | "unknown";
+
 /**
- * Distinguish end-to-end probes, native services and telemetry collection health.
- * @returns A bounded service list with explicit check categories.
+ * Distinguish a failed target from an unreachable collector or an inactive system service.
+ * @param props - Checks and the capture time of one monitoring inventory.
+ * @returns A virtualized, filterable directory and a single deep-linked inspector.
  */
 export function ServiceInventory({
     services,
     stale,
+    capturedAt,
 }: {
     readonly stale: boolean;
     readonly services: readonly ServiceMetric[];
+    readonly capturedAt: string;
 }) {
     const selection = useInfrastructureSelection("check");
-    const current = services.find((service) => service.id === selection.id);
-    const [kind, setKind] = useState<string>(current?.kind ?? "probe");
-    const [search, setSearch] = useState("");
-    const checks = services.filter((row) => row.kind === kind);
-    const matching = checks.filter((row) =>
-        `${resourceLabel(row.name)} ${resourceLabel(row.host)}`
-            .toLowerCase()
-            .includes(search.toLowerCase())
+    const current = services.find((row) => row.id === selection.id);
+    const [kind, setKind] = useState<keyof typeof checkTypes>(
+        current?.kind ?? (services.some((row) => row.kind === "probe") ? "probe" : "all")
     );
-    const { ordered, control } = useInventorySort(matching, [
+    const [scope, setScope] = useState<Scope>("all");
+    const [search, setSearch] = useState("");
+    const term = search.trim().toLowerCase();
+    const state = (row: ServiceMetric) => (stale ? "unknown" : row.state);
+    const includeProbes = kind === "probe" || kind === "all";
+    const results = services.filter((row) =>
+        [
+            row.name,
+            row.host,
+            checkTypes[row.kind].name,
+            !stale && row.probe?.httpStatus ? "HTTP " + row.probe.httpStatus : "",
+            !stale && checkReason(row),
+        ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(term)
+    );
+    const all = results.filter((row) => kind === "all" || kind === row.kind);
+    const scopes = {
+        all,
+        healthy: all.filter((row) => state(row) === "healthy"),
+        unknown: all.filter((row) => state(row) === "unknown"),
+        inactive: all.filter(
+            (row) => state(row) === "unhealthy" || state(row) === "stopped"
+        ),
+    };
+    const { ordered, control } = useInventorySort(scopes[scope], [
+        {
+            label: "Status",
+            value: (row) => [checkOrder[state(row)], row.name, row.host].join(" / "),
+        },
         { label: "Check", value: (row) => row.name },
         { label: "Host / component", value: (row) => row.host },
-        { label: "Status", value: (row) => (stale ? null : row.state) },
+        ...(includeProbes && !stale
+            ? [
+                  {
+                      label: "Duration",
+                      value: (row: ServiceMetric) => row.probe?.durationSeconds,
+                  },
+                  {
+                      label: "HTTP status",
+                      value: (row: ServiceMetric) => row.probe?.httpStatus,
+                  },
+                  {
+                      label: "Certificate expiry",
+                      value: (row: ServiceMetric) => row.probe?.certificateExpiresAt,
+                  },
+              ]
+            : []),
     ]);
+    const inactive = {
+        all: "Not up",
+        probe: "Failed",
+        service: "Stopped",
+        exporter: "Failed",
+    }[kind];
     return (
-        <SectionPanel
-            icon={Activity}
-            title="Service checks"
-            order={
-                matching.length > 1 && <SortControl label="service checks" {...control} />
-            }
-        >
-            <FilterBar
+        <>
+            <InventoryToolbar
+                title="Service checks"
+                icon={Activity}
+                order={<SortControl label="service checks" {...control} />}
+                filter={
+                    <Select
+                        label="Check type"
+                        value={kind}
+                        onChange={(value) => {
+                            setKind(value);
+                            setScope("all");
+                        }}
+                        options={(["all", "probe", "service", "exporter"] as const).map(
+                            (value) => ({
+                                value,
+                                label:
+                                    checkTypes[value].label +
+                                    " · " +
+                                    (value === "all"
+                                        ? results.length
+                                        : results.filter((row) => row.kind === value)
+                                              .length),
+                            })
+                        )}
+                    />
+                }
                 search={
-                    (checks.length > 1 || search) && (
-                        <SearchInput
-                            value={search}
-                            onChange={setSearch}
-                            label="Search service checks"
-                            placeholder="Find a check or host…"
-                        />
-                    )
+                    <SearchInput
+                        label="Search service checks"
+                        placeholder={
+                            includeProbes ? "Check, host or HTTP…" : "Check or host…"
+                        }
+                        value={search}
+                        onChange={setSearch}
+                    />
                 }
             >
-                <Select
-                    className="first:col-span-full @min-[30rem]/filters:first:max-w-60"
-                    label="Check type"
-                    value={kind}
-                    onChange={(value) => {
-                        setKind(value);
-                        setSearch("");
-                    }}
-                    options={[
-                        { value: "probe", label: "End-to-end probes" },
-                        { value: "service", label: "Native services" },
-                        { value: "exporter", label: "Metrics exporters" },
+                <InventoryFilters<Scope>
+                    label="Check results"
+                    value={scope}
+                    onChange={setScope}
+                    items={[
+                        {
+                            id: "all",
+                            label: "All results",
+                            icon: ListChecks,
+                            count: all.length,
+                        },
+                        {
+                            id: "healthy",
+                            label: "Healthy",
+                            icon: CircleCheck,
+                            count: scopes.healthy.length,
+                            tone: "positive",
+                        },
+                        {
+                            id: "inactive",
+                            label: inactive,
+                            icon: TriangleAlert,
+                            count: scopes.inactive.length,
+                            tone: kind === "service" ? "normal" : "danger",
+                        },
+                        {
+                            id: "unknown",
+                            label: "Unknown",
+                            icon: CircleHelp,
+                            count: scopes.unknown.length,
+                            tone: "warning",
+                        },
                     ]}
                 />
-            </FilterBar>
-            {kind === "exporter" && (
-                <p className="text-sm text-primary-400">
-                    Exporter reachability is separate from application health and
-                    end-to-end checks.
-                </p>
-            )}
+                {kind === "exporter" && (
+                    <p className="text-xs text-primary-400">
+                        Exporter reachability is separate from application health and
+                        end-to-end checks.
+                    </p>
+                )}
+            </InventoryToolbar>
             {ordered.length > 0 ? (
-                <ScrollList
-                    label="Service check results"
-                    triggerPrefix="inspect-check"
-                    rows={ordered}
-                    getKey={(row) => row.id}
-                    framed
-                    renderItem={(row) => (
-                        <FeedRow
-                            render={(props) => (
-                                <button
-                                    {...props}
-                                    type="button"
+                <div className="check-directory">
+                    <ScrollList
+                        label="Service check results"
+                        triggerPrefix="inspect-check"
+                        rows={ordered}
+                        getKey={(row) => row.id}
+                        itemClassName="border-t border-white/9 pb-0 [&:nth-child(2)]:border-0"
+                        renderItem={(row) => {
+                            const type = checkTypes[row.kind];
+                            const reason = stale ? null : checkReason(row);
+                            const probe = currentProbe(row, stale);
+                            return (
+                                <ResourceEntry
                                     id={"inspect-check-" + row.id}
-                                    onClick={() => selection.select(row.id)}
-                                />
-                            )}
-                            icon={<Activity className="text-accent-300" />}
-                            status={
-                                <ResourceStatus state={stale ? "unknown" : row.state} />
-                            }
-                            detail={
-                                <span className="text-xs text-primary-400">
-                                    {resourceLabel(row.host)}
-                                </span>
-                            }
-                        >
-                            <span className="font-medium">{resourceLabel(row.name)}</span>
-                        </FeedRow>
-                    )}
-                />
+                                    name={resourceLabel(row.name)}
+                                    icon={type.icon}
+                                    context={resourceLabel(row.host)}
+                                    detail={[
+                                        resourceLabel(row.host),
+                                        kind === "all" && type.name,
+                                        reason,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                    status={<ResourceStatus state={state(row)} />}
+                                    onSelect={() => selection.select(row.id)}
+                                >
+                                    {probe && (
+                                        <ProbeReadings
+                                            probe={probe}
+                                            capturedAt={capturedAt}
+                                        />
+                                    )}
+                                </ResourceEntry>
+                            );
+                        }}
+                    />
+                </div>
             ) : (
-                <EmptyState
-                    message={
-                        search
-                            ? "No matching checks."
-                            : "No checks reported in this category."
-                    }
-                />
+                <div className="p-4 sm:p-5">
+                    <EmptyState
+                        icon={Activity}
+                        title={
+                            term || scope !== "all"
+                                ? "No matching checks"
+                                : "No checks reported in this category"
+                        }
+                    />
+                </div>
             )}
             {selection.id && (
                 <ServiceDetails
                     key={selection.id}
                     current={current}
+                    capturedAt={capturedAt}
                     stale={stale}
                     onClose={selection.close}
                 />
             )}
-        </SectionPanel>
+        </>
     );
 }

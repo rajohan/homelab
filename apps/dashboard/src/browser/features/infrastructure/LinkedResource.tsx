@@ -22,6 +22,7 @@ export function LinkedResource({
         if (search.check)
             return (
                 <ServiceDetails
+                    capturedAt={inventory.capturedAt}
                     current={inventory.services.find((row) => row.id === search.check)}
                     stale={stale}
                     onClose={onClose}

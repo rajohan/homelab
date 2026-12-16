@@ -21,11 +21,16 @@ export function useInventorySort<T>(
     fields: readonly [SortField<T>, ...SortField<T>[]],
     initialField = fields[0].label
 ) {
-    const [sort, setSort] = useState<TableSort>({
+    const [requested, setSort] = useState<TableSort>({
         id: initialField,
         direction: "ascending",
     });
-    const field = fields.find((item) => item.label === sort.id) ?? fields[0];
+    const field = fields.find((item) => item.label === requested.id) ?? fields[0];
+    // A filter can remove a measured field. Keep the picker and actual order in sync.
+    const sort: TableSort =
+        field.label === requested.id
+            ? requested
+            : { id: field.label, direction: "ascending" };
     const ordered = rows.toSorted((a, b) =>
         compareTableValues(field.value(a), field.value(b), sort.direction)
     );

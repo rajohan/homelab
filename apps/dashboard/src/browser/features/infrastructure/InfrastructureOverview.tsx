@@ -99,12 +99,16 @@ export function InfrastructureOverview({
                     list: true,
                     label: "Service checks",
                     content: inventory && (
-                        <ServiceInventory services={inventory.services} stale={stale} />
+                        <ServiceInventory
+                            services={inventory.services}
+                            capturedAt={inventory.capturedAt}
+                            stale={stale}
+                        />
                     ),
                 },
                 {
                     id: "availability",
-                    list: !inventory,
+                    list: true,
                     label: "Availability",
                     content: inventory && <AvailabilityBrowser inventory={inventory} />,
                 },

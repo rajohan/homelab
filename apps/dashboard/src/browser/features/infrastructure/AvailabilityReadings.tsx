@@ -1,5 +1,10 @@
 import type { AvailabilityKind } from "@homelab/contracts/infrastructure";
-import { AvailabilityTimeline, EmptyState, QueryStatus } from "@homelab/ui";
+import {
+    type AvailabilityPeriod,
+    AvailabilityTimeline,
+    EmptyState,
+    QueryStatus,
+} from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -10,9 +15,13 @@ import { api } from "../../api/client";
 export function AvailabilityReadings({
     kind,
     id,
+    period,
+    breakdown,
 }: {
     readonly kind: AvailabilityKind;
     readonly id: string;
+    readonly period?: AvailabilityPeriod;
+    readonly breakdown?: "list" | "summary";
 }) {
     const query = useQuery({
         queryKey: ["operations", "infrastructure", "availability", kind, id],
@@ -25,18 +34,16 @@ export function AvailabilityReadings({
     if (!query.data || query.isError)
         return <QueryStatus query={query} label="Loading availability history…" />;
     const history = query.data;
-    if (history.monitorUnavailable && history.firstSampleAt === null)
+    if (history.firstSampleAt === null)
         return (
             <EmptyState message="No availability history has been collected for this resource." />
         );
     return (
-        <div className="space-y-3">
-            <AvailabilityTimeline key={kind + ":" + id} history={history} />
-            {history.monitorUnavailable && (
-                <p className="text-xs text-primary-400">
-                    Monitoring unavailable. Showing archived data.
-                </p>
-            )}
-        </div>
+        <AvailabilityTimeline
+            key={JSON.stringify([kind, id, period])}
+            history={history}
+            period={period}
+            breakdown={breakdown ?? "latest"}
+        />
     );
 }

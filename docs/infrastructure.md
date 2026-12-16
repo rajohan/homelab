@@ -22,6 +22,15 @@ current container problems. The directory and inspector both highlight a
 container failure even when the last monitoring check passed. Project operations
 still cover the entire Compose project, including rows hidden by a filter.
 
+The Service checks view opens on end-to-end probes when present. Switch to native
+services, metrics exporters or all checks to see the other health signals.
+A failed probe means the check ran and failed. A failed scrape or a missing
+result leaves the target visible with unknown health. The same inventory query
+includes probe duration, HTTP response code and the earliest certificate expiry
+when reported. The directory highlights certificates with less than 14 days
+remaining, in line with the `CertificateExpiresSoon` threshold. These observations
+do not change the result of a probe or the health of its application.
+
 ## Collection and history
 
 The existing `infrastructure.metrics` job runs every minute. It writes the compact
@@ -77,6 +86,14 @@ Inspect an interval to see how many minutes were up, failed or missing. If a
 history query fails, unresolved gaps remain unknown and the dashboard withholds
 an incomplete percentage. The 30-day view groups checks by day and the 365-day
 view groups them into five-day intervals. Any downtime marks the interval.
+
+Choose Compare to view a second resource over the same period. Each resource
+shows its own last checkpoint because histories are cached independently for
+five minutes. For periods up to seven days the interruption list groups adjacent
+failed or missing minutes and links to the last affected chart interval.
+On narrow screens, expand either resource’s list beneath its graph. Longer
+periods show only the affected 24-hour or five-day totals. They cannot establish
+when an interruption began within a group.
 
 The read-only VictoriaMetrics integration uses the existing instant-query endpoint
 for timestamp discovery and bounded MetricsQL rollups. Each checkpoint requires

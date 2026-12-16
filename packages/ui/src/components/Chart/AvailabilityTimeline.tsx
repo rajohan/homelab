@@ -1,21 +1,19 @@
-import {
-    type ResourceAvailability,
-    sumAvailabilityCounts,
-    trackedAvailabilityMinutes,
-} from "@homelab/contracts/infrastructure";
+import type { ResourceAvailability } from "@homelab/contracts/infrastructure";
 import { useId, useRef, useState } from "react";
 
 import { formatDateTimeParts } from "../../lib/formatDateTime";
+import { Notice } from "../Alert/Notice";
 import { ChoiceBar } from "../Select/ChoiceBar";
-
-const ranges = [
-    { value: "hour", label: "1h", minutes: 60, size: 1 },
-    { value: "day", label: "24h", minutes: 1440, size: 30 },
-    { value: "week", label: "7d", minutes: 10_080, size: 180 },
-    { value: "month", label: "30d", minutes: 43_200, size: 1440 },
-    { value: "year", label: "1y", minutes: 525_600, size: 7200 },
-] as const;
-type Range = (typeof ranges)[number]["value"];
+import {
+    availabilityDuration,
+    availabilityGaps,
+    availabilityInterval,
+    type AvailabilityPeriod,
+    availabilityRanges,
+    availabilitySummary,
+    availabilityTimeParts,
+} from "./availability";
+import { AvailabilityGaps } from "./AvailabilityGaps";
 
 const states = {
     up: { label: "Up", mark: "h-7 bg-emerald-400" },
@@ -25,14 +23,25 @@ const states = {
         label: "Major downtime",
         mark: "h-4 rounded-b-none bg-rose-400",
     },
+    missed: {
+        label: "Missed",
+        mark: "h-4 border border-amber-300 bg-amber-300/20",
+    },
     unknown: {
         label: "No data",
         mark: "h-1.5 bg-primary-400",
     },
 } as const;
 
-function intervalState(up: number, down: number) {
-    if (up + down === 0) return states.unknown;
+function intervalState({
+    up,
+    down,
+    failed,
+    missed,
+    unknown,
+}: ReturnType<typeof availabilitySummary>["totals"]) {
+    if (up + down === 0 || (unknown > 0 && down === 0)) return states.unknown;
+    if (missed > 0 && !failed) return states.missed;
     if (down === 0) return states.up;
     const fraction = down / (up + down);
     if (fraction < 0.01) return states.minor;
@@ -43,7 +52,7 @@ function intervalState(up: number, down: number) {
 const readings = {
     up: { label: "Up", color: "bg-emerald-400" },
     down: { label: "Down", color: "bg-rose-400" },
-    missed: { label: "No signal", color: "bg-rose-400" },
+    missed: { label: "No signal", color: "bg-amber-300" },
     unknown: { label: "No data", color: "bg-primary-400" },
 };
 
@@ -54,8 +63,8 @@ function currentReading(sample: string | undefined, expected: boolean) {
 }
 
 function timeLabel(ms: number, showDate: boolean) {
-    const [date, time] = formatDateTimeParts(ms);
-    return (showDate ? date + " " : "") + time.slice(0, 5);
+    const [date, time] = availabilityTimeParts(ms);
+    return (showDate ? date + " " : "") + time;
 }
 
 function latestDowntimeLabel(
@@ -69,12 +78,10 @@ function latestDowntimeLabel(
     );
     if (last >= 0) {
         const at = capturedAt - (recentMinutes.length - 1 - last) * 60_000;
-        if (at >= interval.start && at <= interval.end) return timeLabel(at, true);
+        if (at > interval.start && at <= interval.end) return timeLabel(at, true);
     }
     // Older buckets contain totals, so only their date range is known to the client.
-    const [start] = formatDateTimeParts(interval.start);
-    const [end] = formatDateTimeParts(interval.end);
-    return start === end ? start : start + " – " + end;
+    return availabilityInterval(interval, "dates");
 }
 
 const percent = new Intl.NumberFormat(undefined, {
@@ -104,72 +111,40 @@ function intervalKey(key: string, index: number, count: number) {
     return typeof next === "number" ? Math.min(count - 1, Math.max(0, next)) : null;
 }
 
-function minuteCounts(data: string, size: number) {
-    const counts = [];
-    for (let i = 0; i < data.length; i += size) {
-        const chunk = data.slice(i, i + size);
-        const available = chunk.split("1").length - 1;
-        const down = chunk.split("0").length - 1;
-        counts.push({ available, observed: available + down });
-    }
-    return counts;
-}
-
 /** Show the selected period’s measured uptime and its chronological intervals together.
  * @param props - Tracking start, timestamp, recent minute checks and long-range counts for one resource.
  * @returns An interactive timeline with a period selector and inspectable intervals.
  */
 export function AvailabilityTimeline({
     history,
+    period,
+    breakdown = "latest",
 }: {
     readonly history: ResourceAvailability;
+    readonly period?: AvailabilityPeriod | undefined;
+    readonly breakdown?: "latest" | "list" | "summary";
 }) {
-    const { capturedAt, recentMinutes, longHistory } = history;
+    const { capturedAt, recentMinutes } = history;
     const trackRef = useRef<HTMLFieldSetElement>(null);
     const detailsId = useId();
     const [focusIndex, setFocusIndex] = useState<number | null>(null);
-    const [range, setRange] = useState<Range>("day");
+    const [localRange, setRange] = useState<AvailabilityPeriod>("day");
+    const range = period ?? localRange;
     const [selected, setSelected] = useState<number | null>(null);
     const [hovered, setHovered] = useState<number | null>(null);
-    const window = ranges.find((option) => option.value === range)!;
-    const end = Date.parse(capturedAt);
-    const firstMinute =
-        history.firstSampleAt === null
-            ? null
-            : Math.ceil(Date.parse(history.firstSampleAt) / 60_000);
-    const first = end - (window.minutes - 1) * 60_000;
-    const long = range === "month" || range === "year";
-    const counts = long
-        ? longHistory[range]
-        : minuteCounts(recentMinutes.slice(-window.minutes), window.size);
-    const buckets = counts.map(({ available, observed }, i) => {
-        const start = first + i * window.size * 60_000;
-        const end = start + (window.size - 1) * 60_000;
-        const expected = trackedAvailabilityMinutes(
-            firstMinute,
-            end / 60_000,
-            window.size
-        );
-        const failed = observed - available;
-        const missed = history.monitorUnavailable ? 0 : Math.max(0, expected - observed);
-        const noData = window.size - observed - missed;
-        const down = failed + missed;
-        const state = intervalState(available, down);
-        return { start, end, up: available, failed, missed, down, noData, state };
-    });
-    const totals =
-        history.periods.find((row) => row.period === range) ??
-        sumAvailabilityCounts(counts);
-    const expected = trackedAvailabilityMinutes(
-        firstMinute,
-        end / 60_000,
-        window.minutes
-    );
-    const incomplete = history.monitorUnavailable && totals.observed < expected;
-    const uptime = incomplete ? "—" : ratio(totals.available, expected);
+    const summary = availabilitySummary(history, range);
+    const { window, first, end, long, totals } = summary;
+    const buckets = summary.intervals.map((row) => ({
+        ...row,
+        state: intervalState(row),
+    }));
+    const stateName = (state: (typeof states)[keyof typeof states]) =>
+        window.size === 1 && state === states.down ? "Down" : state.label;
+    const uptime = totals.unknown > 0 ? "—" : ratio(totals.up, totals.expected);
+    const gaps = breakdown === "latest" ? [] : availabilityGaps(summary);
     const current = currentReading(
         recentMinutes.at(-1),
-        expected > 0 && !history.monitorUnavailable
+        totals.expected > 0 && !history.monitorUnavailable
     );
     const index = Math.min(hovered ?? selected ?? buckets.length - 1, buckets.length - 1);
     const active = buckets[index];
@@ -177,21 +152,18 @@ export function AvailabilityTimeline({
         range !== "hour" ||
         new Date(first).toDateString() !== new Date(end).toDateString();
     const interval = active
-        ? timeLabel(active.start, showDate) +
-          (active.end === active.start ? "" : " – " + timeLabel(active.end, showDate))
+        ? availabilityInterval(active, showDate ? "full" : "time")
         : "";
     const details = active
         ? [
-              active.up + active.down > 0 &&
+              active.unknown === 0 &&
+                  active.up + active.down > 0 &&
                   ratio(active.up, active.up + active.down) + " uptime",
               active.up && active.up + " min up",
-              active.failed && active.failed + " min down (failed checks)",
-              active.missed && active.missed + " min down (missed checks)",
-              active.noData &&
-                  active.noData +
-                      (history.monitorUnavailable
-                          ? " min without data"
-                          : " min before tracking"),
+              active.failed && active.failed + " min failed",
+              active.missed && active.missed + " min missed",
+              active.unknown && active.unknown + " min without data",
+              active.before && active.before + " min before tracking",
           ]
               .filter(Boolean)
               .join(" · ")
@@ -202,6 +174,13 @@ export function AvailabilityTimeline({
     function focusInterval(i: number) {
         const button = trackRef.current?.elements.item(i);
         if (button instanceof HTMLButtonElement) button.focus({ preventScroll: true });
+    }
+    function inspectInterval(i: number) {
+        focusInterval(i);
+        setFocusIndex(i);
+        setHovered(null);
+        setSelected(i);
+        trackRef.current?.scrollIntoView({ block: "nearest" });
     }
     function intervalAt(clientX: number) {
         const rect = trackRef.current!.getBoundingClientRect();
@@ -218,48 +197,60 @@ export function AvailabilityTimeline({
     return (
         <section
             aria-label="Availability timeline"
-            className="min-w-0 rounded-lg border border-primary-700 bg-surface-card p-3 sm:p-4"
+            className="@container/timeline min-w-0 rounded-xl border border-primary-700 bg-surface-card p-3 sm:p-4"
         >
             <div className="@container/status flex flex-wrap items-center gap-x-3 gap-y-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-2 whitespace-nowrap @min-[29rem]/status:gap-x-3">
+                <div
+                    className={
+                        "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 " +
+                        (period ? "w-full justify-between" : "")
+                    }
+                >
+                    <p className="inline-flex flex-wrap items-baseline gap-x-1.5 gap-y-1 leading-tight">
+                        <strong
+                            className={
+                                period
+                                    ? "text-2xl font-semibold tracking-tight text-primary-50 tabular-nums @min-[23rem]/timeline:text-3xl"
+                                    : "text-xl font-semibold tracking-tight text-primary-50 tabular-nums"
+                            }
+                        >
+                            {uptime}
+                        </strong>
+                        <span className="text-sm text-primary-300">uptime</span>
+                    </p>
                     <span
-                        aria-label={"Current status: " + current.label}
-                        className="inline-flex items-center gap-2 text-base leading-none font-medium text-primary-100"
+                        title={"Last minute check · " + timeLabel(end, true)}
+                        className="inline-flex flex-wrap items-center gap-1.5 text-sm font-medium text-primary-100"
                     >
                         <span
                             aria-hidden="true"
                             className={"size-2 rounded-full " + current.color}
                         />
                         {current.label}
+                        <time
+                            dateTime={capturedAt}
+                            className="text-xs font-normal text-primary-400 tabular-nums"
+                        >
+                            at {timeLabel(end, false)}
+                        </time>
                     </span>
-                    <span
-                        aria-hidden="true"
-                        className="hidden h-4 w-px bg-primary-600 @min-[16rem]/status:block"
-                    />
-                    <p
-                        aria-label="Period uptime"
-                        className="inline-flex items-baseline gap-1.5 leading-none"
-                    >
-                        <strong className="text-xl leading-none font-semibold tracking-tight text-primary-50 tabular-nums">
-                            {uptime}
-                        </strong>
-                        <span className="text-sm text-primary-300">uptime</span>
-                    </p>
                 </div>
-                <div className="ms-auto min-w-0 flex-[1_1_11rem] @min-[27rem]/status:max-w-60 [&_button]:px-1">
-                    <ChoiceBar
-                        fullWidth
-                        label="Status history range"
-                        value={range}
-                        options={ranges}
-                        onChange={(value) => {
-                            setRange(value);
-                            setFocusIndex(null);
-                            setSelected(null);
-                            setHovered(null);
-                        }}
-                    />
-                </div>
+                {!period && (
+                    <div className="ms-auto min-w-0 flex-[1_1_11rem] @min-[27rem]/status:max-w-60 [&_button]:px-1">
+                        <ChoiceBar
+                            fullWidth
+                            label="Status history range"
+                            value={range}
+                            options={availabilityRanges}
+                            onChange={(value) => {
+                                setRange(value);
+                                setFocusIndex(null);
+                                setSelected(null);
+                                setHovered(null);
+                            }}
+                        />
+                    </div>
+                )}
             </div>
             {active ? (
                 <>
@@ -275,9 +266,12 @@ export function AvailabilityTimeline({
                                 key={i}
                                 type="button"
                                 aria-label={
-                                    timeLabel(bucket.start, showDate) +
+                                    availabilityInterval(
+                                        bucket,
+                                        showDate ? "full" : "time"
+                                    ) +
                                     " · " +
-                                    bucket.state.label
+                                    stateName(bucket.state)
                                 }
                                 aria-pressed={selected === i}
                                 aria-describedby={
@@ -335,6 +329,13 @@ export function AvailabilityTimeline({
                                     setHovered(null);
                                 }}
                                 onKeyDown={(event) => {
+                                    if (event.key === "Escape" && selected !== null) {
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        setSelected(null);
+                                        setHovered(null);
+                                        return;
+                                    }
                                     const next = intervalKey(
                                         event.key,
                                         i,
@@ -360,16 +361,63 @@ export function AvailabilityTimeline({
                             </button>
                         ))}
                     </fieldset>
-                    <div className="flex justify-between text-xs text-primary-400 tabular-nums">
+                    <div className="flex flex-wrap justify-between gap-x-2 text-xs text-primary-400 tabular-nums">
                         <time dateTime={new Date(first).toISOString()}>
                             {axisLabel(first)}
                         </time>
                         <time dateTime={capturedAt}>{axisLabel(end)}</time>
                     </div>
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-primary-700 pt-3 text-xs">
+                    <div className="mt-3 space-y-3 border-t border-primary-700 pt-3 text-xs">
+                        <dl
+                            data-ui="availability-stats"
+                            className="grid grid-cols-3 items-start gap-x-2 tabular-nums"
+                        >
+                            {[
+                                {
+                                    label: "Up",
+                                    value: totals.up,
+                                    tone: "text-emerald-300",
+                                },
+                                {
+                                    label: "Failed",
+                                    value: totals.failed,
+                                    tone: "text-rose-300",
+                                },
+                                history.monitorUnavailable
+                                    ? {
+                                          label: "Unknown",
+                                          value: totals.unknown,
+                                          tone: "text-primary-200",
+                                      }
+                                    : {
+                                          label: "Missed",
+                                          value: totals.missed,
+                                          tone: "text-amber-300",
+                                      },
+                            ].map((item) => (
+                                <div
+                                    key={item.label}
+                                    className="grid min-w-0 gap-1 border-s border-primary-700 ps-2 wrap-anywhere first:border-0 first:ps-0 @min-[25rem]/timeline:ps-4"
+                                >
+                                    <dt className="text-primary-300">{item.label}</dt>
+                                    <dd
+                                        className={
+                                            "text-sm font-semibold tracking-tight @min-[23rem]/timeline:text-lg " +
+                                            (item.value > 0
+                                                ? item.tone
+                                                : "text-primary-300")
+                                        }
+                                    >
+                                        {totals.expected > 0
+                                            ? availabilityDuration(item.value)
+                                            : "—"}
+                                    </dd>
+                                </div>
+                            ))}
+                        </dl>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-primary-300">
                             {(window.size === 1
-                                ? [states.up, states.down, states.unknown]
+                                ? [states.up, states.down, states.missed, states.unknown]
                                 : Object.values(states)
                             ).map((state) => (
                                 <span
@@ -384,37 +432,60 @@ export function AvailabilityTimeline({
                                             " max-h-2.5"
                                         }
                                     />
-                                    {window.size === 1 && state === states.down
-                                        ? "Down"
-                                        : state.label}
+                                    {stateName(state)}
                                 </span>
                             ))}
                         </div>
-                        {inspecting ? (
-                            <span
-                                id={detailsId}
-                                className="text-primary-200 tabular-nums"
-                            >
-                                {interval} · {details}
-                            </span>
-                        ) : (
-                            downInterval && (
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 leading-relaxed">
+                            <div className="grid min-w-0 flex-1 basis-52">
+                                <span
+                                    className={
+                                        "col-start-1 row-start-1 wrap-anywhere text-primary-400 " +
+                                        (inspecting ? "invisible" : "")
+                                    }
+                                >
+                                    Up when · {history.measure}
+                                </span>
+                                {inspecting && (
+                                    <span
+                                        id={detailsId}
+                                        className="col-start-1 row-start-1 self-center text-primary-200 tabular-nums"
+                                    >
+                                        {interval} · {details}
+                                    </span>
+                                )}
+                            </div>
+                            {breakdown === "latest" && downInterval && (
                                 <button
                                     type="button"
-                                    className="rounded text-accent-300 hover:text-link-hover"
-                                    onClick={() => {
-                                        focusInterval(lastDown);
-                                        setSelected(lastDown);
-                                    }}
+                                    className="min-h-7 rounded text-left text-accent-300 hover:text-link-hover"
+                                    onClick={() => inspectInterval(lastDown)}
                                 >
-                                    Latest downtime ·{" "}
+                                    {downInterval.state === states.missed
+                                        ? "Latest gap"
+                                        : "Latest downtime"}{" "}
+                                    ·{" "}
                                     {latestDowntimeLabel(
                                         downInterval,
                                         recentMinutes,
                                         end
                                     )}
                                 </button>
-                            )
+                            )}
+                        </div>
+                        {history.monitorUnavailable && (
+                            <Notice tone="warning">
+                                Monitoring unavailable. Showing archived data.
+                            </Notice>
+                        )}
+                        {gaps.length > 0 && (
+                            <AvailabilityGaps
+                                key={range}
+                                compact={breakdown === "summary"}
+                                rows={gaps}
+                                size={window.size}
+                                onInspect={inspectInterval}
+                            />
                         )}
                     </div>
                 </>
