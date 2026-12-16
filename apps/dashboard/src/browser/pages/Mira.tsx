@@ -53,6 +53,7 @@ export function Mira() {
         v.object({
             channel: v.optional(v.pipe(v.string(), v.uuid())),
             agent: v.optional(v.pipe(v.string(), v.uuid())),
+            context: v.optional(v.pipe(v.string(), v.uuid())),
         }),
         search
     );
@@ -60,6 +61,7 @@ export function Mira() {
     const agent = start.success && !channel ? start.output.agent : undefined;
     const fresh = v.safeParse(v.object({ new: v.literal(true) }), search).success;
     const client = useQueryClient();
+    const handle = fresh && start.success && !channel ? start.output.context : undefined;
     const resume = !conversationId && !channel && !agent && !fresh;
     const destination = useQuery({
         queryKey: ["operations", "mira", "resume"],
@@ -121,7 +123,8 @@ export function Mira() {
     else
         chat = (
             <ChatWelcome
-                key={channel ?? "direct"}
+                key={channel ?? handle ?? "direct"}
+                contextHandle={handle}
                 channel={channel}
                 agent={agent}
                 renderHistoryControl={renderHistoryControl}

@@ -6,6 +6,7 @@ import { ApplicationMeasurements } from "../infrastructure/ApplicationMeasuremen
 import { AvailabilityReadings } from "../infrastructure/AvailabilityReadings";
 import { resourceSections } from "../infrastructure/resourceSections";
 import { resourceLabel } from "../operations/resourceLabel";
+import { AskMira } from "../operator/AskMira";
 import type { ApplicationEntry } from "./applicationDirectory";
 import { ApplicationHealth } from "./ApplicationHealth";
 import { ApplicationLogs } from "./ApplicationLogs";
@@ -68,13 +69,25 @@ export function ApplicationInspector({
             icon={Boxes}
             contentRef={scrollRef}
             navigation={
-                sections.length > 0 && (
-                    <SectionJumpMenu
-                        label="Jump to application section"
-                        scrollRef={scrollRef}
-                        sections={sections}
+                <>
+                    <AskMira
+                        subject={{
+                            kind: "application",
+                            id: entry.id,
+                            name: entry.name,
+                            host: entry.host,
+                            at: capturedAt,
+                            status: stale ? "unknown" : metric?.state,
+                        }}
                     />
-                )
+                    {sections.length > 0 && (
+                        <SectionJumpMenu
+                            label="Jump to application section"
+                            scrollRef={scrollRef}
+                            sections={sections}
+                        />
+                    )}
+                </>
             }
         >
             <div className="space-y-4">

@@ -3,6 +3,7 @@ import { DetailSection, EmptyState, Inspector, Notice, Timestamp } from "@homela
 import { Activity, History } from "lucide-react";
 
 import { resourceLabel } from "../operations/resourceLabel";
+import { AskMira } from "../operator/AskMira";
 import { AvailabilityReadings } from "./AvailabilityReadings";
 import { ProbeReadings } from "./ProbeReadings";
 import { ResourceStatus } from "./ResourceStatus";
@@ -29,6 +30,20 @@ export function ServiceDetails({
     const probe = currentProbe(current, stale);
     return (
         <Inspector
+            navigation={
+                current && (
+                    <AskMira
+                        subject={{
+                            kind: "service check",
+                            id: current.id,
+                            name: current.name,
+                            host: current.host,
+                            at: capturedAt,
+                            status: stale ? "unknown" : current.state,
+                        }}
+                    />
+                )
+            }
             compactTitle="Check"
             title={resourceLabel(current?.name) || "Service check"}
             icon={type.icon}

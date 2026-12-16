@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useState } from "react";
 
+import { AskMira } from "../operator/AskMira";
 import { hostChartReadings } from "./hostChartReadings";
 import { hostHistoryOptions } from "./hostHistoryOptions";
 import { ResourceHistoryCharts } from "./ResourceHistoryCharts";
@@ -74,11 +75,22 @@ export function HostHistory({
             title="Resource history"
             anchor={anchor}
             actions={
-                <TimeRangeSelect
-                    ranges={historyRanges}
-                    value={range}
-                    onChange={setRange}
-                />
+                <div className="flex min-w-0 items-center gap-1">
+                    <AskMira
+                        subject={{
+                            kind: "resource history",
+                            name: host.name,
+                            id: host.id,
+                            host: host.host,
+                            range,
+                        }}
+                    />
+                    <TimeRangeSelect
+                        ranges={historyRanges}
+                        value={range}
+                        onChange={setRange}
+                    />
+                </div>
             }
         >
             {(host.kind === "vm" || host.kind === "container") &&

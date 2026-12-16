@@ -12,6 +12,7 @@ import {
 import { Database, HardDrive, HeartPulse, History } from "lucide-react";
 
 import { resourceLabel } from "../operations/resourceLabel";
+import { AskMira } from "../operator/AskMira";
 import { AvailabilityReadings } from "./AvailabilityReadings";
 import { PoolCapacity } from "./PoolCapacity";
 import { ResourceStatus } from "./ResourceStatus";
@@ -35,6 +36,19 @@ export function StorageDetails({
     const item = pool ?? disk;
     return (
         <Inspector
+            navigation={
+                item && (
+                    <AskMira
+                        subject={{
+                            kind: "storage",
+                            id: item.id,
+                            name: pool?.name ?? disk?.device ?? "Storage",
+                            host: pool?.node ?? disk?.host,
+                            status: stale ? "unknown" : item.state,
+                        }}
+                    />
+                )
+            }
             title={pool?.name ?? disk?.device ?? "Storage details"}
             compactTitle="Storage"
             description={

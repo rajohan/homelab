@@ -2,6 +2,7 @@ import { EmptyState, Inspector, Select } from "@homelab/ui";
 import { Boxes, PackageCheck, RefreshCw } from "lucide-react";
 import { Activity, useState } from "react";
 
+import { AskMira } from "../operator/AskMira";
 import { AutomaticUpdates } from "./AutomaticUpdates";
 import { RestartStatus } from "./RestartStatus";
 import { type PackageFilter, SoftwareUpdates } from "./SoftwareUpdates";
@@ -64,6 +65,20 @@ export function SourceInventory({
             listSort
             triggerId={"update-source-" + selection.source}
             returnTo="update sources"
+            navigation={
+                selected && (
+                    <AskMira
+                        subject={{
+                            kind: "update",
+                            name: selected.label,
+                            id: selection.source,
+                            at: selected.item.report?.capturedAt,
+                            status:
+                                unavailable || selected.item.stale ? "Stale" : undefined,
+                        }}
+                    />
+                )
+            }
             onClose={onClose}
         >
             {selected ? (

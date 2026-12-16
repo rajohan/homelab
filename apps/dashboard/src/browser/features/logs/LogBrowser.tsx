@@ -19,6 +19,7 @@ import { logIdentifierLabels } from "./logIdentifierLabels";
 import { LogLine } from "./LogLine";
 import type { LogLocation } from "./logLocation";
 import { logQueryInput } from "./logQueryInput";
+import { logSources } from "./logSources";
 import { useLogFeed } from "./useLogFeed";
 
 function feedStatus(live: boolean, reading: boolean, newRecords: boolean) {
@@ -42,12 +43,7 @@ export function LogBrowser({
     const [search, setSearch] = useState("");
     const viewport = useRef<HTMLElement>(null);
     const input = logQueryInput(location, useDeferredValue(search));
-    const sources = useQuery({
-        queryKey: ["operations", "logs", "sources"],
-        queryFn: ({ signal }) => api.logs.sources.query({}, { signal }),
-        staleTime: 300_000,
-        retry: false,
-    });
+    const sources = useQuery(logSources);
     const {
         rows,
         live,

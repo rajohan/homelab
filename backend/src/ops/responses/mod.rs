@@ -92,6 +92,7 @@ pub(crate) fn backup_row_schema() -> Value {
 
 pub(crate) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
+        "ops_workspace_search" => shape::<Vec<super::workspace::Match>>(),
         "ops_releases_deployment_policy"
         | "ops_releases_deployment_pause"
         | "ops_schedules_update"

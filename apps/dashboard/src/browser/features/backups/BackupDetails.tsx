@@ -12,6 +12,7 @@ import { Archive, Clock3, DatabaseBackup } from "lucide-react";
 import { useState } from "react";
 
 import { resourceLabel } from "../operations/resourceLabel";
+import { AskMira } from "../operator/AskMira";
 import { BackupActionDialog } from "./BackupActionDialog";
 import { BackupStatus } from "./BackupStatus";
 import type { BackupTarget } from "./backupTargets";
@@ -56,6 +57,20 @@ export function BackupDetails({
     );
     return (
         <Inspector
+            navigation={
+                row && (
+                    <AskMira
+                        subject={{
+                            kind: "backup",
+                            id: group?.id ?? task?.id,
+                            name: row.title,
+                            host: task?.host,
+                            at: group?.latestAt ?? task?.lastSuccessAt,
+                            status: row.state,
+                        }}
+                    />
+                )
+            }
             title={row?.title ?? "Backup details"}
             icon={row?.icon ?? Archive}
             compactTitle="Backup"

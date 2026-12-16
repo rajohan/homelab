@@ -17,6 +17,7 @@ import { MarkdownDashboardLink } from "../features/mira/MarkdownDashboardLink";
 import { MarkdownTaskScope } from "../features/mira/MarkdownTaskScope";
 import { useUnreadTitle } from "../features/mira/useUnreadTitle";
 import { NotificationCenter } from "../features/notifications/NotificationCenter";
+import { QuickFind } from "../features/operator/QuickFind";
 import { DetailScope } from "./DetailScope";
 import { MobileNavigation } from "./MobileNavigation";
 import { navigationSection } from "./navigation";
@@ -153,6 +154,7 @@ export function Shell() {
                                             </nav>
                                         </div>
                                         <div className="flex shrink-0 items-center gap-1">
+                                            <QuickFind />
                                             <JobActivity controlRef={activityControl} />
                                             <NotificationCenter />
                                         </div>

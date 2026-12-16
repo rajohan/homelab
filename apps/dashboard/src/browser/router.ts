@@ -104,8 +104,18 @@ export function createDashboardRouter() {
                 // start in a channel or with an agent.
                 validateSearch: (
                     raw
-                ): { new?: true; channel?: string; agent?: string } => ({
+                ): {
+                    new?: true;
+                    channel?: string;
+                    agent?: string;
+                    context?: string;
+                } => ({
                     ...(raw.new === true ? { new: true as const } : {}),
+                    ...(raw.new === true &&
+                    typeof raw.context === "string" &&
+                    v.is(v.pipe(v.string(), v.uuid()), raw.context)
+                        ? { context: raw.context }
+                        : {}),
                     ...(typeof raw.channel === "string" ? { channel: raw.channel } : {}),
                     ...(typeof raw.agent === "string" ? { agent: raw.agent } : {}),
                 }),
