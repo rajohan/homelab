@@ -1,7 +1,9 @@
-import { Brand, IconButton } from "@homelab/ui";
+import { Brand, IconButton, queryRefresh } from "@homelab/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 
+import { api } from "../api/client";
 import { useUnreadTotals } from "../features/mira/useUnreadTotals";
 import { navigationGroups } from "./navigation";
 import { NavigationLink } from "./NavigationLink";
@@ -19,7 +21,18 @@ export function Sidebar({
     readonly onClose?: (() => void) | undefined;
     readonly onNavigate?: (() => void) | undefined;
 }) {
-    const unread = useUnreadTotals().data?.total ?? 0;
+    const chat = useUnreadTotals();
+    const mail = useQuery({
+        queryKey: ["operations", "mail", "unread"],
+        queryFn: ({ signal }) => api.mira.mail.unread.query(undefined, { signal }),
+        ...queryRefresh("slow"),
+        retry: false,
+        staleTime: 15_000,
+    });
+    const unread: Record<string, number | undefined> = {
+        "/mira": chat.data?.total,
+        "/mail": mail.isSuccess ? mail.data.total : undefined,
+    };
     return (
         <>
             <div
@@ -55,7 +68,7 @@ export function Sidebar({
                                 icon={icon}
                                 onNavigate={onNavigate}
                                 compact={compact}
-                                unread={to === "/mira" ? unread : 0}
+                                unread={unread[to] ?? 0}
                             />
                         ))}
                     </div>

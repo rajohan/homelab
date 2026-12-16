@@ -16,7 +16,7 @@ import { AttachmentFileActions } from "./AttachmentFileActions";
 import { type ReviewControls, ReviewModal } from "./ReviewModal";
 
 /**
- * Present the submitted content and provider footer disclosure before approval.
+ * Present the recipients, message and selected files before approval.
  * @returns An immutable review snapshot; stale versions cannot approve changed content.
  */
 export function MailReview({
@@ -116,23 +116,19 @@ export function MailReview({
                         </div>
                     )}
                 </Card>
-                <p className="text-sm text-primary-300">
-                    AgentMail adds a “Sent via AgentMail” footer on its free plan. Paid
-                    plans send without this footer.
-                </p>
-                {draft.message && (
-                    <p className="text-sm text-primary-300">{draft.message}</p>
-                )}
-                {draft.providerMessageId && (
-                    <p className="text-xs break-all text-primary-400">
-                        Message ID: {draft.providerMessageId}
-                    </p>
-                )}
-                {draft.providerThreadId && (
-                    <p className="text-xs break-all text-primary-400">
-                        Thread ID: {draft.providerThreadId}
-                    </p>
-                )}
+                <div className="space-y-1.5 px-4 text-sm wrap-anywhere text-primary-300 empty:hidden sm:px-5">
+                    {draft.message && <p>{draft.message}</p>}
+                    {draft.providerMessageId && (
+                        <p className="text-xs text-primary-400">
+                            Message ID: <bdi>{draft.providerMessageId}</bdi>
+                        </p>
+                    )}
+                    {draft.providerThreadId && (
+                        <p className="text-xs text-primary-400">
+                            Thread ID: <bdi>{draft.providerThreadId}</bdi>
+                        </p>
+                    )}
+                </div>
                 {approve.error && <ErrorNotice error={approve.error} />}
                 {cancel.error && <ErrorNotice error={cancel.error} />}
                 <ActionGroup>

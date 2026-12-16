@@ -8,13 +8,13 @@ import {
     QueryStatus,
     ScrollList,
     SearchInput,
-    SectionContent,
     Select,
     Toast,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
     Archive,
+    Bot,
     Flag,
     History,
     Inbox,
@@ -41,7 +41,6 @@ import { useMailActions } from "./useMailActions";
 
 type Browse = ToolContracts["mira_mail_browse"]["input"];
 type Folder = Browse["folder"];
-type SearchBy = NonNullable<Browse["searchBy"]>;
 type Cursor = { inboxId: string; cursor: string };
 const folders = [
     { value: "inbox", label: "Inbox", icon: Inbox },
@@ -53,12 +52,6 @@ const folders = [
     { value: "all", label: "All mail", icon: Mails },
     { value: "trash", label: "Trash", icon: Trash2 },
 ] as const;
-const fields = [
-    { value: "subject", label: "Subject" },
-    { value: "from", label: "From" },
-    { value: "to", label: "To" },
-] as const;
-
 /** Browse the bound mailbox with one scroll owner and one active reader or composer.
  * @returns A searchable conversation list with message-level actions and delivery receipts.
  */
@@ -66,13 +59,13 @@ export function MailInbox() {
     const [folder, setFolder] = useState<Folder>("inbox");
     const [search, setSearch] = useState("");
     const [term, setTerm] = useState("");
-    const [searchBy, setSearchBy] = useState<SearchBy>("subject");
     const [panel, setPanel] = useState<"compose" | "history" | MailRowData>();
     useEffect(() => {
         const timer = setTimeout(() => setTerm(search.trim()), 300);
         return () => clearTimeout(timer);
     }, [search]);
-    const filter = { folder, search: term || null, searchBy };
+    const activeFolder = term ? "all" : folder;
+    const filter = { folder: activeFolder, search: term || null };
     const query = useInfiniteQuery({
         queryKey: ["operations", "mail", "mailbox", filter],
         gcTime: 0,
@@ -106,8 +99,8 @@ export function MailInbox() {
                 panel.messageId === id &&
                 (action === "trash" ||
                     action === "restore" ||
-                    folder === "inbox" ||
-                    folder === "archive")
+                    activeFolder === "inbox" ||
+                    activeFolder === "archive")
             )
                 reset();
         }
@@ -123,89 +116,77 @@ export function MailInbox() {
                 seen.add(key);
                 return true;
             }) ?? [];
-    const selected = folders.find((f) => f.value === folder) ?? folders[0];
-    const fieldLabel = { subject: "subject", from: "sender", to: "recipient" }[searchBy];
-    const hint = {
-        subject: "Search subjects…",
-        from: "Search senders…",
-        to: "Search recipients…",
-    }[searchBy];
+    const selected =
+        folders.find((option) => option.value === activeFolder) ?? folders[0];
     return (
         <>
-            <SectionContent label="Mailbox">
-                <div className="@container/mail">
-                    <div className="space-y-3 border-b border-primary-700 bg-surface-panel p-3 @min-[28rem]/mail:px-5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex min-w-0 flex-[1_1_13rem] items-center gap-2 text-sm font-medium text-primary-200">
-                                <Inbox
-                                    size={18}
-                                    aria-hidden="true"
-                                    className="shrink-0 text-accent-300"
-                                />
-                                <bdi className="wrap-anywhere">
-                                    {mailbox ?? "Mailbox"}
-                                </bdi>
-                            </div>
-                            <div className="ms-auto flex min-w-0 items-center gap-1 @max-[28rem]/mail:w-full">
-                                <IconButton
-                                    label="Delivery history"
-                                    icon={History}
-                                    disabled={!ready}
-                                    onClick={() => setPanel("history")}
-                                />
-                                <IconButton
-                                    label="Refresh mail"
-                                    icon={RefreshCw}
-                                    busy={query.isFetching && !query.isFetchingNextPage}
-                                    disabled={query.isFetchingNextPage}
-                                    onClick={() => void query.refetch()}
-                                />
-                                <Button
-                                    icon={PenLine}
-                                    size="sm"
-                                    className="ms-auto"
-                                    disabled={!ready}
-                                    onClick={() => setPanel("compose")}
-                                >
-                                    Compose
-                                </Button>
-                            </div>
-                        </div>
-                        <div className="grid min-w-0 grid-cols-2 gap-2 @min-[32rem]/mail:grid-cols-[9.5rem_7.5rem_minmax(0,1fr)]">
-                            <Select<Folder>
-                                label="Folder"
-                                className="@max-[21rem]/mail:gap-1 @max-[21rem]/mail:px-2 @max-[21rem]/mail:[&>svg:first-child]:hidden"
-                                icon={selected.icon}
-                                options={folders}
-                                value={folder}
-                                onChange={(value) => {
-                                    setFolder(value);
-                                    reset();
-                                }}
-                            />
-                            <Select<SearchBy>
-                                label="Search by"
-                                className="@max-[21rem]/mail:gap-1 @max-[21rem]/mail:px-2"
-                                options={fields}
-                                value={searchBy}
-                                onChange={(field) => {
-                                    setSearchBy(field);
-                                    reset();
-                                }}
-                            />
-                            <SearchInput
-                                className="col-span-full @min-[32rem]/mail:col-auto"
-                                label={"Search mail by " + fieldLabel}
-                                placeholder={hint}
-                                maxLength={200}
-                                value={search}
-                                onChange={(value) => {
-                                    setSearch(value);
-                                    reset();
-                                }}
-                            />
-                        </div>
+            <div className="section-frame @container/mail flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-xl border border-primary-700 bg-surface-panel">
+                <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-primary-700 bg-surface-heading p-3 @min-[28rem]/mail:grid-cols-[9.5rem_minmax(0,1fr)_auto_auto] @min-[28rem]/mail:px-5">
+                    <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-primary-200 @min-[28rem]/mail:col-span-2">
+                        <Bot
+                            size={18}
+                            aria-hidden="true"
+                            className="shrink-0 text-accent-300 @max-[19rem]/mail:hidden"
+                        />
+                        <bdi title={mailbox} className="truncate">
+                            {mailbox ?? "Mailbox"}
+                        </bdi>
                     </div>
+                    <div className="flex justify-end gap-1">
+                        <IconButton
+                            label="Delivery history"
+                            icon={History}
+                            disabled={!ready}
+                            onClick={() => setPanel("history")}
+                        />
+                        <IconButton
+                            label="Refresh mail"
+                            icon={RefreshCw}
+                            busy={query.isFetching && !query.isFetchingNextPage}
+                            disabled={query.isFetchingNextPage}
+                            onClick={() => void query.refetch()}
+                        />
+                    </div>
+                    <Select<Folder>
+                        label="Folder"
+                        icon={selected.icon}
+                        options={folders}
+                        value={activeFolder}
+                        className="row-start-2 @max-[19rem]/mail:gap-1 @max-[19rem]/mail:px-2 @max-[19rem]/mail:[&>svg:first-child]:hidden"
+                        onChange={(value) => {
+                            setSearch("");
+                            setTerm("");
+                            setFolder(value);
+                            reset();
+                        }}
+                    />
+                    <Button
+                        icon={PenLine}
+                        className="justify-self-end @max-[19rem]/mail:gap-1 @max-[19rem]/mail:px-2 @min-[28rem]/mail:col-start-4 @min-[28rem]/mail:row-start-1"
+                        size="field"
+                        disabled={!ready}
+                        onClick={() => setPanel("compose")}
+                    >
+                        Compose
+                    </Button>
+                    <SearchInput
+                        className="col-span-full min-w-0 @min-[28rem]/mail:col-span-3"
+                        label="Search all mail"
+                        placeholder="Search mail…"
+                        maxLength={200}
+                        value={search}
+                        onChange={(value) => {
+                            setSearch(value);
+                            reset();
+                        }}
+                    />
+                </div>
+                <section
+                    aria-label="Mailbox"
+                    data-ui="section-body"
+                    tabIndex={0}
+                    className="scroll-anchor-boundary flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
+                >
                     {locked ? (
                         <div className="space-y-3 p-3">
                             <EmptyState
@@ -269,8 +250,8 @@ export function MailInbox() {
                                 )}
                             />
                         ))}
-                </div>
-            </SectionContent>
+                </section>
+            </div>
             {mailbox && panel === "compose" && (
                 <MailComposer inboxId={mailbox} onClose={reset} />
             )}

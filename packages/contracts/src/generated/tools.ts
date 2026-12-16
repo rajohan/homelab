@@ -1840,6 +1840,10 @@ export interface ToolContracts {
         input: ThreadQuery;
         output: ThreadPage;
     };
+    mira_mail_unread: {
+        input: Empty;
+        output: Unread1;
+    };
     mira_memory_create: {
         input: Create2;
         output: Record1;
@@ -6379,7 +6383,6 @@ export interface Browse1 {
         | "unread";
     inboxId?: string | null;
     search?: string | null;
-    searchBy?: ("subject" | "from" | "to") | null;
 }
 export interface Mailbox {
     canOrganize: boolean;
@@ -6656,6 +6659,9 @@ export interface ThreadPage {
     }[];
     nextCursor: string | null;
     threadId: string;
+}
+export interface Unread1 {
+    total: number;
 }
 export interface Create2 {
     content: string;

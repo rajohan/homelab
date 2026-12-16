@@ -22,6 +22,7 @@ export const miraActions = {
         cancel: mutation("mira_publications_cancel"),
     },
     mail: {
+        unread: query("mira_mail_unread"),
         browse: query("mira_mail_browse"),
         organize: mutation("mira_mail_organize"),
         thread: query("mira_mail_thread"),

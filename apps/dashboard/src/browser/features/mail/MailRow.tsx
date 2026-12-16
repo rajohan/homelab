@@ -1,8 +1,9 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { Badge, OpenArrow, Timestamp } from "@homelab/ui";
-import { Flag, Star } from "lucide-react";
+import { OpenArrow } from "@homelab/ui";
+import { useId } from "react";
 
 import { MailActions, type MailControls } from "./MailActions";
+import { MailStamp } from "./MailStamp";
 
 export type MailRowData = ToolContracts["mira_mail_browse"]["output"]["messages"][number];
 
@@ -20,62 +21,40 @@ export function MailRow({
     readonly controls: MailControls | undefined;
     readonly onOpen: () => void;
 }) {
-    const sender = row.sent ? "To " + (row.to.join(", ") || "recipients") : row.from;
+    const preview = useId();
     return (
-        <div className="action-row items-center gap-1 border-b border-primary-700/70 has-[button[aria-current]]:bg-accent-500/10">
-            <button
-                id={"mail-" + row.messageId}
-                type="button"
-                aria-current={active || undefined}
-                onClick={onOpen}
-                className="group flex min-w-0 flex-1 items-center py-3 ps-3 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 @min-[28rem]/mail:ps-5"
-            >
-                <span className="min-w-0 flex-1 space-y-1">
-                    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                        <span className="flex min-w-0 flex-[1_1_14rem] items-center gap-1.5 text-primary-300 @max-[20rem]/mail:flex-wrap">
-                            {row.unread && (
-                                <Badge tone="info" className="shrink-0">
-                                    Unread
-                                </Badge>
-                            )}
-                            {row.starred && (
-                                <Star
-                                    aria-label="Starred"
-                                    size={14}
-                                    className="shrink-0 fill-current text-amber-300"
-                                />
-                            )}
-                            {row.important && (
-                                <Flag
-                                    aria-label="Important"
-                                    size={14}
-                                    className="shrink-0 fill-current text-accent-300"
-                                />
-                            )}
-                            <bdi
-                                title={sender}
-                                className="min-w-0 truncate @max-[20rem]/mail:basis-full"
-                            >
-                                {sender}
-                            </bdi>
-                        </span>
-                        <Timestamp
-                            value={row.timestamp}
-                            className="text-xs text-primary-400"
-                        />
-                    </span>
-                    <bdi className="line-clamp-2 font-semibold wrap-anywhere">
+        <div className="@container/mail-item relative border-b border-primary-700/70">
+            <div className="group/mail-row mail-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-3 ps-4 pe-3 transition-colors has-[>button:hover]:bg-white/5 motion-reduce:transition-none @min-[29rem]/mail-item:px-5">
+                <button
+                    id={"mail-" + row.messageId}
+                    type="button"
+                    aria-current={active || undefined}
+                    aria-describedby={row.preview ? preview : undefined}
+                    onClick={onOpen}
+                    className="col-span-full row-span-2 row-start-1 grid min-w-0 cursor-pointer grid-cols-subgrid grid-rows-subgrid items-center text-left text-sm outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent-300"
+                >
+                    <MailStamp message={row} compact />
+                    <bdi className="col-span-full mt-1 line-clamp-2 font-medium wrap-anywhere">
                         {row.subject || "(No subject)"}
                     </bdi>
-                    {row.preview && (
-                        <bdi className="line-clamp-2 wrap-anywhere text-primary-400 @min-[33rem]/mail:line-clamp-1">
-                            {row.preview}
-                        </bdi>
+                </button>
+                <div className="pointer-events-none relative col-start-2 row-start-1 flex items-center gap-1">
+                    {controls && (
+                        <div className="pointer-events-auto relative">
+                            <MailActions message={row} controls={controls} compact />
+                        </div>
                     )}
-                </span>
-                <OpenArrow className="text-primary-400 group-hover:text-accent-300 group-focus-visible:text-accent-300" />
-            </button>
-            {controls && <MailActions message={row} controls={controls} compact />}
+                    <OpenArrow className="me-0.5 text-primary-400 group-has-[>button:focus-visible]/mail-row:text-accent-300 group-has-[>button:hover]/mail-row:translate-x-0.5 group-has-[>button:hover]/mail-row:text-accent-300" />
+                </div>
+                {row.preview && (
+                    <bdi
+                        id={preview}
+                        className="pointer-events-none col-span-full line-clamp-2 text-sm wrap-anywhere text-primary-400 @min-[29rem]/mail-item:line-clamp-1"
+                    >
+                        {row.preview}
+                    </bdi>
+                )}
+            </div>
         </div>
     );
 }
