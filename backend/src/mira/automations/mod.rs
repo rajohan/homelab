@@ -177,6 +177,9 @@ async fn save(
     let now = Utc::now();
     let next = d.schedule.next(now, now)?;
     d.schedule.for_kind(&d.kind)?;
+    if let Some(pin) = d.schedule.flow() {
+        flows::pinned(&mut tx, owner, pin).await?;
+    }
     if d.schedule.once() && next.is_none() {
         return Err(Error::bad("Choose a future time for this automation."));
     }

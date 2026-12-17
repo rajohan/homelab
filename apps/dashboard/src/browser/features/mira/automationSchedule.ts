@@ -158,12 +158,14 @@ function trigger(schedule: MiraSchedule) {
  * @param automation - Definition with the scheduler's next occurrence, if any.
  * @param controls - Current owner switches. Missing controls do not imply consent.
  * @param stale - The most recent schedule refresh failed.
+ * @param flowChanged - The investigation cannot use the exact selected flow revision.
  * @returns The cadence, effective state, applicable control and next trustworthy time.
  */
 export function automationSchedule(
     automation: MiraAutomation,
     controls: ReadonlyMap<string, MiraSwitch>,
-    stale: boolean
+    stale: boolean,
+    flowChanged = false
 ) {
     const control = controls.get("automation:" + automation.id);
     const global = controls.get("autonomy");
@@ -210,6 +212,13 @@ export function automationSchedule(
             state: "On hold",
             tone: "warning",
             timeLabel: "Memory off",
+        } as const;
+    if (flowChanged)
+        return {
+            ...base,
+            state: "On hold",
+            tone: "warning",
+            timeLabel: "Flow changed",
         } as const;
     if (event)
         return {

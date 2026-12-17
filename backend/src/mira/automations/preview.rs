@@ -147,6 +147,11 @@ pub(super) async fn forecast(
         ));
     }
     let mut blockers = vec![];
+    if let Some(pin)=schedule.flow() && !sqlx::query_scalar::<_,bool>(
+        "SELECT EXISTS(SELECT FROM mira_flows WHERE owner=$1 AND id=$2 AND version=$3)")
+        .bind(owner).bind(pin.id).bind(pin.version).fetch_one(pool).await?{
+        blockers.push("The selected flow changed. Review and select it again.");
+    }
     if let MiraSchedule::Trigger(Trigger::Event { event, conditions }) = &schedule {
         event.validate(conditions.as_ref())?;
     }

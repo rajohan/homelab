@@ -59,6 +59,16 @@ impl MiraSchedule {
         }
         Ok(())
     }
+    pub(super) fn flow(&self) -> Option<Versioned> {
+        match self {
+            Self::Trigger(Trigger::Event {
+                conditions: Some(c),
+                ..
+            }) => c.flow,
+            _ => None,
+        }
+    }
+
     pub(super) fn once(&self) -> bool {
         matches!(self, Self::Trigger(Trigger::Once { .. }))
     }

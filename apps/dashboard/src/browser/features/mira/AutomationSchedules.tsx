@@ -39,6 +39,7 @@ import { ImprovementPermission } from "./ImprovementPermission";
 import { MiraDisableDialog } from "./MiraDisableDialog";
 import { workSummary } from "./modelChoices";
 import { useAutomationActions } from "./useAutomationActions";
+import { useFlows } from "./useFlows";
 import { useWorkChoices } from "./useWorkChoices";
 
 type View = "all" | "timed" | "events" | "paused";
@@ -114,14 +115,24 @@ export function AutomationSchedules({
         ...queryRefresh("normal"),
     });
     const current = visible ?? (detail.data === undefined ? initial : detail.data);
+    const directory = useFlows();
     function present(item: MiraAutomation, outdated = stale) {
-        const reading = automationSchedule(item, switches, outdated);
+        const pin =
+            item.schedule.kind === "event" ? item.schedule.conditions?.flow : undefined;
+        const flow = pin ? directory.data?.find((f) => f.id === pin.id) : undefined;
+        const changed = !!pin && directory.isSuccess && flow?.version !== pin.version;
+        const reading = automationSchedule(item, switches, outdated, changed);
         return {
             automation: item,
             reading,
             agent: agents.data?.find((agent) => agent.id === item.settings.agent),
-            assignment: workSummary(item.settings, agents.data, catalog.data),
-            commands: actions(item, reading.control, outdated),
+            assignment: [
+                workSummary(item.settings, agents.data, catalog.data),
+                !changed && item.id !== inspecting && flow?.name,
+            ]
+                .filter(Boolean)
+                .join(" · "),
+            commands: actions(item, reading.control, outdated, changed),
         };
     }
     const close = () => select(undefined);

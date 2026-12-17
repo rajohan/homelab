@@ -39,6 +39,9 @@ pub(super) struct Handoff {
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(in crate::mira) struct Context {
+    /// Internal routing only. This never comes from the prompt or a tool request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub investigation: Option<crate::mira::Versioned>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub brief: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,10 +141,10 @@ impl Context {
         text: &str,
     ) -> Result<(), Error> {
         let context = self.evidence()?;
-        if context.is_empty() {
+        if context.is_empty() && self.investigation.is_none() {
             return Ok(());
         }
-        if text.chars().count() + context.chars().count() > 32000 {
+        if !context.is_empty() && text.chars().count() + context.chars().count() > 32000 {
             return Err(Error::precondition(
                 "The message and its context exceed 32,000 characters. Shorten the request before continuing.",
             ));

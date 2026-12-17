@@ -61,7 +61,7 @@ export function ChangeInspector({
                     value={search}
                     maxLength={120}
                     onChange={setSearch}
-                    placeholder="Search by name, actor or outcome…"
+                    placeholder="Search changes…"
                 />
                 <div className="grid gap-2 @min-[22rem]/history:grid-cols-2">
                     <Select
@@ -86,14 +86,13 @@ export function ChangeInspector({
                         Since <Timestamp value={query.data.pages[0]?.since ?? start} />
                     </span>
                 )}
+                {/* The inspector owns this viewport, including keyboard and cursor paging. */}
                 {rows.length > 0 ? (
                     <ScrollList
                         key={JSON.stringify([start, filter, term])}
                         label="Change history records"
-                        className="max-h-[min(42rem,55dvh)]"
                         itemClassName="border-t border-primary-700 pb-0 data-[index=0]:border-t-0"
                         framed
-                        bounded
                         rows={rows}
                         getKey={(row) => row.kind + row.id}
                         renderItem={(row) => <ChangeRow row={row} />}

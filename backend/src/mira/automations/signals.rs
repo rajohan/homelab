@@ -25,6 +25,8 @@ struct Watch {
 
 const KEY: &str = "mira.operational-watches";
 const ENABLED:&str="SELECT a.id,a.owner,a.schedule,
+    EXISTS(SELECT FROM mira_flows f WHERE f.owner=a.owner
+       AND f.id::text=a.schedule#>>'{conditions,flow,id}' AND f.version::text=a.schedule#>>'{conditions,flow,version}') AS flow_ready,
     greatest(s.changed_at,g.changed_at) AS enabled_at
     FROM mira_automations a
     JOIN mira_switches s ON s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled
@@ -93,6 +95,9 @@ pub(super) async fn poll(
         let Some(kind) = schedule["event"].as_str() else {
             continue;
         };
+        if rule.flow.is_some() && !row.get::<bool, _>("flow_ready") {
+            continue;
+        }
         let watch = watches.entry(id).or_default();
         if watch.enabled_at != Some(since) {
             *watch = Watch {

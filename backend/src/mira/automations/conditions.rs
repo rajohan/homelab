@@ -24,6 +24,9 @@ pub(super) struct Conditions {
     pub delay_minutes: u16,
     #[schemars(range(max = 1440))]
     pub cooldown_minutes: u16,
+    /// Pinned operator selection. A newer recipe requires an explicit re-selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<Versioned>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -76,6 +79,7 @@ impl Event {
             || c.threshold_percent.is_some_and(|n| !(1..=100).contains(&n))
             || c.delay_minutes > 720
             || c.cooldown_minutes > 1440
+            || c.flow.is_some_and(|p| p.version < 1)
         {
             return Err(Error::bad("Check the trigger scope, limits and delay."));
         }

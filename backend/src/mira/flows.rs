@@ -131,6 +131,22 @@ pub(super) async fn read(
     .0)
 }
 
+/// Use the exact approved revision and revalidate its specialists in the same transaction.
+pub(super) async fn pinned(
+    db: &mut PgConnection,
+    owner: &str,
+    pin: Versioned,
+) -> Result<Flow, Error> {
+    let flow = read(db, owner, pin.id).await?;
+    if flow.version != pin.version {
+        return Err(Error::conflict(
+            "The selected flow changed. Review and select it again.",
+        ));
+    }
+    participants(db, owner, &flow.steps).await?;
+    Ok(flow)
+}
+
 pub(super) async fn call(
     pool: &PgPool,
     owner: &str,
@@ -205,12 +221,13 @@ pub(super) async fn call(
                 .execute(&mut *tx)
                 .await?;
             let used=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_agents WHERE owner=$1 AND flow_id=$2)
+                OR EXISTS(SELECT FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND schedule#>>'{conditions,flow,id}'=$2::uuid::text)
                 OR EXISTS(SELECT FROM mira_conversations WHERE owner=$1 AND deleted_at IS NULL AND settings->>'flow'=$2::uuid::text)
                 OR EXISTS(SELECT FROM mira_flow_runs WHERE owner=$1 AND flow_id=$2 AND state IN ('working','reviewing'))")
                 .bind(owner).bind(q.id).fetch_one(&mut *tx).await?;
             if used {
                 return Err(Error::conflict(
-                    "This flow is still in use. Check agent defaults, chats and active work.",
+                    "This flow is still in use. Check agent defaults, automations, chats and active work.",
                 ));
             }
             let changed = sqlx::query(

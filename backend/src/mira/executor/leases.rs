@@ -546,7 +546,9 @@ impl Claim {
                 Outcome::Unavailable(message) => ("failed", Some(message.as_str())),
             }
         };
-        if state == "completed" && matches!(self.kind.as_str(), "brief" | "summary")
+        // A delegated investigation inherits the summary's limits. Its reply
+        // remains assignment evidence until the lead publishes the result.
+        if !self.delegated && state == "completed" && matches!(self.kind.as_str(), "brief" | "summary")
             && !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_reports WHERE run_id=$1 AND owner=$2 AND deleted_at IS NULL)")
                 .bind(self.id).bind(&self.owner).fetch_one(&mut *tx).await? {
             let id = Uuid::now_v7();
