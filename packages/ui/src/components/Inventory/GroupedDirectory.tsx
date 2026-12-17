@@ -68,7 +68,7 @@ export function GroupedDirectory<T>({
                                 return (
                                     <li
                                         key={getKey(item)}
-                                        className="flex min-w-0 items-start gap-1"
+                                        className="flex min-w-0 items-start gap-1 only:col-span-full"
                                     >
                                         <button
                                             type="button"

@@ -67,14 +67,14 @@ export function CalendarMonth({
             aria-label={title}
             className="@container/period @max-[16rem]/calendar:px-3"
             header={
-                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5 @max-[15rem]/period:gap-x-0 @min-[34rem]/period:grid-cols-[minmax(0,1fr)_auto_auto]">
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5 @max-[15rem]/period:gap-x-0 @min-[37rem]/period:grid-cols-[minmax(0,1fr)_auto_auto]">
                     <h2
                         aria-live="polite"
                         className="min-w-0 text-base leading-snug font-semibold tracking-[-0.015em] text-primary-50 @max-[20rem]/period:text-sm"
                     >
                         <HeadingLabel
                             icon={week ? CalendarRange : CalendarDays}
-                            className="@max-[20rem]/period:[&>svg]:hidden"
+                            className="text-balance @max-[20rem]/period:[&>svg]:hidden"
                         >
                             {title.replace(/\s*–\s*/, "–")}
                         </HeadingLabel>
@@ -104,7 +104,7 @@ export function CalendarMonth({
                             onClick={() => onMove(1)}
                         />
                     </div>
-                    <div className="col-span-full flex min-w-0 items-center gap-1.5 @min-[34rem]/period:col-span-1 @max-[16rem]/period:[&>fieldset_svg]:hidden">
+                    <div className="col-span-full flex min-w-0 items-center gap-1.5 @min-[37rem]/period:col-span-1 @max-[16rem]/period:[&>fieldset_svg]:hidden">
                         <ChoiceBar
                             label="Calendar view"
                             size="field"

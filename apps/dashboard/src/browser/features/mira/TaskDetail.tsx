@@ -60,12 +60,14 @@ export function TaskDetail({
     returnTo = "board",
     composerState,
     comment = false,
+    triggerId,
     onClose,
 }: {
     readonly task: MiraTask;
     readonly returnTo?: "board" | "chat";
     readonly composerState: ReturnType<typeof useTaskProgress>;
     readonly comment?: boolean;
+    readonly triggerId?: string | undefined;
     readonly onClose: () => void;
 }) {
     const navigate = useNavigate();
@@ -186,6 +188,7 @@ export function TaskDetail({
         <Inspector
             compactTitle="Task"
             returnTo={returnTo}
+            triggerId={triggerId}
             title={`#${task.number} ${task.title}`}
             titleAccessory={
                 <>

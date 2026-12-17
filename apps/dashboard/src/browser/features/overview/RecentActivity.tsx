@@ -55,7 +55,7 @@ export function RecentActivity({
                                     title: target ? (
                                         <Link
                                             title={n.title}
-                                            className="arrow-link -my-1 inline-block max-w-full rounded-sm py-1 text-pretty text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                                            className="record-link -my-1 inline-block py-1"
                                             {...target}
                                             hashScrollIntoView={false}
                                         >

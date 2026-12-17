@@ -105,7 +105,12 @@ export function Tasks() {
                 }}
             />
             {creating && <TaskEditor onClose={() => setCreating(false)} />}
-            <LinkedTask number={number} comment={commentOn === number} onClose={close} />
+            <LinkedTask
+                number={number}
+                triggerId={number ? "task-" + number : undefined}
+                comment={commentOn === number}
+                onClose={close}
+            />
         </div>
     );
 }

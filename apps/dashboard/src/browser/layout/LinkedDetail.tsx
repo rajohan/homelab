@@ -54,7 +54,7 @@ export function LinkedDetail({
                     title={
                         detail.view === "failures"
                             ? "Failures and timeouts"
-                            : "Failures in the last 24 hours"
+                            : "Failures · Last 24h"
                     }
                     listSort
                     onClose={onClose}

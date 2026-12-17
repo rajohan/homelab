@@ -55,7 +55,7 @@ export function MaintenanceRow({
     const [toDay, to] = formatDateTimeParts(end);
     const remaining = (incidents[0]?.total ?? 0) - incidents.length;
     return (
-        <div className="min-w-0">
+        <div className="maintenance-entry min-w-0">
             <InventoryRow
                 id={"window-" + event.id}
                 title={event.title}

@@ -211,7 +211,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
         return [
             {
                 tone: "unknown",
-                title: "Checking your homelab",
+                title: "Checking status",
                 detail: "Waiting for current observations.",
                 to: "/infrastructure",
                 hash: "hosts",

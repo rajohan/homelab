@@ -235,7 +235,7 @@ export function AttachmentPreview({
                             disabled={!navigation.onPrevious}
                             onClick={navigation.onPrevious}
                         />
-                        <span className="text-center text-sm whitespace-nowrap text-primary-400 tabular-nums @max-[18rem]/inspector:sr-only @min-[24rem]/inspector:min-w-16">
+                        <span className="text-center text-sm whitespace-nowrap text-primary-400 tabular-nums @max-[19rem]/inspector:sr-only @min-[24rem]/inspector:min-w-16">
                             {navigation.position}
                         </span>
                         <IconButton

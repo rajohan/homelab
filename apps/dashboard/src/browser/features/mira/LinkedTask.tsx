@@ -13,10 +13,12 @@ import { useTaskProgress } from "./useTaskProgress";
 export function LinkedTask({
     number,
     comment = false,
+    triggerId,
     onClose,
 }: {
     readonly number: number | undefined;
     readonly comment?: boolean;
+    readonly triggerId?: string | undefined;
     readonly onClose: () => void;
 }) {
     const linked = useQuery({
@@ -32,10 +34,16 @@ export function LinkedTask({
             key={linked.data.id}
             task={linked.data}
             comment={comment}
+            triggerId={triggerId}
             onClose={onClose}
         />
     ) : (
-        <Inspector icon={ListTodo} title={"Task #" + number} onClose={onClose}>
+        <Inspector
+            icon={ListTodo}
+            triggerId={triggerId}
+            title={"Task #" + number}
+            onClose={onClose}
+        >
             <QueryStatus query={linked} label="Opening task…" />
             {linked.isSuccess && (
                 <EmptyState message="This task is no longer available." />

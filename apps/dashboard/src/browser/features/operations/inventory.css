@@ -1,12 +1,19 @@
 /* Connect related incidents to the window's icon and align their heading with its title. */
+.maintenance-entry {
+    --inventory-icon: 1.25rem;
+    --inventory-gap: 0.75rem;
+    --inventory-inset: 1.25rem;
+    --connector: calc(var(--inventory-inset) + var(--inventory-icon) / 2);
+}
 .maintenance-incidents {
     position: relative;
-    margin: 0 1.25rem 1rem 3.25rem;
+    margin: 0 var(--inventory-inset) 1rem
+        calc(var(--inventory-inset) + var(--inventory-icon) + var(--inventory-gap));
 }
 .inventory-row:has(+ .maintenance-incidents)::before {
     content: "";
     position: absolute;
-    inset: 2.625rem auto 0 1.875rem;
+    inset: 2.625rem auto 0 var(--connector);
     border-inline-start: 1px solid var(--color-primary-600);
     pointer-events: none;
 }
@@ -14,7 +21,7 @@
     content: "";
     position: absolute;
     inset: 0 calc(100% + 0.375rem) auto auto;
-    width: 1rem;
+    width: calc(var(--inventory-icon) / 2 + var(--inventory-gap) - 0.375rem);
     height: 0.5625rem;
     border: solid var(--color-primary-600);
     border-width: 0 0 1px 1px;
@@ -25,7 +32,6 @@
 .inventory-row {
     container: inventory-row / inline-size;
     --arrow-inset: 1.25rem;
-    --inventory-gap: .75rem;
     align-items: flex-start;
     color: var(--color-primary-100);
 }
@@ -38,11 +44,11 @@
     flex: 1;
     min-width: 0;
     min-height: 4rem;
-    grid-template-columns: 1.25rem minmax(0, 1fr) 11.5rem 8.5rem;
+    grid-template-columns: var(--inventory-icon, 1.25rem) minmax(0, 1fr) 11.5rem 8.5rem;
     grid-template-areas: "icon name time status" ". message time status" ". facts time status";
     align-items: start;
-    gap: 0 var(--inventory-gap);
-    padding: 1rem 0 1rem var(--arrow-inset);
+    gap: 0 var(--inventory-gap, 0.75rem);
+    padding: 1rem 0 1rem var(--inventory-inset, var(--arrow-inset));
     text-align: left;
     font-size: 0.875rem;
     line-height: 1.25rem;
@@ -123,7 +129,7 @@
 }
 @container inventory-row (width < 49rem) {
     .inventory-open {
-        grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+        grid-template-columns: var(--inventory-icon, 1.25rem) minmax(0, 1fr) auto;
         grid-template-areas: "icon name status" ". message message" ". facts facts" ". time time";
     }
     .inventory-state {
@@ -145,8 +151,8 @@
 }
 @container inventory-row (width < 32rem) {
     .inventory-open {
-        grid-template-columns: 1.125rem minmax(0, 1fr) auto;
-        column-gap: 0.5rem;
+        grid-template-columns: var(--inventory-icon, 1.125rem) minmax(0, 1fr) auto;
+        column-gap: var(--inventory-gap, 0.5rem);
         padding-block: 0.875rem;
     }
     .inventory-facts {
@@ -164,7 +170,7 @@
 }
 @container inventory-row (width < 14rem) {
     .inventory-open {
-        grid-template-columns: 1.125rem minmax(0, 1fr);
+        grid-template-columns: var(--inventory-icon, 1.125rem) minmax(0, 1fr);
         grid-template-areas: "icon name" ". status" ". message" ". facts" ". time";
     }
     .inventory-state {
@@ -173,16 +179,12 @@
     }
 }
 @media (width < 40rem) {
-    .inventory-open {
-        padding-inline-start: 1rem;
+    .inventory-open,
+    .maintenance-entry {
+        --inventory-inset: 1rem;
     }
-    .maintenance-incidents {
-        margin-inline: 2.625rem 1rem;
-    }
-    .inventory-row:has(+ .maintenance-incidents)::before {
-        inset-inline-start: 1.5625rem;
-    }
-    .maintenance-incidents::before {
-        width: 0.6875rem;
+    .maintenance-entry {
+        --inventory-icon: 1.125rem;
+        --inventory-gap: 0.5rem;
     }
 }

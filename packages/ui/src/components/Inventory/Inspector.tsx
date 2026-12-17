@@ -142,6 +142,7 @@ export function Inspector({
     const page = useContext(InspectorPage);
     const section = useRef<HTMLElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
+    const close = useRef<HTMLButtonElement>(null);
     const label = useRef<HTMLSpanElement>(null);
     const subtitle = useRef<HTMLSpanElement>(null);
     const [overflow, setOverflow] = useState<"title" | "description">();
@@ -190,10 +191,11 @@ export function Inspector({
     useLayoutEffect(() => {
         const node = section.current;
         if (!node) return;
-        const origin =
-            (triggerId &&
-                document.querySelector<HTMLElement>("#" + CSS.escape(triggerId))) ||
-            document.activeElement;
+        const row = () =>
+            triggerId
+                ? document.querySelector<HTMLElement>("#" + CSS.escape(triggerId))
+                : null;
+        const origin = row() ?? document.activeElement;
         const trigger =
             (origin instanceof HTMLElement || origin instanceof SVGAElement) &&
             origin !== document.body
@@ -207,7 +209,25 @@ export function Inspector({
         node.dataset.inspecting = "";
         trigger?.toggleAttribute("data-inspected", true);
         restorePosition?.();
-        const onKeyDown = (event: KeyboardEvent) => escape(event);
+        const onKeyDown = (event: KeyboardEvent) => {
+            // In a side column the panel follows the entire list in DOM order.
+            // Return to the opener on Shift+Tab when there is no visible Back button.
+            if (
+                event.key === "Tab" &&
+                event.shiftKey &&
+                !event.defaultPrevented &&
+                event.target === heading.current &&
+                node.querySelector(".inspector-back")?.getClientRects().length === 0
+            ) {
+                // A deep link can load before its row. A filtered or virtualized
+                // list may have no visible opener at all.
+                const target = row() ?? trigger;
+                if (target?.getClientRects().length) target.focus();
+                if (document.activeElement === heading.current) close.current?.focus();
+                if (document.activeElement !== heading.current) event.preventDefault();
+            }
+            escape(event);
+        };
         globalThis.addEventListener("keydown", onKeyDown);
         const initial =
             node.querySelector<HTMLElement>("[data-autofocus]") ?? heading.current;
@@ -270,7 +290,7 @@ export function Inspector({
                     className={parent || editor ? "" : "inspector-back"}
                 />
                 <div className="flex min-w-0 flex-1 flex-wrap items-start gap-1 self-center @min-[26rem]/inspector:gap-x-2">
-                    <div className="flex min-w-0 flex-1 gap-2 self-center @max-[26rem]/inspector:contents">
+                    <div className="inspector-identity flex min-w-0 flex-1 gap-2 self-center @max-[26rem]/inspector:contents">
                         {Icon && (
                             <span className="grid h-lh shrink-0 place-items-center text-base leading-snug text-accent-300 @max-[26rem]/inspector:hidden">
                                 <Icon size={19} aria-hidden="true" />
@@ -323,7 +343,7 @@ export function Inspector({
                     )}
                     {dismissible && page}
                     {navigation && (
-                        <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end gap-1">
+                        <div className="inspector-navigation ms-auto flex min-w-0 shrink-0 items-center justify-end gap-1">
                             {navigation}
                         </div>
                     )}
@@ -340,6 +360,7 @@ export function Inspector({
                                 <IconButton
                                     size="sm"
                                     icon={X}
+                                    ref={close}
                                     label="Close details"
                                     disabled={!dismissible}
                                     onClick={onClose}
