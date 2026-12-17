@@ -13,9 +13,9 @@ import {
     Timestamp,
 } from "@homelab/ui";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Cpu, History } from "lucide-react";
 
+import { RelatedLink } from "../../layout/RelatedLink";
 import { jobStateLabels } from "./jobPresentation";
 
 function processState(worker: { readonly draining: boolean; readonly online: boolean }) {
@@ -135,26 +135,16 @@ export function WorkerDetails({
                                 }))}
                             />
                             {failures > 0 && (
-                                <Link
-                                    to="/jobs"
-                                    search={{ history: "failures" }}
-                                    hash="history"
-                                    hashScrollIntoView={false}
-                                    onClick={(event) => {
-                                        if (
-                                            event.button === 0 &&
-                                            !event.ctrlKey &&
-                                            !event.altKey &&
-                                            !event.shiftKey &&
-                                            !event.metaKey
-                                        )
-                                            onClose();
+                                <RelatedLink
+                                    detail={{
+                                        kind: "failures",
+                                        view: "failures",
                                     }}
                                     className="arrow-link inline-block min-h-11 max-w-full rounded py-3 text-sm text-pretty text-accent-300 hover:text-link-hover"
                                 >
                                     View all failures and timeouts ({failures})
                                     <OpenArrow />
-                                </Link>
+                                </RelatedLink>
                             )}
                         </DetailSection>
                     </>

@@ -1,11 +1,17 @@
 import type { NotificationRecord } from "@homelab/contracts/notifications";
 import { linkOptions } from "@tanstack/react-router";
 
+import type { useDetailLink } from "../../layout/detailLink";
+
 /** Resolve first-party job outcomes and monitoring transitions to their recorded detail view.
  * @param notice - The delivered notification, including its immutable source and public destination.
+ * @param detailLink - Open a single record in the current workspace.
  * @returns An internal route or null for an informational message with no destination.
  */
-export function notificationTarget(notice: NotificationRecord) {
+export function notificationTarget(
+    notice: NotificationRecord,
+    detailLink: ReturnType<typeof useDetailLink>
+) {
     if (!notice.destination) return null;
     if (notice.destination === "applications")
         return linkOptions({
@@ -13,35 +19,20 @@ export function notificationTarget(notice: NotificationRecord) {
             hash: "applications",
         });
     if (notice.source === "maintenance" && notice.destination === "jobs")
-        return linkOptions({
-            to: "/updates",
-            hash: "maintenance",
-            search: notice.restartBatchId ? { restartBatch: notice.restartBatchId } : {},
-        });
+        return notice.restartBatchId
+            ? detailLink({ kind: "restart", id: notice.restartBatchId })
+            : linkOptions({ to: "/updates", hash: "maintenance" });
     if (notice.destination === "calendar" && notice.calendarEventId)
-        return linkOptions({
-            to: "/calendar",
-            search: { event: notice.calendarEventId },
-        });
+        return detailLink({ kind: "event", id: notice.calendarEventId });
     if (notice.source === "mira" && notice.agentRunId)
-        return linkOptions({
-            to: "/jobs",
-            hash: "mira-runs",
-            search: { agentRun: notice.agentRunId },
-        });
+        return detailLink({ kind: "agent", id: notice.agentRunId });
     if (notice.destination === "jobs" && notice.jobRunId)
-        return linkOptions({
-            to: "/jobs",
-            hash: "history",
-            search: { run: notice.jobRunId },
-        });
+        return detailLink({ kind: "job", id: notice.jobRunId });
     if (notice.source === "alerts" && notice.destination === "alerts")
-        return linkOptions({
-            to: "/alerts",
-            search: {
-                notice: notice.id,
-                view: notice.severity === "success" ? "resolved" : "current",
-            },
+        return detailLink({
+            kind: "notice",
+            id: notice.id,
+            view: notice.severity === "success" ? "resolved" : "current",
         });
     return linkOptions({ to: `/${notice.destination}` as const });
 }

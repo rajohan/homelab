@@ -1,4 +1,4 @@
-import { InspectorTarget } from "@homelab/ui";
+import { InspectorParent, InspectorTarget } from "@homelab/ui";
 import { useContext, useLayoutEffect, useState } from "react";
 
 const replaceSelection = "homelab:replace-inspector-selection";
@@ -10,7 +10,8 @@ const replaceSelection = "homelab:replace-inspector-selection";
  * @returns The selected record and an action to replace or clear it.
  */
 export function useInspectorSelection<T>() {
-    const target = useContext(InspectorTarget);
+    const host = useContext(InspectorTarget);
+    const target = useContext(InspectorParent) === undefined ? host : undefined;
     const [selected, setSelected] = useState<T>();
     useLayoutEffect(() => {
         if (!target || selected === undefined) return;

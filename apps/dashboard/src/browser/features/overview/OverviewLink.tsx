@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { useDetailLink } from "../../layout/detailLink";
 import type { Priority } from "./overviewPriority";
 
 const sections: Readonly<Partial<Record<string, LucideIcon>>> = {
@@ -46,13 +47,28 @@ export function OverviewLink({
     readonly search?: Priority["search"];
     readonly children: ReactNode;
 }) {
+    const detailLink = useDetailLink();
+    function destination() {
+        if (search && "incident" in search)
+            return detailLink({ kind: "incident", id: search.incident });
+        if (search && "backup" in search)
+            return detailLink({ kind: "backup", id: search.backup });
+        if (
+            search &&
+            (hash === "hosts" || hash === "services" || hash === "applications")
+        )
+            return detailLink({ kind: "inventory", section: hash, search });
+        return {
+            to,
+            hashScrollIntoView: false,
+            ...(hash ? { hash } : {}),
+            ...(search && { search }),
+        };
+    }
     const Icon = sections[hash ?? ""] ?? destinations[to];
     return (
         <Link
-            to={to}
-            {...(search && { search })}
-            hashScrollIntoView={false}
-            {...(hash ? { hash } : {})}
+            {...destination()}
             data-tone={tone}
             className={
                 tone

@@ -1,11 +1,11 @@
 import { FeedRow, QueryStatus, readFailed, ScrollList, SectionPanel } from "@homelab/ui";
 import { Bot, UserRound } from "lucide-react";
 
+import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { MIRA, namedAgent } from "../mira/agentAppearance";
 import { AgentPicture } from "../mira/AgentPicture";
 import { AgentRunStatus } from "../mira/AgentRunStatus";
-import { MiraRunDetails } from "../mira/MiraRunDetails";
 import { useAgents } from "../mira/useAgents";
 import type { OverviewReadings } from "./useOverviewReadings";
 
@@ -81,9 +81,9 @@ export function AgentActivity({
                 </SectionPanel>
             )}
             {selected && (
-                <MiraRunDetails
+                <DetailPanel
                     key={selected}
-                    id={selected}
+                    initial={{ kind: "agent", id: selected }}
                     onClose={() => setSelected(undefined)}
                 />
             )}

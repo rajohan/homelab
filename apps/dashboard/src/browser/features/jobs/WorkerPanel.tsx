@@ -10,11 +10,11 @@ import {
     SummaryStrip,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { CircleAlert, Cpu, PanelRightOpen, Pause, Play } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { RelatedLink } from "../../layout/RelatedLink";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useOperation } from "../operations/useOperation";
 import { jobStateLabels } from "./jobPresentation";
@@ -115,11 +115,8 @@ export function WorkerPanel() {
                             ]}
                         />
                         {!stale && data.failuresLastDay > 0 && (
-                            <Link
-                                to="/jobs"
-                                hash="history"
-                                hashScrollIntoView={false}
-                                search={{ history: "failures24h" }}
+                            <RelatedLink
+                                detail={{ kind: "failures", view: "failures24h" }}
                                 className="flex min-h-11 items-center gap-2 rounded-lg bg-amber-400/10 px-3 py-2 text-sm font-medium text-amber-300 hover:text-amber-100"
                             >
                                 <CircleAlert
@@ -133,7 +130,7 @@ export function WorkerPanel() {
                                     or timed out in the last 24 hours
                                 </span>
                                 <OpenArrow />
-                            </Link>
+                            </RelatedLink>
                         )}
                         {paused && (
                             <p className="rounded-lg border border-primary-700 bg-surface-card p-3 text-sm text-primary-300">

@@ -1,6 +1,5 @@
 import { ArrowLeft, Expand, type LucideIcon, Shrink, X } from "lucide-react";
 import {
-    createContext,
     type ReactNode,
     type Ref,
     useContext,
@@ -12,13 +11,16 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { InspectorTarget } from "../../lib/inspectorTarget";
+import {
+    InspectorPage,
+    InspectorParent,
+    InspectorScope,
+    InspectorTarget,
+} from "../../lib/inspectorTarget";
 import { ListSortTarget } from "../../lib/listSortTarget";
 import { scrollViewport } from "../../lib/scrollViewport";
 import { IconButton } from "../Button/IconButton";
 import { BreakableName } from "./BreakableName";
-
-const ParentTitle = createContext<string | undefined>(undefined);
 
 // A selection can replace the portal in one React commit. Capture the new
 // row before the old column is removed, while both still have their real size.
@@ -89,7 +91,9 @@ export function Inspector({
     readonly children: ReactNode;
 }) {
     const host = useContext(InspectorTarget);
-    const parent = useContext(ParentTitle);
+    const parent = useContext(InspectorParent);
+    const wrap = useContext(InspectorScope);
+    const page = useContext(InspectorPage);
     const section = useRef<HTMLElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
     const label = useRef<HTMLSpanElement>(null);
@@ -244,6 +248,7 @@ export function Inspector({
                         className="w-11 shrink-0 empty:hidden has-[button+button]:w-23 @min-[32rem]/inspector:w-44"
                     />
                 )}
+                {dismissible && page}
                 {navigation && (
                     <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end">
                         {navigation}
@@ -287,9 +292,13 @@ export function Inspector({
                         )}
                     </div>
                 )}
-                <ParentTitle value={title}>
-                    <ListSortTarget value={sortTarget}>{children}</ListSortTarget>
-                </ParentTitle>
+                <InspectorParent value={title}>
+                    <InspectorPage value={null}>
+                        <ListSortTarget value={sortTarget}>
+                            {wrap(children)}
+                        </ListSortTarget>
+                    </InspectorPage>
+                </InspectorParent>
             </section>
         </section>
     );

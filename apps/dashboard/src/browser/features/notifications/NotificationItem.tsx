@@ -3,6 +3,7 @@ import { Badge, IconButton, OpenArrow, Timestamp } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import { CheckCheck, Mail, Trash2 } from "lucide-react";
 
+import { useDetailLink } from "../../layout/detailLink";
 import { resourceLabel } from "../operations/resourceLabel";
 import { describeNotification, notificationTones } from "./describeNotification";
 import { notificationTarget } from "./notificationTarget";
@@ -24,8 +25,9 @@ export function NotificationItem({
     readonly onAction: (id: string, action: "read" | "unread" | "dismiss") => void;
     readonly onNavigate: () => void;
 }) {
+    const detailLink = useDetailLink();
     const unread = notification.readAt === null;
-    const target = notificationTarget(notification);
+    const target = notificationTarget(notification, detailLink);
     let destination: string | null = notification.destination;
     if (notification.restartBatchId) destination = "restart details";
     else if (notification.agentRunId) destination = "agent run";
@@ -65,7 +67,10 @@ export function NotificationItem({
                             <Link
                                 {...target}
                                 hashScrollIntoView={false}
-                                onClick={onNavigate}
+                                onClick={(event) => {
+                                    if ("onClick" in target) target.onClick(event);
+                                    onNavigate();
+                                }}
                                 title={notification.title}
                                 aria-label={`${destination === "alerts" ? "Inspect incident" : "Open " + destination}: ${display.title}`}
                                 className="arrow-link inline-block max-w-full rounded py-1 text-pretty text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"

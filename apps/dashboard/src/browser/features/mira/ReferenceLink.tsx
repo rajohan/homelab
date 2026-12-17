@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
+import { useDetailLink } from "../../layout/detailLink";
 import { ReferencePreviewCard } from "./ReferencePreviewCard";
 import { useReferencePosition } from "./useReferencePosition";
 
-/** Open the linked view normally and fetch the preview only after mouse hover or keyboard focus.
+/** Open tasks and dates in context and fetch the preview only after mouse hover or keyboard focus.
  * @returns An in-app link and a viewport-bounded, dismissible preview.
  */
 export function ReferenceLink({
@@ -56,10 +57,11 @@ export function ReferenceLink({
             document.removeEventListener("pointerdown", outside);
         };
     }, [active, floating, open]);
+    const detailLink = useDetailLink();
     const destination =
         kind === "task"
-            ? { to: "/tasks" as const, search: { task: Number(value) } }
-            : { to: "/calendar" as const, search: { day: value } };
+            ? detailLink({ kind: "task", id: Number(value) })
+            : detailLink({ kind: "day", id: value });
     return (
         <>
             <Link

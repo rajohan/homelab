@@ -15,11 +15,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Cog } from "lucide-react";
 import { type Ref, useState } from "react";
 
+import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { RestartActivityDialog } from "../maintenance/RestartActivityDialog";
 import { JobActivityItem } from "./JobActivityItem";
 import { jobActivityQuery } from "./jobActivityQuery";
-import { RunDetailDialog } from "./RunDetailDialog";
 import { useJobCompletionRefresh } from "./useJobCompletionRefresh";
 
 const dismissalKey = "homelab:job-activity:dismissed";
@@ -210,9 +210,9 @@ export function JobActivity({
                 )}
             </Popover>
             {selected?.kind === "job" && (
-                <RunDetailDialog
+                <DetailPanel
                     key={selected.id}
-                    id={selected.id}
+                    initial={{ kind: "job", id: selected.id }}
                     onClose={() => setSelected(undefined)}
                 />
             )}

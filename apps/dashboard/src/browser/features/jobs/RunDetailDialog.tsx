@@ -10,10 +10,10 @@ import {
     Timestamp,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { ChevronRight, History, Logs, Play } from "lucide-react";
 
 import { api } from "../../api/client";
+import { RelatedLink } from "../../layout/RelatedLink";
 import { formatJobActor, jobEvent } from "./jobPresentation";
 import { JobStatus } from "./JobStatus";
 import { MaintenanceResults } from "./MaintenanceResults";
@@ -80,18 +80,20 @@ export function RunDetailDialog({
                             title="Execution"
                             framed={false}
                             actions={
-                                <Link
-                                    to="/logs"
-                                    search={{
-                                        field: "jobId",
-                                        value: run.id,
-                                        range: "7d",
+                                <RelatedLink
+                                    detail={{
+                                        kind: "logs",
+                                        filters: {
+                                            field: "jobId",
+                                            value: run.id,
+                                            range: "7d",
+                                        },
                                     }}
                                     className="text-workspace-accent flex min-h-10 items-center gap-1.5 rounded px-1 text-sm font-medium hover:text-link-hover"
                                 >
                                     <Logs aria-hidden="true" size={15} />
                                     View logs
-                                </Link>
+                                </RelatedLink>
                             }
                         >
                             <DetailFacts
