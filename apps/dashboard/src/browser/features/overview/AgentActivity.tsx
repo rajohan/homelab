@@ -1,7 +1,7 @@
 import { FeedRow, QueryStatus, readFailed, ScrollList, SectionPanel } from "@homelab/ui";
 import { Bot, UserRound } from "lucide-react";
-import { useState } from "react";
 
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { MIRA, namedAgent } from "../mira/agentAppearance";
 import { AgentPicture } from "../mira/AgentPicture";
 import { AgentRunStatus } from "../mira/AgentRunStatus";
@@ -21,7 +21,7 @@ export function AgentActivity({
     const profiles = useAgents(
         !disconnected && rows.some((run) => run.agent && run.agent !== MIRA.name)
     );
-    const [selected, setSelected] = useState<string>();
+    const [selected, setSelected] = useInspectorSelection<string>();
     return (
         <>
             {!disconnected && (readFailed(query) || rows.length > 0) && (

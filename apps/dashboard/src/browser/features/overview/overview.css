@@ -42,9 +42,13 @@
 .priority-lead p {
     color: var(--homelab-muted);
 }
-.priority-lead p + a {
+.priority-lead > a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
     margin-top: 1rem;
-    padding: 0.7rem 2.25rem 0.7rem 1rem;
+    padding: 0.7rem 1rem;
     min-height: 2.75rem;
     background: var(--color-primary-100);
     color: var(--color-primary-950);
@@ -52,7 +56,20 @@
     font-size: 0.8125rem;
     font-weight: 600;
 }
-.priority-lead p + a:hover {
+.priority-lead > a > svg {
+    margin: 0;
+}
+@container overview (width < 38rem) {
+    .priority-lead > a {
+        width: 100%;
+    }
+}
+@container overview (min-width: 38rem) {
+    .priority-lead > a {
+        margin-inline-start: calc(22px + 0.75rem);
+    }
+}
+.priority-lead > a:hover {
     color: #000;
     background: white;
 }

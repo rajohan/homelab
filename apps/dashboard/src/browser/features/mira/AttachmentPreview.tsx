@@ -173,6 +173,7 @@ export function AttachmentPreview({
         );
     return (
         <Inspector
+            compactTitle="File"
             returnTo="files"
             triggerId={navigation.triggerId}
             contentRef={body}

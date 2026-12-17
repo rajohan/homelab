@@ -15,6 +15,7 @@ import {
 import { Activity, History } from "lucide-react";
 import { useState } from "react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { AvailabilityReadings } from "./AvailabilityReadings";
 import { ResourceStatus } from "./ResourceStatus";
 import { useInfrastructureSelection } from "./useInfrastructureSelection";
@@ -36,7 +37,9 @@ export function ServiceInventory({
     const [search, setSearch] = useState("");
     const checks = services.filter((row) => row.kind === kind);
     const matching = checks.filter((row) =>
-        `${row.name} ${row.host}`.toLowerCase().includes(search.toLowerCase())
+        `${resourceLabel(row.name)} ${resourceLabel(row.host)}`
+            .toLowerCase()
+            .includes(search.toLowerCase())
     );
     const { ordered, control } = useInventorySort(matching, [
         { label: "Check", value: (row) => row.name },
@@ -107,11 +110,11 @@ export function ServiceInventory({
                             }
                             detail={
                                 <span className="text-xs text-primary-400">
-                                    {row.host}
+                                    {resourceLabel(row.host)}
                                 </span>
                             }
                         >
-                            <span className="font-medium">{row.name}</span>
+                            <span className="font-medium">{resourceLabel(row.name)}</span>
                         </FeedRow>
                     )}
                 />
@@ -126,15 +129,16 @@ export function ServiceInventory({
             )}
             {selection.id && (
                 <Inspector
+                    compactTitle="Check"
                     key={selection.id}
-                    title={current?.name ?? "Service check"}
+                    title={resourceLabel(current?.name) || "Service check"}
                     icon={Activity}
                     titleAccessory={
                         current && (
                             <ResourceStatus state={stale ? "unknown" : current.state} />
                         )
                     }
-                    description={current?.host}
+                    description={resourceLabel(current?.host)}
                     returnTo="service checks"
                     onClose={selection.close}
                 >

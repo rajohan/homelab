@@ -16,7 +16,7 @@ import { InspectorTarget } from "../../lib/inspectorTarget";
 import { ListSortTarget } from "../../lib/listSortTarget";
 import { scrollViewport } from "../../lib/scrollViewport";
 import { IconButton } from "../Button/IconButton";
-import { BreakableName } from "../Inventory/BreakableName";
+import { BreakableName } from "./BreakableName";
 
 const ParentTitle = createContext<string | undefined>(undefined);
 
@@ -56,6 +56,7 @@ function rememberPosition(trigger: HTMLElement) {
  */
 export function Inspector({
     title,
+    compactTitle = "Details",
     returnTo = "list",
     triggerId,
     editor = false,
@@ -70,6 +71,8 @@ export function Inspector({
     children,
 }: {
     readonly title: string;
+    /** Short context for the toolbar when the full name moves into the scrolling content. */
+    readonly compactTitle?: string;
     readonly returnTo?: string;
     /** The current row when one panel can show several records without remounting. */
     readonly triggerId?: string | undefined;
@@ -89,9 +92,24 @@ export function Inspector({
     const parent = useContext(ParentTitle);
     const section = useRef<HTMLElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
+    const label = useRef<HTMLSpanElement>(null);
+    const [titleInBody, setTitleInBody] = useState(false);
     const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
     const [expanded, setExpanded] = useState(false);
     const id = useId();
+    useLayoutEffect(() => {
+        const node = label.current;
+        if (!node) return;
+        // Measure the same available space even while showing the short toolbar label.
+        const measure = () => {
+            if (node.clientWidth)
+                setTitleInBody(node.scrollHeight > node.clientHeight + 1);
+        };
+        const observer = new ResizeObserver(measure);
+        observer.observe(node);
+        measure();
+        return () => observer.disconnect();
+    }, [title, host]);
     const escape = useEffectEvent((event: KeyboardEvent) => {
         if (
             event.key !== "Escape" ||
@@ -187,18 +205,33 @@ export function Inspector({
                         </span>
                     )}
                     <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <div className="flex items-start gap-2">
                             <h2
                                 ref={heading}
                                 id={id}
                                 tabIndex={-1}
-                                className="min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none"
+                                aria-label={title}
+                                className={`relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none ${titleInBody ? "flex-1 overflow-hidden" : ""}`}
                             >
-                                <BreakableName>{title}</BreakableName>
+                                <span
+                                    ref={label}
+                                    className={
+                                        titleInBody
+                                            ? "invisible absolute inset-x-0 line-clamp-2"
+                                            : "line-clamp-2"
+                                    }
+                                >
+                                    <BreakableName>{title}</BreakableName>
+                                </span>
+                                {titleInBody && compactTitle}
                             </h2>
-                            {titleAccessory}
+                            {titleAccessory && (
+                                <div className="flex max-w-[48%] shrink-0 flex-wrap items-start gap-1">
+                                    {titleAccessory}
+                                </div>
+                            )}
                         </div>
-                        {description && (
+                        {!titleInBody && description && (
                             <p className="mt-1 text-sm wrap-anywhere text-primary-400">
                                 {description}
                             </p>
@@ -212,7 +245,7 @@ export function Inspector({
                     />
                 )}
                 {navigation && (
-                    <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end self-center">
+                    <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end">
                         {navigation}
                     </div>
                 )}
@@ -244,6 +277,16 @@ export function Inspector({
                 tabIndex={0}
                 className="relative scroll-anchor-boundary flex-auto overflow-y-auto overscroll-contain p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 @min-[32rem]/inspector:p-5"
             >
+                {titleInBody && (
+                    <div className="mb-4 wrap-anywhere">
+                        <p className="text-base leading-snug font-semibold tracking-tight">
+                            <BreakableName>{title}</BreakableName>
+                        </p>
+                        {description && (
+                            <p className="mt-1 text-sm text-primary-400">{description}</p>
+                        )}
+                    </div>
+                )}
                 <ParentTitle value={title}>
                     <ListSortTarget value={sortTarget}>{children}</ListSortTarget>
                 </ParentTitle>

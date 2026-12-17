@@ -75,6 +75,7 @@ export function SkillDetails({
     });
     return (
         <Inspector
+            compactTitle="Skill"
             icon={BookOpen}
             title={skill.title}
             titleAccessory={<Badge>{skill.version}</Badge>}

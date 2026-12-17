@@ -64,6 +64,7 @@ export function ReportDetail({
             report.deleted);
     return (
         <Inspector
+            compactTitle="Report"
             title={report?.title ?? "Report"}
             onClose={onClose}
             titleAccessory={

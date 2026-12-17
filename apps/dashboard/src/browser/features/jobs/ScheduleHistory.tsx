@@ -17,6 +17,7 @@ export function ScheduleHistory({
 }) {
     return (
         <Inspector
+            compactTitle="Schedule"
             returnTo="schedules"
             description={describeSchedule(schedule.schedule)}
             listSort

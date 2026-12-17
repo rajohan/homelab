@@ -1,6 +1,7 @@
 import type { NotificationRecord } from "@homelab/contracts/notifications";
 
 import { incidentTitle } from "../alerts/incidentTitle";
+import { resourceLabel } from "../operations/resourceLabel";
 
 export const notificationTones = {
     info: "neutral",
@@ -32,7 +33,11 @@ export function describeNotification(notice: NotificationRecord) {
         ) {
             const host = notice.message.slice(prefix.length + 4, -suffix.length);
             const title = incidentTitle(rule);
-            return { title, label: resolved ? "Resolved" : "Reported", detail: host };
+            return {
+                title,
+                label: resolved ? "Resolved" : "Reported",
+                detail: resourceLabel(host),
+            };
         }
     }
     return { title: notice.title, label: undefined, detail: notice.message };

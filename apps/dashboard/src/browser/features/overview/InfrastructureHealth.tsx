@@ -1,8 +1,8 @@
 import type { InfrastructureHost } from "@homelab/contracts/infrastructure";
 import { EmptyState, ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
 import { Server } from "lucide-react";
-import { useState } from "react";
 
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { HostDetails } from "../infrastructure/HostDetails";
 import { HostShelf } from "../infrastructure/HostShelf";
 import { ObservationBadge } from "../operations/ObservationBadge";
@@ -22,7 +22,7 @@ export function InfrastructureHealth({
     const hosts =
         inventory?.hosts.filter((host) => host.kind === "node" || host.kind === "host") ??
         [];
-    const [selected, setSelected] = useState<InfrastructureHost>();
+    const [selected, setSelected] = useInspectorSelection<InfrastructureHost>();
     return (
         <SectionPanel
             icon={Server}

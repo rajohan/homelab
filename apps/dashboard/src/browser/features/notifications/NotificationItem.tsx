@@ -3,6 +3,7 @@ import { Badge, IconButton, OpenArrow, Timestamp } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import { CheckCheck, Mail, Trash2 } from "lucide-react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { describeNotification, notificationTones } from "./describeNotification";
 import { notificationTarget } from "./notificationTarget";
 
@@ -33,7 +34,7 @@ export function NotificationItem({
     let source = notification.source;
     if (notification.agentRunId) source = "Agent runs";
     else if (source.startsWith("automation:")) source = "Automation";
-    else if (source === "mira") source = "Mira";
+    else source = resourceLabel(source);
     const titleClass = unread
         ? "text-primary-50 font-semibold"
         : "text-primary-300 font-medium";
@@ -57,7 +58,7 @@ export function NotificationItem({
                     <Timestamp value={notification.createdAt} />
                 </span>
             </div>
-            <div className="mt-1.5 flex items-start justify-between gap-2">
+            <div className="mt-1.5 flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
                     <h3 className={`text-sm leading-snug wrap-anywhere ${titleClass}`}>
                         {target ? (

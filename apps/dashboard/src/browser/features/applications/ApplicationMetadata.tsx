@@ -28,7 +28,7 @@ export function ApplicationMetadata({
         <div className="space-y-5">
             <DetailSection
                 icon={Box}
-                title="Container details"
+                title="Container"
                 actions={actions}
                 anchor={prefix + "-details"}
             >

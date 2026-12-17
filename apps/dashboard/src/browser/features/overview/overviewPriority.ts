@@ -5,6 +5,7 @@ import {
 } from "../configuration/configurationStatus";
 import { restartWorkload } from "../maintenance/restartNavigation";
 import { inventorySearch } from "../operations/inventoryLocation";
+import { resourceLabel } from "../operations/resourceLabel";
 import type { OverviewReadings } from "./useOverviewReadings";
 
 export type Priority = {
@@ -39,7 +40,13 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 ? incidentTitle(incident.name)
                 : `${r.active} active incidents`,
             detail: incident
-                ? [incident.host, incident.service, "Started"].filter(Boolean).join(" · ")
+                ? [
+                      resourceLabel(incident.host),
+                      resourceLabel(incident.service),
+                      "Started",
+                  ]
+                      .filter(Boolean)
+                      .join(" · ")
                 : "Monitoring has reported a current problem.",
             time: incident?.startedAt,
             to: "/alerts",
@@ -47,10 +54,12 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             ...(incident ? { search: { incident: incident.id } } : {}),
             action: incident ? "Inspect incident" : "Inspect incidents",
         });
-    if (backup)
+    if (backup) {
+        const name =
+            r.hosts.find((host) => host.host === backup.host)?.name || backup.host;
         problems.push({
             tone: backup.state === "failed" ? "danger" : "warning",
-            title: `${backup.host} backup ${backup.state}`,
+            title: `${resourceLabel(name)} backup ${backup.state}`,
             detail: [
                 backup.task,
                 backup.lastSuccessAt
@@ -63,6 +72,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             search: { backup: backup.id },
             action: "Inspect backup",
         });
+    }
     if (backup && !urgent && r.active > 0) problems.reverse();
     const failedHost = r.hosts.find((host) => host.state === "unhealthy");
     const failedProbe = r.probes.find((probe) => probe.state === "unhealthy");
@@ -70,7 +80,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (failedHost)
         problems.push({
             tone: "danger",
-            title: `${failedHost.name} needs attention`,
+            title: `${resourceLabel(failedHost.name)} needs attention`,
             detail: "Host monitoring reported an unhealthy state.",
             to: "/infrastructure",
             hash: "hosts",
@@ -80,8 +90,8 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (failedProbe)
         problems.push({
             tone: "danger",
-            title: `${failedProbe.name} check failed`,
-            detail: failedProbe.host,
+            title: `${resourceLabel(failedProbe.name)} check failed`,
+            detail: resourceLabel(failedProbe.host),
             to: "/infrastructure",
             hash: "services",
             search: inventorySearch("services", failedProbe.id),
@@ -90,8 +100,8 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (failedApp)
         problems.push({
             tone: "danger",
-            title: `${failedApp.name} needs attention`,
-            detail: failedApp.host,
+            title: `${resourceLabel(failedApp.name)} needs attention`,
+            detail: resourceLabel(failedApp.host),
             to: "/infrastructure",
             hash: "applications",
             search: inventorySearch("applications", failedApp.id),
@@ -146,7 +156,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
         const names = new Intl.ListFormat("en", {
             style: "long",
             type: "conjunction",
-        }).format(affectedHosts);
+        }).format(affectedHosts.map((host) => resourceLabel(host)));
         problems.push({
             tone: "warning",
             title: [...services, ...work.reboots].some((plan) => plan.required === null)
@@ -160,7 +170,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 work.manual.length > 0 &&
                     `${work.manual.length} manual ${work.manual.length === 1 ? "service" : "services"}`,
                 work.incompleteHosts.length > 0 &&
-                    `Incomplete checks on ${work.incompleteHosts.join(", ")}`,
+                    `Incomplete checks on ${work.incompleteHosts.map((host) => resourceLabel(host)).join(", ")}`,
             ]
                 .filter(Boolean)
                 .join(" · "),
@@ -172,19 +182,20 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     const configuration = configurationSummary(r.hostConfiguration ?? []);
     const unverified = [
         configuration.failed.length > 0 &&
-            `Check failed on ${configuration.failed.map((host) => host.label).join(", ")}`,
+            `Check failed on ${configuration.failed.map((host) => resourceLabel(host.label)).join(", ")}`,
         configuration.stale.length > 0 &&
-            `Check expired on ${configuration.stale.map((host) => host.label).join(", ")}`,
+            `Check expired on ${configuration.stale.map((host) => resourceLabel(host.label)).join(", ")}`,
         configuration.unchecked.length > 0 &&
-            `Not checked on ${configuration.unchecked.map((host) => host.label).join(", ")}`,
+            `Not checked on ${configuration.unchecked.map((host) => resourceLabel(host.label)).join(", ")}`,
     ].filter(Boolean);
     if (configuration.attention.length > 0)
         problems.push({
             tone: "warning",
-            title: `${configuration.attention.length} ${configuration.attention.length === 1 ? "host needs" : "hosts need"} configuration attention`,
+            title: `Config issue on ${configuration.attention.length} ${configuration.attention.length === 1 ? "host" : "hosts"}`,
             detail: [
                 ...configuration.attention.map(
-                    (host) => `${host.label}: ${configurationIssues(host).join(", ")}`
+                    (host) =>
+                        `${resourceLabel(host.label)}: ${configurationIssues(host).join(", ")}`
                 ),
                 ...unverified,
             ].join(" · "),
@@ -289,7 +300,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 title: "Restart status is incomplete",
                 detail:
                     work.incompleteHosts.length > 0
-                        ? `Incomplete checks on ${work.incompleteHosts.join(", ")}.`
+                        ? `Incomplete checks on ${work.incompleteHosts.map((host) => resourceLabel(host)).join(", ")}.`
                         : "Some hosts or services have no current restart observation.",
                 to: "/updates",
                 hash: "maintenance",

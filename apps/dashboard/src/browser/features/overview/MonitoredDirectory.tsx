@@ -1,8 +1,8 @@
 import type { ApplicationMetric } from "@homelab/contracts/infrastructure";
 import { Badge, EmptyState, LoadingState, SectionPanel } from "@homelab/ui";
 import { Boxes } from "lucide-react";
-import { useState } from "react";
 
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { ApplicationDetails } from "../infrastructure/ApplicationDetails";
 import { MonitoredApplicationDirectory } from "../infrastructure/MonitoredApplicationDirectory";
 import type { OverviewReadings } from "./useOverviewReadings";
@@ -15,7 +15,7 @@ export function MonitoredDirectory({
 }: {
     readonly readings: OverviewReadings;
 }) {
-    const [selected, setSelected] = useState<ApplicationMetric>();
+    const [selected, setSelected] = useInspectorSelection<ApplicationMetric>();
     const all = r.infra.inventory?.applications ?? [];
     const loading = r.infra.query.isPending;
     return (
@@ -51,6 +51,7 @@ export function MonitoredDirectory({
             )}
             {selected && (
                 <ApplicationDetails
+                    key={selected.id}
                     application={selected}
                     applications={all}
                     capturedAt={r.infra.inventory?.capturedAt}

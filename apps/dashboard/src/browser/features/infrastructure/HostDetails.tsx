@@ -14,6 +14,7 @@ import {
 import { Gauge, History, Server } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { ApplicationDetails } from "./ApplicationDetails";
 import { AvailabilityReadings } from "./AvailabilityReadings";
 import { HostHistory } from "./HostHistory";
@@ -61,8 +62,9 @@ export function HostDetails({
         .join(" · ");
     return (
         <Inspector
+            compactTitle="Host"
             icon={Server}
-            title={host.name}
+            title={resourceLabel(host.name)}
             titleAccessory={
                 <ResourceStatus state={stale || !latest ? "unknown" : host.state} />
             }

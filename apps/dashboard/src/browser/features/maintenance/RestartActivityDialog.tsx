@@ -65,7 +65,7 @@ export function RestartActivityDialog({
     });
     const detail = query.data;
     return (
-        <Inspector title={title} icon={RotateCw} onClose={onClose}>
+        <Inspector compactTitle="Restart" title={title} icon={RotateCw} onClose={onClose}>
             <QueryStatus query={query} label="Loading restart details…" />
             {query.isSuccess && !detail && (
                 <EmptyState message="This restart is no longer available." />
