@@ -1,26 +1,21 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
+import { Button, FileDropZone, IconButton, Notice } from "@homelab/ui";
+import { Paperclip } from "lucide-react";
 import {
-    ActionGroup,
-    Button,
-    ErrorNotice,
-    FileDropZone,
-    IconButton,
-    LoadingState,
-} from "@homelab/ui";
-import { Paperclip, RotateCw, Trash2 } from "lucide-react";
-import { type ReactNode, type Ref, useImperativeHandle, useRef, useState } from "react";
+    type ReactNode,
+    type Ref,
+    useImperativeHandle,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
 
-import { useOperation } from "../operations/useOperation";
 import { AttachmentDialog } from "./AttachmentDialog";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { AttachmentRow } from "./AttachmentRow";
-import {
-    attachmentSizeLabel,
-    chatAttachmentAccept,
-    fitsAttachmentLimit,
-    messageFileLimit,
-    uploadChatAttachment,
-} from "./uploadChatAttachment";
+import { PendingUploadRow } from "./PendingUploadRow";
+import { chatAttachmentAccept } from "./uploadChatAttachment";
+import { useAttachmentUploads } from "./useAttachmentUploads";
 
 export interface AttachmentPickerHandle {
     /** Upload files as dropped ones are. False when the picker takes none now. */
@@ -37,6 +32,7 @@ export function AttachmentPicker({
     disabled = false,
     onBusyChange,
     onBrowse,
+    preventAdd = false,
     compact = false,
     actions,
     controls,
@@ -48,6 +44,8 @@ export function AttachmentPicker({
     readonly value: MiraAttachment[];
     readonly onChange: (files: MiraAttachment[]) => void;
     readonly disabled?: boolean;
+    /** A step note takes only text. Existing attachments can still be removed. */
+    readonly preventAdd?: boolean;
     readonly compact?: boolean;
     readonly actions?: ReactNode;
     readonly controls?: ReactNode;
@@ -59,119 +57,126 @@ export function AttachmentPicker({
     const list = useRef<HTMLUListElement>(null);
     const attach = useRef<HTMLButtonElement>(null);
     const choose = useRef<HTMLButtonElement>(null);
-    const uploading = useRef(false);
+    const retryRow = useRef<HTMLElement | null>(null);
     const [open, setOpen] = useState(false);
     const [preview, setPreview] = useState<MiraAttachment>();
-    const [remaining, setRemaining] = useState<{ file: File; id: string }[]>([]);
-    const upload = useOperation(async (files: { file: File; id: string }[], signal) => {
-        const accepted = [...value];
-        onBusyChange?.(true);
-        try {
-            if (accepted.length + files.length > messageFileLimit)
-                throw new Error(`Attach up to ${messageFileLimit} files per message.`);
-            if (files.some(({ file }) => !fitsAttachmentLimit(file)))
-                throw new Error(
-                    `Each file must be between 1 byte and ${attachmentSizeLabel}.`
-                );
-            setRemaining(files);
-            for (const [index, entry] of files.entries()) {
-                const { file, id } = entry;
-                accepted.push(await uploadChatAttachment(file, id, signal));
-                onChange([...accepted]);
-                setRemaining(files.slice(index + 1));
-            }
-        } finally {
-            uploading.current = false;
-            onBusyChange?.(false);
-        }
+
+    const upload = useAttachmentUploads({
+        value,
+        disabled: disabled || preventAdd,
+        onChange,
+        onBusyChange,
     });
-    const blocked =
-        disabled ||
-        upload.isPending ||
-        remaining.length > 0 ||
-        value.length >= messageFileLimit;
-    const addFiles = (files: File[]) => {
-        if (blocked || uploading.current || files.length === 0) return false;
-        uploading.current = true;
-        upload.mutate(files.map((file) => ({ file, id: crypto.randomUUID() })));
-        return true;
-    };
-    useImperativeHandle(handle, () => ({ add: addFiles }));
+    const { rows, blocked, busy } = upload;
+    useImperativeHandle(handle, () => ({ add: upload.add }));
+    // Keep focus on the file through the change from Retry to Preview.
+    // Moving to another control during transfer cancels focus restoration.
+    useLayoutEffect(() => {
+        if (busy) return;
+        const row = retryRow.current;
+        retryRow.current = null;
+        if (row && document.activeElement === row)
+            row.querySelector<HTMLButtonElement>("button:enabled")?.focus({
+                preventScroll: true,
+            });
+    }, [busy]);
     function remove(index: number) {
-        const buttons = list.current?.querySelectorAll<HTMLButtonElement>(
-            "[data-remove-attachment]"
-        );
-        const fallback = open ? choose.current : attach.current;
-        (buttons?.[index + 1] ?? buttons?.[index - 1] ?? fallback)?.focus();
-        onChange(value.filter((_, position) => position !== index));
+        const entry = rows[index];
+        if (!entry) return;
+        const next =
+            list.current?.children[index + 1] ?? list.current?.children[index - 1];
+        upload.remove(entry);
+        requestAnimationFrame(() => {
+            const fallback = open ? choose.current : attach.current;
+            const target = next?.isConnected
+                ? (next.querySelector<HTMLButtonElement>(
+                      "[data-remove-attachment]:enabled"
+                  ) ?? next.querySelector<HTMLButtonElement>("button:enabled"))
+                : undefined;
+            const button = target ?? fallback;
+            button?.focus({ preventScroll: true });
+            button?.scrollIntoView({ block: "nearest" });
+        });
     }
+    const summarize =
+        compact &&
+        rows.length > 0 &&
+        !disabled &&
+        !preventAdd &&
+        !busy &&
+        !upload.unresolved &&
+        !upload.limit;
     const files = (
         <>
-            {value.length > 0 && (
+            {rows.length > 0 && (
                 <ul
                     ref={list}
+                    aria-label="Selected attachments"
                     className={
                         open
-                            ? "max-h-[min(42dvh,24rem)] scroll-frame space-y-2 p-2"
-                            : "grid max-h-36 scroll-frame grid-cols-1 gap-2 p-2 sm:grid-cols-2"
+                            ? "grid min-w-0 gap-2"
+                            : "chat-input-files grid max-h-36 scroll-frame grid-cols-1 gap-2 p-1 @min-[34rem]/attachment-picker:grid-cols-2"
                     }
                 >
-                    {value.map((file, index) => (
-                        <AttachmentRow
-                            key={file.id}
-                            file={file}
-                            disabled={disabled || upload.isPending}
-                            onPreview={() => setPreview(file)}
-                            onRemove={() => remove(index)}
-                        />
+                    {rows.map((item, index) => (
+                        <li
+                            key={item.id}
+                            tabIndex={-1}
+                            className={
+                                "flex min-w-0 items-center gap-1 rounded-lg border bg-surface-card p-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400 " +
+                                ("cancel" in item && item.error
+                                    ? "border-red-400/35"
+                                    : "border-primary-700")
+                            }
+                        >
+                            {"cancel" in item ? (
+                                <PendingUploadRow
+                                    item={item}
+                                    onRemove={() => remove(index)}
+                                    onRetry={
+                                        disabled || preventAdd || busy
+                                            ? undefined
+                                            : () => {
+                                                  const row =
+                                                      list.current?.children[index];
+                                                  if (row instanceof HTMLElement) {
+                                                      retryRow.current = row;
+                                                      row.focus({ preventScroll: true });
+                                                  }
+                                                  upload.retry(item);
+                                              }
+                                    }
+                                />
+                            ) : (
+                                <AttachmentRow
+                                    file={item}
+                                    disabled={disabled || busy}
+                                    onPreview={() => setPreview(item)}
+                                    onRemove={() => remove(index)}
+                                />
+                            )}
+                        </li>
                     ))}
                 </ul>
             )}
-            {upload.isPending && (
-                <LoadingState
-                    label={
-                        remaining[0]
-                            ? `Uploading ${remaining[0].file.name} · ${remaining.length} remaining`
-                            : "Preparing files…"
-                    }
-                />
-            )}
-            {upload.error && <ErrorNotice error={upload.error} />}
-            {remaining.length > 0 && !upload.isPending && (
-                <ActionGroup>
-                    <Button
-                        icon={Trash2}
-                        variant="danger"
-                        disabled={disabled}
-                        onClick={() => {
-                            setRemaining([]);
-                            upload.reset();
-                        }}
-                    >
-                        Discard failed uploads
-                    </Button>
-                    <Button
-                        icon={RotateCw}
-                        busy={upload.isPending}
-                        variant="primary"
-                        disabled={disabled}
-                        onClick={() => {
-                            if (uploading.current) return;
-                            uploading.current = true;
-                            upload.mutate(remaining);
-                        }}
-                    >
-                        Retry upload
-                    </Button>
-                </ActionGroup>
+            {upload.limit && <Notice tone="warning">{upload.limit}</Notice>}
+            {upload.unresolved && !busy && !upload.limit && (
+                <output className="block px-2 text-xs wrap-anywhere text-primary-300">
+                    Retry or remove failed files before sending.
+                </output>
             )}
         </>
     );
     return (
         <FileDropZone
+            paste
             disabled={blocked}
-            onFiles={addFiles}
-            className="@container/attachment-picker flex min-w-0 flex-col gap-2"
+            onFiles={upload.add}
+            className={
+                "@container/attachment-picker flex min-w-0 flex-col gap-2" +
+                (compact ? " chat-input-strip" : "") +
+                (summarize ? " chat-files-ready" : "")
+            }
         >
             {children}
             <input
@@ -184,32 +189,47 @@ export function AttachmentPicker({
                 onChange={(event) => {
                     const files = [...(event.target.files ?? [])];
                     event.target.value = "";
-                    addFiles(files);
+                    upload.add(files);
                 }}
                 disabled={blocked}
             />
             <div
                 className={
                     compact
-                        ? "order-last flex min-w-0 flex-wrap items-center gap-0.5"
+                        ? "chat-input-tools order-last flex min-w-0 flex-wrap items-center gap-1"
                         : "flex flex-col gap-2 min-[30rem]:flex-row"
                 }
             >
                 {compact ? (
-                    <IconButton
-                        ref={attach}
-                        icon={Paperclip}
-                        label="Attach files"
-                        busy={upload.isPending}
-                        disabled={blocked}
-                        onClick={() => setOpen(true)}
-                    />
+                    <span className="relative inline-flex">
+                        <IconButton
+                            ref={attach}
+                            icon={Paperclip}
+                            label="Attach files"
+                            aria-description={
+                                rows.length > 0
+                                    ? `${rows.length} selected. Open to review or remove files.`
+                                    : undefined
+                            }
+                            busy={busy}
+                            disabled={disabled || preventAdd}
+                            onClick={() => setOpen(true)}
+                        />
+                        {summarize && (
+                            <span
+                                aria-hidden="true"
+                                className="chat-file-count pointer-events-none absolute inset-e-0 top-0 hidden size-4 place-items-center rounded-full bg-accent-600 text-[0.625rem] font-semibold text-white ring-2 ring-primary-800"
+                            >
+                                {rows.length}
+                            </span>
+                        )}
+                    </span>
                 ) : (
                     <Button
                         ref={attach}
                         variant="secondary"
-                        busy={upload.isPending}
-                        disabled={blocked}
+                        busy={busy}
+                        disabled={disabled || preventAdd}
                         onClick={() => setOpen(true)}
                     >
                         <Paperclip size={16} aria-hidden="true" />
@@ -221,7 +241,7 @@ export function AttachmentPicker({
                     <div
                         className={
                             compact
-                                ? "ml-auto flex max-w-full flex-wrap items-center justify-end gap-1"
+                                ? "chat-send-tools ml-auto flex max-w-full flex-wrap items-center justify-end gap-1"
                                 : "ml-auto flex shrink-0 items-center gap-2"
                         }
                     >
@@ -233,8 +253,9 @@ export function AttachmentPicker({
             {open && !preview && (
                 <AttachmentDialog
                     disabled={blocked}
-                    count={value.length}
-                    onFiles={addFiles}
+                    count={rows.length}
+                    browseDisabled={upload.unresolved}
+                    onFiles={upload.add}
                     chooseRef={choose}
                     onChoose={() => input.current?.click()}
                     onBrowse={

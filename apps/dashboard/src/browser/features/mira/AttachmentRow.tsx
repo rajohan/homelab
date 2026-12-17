@@ -1,6 +1,6 @@
 import { describeFile } from "@homelab/contracts/files";
 import type { MiraAttachment } from "@homelab/contracts/mira";
-import { Button, fileTypeIcons, formatMetric, IconButton } from "@homelab/ui";
+import { Button, FileMarker, formatMetric, IconButton } from "@homelab/ui";
 import { X } from "lucide-react";
 
 /**
@@ -19,18 +19,16 @@ export function AttachmentRow({
     readonly onRemove: () => void;
 }) {
     const presentation = describeFile(file);
-    const Icon = fileTypeIcons[presentation.kind];
     return (
-        <li className="flex min-w-0 items-center gap-1 rounded-lg border border-primary-700 bg-surface-card p-1">
+        <>
             <Button
                 variant="ghost"
                 className="min-w-0 flex-1 justify-start gap-2 px-2 py-1 text-left"
+                title={file.name}
                 aria-label={`Preview ${file.name}`}
                 onClick={onPreview}
             >
-                <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary-900">
-                    <Icon size={18} aria-hidden="true" />
-                </span>
+                <FileMarker kind={presentation.kind} />
                 <span className="min-w-0">
                     <span className="block truncate text-sm">{file.name}</span>
                     <span className="block truncate text-xs font-normal text-primary-400">
@@ -47,6 +45,6 @@ export function AttachmentRow({
                 disabled={disabled}
                 onClick={onRemove}
             />
-        </li>
+        </>
     );
 }

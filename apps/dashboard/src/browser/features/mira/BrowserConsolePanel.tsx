@@ -102,7 +102,7 @@ export function BrowserConsolePanel({
                                 element.clientHeight <
                             24;
                     }}
-                    className="min-h-0 flex-1 overflow-y-auto overscroll-contain font-mono text-xs"
+                    className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain font-mono text-xs"
                 >
                     {shown.map((line) => (
                         <li

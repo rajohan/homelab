@@ -1,5 +1,5 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
-import { Modal } from "@homelab/ui";
+import { Inspector } from "@homelab/ui";
 import { Files } from "lucide-react";
 
 import { FileLibrary } from "./FileLibrary";
@@ -8,7 +8,7 @@ import { messageFileLimit } from "./uploadChatAttachment";
 
 /**
  * Choose stored files for the message being written from the full library.
- * @returns A wide library dialog that hands the chosen files back and closes.
+ * @returns A dedicated library view that hands the chosen files back and closes.
  */
 export function FileLibraryPicker({
     attached,
@@ -21,7 +21,13 @@ export function FileLibraryPicker({
     readonly onClose: () => void;
 }) {
     return (
-        <Modal title="Attach from library" icon={Files} size="xl" onClose={onClose}>
+        <Inspector
+            title="Attach from library"
+            icon={Files}
+            editor
+            returnTo="chat"
+            onClose={onClose}
+        >
             <FileLibrary
                 onNavigate={onClose}
                 picker={{
@@ -32,6 +38,6 @@ export function FileLibraryPicker({
                     },
                 }}
             />
-        </Modal>
+        </Inspector>
     );
 }

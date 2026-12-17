@@ -7,7 +7,8 @@ import {
     EmptyState,
     ErrorNotice,
     LoadingState,
-    RefreshButton,
+    readFailed,
+    RetryNotice,
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -77,17 +78,9 @@ export function MiraComputers() {
                         : "Windows download unavailable. Refresh Releases to check for a verified installer."}
                 </p>
             )}
-            {query.isPending && <LoadingState label="Loading computers…" />}
-            {query.error && (
-                <div className="space-y-3">
-                    <ErrorNotice error={query.error} />
-                    <RefreshButton
-                        pending={query.isFetching}
-                        onClick={() => void query.refetch()}
-                    >
-                        Try again
-                    </RefreshButton>
-                </div>
+            {readFailed(query) && <RetryNotice query={query} />}
+            {query.isPending && !readFailed(query) && (
+                <LoadingState label="Loading computers…" />
             )}
             {fresh && computers.length === 0 && (
                 <EmptyState message="No computers paired yet." />

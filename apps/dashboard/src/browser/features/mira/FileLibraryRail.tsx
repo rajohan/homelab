@@ -101,7 +101,7 @@ export function FileLibraryRail({
                 onChange={onSearch}
                 maxLength={160}
             />
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.75rem),1fr))] gap-2 @4xl/library:hidden">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2 @4xl/library:hidden">
                 <Select
                     label="Show files from"
                     className="h-auto [&>span]:wrap-anywhere [&>span]:whitespace-normal"

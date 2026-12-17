@@ -25,10 +25,10 @@ export function FileThumbnail({
     const fit = file.mediaType === "image/jpeg" ? "object-cover" : "object-contain";
     let box = "aspect-4/3 w-full";
     if (frame === "icon") box = "size-10 rounded-md";
-    else if (frame === "natural" && picture) box = "w-full";
+    else if (frame === "natural" && picture) box = "min-h-12 w-full";
     return (
         <span
-            className={`grid shrink-0 place-items-center overflow-hidden bg-primary-950/60 ${box}`}
+            className={`grid shrink-0 place-items-center overflow-hidden bg-surface-heading ${box}`}
         >
             {picture ? (
                 <img
@@ -40,7 +40,7 @@ export function FileThumbnail({
                     className={frame === "natural" ? "h-auto w-full" : `size-full ${fit}`}
                 />
             ) : (
-                <FileTypeBadge file={file} size={frame === "icon" ? "sm" : "md"} />
+                <FileTypeBadge file={file} size={frame === "icon" ? "icon" : "sheet"} />
             )}
         </span>
     );

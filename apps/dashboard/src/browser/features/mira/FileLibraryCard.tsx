@@ -5,12 +5,14 @@ import type { ReactNode } from "react";
 
 import { FileThumbnail } from "./FileThumbnail";
 import { fileFacts, fileOrigin } from "./libraryFile";
+import { LibraryFileName } from "./LibraryFileName";
 
 /**
  * Show one library file as a card: a picture or type badge, its name and where it is.
  * @returns A card that opens the file, or selects it in selection mode, with its menu.
  */
 export function FileLibraryCard({
+    triggerId,
     file,
     masonry,
     selecting,
@@ -18,6 +20,7 @@ export function FileLibraryCard({
     onActivate,
     menu,
 }: {
+    readonly triggerId: string;
     readonly file: MiraLibraryFile;
     /** Keep the picture's own proportions in a column layout. */
     readonly masonry: boolean;
@@ -29,11 +32,13 @@ export function FileLibraryCard({
 }) {
     return (
         <li
-            className={`group relative min-w-0 overflow-hidden rounded-lg border bg-surface-card transition-colors focus-within:border-accent-400 hover:border-primary-500 motion-reduce:transition-none ${masonry ? "mb-3 break-inside-avoid" : ""} ${selected ? "border-accent-400 ring-1 ring-accent-400/60" : "border-primary-700"}`}
+            className={`group relative min-w-0 overflow-hidden rounded-xl border bg-surface-card transition-colors focus-within:border-accent-400 hover:border-primary-500 motion-reduce:transition-none ${masonry ? "mb-3 break-inside-avoid" : ""} ${selected ? "border-accent-400 ring-1 ring-accent-400/60" : "border-primary-700"}`}
         >
             <button
                 type="button"
+                id={triggerId}
                 aria-pressed={selecting ? selected : undefined}
+                aria-current={!selecting && selected ? true : undefined}
                 aria-label={`${selecting ? "Select" : "Open"} ${file.name}`}
                 title={file.name}
                 onClick={onActivate}
@@ -41,10 +46,12 @@ export function FileLibraryCard({
             >
                 <FileThumbnail file={file} frame={masonry ? "natural" : "tile"} />
                 <span className="block space-y-0.5 border-t border-primary-700 px-3 py-2.5">
-                    <span className="block truncate text-sm font-medium text-primary-50 group-hover:text-white">
-                        {file.name}
-                    </span>
-                    <span className="block truncate text-xs text-primary-400">
+                    <LibraryFileName name={file.name} />
+
+                    <span
+                        title={fileOrigin(file)}
+                        className="block truncate text-xs text-primary-400"
+                    >
                         {fileOrigin(file)}
                     </span>
                     <span
@@ -63,7 +70,7 @@ export function FileLibraryCard({
                     {selected && <Check size={15} strokeWidth={3} />}
                 </span>
             )}
-            <div className="absolute top-1.5 right-1.5 rounded-lg bg-primary-950/80 shadow-sm backdrop-blur-sm">
+            <div className="absolute top-1.5 right-1.5 flex rounded-lg bg-primary-950/80 shadow-sm backdrop-blur-sm">
                 {menu}
             </div>
         </li>

@@ -6,15 +6,17 @@ import {
     ChoiceBar,
     ConfirmDialog,
     EmptyState,
-    ErrorNotice,
     InfiniteScrollTrigger,
+    listContinuation,
     LoadingState,
+    QueryStatus,
+    readFailed,
     Select,
 } from "@homelab/ui";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FolderOpen, ListChecks, MessageSquare, Paperclip } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useId, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -40,7 +42,7 @@ const viewKey = "homelab.files.view";
 const fileLayouts: Record<FileLibraryView, string> = {
     list: "divide-y divide-primary-700 overflow-hidden rounded-lg border border-primary-700 bg-surface-card",
     masonry: "columns-[9.5rem] gap-3",
-    grid: "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3",
+    grid: "grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-3",
 };
 function readView(): FileLibraryView {
     try {
@@ -71,10 +73,12 @@ export function FileLibrary({
     /** Called when the library leaves for a file's chat. */
     readonly onNavigate?: (() => void) | undefined;
 }) {
+    const prefix = useId();
     const [scope, setScope] = useState<FileScope>("all");
     const [category, setCategory] = useState<MiraFileCategory | "all">("all");
     const [search, setSearch] = useState("");
     const [view, setView] = useState(readView);
+    const triggerId = (file: MiraLibraryFile) => prefix + "-" + view + "-" + file.id;
     // The composer's picker starts selecting: a click there chooses a file to attach.
     const [selecting, setSelecting] = useState(Boolean(picker));
     const [selected, setSelected] = useState<readonly MiraLibraryFile[]>([]);
@@ -140,16 +144,27 @@ export function FileLibrary({
             return;
         }
         const loaded = await query.fetchNextPage({ cancelRefetch: false });
-        const following = loaded.data?.pages.flatMap((page) => page.rows)[index + 1];
+        const refreshed = loaded.data?.pages.flatMap((page) => page.rows) ?? [];
+        const anchor = refreshed.findIndex((file) => file.id === opened);
+        if (anchor === -1) return;
+        const following = refreshed[anchor + 1];
         // Closing or stepping back during the request cancels navigation.
         if (following) setOpened((id) => (id === opened ? following.id : id));
     }
-    const hasNext = index !== -1 && (index < rows.length - 1 || query.hasNextPage);
+    const atEnd = index === rows.length - 1;
+    const nextError = atEnd && query.isFetchNextPageError ? query.error : null;
+    const hasNext = !atEnd || (query.hasNextPage && !query.isPlaceholderData);
     // A full draft cannot accept individual files either.
     const attach = picker && picker.room > 0 ? picker.onAttach : undefined;
     const menu = (file: MiraLibraryFile) => (
         <FileLibraryMenu
             file={file}
+            triggerClassName={
+                view === "list"
+                    ? undefined
+                    : // Keep the corner control clear of the icon with a 44px hit area.
+                      "relative size-8 min-h-0 after:absolute after:-inset-1.5 sm:min-h-0"
+            }
             onOpen={() => setOpened(file.id)}
             onAttach={attach ? () => attach([file]) : undefined}
             onDelete={() => setDeleting([file])}
@@ -169,7 +184,8 @@ export function FileLibrary({
         !search &&
         !searching
     ) {
-        if (query.isPending) return <LoadingState label="Loading files…" />;
+        if (query.isPending && !readFailed(query))
+            return <LoadingState label="Loading files…" />;
         if (
             query.isSuccess &&
             !query.isPlaceholderData &&
@@ -225,7 +241,7 @@ export function FileLibrary({
             })}
         />
     );
-    // The page sets the rail and the files on cards; the composer's dialog is their surface.
+    // The page sets the rail and the files on cards; the composer's picker is their surface.
     const Surface = picker ? "div" : Card;
     return (
         <div className="@container/library">
@@ -237,7 +253,10 @@ export function FileLibrary({
                         scope={scope}
                         onScope={changeScope}
                         search={search}
-                        onSearch={setSearch}
+                        onSearch={(value) => {
+                            setSearch(value);
+                            setOpened(undefined);
+                        }}
                         counts={counts}
                         profiles={agents}
                     >
@@ -251,7 +270,7 @@ export function FileLibrary({
                         here where the rail stands beside the files, and below that a
                         select in the rail. */}
                     <div
-                        className={`flex items-center justify-between gap-3 ${rows.length === 0 && !selecting ? "@max-4xl/library:hidden" : ""}`}
+                        className={`flex flex-wrap items-center justify-between gap-3 ${rows.length === 0 && !selecting ? "@max-4xl/library:hidden" : ""}`}
                     >
                         <div className="hidden w-56 @4xl/library:block @7xl/library:hidden">
                             {typeSelect}
@@ -265,7 +284,7 @@ export function FileLibrary({
                             />
                         </div>
                         {(rows.length > 0 || selecting) && (
-                            <div className="ml-auto flex shrink-0 items-center gap-2">
+                            <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 @4xl/library:ml-auto @4xl/library:w-auto">
                                 <FileLibraryViewSwitch
                                     value={view}
                                     onChange={changeView}
@@ -277,7 +296,10 @@ export function FileLibrary({
                                         variant="secondary"
                                         size="sm"
                                         className="min-h-9.5 sm:min-h-9.5 pointer-coarse:min-h-12.5"
-                                        onClick={() => setSelecting(true)}
+                                        onClick={() => {
+                                            setOpened(undefined);
+                                            setSelecting(true);
+                                        }}
                                     >
                                         Select
                                     </Button>
@@ -303,9 +325,10 @@ export function FileLibrary({
                             may still need them.
                         </p>
                     )}
-                    {query.isPending && <LoadingState label="Loading files…" />}
-                    {query.isError && !query.data && <ErrorNotice error={query.error} />}
-                    {query.data && rows.length === 0 && (
+                    {!query.isFetchNextPageError && (
+                        <QueryStatus query={query} label="Loading files…" />
+                    )}
+                    {query.isSuccess && rows.length === 0 && (
                         <EmptyState
                             icon={FolderOpen}
                             title={searching ? "No matching files" : "No files"}
@@ -321,8 +344,11 @@ export function FileLibrary({
                             {rows.map((file) => {
                                 const item = {
                                     file,
+                                    triggerId: triggerId(file),
                                     selecting,
-                                    selected: selectedIds.has(file.id),
+                                    selected: selecting
+                                        ? selectedIds.has(file.id)
+                                        : opened === file.id,
                                     onActivate: () => activate(file),
                                     menu: menu(file),
                                 };
@@ -338,18 +364,12 @@ export function FileLibrary({
                             })}
                         </ul>
                     )}
-                    <InfiniteScrollTrigger
-                        itemCount={rows.length}
-                        hasMore={query.hasNextPage}
-                        loading={query.isFetchingNextPage}
-                        refreshing={query.isRefetching}
-                        error={query.isError && query.data ? query.error : undefined}
-                        onLoadMore={() =>
-                            void (query.isRefetchError
-                                ? query.refetch()
-                                : query.fetchNextPage())
-                        }
-                    />
+                    {(!current || !nextError) && (
+                        <InfiniteScrollTrigger
+                            itemCount={rows.length}
+                            {...listContinuation(query, "Loading more files…", "next")}
+                        />
+                    )}
                 </Surface>
             </div>
             {current && !deleting && (
@@ -357,10 +377,13 @@ export function FileLibrary({
                     file={current}
                     onClose={() => setOpened(undefined)}
                     navigation={{
+                        triggerId: selecting ? undefined : triggerId(current),
                         position: `${index + 1} of ${Math.max(total, rows.length)}`,
                         onPrevious:
                             index > 0 ? () => setOpened(rows[index - 1]?.id) : undefined,
                         onNext: hasNext ? () => void openNext() : undefined,
+                        nextPending: atEnd && query.isFetchingNextPage,
+                        nextError,
                     }}
                     actions={
                         <>

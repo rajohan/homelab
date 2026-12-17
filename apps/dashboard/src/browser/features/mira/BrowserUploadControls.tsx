@@ -143,6 +143,7 @@ export function BrowserUploadControls({
                 />
                 {source === "device" ? (
                     <FileDropZone
+                        label="Drop one file to select"
                         disabled={stage.isPending}
                         onFiles={choose}
                         className="space-y-2"

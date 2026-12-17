@@ -6,12 +6,14 @@ import {
     buttonStyles,
     ErrorNotice,
     IconButton,
-    LoadingState,
+    Inspector,
     Modal,
+    QueryStatus,
+    RetryNotice,
     TextFilePreview,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, RotateCw } from "lucide-react";
 import {
     type ReactNode,
     useEffect,
@@ -20,12 +22,13 @@ import {
     useRef,
 } from "react";
 
+import { AttachmentImage } from "./AttachmentImage";
 import { attachmentUrl } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
 import { isDrawing } from "./libraryFile";
 
 /**
- * Preview a file in the shared scrollable modal: images and SVG drawings as passive images,
+ * Show images and SVG drawings as passive images in the library or a chat,
  * PDFs in the browser's own viewer, and other documents as bounded extracted text.
  * With navigation it becomes a large viewer that steps through a list of files with its
  * buttons and the left and right arrow keys.
@@ -43,7 +46,10 @@ export function AttachmentPreview({
     readonly navigation?:
         | {
               readonly position: string;
+              readonly triggerId?: string | undefined;
               readonly onPrevious?: (() => void) | undefined;
+              readonly nextPending: boolean;
+              readonly nextError: Error | null;
               readonly onNext?: (() => void) | undefined;
           }
         | undefined;
@@ -76,23 +82,25 @@ export function AttachmentPreview({
     const step = useEffectEvent((event: KeyboardEvent) => {
         const target = event.target;
         if (
+            !(target instanceof HTMLElement) ||
+            target.closest('[data-ui="inspector"]') !==
+                body.current?.closest('[data-ui="inspector"]') ||
             event.defaultPrevented ||
             event.altKey ||
             event.ctrlKey ||
             event.metaKey ||
             event.shiftKey ||
-            (target instanceof HTMLElement &&
-                (target.isContentEditable ||
-                    ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)))
+            target.isContentEditable ||
+            ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)
         )
             return;
         let move: (() => void) | undefined;
         if (event.key === "ArrowLeft") move = navigation?.onPrevious;
-        else if (event.key === "ArrowRight") move = navigation?.onNext;
+        else if (event.key === "ArrowRight" && !navigation?.nextPending)
+            move = navigation?.onNext;
         if (!move) return;
         // A focused wide diff, table or code sample owns both arrows, even at its edges.
         if (
-            target instanceof HTMLElement &&
             target.scrollWidth > target.clientWidth &&
             ["auto", "scroll"].includes(getComputedStyle(target).overflowX)
         )
@@ -107,85 +115,91 @@ export function AttachmentPreview({
         document.addEventListener("keydown", listener);
         return () => document.removeEventListener("keydown", listener);
     }, [stepping]);
-    return (
-        <Modal
-            contentRef={body}
-            title={file.name}
-            onClose={onClose}
-            size="detail"
-            navigation={
-                navigation && (
-                    <div className="flex items-center justify-between gap-1 sm:justify-start">
-                        <IconButton
-                            icon={ChevronLeft}
-                            label="Previous file"
-                            disabled={!navigation.onPrevious}
-                            onClick={navigation.onPrevious}
-                        />
-                        <span className="min-w-16 text-center text-sm text-primary-400 tabular-nums">
-                            {navigation.position}
-                        </span>
-                        <IconButton
-                            icon={ChevronRight}
-                            label="Next file"
-                            disabled={!navigation.onNext}
-                            onClick={navigation.onNext}
-                        />
-                    </div>
-                )
-            }
-        >
-            <div key={file.id} className="space-y-4">
-                {image && (
-                    <img
-                        src={attachmentUrl(file.id, "inline")}
-                        alt={file.name}
-                        className={`mx-auto max-w-full rounded-lg object-contain ${navigation ? "max-h-[70dvh]" : "max-h-[60dvh]"}`}
-                    />
-                )}
-                {pdf && (
-                    <iframe
-                        src={attachmentUrl(file.id, "inline")}
-                        title={file.name}
-                        className={`w-full rounded-lg bg-white ${navigation ? "h-[70dvh]" : "h-[60dvh]"}`}
-                    />
-                )}
-                {!image && !pdf && text.isPending && (
-                    <LoadingState label="Reading document…" />
-                )}
-                {text.error && <ErrorNotice error={text.error} />}
-                {text.data?.text.startsWith("diff --git ") ? (
-                    <ChatDiffPreview
+    const content = (
+        <div key={file.id} className="space-y-4">
+            {navigation?.nextError && navigation.onNext && (
+                <RetryNotice busy={navigation.nextPending} onRetry={navigation.onNext}>
+                    <ErrorNotice source="Next file" error={navigation.nextError} />
+                </RetryNotice>
+            )}
+            {image && <AttachmentImage file={file} large={!!navigation} />}
+            {pdf && (
+                <iframe
+                    src={attachmentUrl(file.id, "inline")}
+                    title={file.name}
+                    className={`w-full rounded-lg bg-white ${navigation ? "h-[70dvh]" : "h-[60dvh]"}`}
+                />
+            )}
+            {!image && !pdf && (
+                <QueryStatus
+                    query={text}
+                    label="Reading document…"
+                    source="File preview"
+                />
+            )}
+            {text.data?.text.startsWith("diff --git ") ? (
+                <ChatDiffPreview text={text.data.text} truncated={text.data.truncated} />
+            ) : (
+                text.data && (
+                    <TextFilePreview
+                        name={file.name}
+                        mediaType={file.mediaType}
                         text={text.data.text}
                         truncated={text.data.truncated}
                     />
-                ) : (
-                    text.data && (
-                        <TextFilePreview
-                            name={file.name}
-                            mediaType={file.mediaType}
-                            text={text.data.text}
-                            truncated={text.data.truncated}
-                        />
-                    )
-                )}
-                <ActionGroup
-                    className={actions ? "ml-auto max-w-lg" : "ml-auto max-w-xs"}
+                )
+            )}
+            <ActionGroup className={actions ? "ml-auto max-w-lg" : "ml-auto max-w-xs"}>
+                <a
+                    href={attachmentUrl(file.id)}
+                    download={file.name}
+                    className={buttonStyles({
+                        variant: "secondary",
+                        fullWidth: true,
+                    })}
                 >
-                    <a
-                        href={attachmentUrl(file.id)}
-                        download={file.name}
-                        className={buttonStyles({
-                            variant: "secondary",
-                            fullWidth: true,
-                        })}
-                    >
-                        <Download size={16} aria-hidden="true" />
-                        Download
-                    </a>
-                    {actions}
-                </ActionGroup>
-            </div>
-        </Modal>
+                    <Download size={16} aria-hidden="true" />
+                    Download
+                </a>
+                {actions}
+            </ActionGroup>
+        </div>
+    );
+    if (!navigation)
+        return (
+            <Modal contentRef={body} title={file.name} onClose={onClose} size="wide">
+                {content}
+            </Modal>
+        );
+    return (
+        <Inspector
+            returnTo="files"
+            triggerId={navigation.triggerId}
+            contentRef={body}
+            title={file.name}
+            onClose={onClose}
+            navigation={
+                <div className="flex items-center justify-between gap-1 @min-[32rem]/inspector:justify-start">
+                    <IconButton
+                        icon={ChevronLeft}
+                        label="Previous file"
+                        disabled={!navigation.onPrevious}
+                        onClick={navigation.onPrevious}
+                    />
+                    <span className="min-w-16 text-center text-sm text-primary-400 tabular-nums">
+                        {navigation.position}
+                    </span>
+                    <IconButton
+                        icon={navigation.nextError ? RotateCw : ChevronRight}
+                        label={navigation.nextError ? "Retry next file" : "Next file"}
+                        busy={navigation.nextPending}
+                        disabled={!navigation.onNext}
+                        onClick={navigation.onNext}
+                    />
+                </div>
+            }
+        >
+            {content}
+        </Inspector>
     );
 }

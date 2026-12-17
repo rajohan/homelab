@@ -26,7 +26,7 @@ export function FileLibraryMenu({
     readonly onDelete: () => void;
     /** Called when the menu leaves the library for the file's chat. */
     readonly onNavigate?: (() => void) | undefined;
-    readonly triggerClassName?: string;
+    readonly triggerClassName?: string | undefined;
 }) {
     const chat = file.conversation;
     const actions: DropdownMenuAction[] = [

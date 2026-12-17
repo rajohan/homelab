@@ -4,9 +4,9 @@ import {
     CopyTextButton,
     ErrorNotice,
     FieldsForm,
-    formatDateTime,
     Modal,
     Notice,
+    Timestamp,
 } from "@homelab/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, MonitorSmartphone } from "lucide-react";
@@ -64,7 +64,7 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
                         <CopyTextButton text={ticket.token} label="Copy pairing code" />
                     </div>
                     <p className="text-sm text-primary-400">
-                        Single use · Expires {formatDateTime(ticket.expiresAt)}
+                        Single use · Expires <Timestamp value={ticket.expiresAt} />
                     </p>
                     <p className="text-sm text-primary-300">
                         Pairing connects this computer to your account. Screen and input

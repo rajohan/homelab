@@ -11,9 +11,8 @@ const tones: Readonly<Record<MiraLibraryFile["category"], string>> = {
     other: "bg-primary-700 text-primary-200 ring-primary-500/40",
 };
 const sizes = {
-    sm: "size-10 rounded-md text-[0.6rem]",
-    md: "size-14 rounded-lg text-xs",
-    lg: "size-20 rounded-xl text-sm",
+    icon: "size-10 rounded-md text-[0.6rem]",
+    sheet: "relative h-16 w-13 rounded-md pt-3 text-xs shadow-lg [clip-path:polygon(0_0,calc(100%-14px)_0,100%_14px,100%_100%,0_100%)] motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:rotate-2",
 } as const;
 
 /**
@@ -22,16 +21,19 @@ const sizes = {
  */
 export function FileTypeBadge({
     file,
-    size = "md",
+    size,
 }: {
     readonly file: Pick<MiraLibraryFile, "name" | "mediaType" | "category">;
-    readonly size?: keyof typeof sizes;
+    readonly size: keyof typeof sizes;
 }) {
     return (
         <span
             aria-hidden="true"
             className={`inline-grid shrink-0 place-items-center font-bold tracking-wide ring-1 ring-inset ${sizes[size]} ${tones[file.category]}`}
         >
+            {size === "sheet" && (
+                <span className="absolute top-0 right-0 size-3.5 rounded-bl-sm bg-current opacity-45" />
+            )}
             {fileBadge(file)}
         </span>
     );

@@ -1,22 +1,25 @@
 import type { MiraLibraryFile } from "@homelab/contracts/mira";
-import { formatDateTime, formatMetric } from "@homelab/ui";
+import { formatDateTime, formatMetric, Timestamp } from "@homelab/ui";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { FileThumbnail } from "./FileThumbnail";
 import { fileCategories, fileFacts, fileOrigin } from "./libraryFile";
+import { LibraryFileName } from "./LibraryFileName";
 
 /**
  * Show one library file as a compact row with its type, size and date.
  * @returns A row that opens the file, or selects it in selection mode, with its menu.
  */
 export function FileLibraryRow({
+    triggerId,
     file,
     selecting,
     selected,
     onActivate,
     menu,
 }: {
+    readonly triggerId: string;
     readonly file: MiraLibraryFile;
     readonly selecting: boolean;
     readonly selected: boolean;
@@ -31,14 +34,16 @@ export function FileLibraryRow({
         >
             <button
                 type="button"
+                id={triggerId}
                 aria-pressed={selecting ? selected : undefined}
+                aria-current={!selecting && selected ? true : undefined}
                 aria-label={`${selecting ? "Select" : "Open"} ${file.name}`}
                 title={file.name}
                 onClick={onActivate}
-                className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-inset @min-[44rem]/file-row:grid-cols-[auto_minmax(0,1fr)_7rem_5.5rem_11rem]"
+                className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-inset @max-[15rem]/file-row:gap-1 @max-[15rem]/file-row:px-1.5 @min-[44rem]/file-row:grid-cols-[auto_minmax(0,1fr)_7rem_5.5rem_11rem]"
             >
                 {/* In selection mode the box stands before the icon, which it leaves whole. */}
-                <span className="flex items-center gap-2.5">
+                <span className="flex items-center gap-2.5 @max-[15rem]/file-row:gap-1">
                     {selecting && (
                         <span
                             aria-hidden="true"
@@ -50,10 +55,11 @@ export function FileLibraryRow({
                     <FileThumbnail file={file} frame="icon" />
                 </span>
                 <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-primary-50">
-                        {file.name}
-                    </span>
-                    <span className="block truncate text-xs text-primary-400">
+                    <LibraryFileName name={file.name} />
+                    <span
+                        title={fileOrigin(file)}
+                        className="block truncate text-xs text-primary-400"
+                    >
                         {fileOrigin(file)}
                     </span>
                     <span
@@ -70,7 +76,7 @@ export function FileLibraryRow({
                     {formatMetric(file.bytes, "bytes")}
                 </span>
                 <span className="hidden text-sm text-primary-400 tabular-nums @min-[44rem]/file-row:block">
-                    {formatDateTime(file.createdAt)}
+                    <Timestamp value={file.createdAt} />
                 </span>
             </button>
             {menu}
