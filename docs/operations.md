@@ -54,8 +54,9 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 **Before installation or upgrade**, inspect each database with the tool
 from its current release and back up both databases. The 2.0 tool supports
-identity revision 1 and dashboard revisions 27 and 39. Homelab 1.18.0 and
-1.18.1 use revision 27. A fresh dashboard starts at 39.
+identity revision 1 and dashboard revisions 27 and 40. Homelab 1.18.0 and
+1.18.1 use revision 27. A fresh dashboard starts at 40. Maintenance windows use the existing calendar
+with a nullable scope and a partial index for timed interruptions.
 
 Check the old Moltbook and website publication queues before pausing writes.
 Cancel or finish queued website publications. Active website or social publishing
@@ -63,7 +64,7 @@ and social verification block the upgrade. Review any uncertain outcomes with
 the provider. Save any local drafts or delivery details you still need.
 
 Drain browser sessions and pause writes. For the dashboard, the
-[upgrade from 1.18](../backend/sql/migrations/dashboard/0039-from-1.18.sql)
+[upgrade from 1.18](../backend/sql/migrations/dashboard/0040-from-1.18.sql)
 runs once in a transaction. It retires the conversation model cache, task run
 review table, `reviewed_run_id` and `followup_resolution`. It replaces four
 exact system notices about the former review process. Conversation and run
@@ -80,7 +81,7 @@ If removing these grants leaves an automation account without access, the
 upgrade disables it and revokes its credentials. Accounts with other grants
 keep them and retain their credentials.
 
-Run `inspect` as the respective application roles. Require dashboard 39
+Run `inspect` as the respective application roles. Require dashboard 40
 and identity 1 before starting services. Revisions 28–38 were development
 snapshots. Two preview builds used 38 with different job indexes. Recreate
 disposable previews from the current baseline. Keep a backup of any data
@@ -231,7 +232,7 @@ PostgreSQL 19 restore. Never run it on a live database.
 4. Commit the repair on the copy. Require a successful 1.18.1
    `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
    again at 27. Compare data and grants as above. For rollback to 1.18.1
-   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 39.
+   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 40.
    Discard the copy and investigate any unexpected result.
 
 ### Extension versions
@@ -351,7 +352,7 @@ index. It now names the finished states in its second branch, which lets the par
 
 ### Retained job history
 
-Revision 39 adds two B-tree indexes. Job history checks the distinct combinations
+The baseline includes two additional B-tree indexes for jobs. Job history checks the distinct combinations
 of label, action and requester in `job_runs_search` before reading matching runs.
 A search with no matching combination skips the history scan. Common terms can still
 use the selected sort index. `job_runs_warnings` covers successful runs with a

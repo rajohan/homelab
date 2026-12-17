@@ -15,6 +15,7 @@ import { useState } from "react";
 import * as v from "valibot";
 
 import { api } from "../api/client";
+import { MaintenanceWindows } from "../features/calendar/MaintenanceWindows";
 import { isInvestigation } from "../features/mira/automationSchedule";
 import { AutomationSchedules } from "../features/mira/AutomationSchedules";
 import { MiraBrowserControl } from "../features/mira/MiraBrowserControl";
@@ -151,6 +152,12 @@ export function MiraAutomations() {
                                 onClear={() => setHistory(undefined)}
                             />
                         ),
+                    },
+                    {
+                        id: "maintenance-windows",
+                        list: true,
+                        label: "Maintenance",
+                        content: <MaintenanceWindows />,
                     },
                     {
                         id: "integrations",

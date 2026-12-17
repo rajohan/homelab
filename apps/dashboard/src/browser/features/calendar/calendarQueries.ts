@@ -19,10 +19,12 @@ export function useCalendarEvent(eventId: string | undefined) {
 /** Share the calendar's time zone, pagination and refresh policy with linked agendas.
  * @param start - Inclusive local boundary.
  * @param end - Exclusive local boundary.
+ * @param maintenanceOnly - Limit results to planned interruptions with linked incident observations.
  * @returns The pages of appointments for this interval.
  */
-export function useCalendarRange(start: Date, end: Date) {
+export function useCalendarRange(start: Date, end: Date, maintenanceOnly = false) {
     const range = {
+        ...(maintenanceOnly && { maintenanceOnly }),
         start: start.toISOString(),
         end: end.toISOString(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -36,6 +38,6 @@ export function useCalendarRange(start: Date, end: Date) {
                 { signal }
             ),
         getNextPageParam: (page) => page.next ?? undefined,
-        refetchInterval: 120_000,
+        refetchInterval: maintenanceOnly ? 30_000 : 120_000,
     });
 }

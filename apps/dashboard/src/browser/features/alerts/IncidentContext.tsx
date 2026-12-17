@@ -2,6 +2,7 @@ import type { Incident } from "@homelab/contracts/alerts";
 import {
     DetailSection,
     EventTimeline,
+    formatDateTime,
     OpenArrow,
     queryRefresh,
     QueryStatus,
@@ -67,6 +68,32 @@ export function IncidentContext({ incident }: { readonly incident: Incident }) {
             tone: "positive",
             detail: "Monitoring",
         });
+    for (const window of related?.maintenance ?? []) {
+        events.push({
+            id: "maintenance-" + window.id,
+            time: window.startsAt,
+            title: (
+                <Link className={action} {...detail({ kind: "event", id: window.id })}>
+                    {window.title}
+                    <OpenArrow />
+                </Link>
+            ),
+            detail: `Maintenance until ${formatDateTime(window.endsAt)} · ${window.eligible ? "Matches deferral rule" : "Same scope"}`,
+            tone: "info",
+        });
+        if (
+            !resolvedAt &&
+            Date.parse(window.endsAt) <= Date.parse(window.observedAt) &&
+            incident.state === "active"
+        )
+            events.push({
+                id: "end-" + window.id,
+                time: window.endsAt,
+                title: "Maintenance ended",
+                detail: "Incident observed after the window",
+                tone: "warning",
+            });
+    }
     for (const task of related?.tasks ?? []) {
         events.push({
             id: "task-" + task.number,

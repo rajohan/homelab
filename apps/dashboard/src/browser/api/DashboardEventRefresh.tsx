@@ -113,6 +113,25 @@ export function DashboardEventRefresh() {
                                 changed.has("mail")
                             );
                         }
+                        if (
+                            root === "operations" &&
+                            domain === "workspace" &&
+                            view === "incident" &&
+                            (changed.has("calendar") || changed.has("alerts"))
+                        )
+                            return true;
+                        if (
+                            root === "operations" &&
+                            domain === "mira" &&
+                            view === "calendar" &&
+                            changed.has("alerts") &&
+                            (
+                                query.queryKey[3] as
+                                    | { maintenanceOnly?: boolean }
+                                    | undefined
+                            )?.maintenanceOnly
+                        )
+                            return true;
                         const name = stream(query.queryKey);
                         return name !== undefined && changed.has(name);
                     },

@@ -1,0 +1,147 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
+import type { CalendarEvent } from "@homelab/contracts/miraCalendar";
+import { Badge, formatDateTimeParts, OpenArrow } from "@homelab/ui";
+import { Link } from "@tanstack/react-router";
+import { CalendarClock, Check, Clock3, Radio } from "lucide-react";
+
+import { useDetailLink } from "../../layout/detailLink";
+import { incidentTitle } from "../alerts/incidentTitle";
+import { InventoryRow } from "../operations/InventoryRow";
+import { resourceLabel } from "../operations/resourceLabel";
+
+type Matches = NonNullable<ToolContracts["calendar_list"]["output"]["incidents"]>;
+
+function display(item: Matches[number], stale: boolean, finished: boolean, end: number) {
+    if (item.state === "resolved") return ["Resolved", "positive"] as const;
+    if (stale) return ["Unknown", "neutral"] as const;
+    if (item.state === "suppressed") return ["Suppressed", "neutral"] as const;
+    if (item.severity === "error") return ["Critical", "danger"] as const;
+    if (finished && Date.parse(item.observedAt) < end)
+        return ["Rechecking", "neutral"] as const;
+    if (finished) return ["Still open", "warning"] as const;
+    return item.severity === "warning"
+        ? (["Warning", "warning"] as const)
+        : (["Active", "info"] as const);
+}
+
+/** Separate a planned interruption from the actual incident state.
+ * @param props - A versioned calendar entry and its current, permission-checked matches.
+ * @returns An editable schedule, exact deferral scope and links to recorded episodes. */
+export function MaintenanceRow({
+    event,
+    now,
+    onEdit,
+    stale,
+    incidents,
+}: {
+    readonly event: CalendarEvent;
+    readonly now: number;
+    readonly onEdit: () => void;
+    readonly stale: boolean;
+    readonly incidents: Matches;
+}) {
+    const detail = useDetailLink();
+    const scope = event.maintenance;
+    if (!scope) return null;
+    const start = Date.parse(event.startsAt);
+    const end = Date.parse(event.endsAt);
+    const live = start <= now && now < end;
+    const finished = end <= now;
+    const phase = finished ? "Ended" : "Planned";
+    const inactiveIcon = finished ? Check : CalendarClock;
+    const Icon = live ? Radio : inactiveIcon;
+    const [date, from] = formatDateTimeParts(start);
+    const [toDay, to] = formatDateTimeParts(end);
+    const remaining = (incidents[0]?.total ?? 0) - incidents.length;
+    return (
+        <div className="min-w-0">
+            <InventoryRow
+                id={"window-" + event.id}
+                title={event.title}
+                icon={
+                    <Icon
+                        aria-hidden="true"
+                        size={18}
+                        className={live ? "text-accent-300" : "text-primary-400"}
+                    />
+                }
+                onSelect={onEdit}
+                status={
+                    <Badge tone={live ? "info" : "neutral"}>
+                        {live ? "Active" : phase}
+                    </Badge>
+                }
+                description={[
+                    ...new Set(
+                        [scope.host, scope.service]
+                            .filter(Boolean)
+                            .map((name) => resourceLabel(name))
+                    ),
+                ].join(" · ")}
+                time={null}
+                timeLabel={
+                    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                        <Clock3 size={13} aria-hidden="true" />
+                        <span>{date}</span>
+                        <span className="text-primary-200">
+                            {from.slice(0, 5)} – {toDay === date ? "" : toDay + " "}
+                            {to.slice(0, 5)}
+                        </span>
+                        {live && (
+                            <span className="h-1 w-full rounded-full bg-white/8">
+                                <span
+                                    className="block h-full rounded-full bg-accent-400 transition-[width] motion-reduce:transition-none"
+                                    style={{
+                                        width: `${((now - start) / (end - start)) * 100}%`,
+                                    }}
+                                />
+                            </span>
+                        )}
+                    </span>
+                }
+            >
+                {scope.deferRule && (
+                    <span>Deferral rule · {incidentTitle(scope.deferRule)}</span>
+                )}
+            </InventoryRow>
+            {incidents.length > 0 && (
+                <div className="mx-4 mb-4 divide-y divide-white/8 overflow-hidden rounded-lg bg-white/4 sm:mx-5">
+                    {incidents.map((item) => {
+                        const outdated =
+                            stale || now - Date.parse(item.observedAt) >= 180_000;
+                        const [status, tone] = display(item, outdated, finished, end);
+                        return (
+                            <Link
+                                key={item.id}
+                                {...detail({ kind: "incident", id: item.id })}
+                                className="group grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2 p-3 text-sm transition-colors hover:bg-white/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none"
+                            >
+                                <span className="min-w-0 wrap-anywhere text-primary-100">
+                                    {incidentTitle(item.name)}
+                                    {live &&
+                                        item.eligible &&
+                                        item.state === "active" &&
+                                        !outdated && (
+                                            <span className="mt-1 block text-xs text-primary-300">
+                                                New investigations deferred
+                                            </span>
+                                        )}
+                                </span>
+                                <Badge className="self-start" tone={tone}>
+                                    {status}
+                                </Badge>
+                                <OpenArrow className="mt-0.5 text-primary-400" />
+                            </Link>
+                        );
+                    })}
+                    {remaining > 0 && (
+                        <p className="p-3 text-xs text-primary-300">
+                            Showing {incidents.length} of {incidents.length + remaining}{" "}
+                            incidents · Active first
+                        </p>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}

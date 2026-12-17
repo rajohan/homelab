@@ -63,6 +63,8 @@ pub(super) struct Event {
     version: i32,
     operator_reminder_at: Option<Timestamp>,
     mira_reminder_at: Option<Timestamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maintenance: Option<super::maintenance::Scope>,
     local_times: LocalTimes,
 }
 
@@ -72,6 +74,8 @@ pub(super) struct Page {
     #[schemars(length(max = PAGE))]
     pub items: Vec<Event>,
     pub next: Option<Cursor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub incidents: Option<Vec<super::maintenance::Occurrence>>,
 }
 
 pub(super) fn item(row: &PgRow, display_zone: Option<Tz>) -> Result<Event, Error> {
@@ -118,6 +122,11 @@ pub(super) fn item(row: &PgRow, display_zone: Option<Tz>) -> Result<Event, Error
         version: row.try_get("version")?,
         operator_reminder_at: operator_at.map(utc),
         mira_reminder_at: mira_at.map(utc),
+        maintenance: row
+            .try_get::<Option<sqlx::types::Json<super::maintenance::Scope>>, _>(
+                "maintenance",
+            )?
+            .map(|scope| scope.0),
         local_times: LocalTimes {
             time_zone: tz.name().to_owned(),
             zone_source,

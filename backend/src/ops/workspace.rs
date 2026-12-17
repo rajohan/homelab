@@ -218,6 +218,8 @@ struct LinkedTask {
 #[serde(deny_unknown_fields)]
 pub(super) struct History {
     earlier: Vec<Earlier>,
+    #[serde(default)]
+    maintenance: Vec<crate::calendar::maintenance::Window>,
     tasks: Vec<LinkedTask>,
     agents: Vec<Reference>,
     jobs: Vec<Reference>,
@@ -248,7 +250,7 @@ pub(super) async fn history(
     input: Value,
 ) -> Result<Value, Error> {
     let Occurrence { id } = serde_json::from_value(input)?;
-    let data = sqlx::query_scalar::<_, sqlx::types::Json<History>>(include_str!(
+    let mut data = sqlx::query_scalar::<_, sqlx::types::Json<History>>(include_str!(
         "workspace_incident.sql"
     ))
     .bind(owner)
@@ -256,6 +258,10 @@ pub(super) async fn history(
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| Error::missing("This occurrence is no longer available."))?;
+    if !crate::is_external() {
+        data.0.maintenance =
+            crate::calendar::maintenance::context(pool, owner, id).await?;
+    }
     Ok(json!(data.0))
 }
 

@@ -6,6 +6,7 @@ import {
 } from "@homelab/contracts/miraCalendar";
 import {
     Button,
+    ChoiceBar,
     ConfirmDialog,
     DatePicker,
     DateTimePicker,
@@ -21,7 +22,7 @@ import {
     Switch,
     Textarea,
 } from "@homelab/ui";
-import { CalendarDays, CircleX, Save } from "lucide-react";
+import { CalendarDays, CircleX, ClockArrowDown, Save, Wrench } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -30,6 +31,7 @@ import { floatingDay } from "./calendarDays";
 import { calendarEditorDraft } from "./calendarEditorDraft";
 import { reminderInstant, reminderSelection } from "./calendarReminder";
 import { CalendarReminderField } from "./CalendarReminderField";
+import { MaintenanceFields, type MaintenanceScope } from "./MaintenanceFields";
 
 const viewerTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -40,20 +42,28 @@ const viewerTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function CalendarEditor({
     day,
     event: initialEvent,
+    maintenance = false,
     onClose,
 }: {
     day: Date;
     event?: CalendarEvent | undefined;
+    maintenance?: boolean;
     onClose: () => void;
 }) {
     // Keep the revision the operator opened while background calendar reads refresh.
     const [draft] = useState(() => calendarEditorDraft(day, initialEvent));
     const target = draft.target;
+    const [original] = useState(initialEvent);
+    const [windowMode, setWindowMode] = useState(maintenance || !!original?.maintenance);
+    const [scope, setScope] = useState<MaintenanceScope>(
+        original?.maintenance ?? { host: "" }
+    );
     const [checkedAt, setCheckedAt] = useState(Date.now);
     const [title, setTitle] = useState(draft.title);
     const [location, setLocation] = useState(draft.location);
     const [notes, setNotes] = useState(draft.notes);
-    const [allDay, setAllDay] = useState(draft.allDay);
+    const [floating, setAllDay] = useState(draft.allDay);
+    const allDay = !windowMode && floating;
     const [start, setStart] = useState(draft.start);
     const [chosenEnd, setEnd] = useState(target ? draft.end : undefined);
     const [confirmDelete, setConfirmDelete] = useState(false);
@@ -104,7 +114,26 @@ export function CalendarEditor({
     const operatorError = reminderError(operatorAt, "operator");
     const miraError = reminderError(miraAt, "mira");
     const validInterval = Number.isFinite(from) && Number.isFinite(until) && until > from;
-    const valid = validInterval && !operatorError && !miraError;
+    const originalScope = original?.maintenance;
+    const sameWindow =
+        original &&
+        from === Date.parse(original.startsAt) &&
+        originalScope?.host === scope.host &&
+        originalScope.service === scope.service &&
+        originalScope.deferRule === scope.deferRule;
+    let invalidWindow;
+    if (windowMode && validInterval) {
+        if (until - from > 43_200_000)
+            invalidWindow = "Choose a window of 12 hours or less.";
+        else if (scope.deferRule && from < checkedAt && !sameWindow)
+            invalidWindow = "Choose a future start to defer investigations.";
+    }
+    const valid =
+        validInterval &&
+        !operatorError &&
+        !miraError &&
+        !invalidWindow &&
+        (!windowMode || !!scope.host);
     const save = useOperation(
         (input: CalendarInput, signal) =>
             target
@@ -116,13 +145,15 @@ export function CalendarEditor({
         api.mira.calendar.delete.mutate(saved, { signal })
     );
     const pending = save.isPending || remove.isPending;
-    const editorTitle = target ? "Edit event" : "New event";
+    const appointmentTitle = target ? "Edit event" : "New event";
+    const windowTitle = target ? "Edit maintenance" : "Plan maintenance";
+    const editorTitle = windowMode ? windowTitle : appointmentTitle;
     return (
         <Inspector
             editor
-            returnTo="calendar"
+            returnTo={maintenance ? "maintenance windows" : "calendar"}
             title={editorTitle}
-            icon={CalendarDays}
+            icon={windowMode ? Wrench : CalendarDays}
             description={
                 viewerTimeZone === draft.timeZone
                     ? `Times shown in ${viewerTimeZone}.`
@@ -149,6 +180,7 @@ export function CalendarEditor({
                             location,
                             notes,
                             allDay,
+                            ...(windowMode && { maintenance: scope }),
                             timeZone: draft.timeZone,
                             startsAt: new Date(from).toISOString(),
                             endsAt: new Date(until).toISOString(),
@@ -161,8 +193,26 @@ export function CalendarEditor({
                         });
                 }}
             >
-                <div className="grid items-end gap-3 @min-[34rem]/inspector:grid-cols-[minmax(0,1fr)_auto]">
-                    <FormField label="Event title">
+                {!target && !maintenance && (
+                    <ChoiceBar<"event" | "window">
+                        label="Event type"
+                        fullWidth
+                        value={windowMode ? "window" : "event"}
+                        onChange={(kind) => setWindowMode(kind === "window")}
+                        options={[
+                            { value: "event", label: "Event" },
+                            { value: "window", label: "Maintenance" },
+                        ]}
+                    />
+                )}
+                <div
+                    className={
+                        windowMode
+                            ? "grid gap-3"
+                            : "grid items-end gap-3 @min-[34rem]/inspector:grid-cols-[minmax(0,1fr)_auto]"
+                    }
+                >
+                    <FormField label={windowMode ? "Maintenance title" : "Event title"}>
                         <Input
                             required
                             maxLength={calendarFields.title.maxLength}
@@ -170,9 +220,15 @@ export function CalendarEditor({
                             onChange={(e) => setTitle(e.target.value)}
                         />
                     </FormField>
-                    <div className="flex min-h-10 items-center">
-                        <Switch label="All day" checked={allDay} onChange={setAllDay} />
-                    </div>
+                    {!windowMode && (
+                        <div className="flex min-h-10 items-center">
+                            <Switch
+                                label="All day"
+                                checked={allDay}
+                                onChange={setAllDay}
+                            />
+                        </div>
+                    )}
                 </div>
                 {allDay ? (
                     <div className="grid gap-4 @min-[34rem]/inspector:grid-cols-2">
@@ -208,6 +264,31 @@ export function CalendarEditor({
                         Choose an end after the start.
                     </Notice>
                 )}
+                {invalidWindow && (
+                    <Notice tone="danger" urgent>
+                        {invalidWindow}
+                    </Notice>
+                )}
+                {windowMode &&
+                    original &&
+                    Date.parse(original.startsAt) < checkedAt &&
+                    checkedAt < Date.parse(original.endsAt) &&
+                    until > checkedAt && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            className="self-end"
+                            icon={ClockArrowDown}
+                            onClick={() => {
+                                const now = Date.now();
+                                setCheckedAt(now);
+                                setEnd(dateTimePickerValue(Math.min(now, until)));
+                            }}
+                        >
+                            Set end to now
+                        </Button>
+                    )}
+                {windowMode && <MaintenanceFields value={scope} onChange={setScope} />}
                 <Fieldset legend="Reminders">
                     <div className="grid gap-3 @min-[34rem]/inspector:grid-cols-2">
                         <CalendarReminderField
@@ -242,7 +323,7 @@ export function CalendarEditor({
                 </FormField>
                 {save.error && <ErrorNotice error={save.error} />}
                 <RecordActions
-                    deleteLabel="Delete event"
+                    deleteLabel={windowMode ? "Delete window" : "Delete event"}
                     onDelete={target ? () => setConfirmDelete(true) : undefined}
                     deleteDisabled={pending}
                 >
@@ -260,15 +341,19 @@ export function CalendarEditor({
                         busy={save.isPending}
                         disabled={!valid || !title.trim()}
                     >
-                        Save event
+                        {windowMode ? "Save window" : "Save event"}
                     </Button>
                 </RecordActions>
             </form>
             {confirmDelete && target && (
                 <ConfirmDialog
-                    title="Delete event?"
-                    description={`Remove “${draft.title}” from the shared calendar?`}
-                    confirmLabel="Delete event"
+                    title={windowMode ? "Delete window?" : "Delete event?"}
+                    description={
+                        windowMode
+                            ? `Remove “${draft.title}” from the calendar and end any deferral for this window?`
+                            : `Remove “${draft.title}” from the shared calendar?`
+                    }
+                    confirmLabel={windowMode ? "Delete window" : "Delete event"}
                     onClose={() => setConfirmDelete(false)}
                     onConfirm={async () => {
                         await remove.mutateAsync(target);
