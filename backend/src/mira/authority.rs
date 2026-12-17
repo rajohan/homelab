@@ -29,6 +29,7 @@ macro_rules! changes_allowed {
  () => { "NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
                 AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_change))" };
 }
+pub(super) mod inspection;
 pub(in crate::mira) async fn still_authorized(
     db: &mut sqlx::PgConnection,
     id: Uuid,
@@ -152,11 +153,7 @@ impl RunPrincipal {
             return operation == "calendar.get";
         }
         if self.delegated
-            && !delegated_read(operation)
-            && !(self.working && delegated_change(operation))
-            && !(self.coding && delegated_code(operation))
-            && !matches!(operation, "mira_agents_delegate" | "mira_wait")
-            && !(self.reacts && operation == super::reactions::TOOL)
+            && !passes_delegation(operation, self.working, self.coding, self.reacts)
         {
             return false;
         }
@@ -196,12 +193,7 @@ impl RunPrincipal {
                         .is_some_and(super::operations::backup::permitted)
             }
             super::operations::PROPOSE => {
-                self.manual
-                    && self.dashboard.as_ref().is_some_and(|m| {
-                        m.has_grant("updates:read")
-                            && m.has_grant("maintenance:restart")
-                            && m.has_grant("jobs:run")
-                    })
+                self.manual && self.dashboard.as_ref().is_some_and(can_propose_restart)
             }
             super::operations::DIAGNOSE => {
                 self.manual && super::operations::for_owner(&self.owner)
@@ -504,6 +496,20 @@ impl RunPrincipal {
             endpoint,
         })
     }
+}
+
+fn can_propose_restart(m: &Machine) -> bool {
+    m.has_grant("updates:read")
+        && m.has_grant("maintenance:restart")
+        && m.has_grant("jobs:run")
+}
+
+fn passes_delegation(operation: &str, working: bool, coding: bool, reacts: bool) -> bool {
+    delegated_read(operation)
+        || working && delegated_change(operation)
+        || coding && delegated_code(operation)
+        || matches!(operation, "mira_agents_delegate" | "mira_wait")
+        || reacts && operation == super::reactions::TOOL
 }
 
 /// What a delegated run may change when its agent is allowed to: the operator's own

@@ -18,6 +18,32 @@ also cannot execute. Current writes use the active run's permissions and record
 their result in the same transaction as the change. Historical activity remains
 available under the normal retention policy.
 
+## Inspecting agent access
+
+In Settings, open **Agent access** at the top of Specialists or choose
+**Inspect access** on a profile. A direct chat uses the lead's normal chat
+permissions. Add up to three nested assignments to see the limits on the
+last recipient. Every parent profile must allow the requested kind of work.
+Editing records and editing in an existing code workspace are independent.
+A nested handoff through Planner to Coder, for example, cannot restore code
+access that Planner lacks. Separate steps coordinated by a saved flow do not
+by themselves form a chain of nested assignments. Reviews are read-only.
+
+The investigation preview uses the operational investigation limits. Once a
+run starts, open **Agent access** in its details for the active policy. This
+checks the owner's running lease, inherited conversation limits, profile and
+flow restrictions, plus current account grants. Losing a lease or a parent
+invalidates the result. Available actions remain subject to their own scope,
+workspace, approval and connectivity checks. A proposal never queues the
+operation on its own.
+
+Only the signed-in operator can use `mira_agents_access`. When the executor
+starts, it authenticates the configured dashboard account once to associate
+its non-secret identifiers with its heartbeat. The operator view rejects a
+different owner or worker, a stale heartbeat and a revoked or expired
+credential. It re-reads permissions without connecting the browser to the
+account or returning a token. This observation grants no execution rights.
+
 ## Deployment
 
 Use `deploy/compose.mira-operations.yaml` after a reviewed release. Provide a private, operator-owned JSON file:

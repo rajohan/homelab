@@ -34,6 +34,7 @@ fn timer(seconds: u64) -> tokio::time::Interval {
 struct Integrations {
     mail: Option<Provider>,
     github: Option<&'static super::github::Provider>,
+    dashboard: Option<Value>,
     active: tokio::sync::RwLock<()>,
 }
 pub(super) const DRAIN: &str = "SELECT id FROM release_deployments WHERE finished_at IS NULL UNION ALL SELECT (value->>'id')::uuid FROM operation_snapshots WHERE key='maintenance.proxmox.active' LIMIT 1";
@@ -263,7 +264,7 @@ async fn heartbeat(
     // A separate check below records a drained window only after owned work has actually stopped.
     sqlx::query("INSERT INTO mira_runtime_status(id,worker_id,version,model,ready,message,heartbeat_at,models,skill_catalog_hash,skill_catalog_worker_id,quotas,providers,integrations) VALUES(1,$1,$2,$3,$4,$5,now(),$6,$7,$1,$8,$9,$10)
       ON CONFLICT(id) DO UPDATE SET worker_id=EXCLUDED.worker_id,version=EXCLUDED.version,model=EXCLUDED.model,ready=EXCLUDED.ready,message=EXCLUDED.message,heartbeat_at=now(),models=EXCLUDED.models,integrations=EXCLUDED.integrations,skill_catalog_hash=EXCLUDED.skill_catalog_hash,skill_catalog_worker_id=EXCLUDED.worker_id,quotas=EXCLUDED.quotas,providers=EXCLUDED.providers,deployment_drained_for=NULL")
-        .bind(worker).bind(env!("CARGO_PKG_VERSION")).bind(model).bind(ready).bind(notice).bind(json!(models)).bind(skills::catalog_hash()?).bind(json!(quotas)).bind(json!(accounts)).bind(json!(integrations.mail.iter().map(Provider::heartbeat).chain(integrations.github.map(super::github::Provider::heartbeat)).collect::<Vec<_>>())).execute(&mut *tx).await?;
+        .bind(worker).bind(env!("CARGO_PKG_VERSION")).bind(model).bind(ready).bind(notice).bind(json!(models)).bind(skills::catalog_hash()?).bind(json!(quotas)).bind(json!(accounts)).bind(json!(integrations.mail.iter().map(Provider::heartbeat).chain(integrations.github.map(super::github::Provider::heartbeat)).chain(integrations.dashboard.clone()).collect::<Vec<_>>())).execute(&mut *tx).await?;
     let drained = if let Some(drain) = drain
         && let Ok(_drained) = integrations.active.try_write()
     {
@@ -436,6 +437,7 @@ async fn serve(pool: &PgPool, runtime: &Providers, once: bool) -> Result<(), Err
     let integrations = Integrations {
         mail: Provider::configured()?,
         github: super::github::Provider::configured()?,
+        dashboard: super::authority::inspection::connection(pool).await,
         active: Default::default(),
     };
     let mut session = pool.acquire().await?.detach();

@@ -10,12 +10,13 @@ import {
     SearchInput,
     SectionPanel,
 } from "@homelab/ui";
-import { Bot, GitFork, Plus, Search } from "lucide-react";
+import { Bot, GitFork, Plus, Search, ShieldCheck } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useOperation } from "../operations/useOperation";
+import { AgentAccess } from "./AgentAccess";
 import { AgentEditor } from "./AgentEditor";
 import { DefaultModelsPanel } from "./DefaultModelsPanel";
 import { FlowEditor } from "./FlowEditor";
@@ -25,6 +26,7 @@ import { useFlows } from "./useFlows";
 import { useWorkChoices } from "./useWorkChoices";
 
 type Editor =
+    | { kind: "access"; first?: string }
     | { kind: "agent"; agent?: MiraAgent }
     | { kind: "flow"; flow?: MiraFlow | undefined; lead?: string };
 type Directory = "agents" | "flows";
@@ -152,7 +154,13 @@ export function AgentSettings() {
                             title="Specialists"
                             icon={Bot}
                             actions={
-                                <span>
+                                <span className="flex flex-wrap items-center justify-end gap-2">
+                                    <IconButton
+                                        label="Inspect agent access"
+                                        icon={ShieldCheck}
+                                        variant="secondary"
+                                        onClick={() => edit({ kind: "access" })}
+                                    />
                                     <Button
                                         aria-label="New agent"
                                         className="@max-[22rem]/team:size-11 @max-[22rem]/team:p-0"
@@ -195,6 +203,12 @@ export function AgentSettings() {
                                                 flow={saved.find(
                                                     (flow) => flow.id === agent.flowId
                                                 )}
+                                                onAccess={() =>
+                                                    edit({
+                                                        kind: "access",
+                                                        first: agent.id,
+                                                    })
+                                                }
                                                 onEdit={() => open(agent)}
                                                 onDelete={() => setRemoving(agent)}
                                                 onCreateFlow={() =>
@@ -224,6 +238,9 @@ export function AgentSettings() {
                     </div>
                 </div>
             </div>
+            {editor?.kind === "access" && (
+                <AgentAccess agents={directory} first={editor.first} onClose={close} />
+            )}
             {editor?.kind === "agent" && (
                 <AgentEditor choices={choices} agent={editor.agent} onClose={close} />
             )}

@@ -80,6 +80,9 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_flows_available" => serialized_schema::<Vec<flows::Route>>(),
         "mira_flows_list" => serialized_schema::<Vec<flows::Flow>>(),
         "mira_agents_list" => serialized_schema::<Vec<agents::Agent>>(),
+        "mira_agents_access" => {
+            serialized_schema::<super::authority::inspection::Access>()
+        }
         "mira_agents_read" => serialized_schema::<agents::Profile>(),
         "mira_agents_assignments" => serialized_schema::<agents::AssignmentPage>(),
         "mira_agents_delegate" => serialized_schema::<agents::Delegated>(),

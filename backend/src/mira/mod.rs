@@ -439,6 +439,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_flows_save"
             | "mira_flows_delete"
             | "mira_agents_list"
+            | "mira_agents_access"
             | "mira_agents_read"
             | "mira_agents_assignments"
             | "mira_agents_save"
