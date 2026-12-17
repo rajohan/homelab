@@ -1,4 +1,4 @@
-import { ActionGroup, Button, ErrorNotice } from "@homelab/ui";
+import { ActionGroup, Button, ErrorNotice, RecordActions } from "@homelab/ui";
 import { CircleX, Save } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
@@ -12,6 +12,7 @@ export function EditorActions({
     pending,
     disabled,
     error,
+    deleteAction,
 }: {
     readonly label: string;
     /** ID of the form when its controls live in a separate footer. */
@@ -20,6 +21,7 @@ export function EditorActions({
     readonly pending: boolean;
     readonly disabled: boolean;
     readonly error: Error | null;
+    readonly deleteAction?: { label: string; onClick: () => void } | undefined;
 }) {
     const area = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -38,6 +40,27 @@ export function EditorActions({
         }
         node.scrollIntoView({ block: "nearest" });
     }, [error]);
+    const controls = (
+        <>
+            <Button
+                icon={CircleX}
+                variant="secondary"
+                disabled={pending}
+                onClick={onClose}
+            >
+                Cancel
+            </Button>
+            <Button
+                form={form}
+                icon={Save}
+                type="submit"
+                busy={pending}
+                disabled={disabled}
+            >
+                {label}
+            </Button>
+        </>
+    );
     return (
         <div
             ref={area}
@@ -45,25 +68,17 @@ export function EditorActions({
             className="min-w-0 scroll-my-3 space-y-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300"
         >
             {error && <ErrorNotice error={error} />}
-            <ActionGroup>
-                <Button
-                    icon={CircleX}
-                    variant="secondary"
-                    disabled={pending}
-                    onClick={onClose}
+            {deleteAction ? (
+                <RecordActions
+                    deleteLabel={deleteAction.label}
+                    onDelete={deleteAction.onClick}
+                    deleteDisabled={pending}
                 >
-                    Cancel
-                </Button>
-                <Button
-                    form={form}
-                    icon={Save}
-                    type="submit"
-                    busy={pending}
-                    disabled={disabled}
-                >
-                    {label}
-                </Button>
-            </ActionGroup>
+                    {controls}
+                </RecordActions>
+            ) : (
+                <ActionGroup>{controls}</ActionGroup>
+            )}
         </div>
     );
 }

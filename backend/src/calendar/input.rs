@@ -39,7 +39,7 @@ pub(super) struct Appointment {
     #[serde(default, skip_serializing_if = "Reminder::keep")]
     #[schemars(with = "Option<DateTime<Utc>>")]
     pub mira_reminder_at: Reminder,
-    /// Timed planned maintenance on one host, optionally restricted to a service.
+    /// Timed maintenance with independent service selections for each host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance: Option<super::maintenance::Scope>,
 }
@@ -183,6 +183,9 @@ impl Appointment {
             return Err(Error::bad(
                 "Choose an end after the start. All-day dates use midnight UTC with an exclusive end.",
             ));
+        }
+        if let Some(scope) = &mut self.maintenance {
+            scope.validate()?;
         }
         if let Some(name) = &self.time_zone {
             zone(name)?;
