@@ -1,0 +1,290 @@
+/* Use a local status tint so a failing service does not recolor healthy readings. */
+[data-priority="danger"] {
+    --priority-color: var(--color-red-400);
+}
+[data-priority="warning"] {
+    --priority-color: var(--color-amber-400);
+}
+[data-priority="clear"] {
+    --priority-color: var(--color-emerald-400);
+}
+.overview [data-ui="card"] {
+    border-color: #ffffff17;
+    box-shadow: inset 0 1px #ffffff06;
+    background-image: linear-gradient(140deg, #ffffff04, transparent 60%);
+    border-radius: 1.25rem;
+}
+.overview [data-ui="card"] > header {
+    border-color: #ffffff0f;
+}
+/* The row icon shares the header's 20px column, with 8px of hover
+   area on either side outside the content. */
+.overview .feed-row {
+    padding-inline: 0.5rem;
+    gap: 0.75rem;
+}
+.overview .overview-feed > li,
+.overview .overview-feed > [data-index] {
+    border-color: #ffffff0f;
+}
+.overview [data-priority] {
+    background-image:
+        radial-gradient(
+            ellipse 29rem 22rem at 0 0,
+            color-mix(in srgb, var(--priority-color, transparent) 14%, transparent),
+            transparent
+        ),
+        linear-gradient(115deg, #161617, #101011);
+}
+.priority-lead > div > svg {
+    color: var(--priority-color, var(--homelab-muted));
+}
+.priority-lead p {
+    color: var(--homelab-muted);
+}
+.priority-lead p + a {
+    margin-top: 1rem;
+    padding: 0.7rem 2.25rem 0.7rem 1rem;
+    min-height: 2.75rem;
+    background: var(--color-primary-100);
+    color: var(--color-primary-950);
+    border-radius: 2rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+.priority-lead p + a:hover {
+    color: #000;
+    background: white;
+}
+.priority-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: 0.5rem;
+    border-top: 1px solid #ffffff18;
+    padding-top: 1rem;
+}
+.priority-actions li {
+    min-width: 0;
+    max-width: 100%;
+}
+.priority-action {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 100%;
+    min-height: 2.75rem;
+    background: #ffffff08;
+    padding: 0.5rem 0.875rem;
+    border-radius: 1rem;
+    border: 1px solid #ffffff12;
+    color: var(--color-primary-200);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+.priority-action svg {
+    flex: none;
+}
+.priority-action[data-tone="danger"] svg:first-child {
+    color: var(--color-rose-400);
+}
+.priority-action[data-tone="warning"] svg:first-child {
+    color: var(--color-amber-300);
+}
+.priority-action svg:last-child {
+    margin-inline-start: auto;
+    color: var(--color-primary-400);
+}
+.priority-action:is(:hover, :focus-visible) {
+    color: white;
+    background: #ffffff10;
+    border-color: #ffffff27;
+}
+.priority-action:is(:hover, :focus-visible) svg:last-child {
+    color: var(--homelab-link);
+}
+@container overview (min-width: 38rem) {
+    .priority-actions li:only-child {
+        justify-self: start;
+    }
+}
+/* Keep four common actions balanced between tablet and desktop widths. */
+@container overview (38rem <= width < 69rem) {
+    .priority-actions:has(> :nth-child(4)) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@container overview (min-width:69rem) {
+    .priority-action {
+        border-radius: 2rem;
+    }
+    .priority-actions {
+        grid-template-columns: repeat(auto-fit, minmax(max(15rem, 22%), 1fr));
+    }
+}
+.fleet {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    max-width: 30rem;
+    justify-self: center;
+    container-type: inline-size;
+}
+.fleet-link {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    gap: 0.5rem;
+    border-radius: 1rem;
+}
+.fleet-gauge {
+    pointer-events: none;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: min(90%, 7.5rem);
+    /* Keep opposing arc boundaries centered on the same pixel grid. */
+    width: round(nearest, min(90%, 7.5rem), 2px);
+    aspect-ratio: 1;
+    background: radial-gradient(circle, #161619 40%, transparent 68%);
+    border-radius: 50%;
+}
+.fleet-gauge > * {
+    grid-area: 1/1;
+    min-width: 0;
+}
+.fleet-gauge svg {
+    width: 100%;
+}
+.fleet-gauge g {
+    transform-origin: center;
+    transform: rotate(-90deg);
+}
+.fleet-gauge > span {
+    pointer-events: none;
+    z-index: 1;
+    line-height: 1.1;
+    text-align: center;
+}
+.fleet-total {
+    color: var(--homelab-muted);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(0.6875rem, 3.3cqw, 0.9375rem);
+}
+.fleet-total strong {
+    font-size: 1.7em;
+    letter-spacing: -0.05em;
+    color: white;
+    font-weight: 550;
+}
+.fleet-total[data-large] {
+    font-size: 0.625rem;
+    overflow-wrap: anywhere;
+    max-width: 68%;
+}
+.fleet-total[data-large] span {
+    display: block;
+}
+.fleet-name::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 1rem;
+}
+.fleet-name:focus-visible::after {
+    outline: 2px solid var(--color-accent-300);
+}
+.fleet-name {
+    order: 1;
+    width: 100%;
+    text-align: center;
+    display: block;
+    font-size: clamp(0.6875rem, 3.5cqw, 0.8125rem);
+    color: var(--color-primary-300);
+    text-wrap: balance;
+    font-weight: 500;
+}
+.fleet-reading {
+    position: absolute;
+    z-index: 2;
+    top: calc(100% + 0.125rem);
+    left: 50%;
+    translate: -50%;
+    width: max-content;
+    min-width: 100%;
+    max-width: min(16rem, 90cqw);
+    overflow-wrap: anywhere;
+    text-align: center;
+    background: #242427;
+    border: 1px solid #ffffff21;
+    border-radius: 0.65rem;
+    padding: 0.25rem 0.5rem;
+    line-height: 1.25;
+    box-shadow: 0 4px 16px #0008;
+    pointer-events: none;
+    font-size: 0.75rem;
+}
+.fleet-link:first-child .fleet-reading {
+    left: 0;
+    translate: none;
+}
+.fleet-link:last-child .fleet-reading {
+    left: auto;
+    right: 0;
+    translate: none;
+}
+.fleet-link:is(:hover, :focus-within) .fleet-name {
+    color: white;
+}
+.fleet-gauge
+    svg:has(.fleet-arc:is(:hover, :focus-visible))
+    .fleet-arc:not(:hover, :focus-visible) {
+    opacity: 0.45;
+}
+.fleet-arc:focus-visible {
+    outline: none;
+}
+.fleet-arc:is(:hover, :focus-visible) path:first-child {
+    stroke-width: 8;
+}
+@container (max-width: 18rem) {
+    .fleet-total span {
+        display: block;
+    }
+    .fleet-total strong {
+        font-size: 1.3em;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .fleet-gauge {
+        transition: scale 0.28s var(--ease-panel);
+    }
+    .fleet-link:is(:hover, :focus-within) .fleet-gauge {
+        scale: 1.045;
+    }
+    .fleet-gauge g {
+        animation: meter-enter 0.68s cubic-bezier(0.18, 0.72, 0.22, 1) backwards;
+    }
+    .fleet-link:nth-child(2) g {
+        animation-delay: 70ms;
+    }
+    .fleet-link:nth-child(3) g {
+        animation-delay: 140ms;
+    }
+    .fleet-arc,
+    .fleet-arc path:first-child {
+        transition:
+            opacity 0.15s,
+            stroke-width 0.15s,
+            color 0.3s;
+    }
+    @keyframes meter-enter {
+        from {
+            opacity: 0;
+            transform: rotate(-140deg) scale(0.82);
+        }
+    }
+}

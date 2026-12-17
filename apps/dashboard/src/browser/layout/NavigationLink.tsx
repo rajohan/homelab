@@ -33,10 +33,10 @@ export function NavigationLink({
             onClick={onNavigate}
             activeOptions={{ exact: to === "/" }}
             activeProps={{ "aria-current": "page" }}
-            className="flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-primary-300 transition-colors hover:bg-primary-800 hover:text-primary-50 focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:outline-none aria-[current=page]:bg-accent-900/70 aria-[current=page]:font-semibold aria-[current=page]:text-accent-200 motion-reduce:transition-none"
+            className={`navigation-item relative flex min-h-11 items-center gap-3 rounded-lg py-2 text-sm font-medium text-primary-300 transition-colors hover:bg-primary-800 hover:text-primary-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 aria-[current=page]:active-view aria-[current=page]:font-semibold motion-reduce:transition-none pointer-fine:min-h-10 ${compact ? "justify-center" : "px-3"}`}
         >
             <span className="relative flex shrink-0">
-                <Icon size={19} aria-hidden="true" />
+                <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
                 {compact && (
                     <UnreadBadge count={unread} corner={{ ring: "ring-primary-900" }} />
                 )}

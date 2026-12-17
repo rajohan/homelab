@@ -13,15 +13,23 @@ const PICTURES = 5;
  * urgent first, the others a click away, and the card folds to one line.
  * @returns The card, or nothing while nothing needs the operator.
  */
-export function AttentionSlot({ items }: { readonly items: readonly AttentionItem[] }) {
-    const [selected, setSelected] = useState<string>();
+export function AttentionSlot({
+    items,
+    preferred,
+}: {
+    readonly items: readonly AttentionItem[];
+    readonly preferred?: string | undefined;
+}) {
+    const [selected, setSelected] = useState(preferred);
     const [minimized, setMinimized] = useState(false);
     const expandButton = useRef<HTMLButtonElement>(null);
     const card = useRef<HTMLElement>(null);
     const queue = items.toSorted((a, b) => a.priority - b.priority);
     // An item that asks to come forward, such as a sign-in just started, opens the card
     // and is shown, once each time it asks.
-    const expanding = queue.filter((entry) => entry.expand).map((entry) => entry.id);
+    const expanding = queue
+        .filter((entry) => entry.expand || entry.id === preferred)
+        .map((entry) => entry.id);
     const [expanded, setExpanded] = useState(expanding);
     const fresh = expanding.find((id) => !expanded.includes(id));
     if (expanding.join(",") !== expanded.join(",")) {

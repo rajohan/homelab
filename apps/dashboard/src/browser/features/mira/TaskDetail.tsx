@@ -10,9 +10,9 @@ import {
     ErrorNotice,
     formatDateTime,
     InfiniteScrollTrigger,
+    Inspector,
     LoadingState,
     Markdown,
-    Modal,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -207,7 +207,7 @@ export function TaskDetail({
         </DetailSection>
     );
     return (
-        <Modal
+        <Inspector
             title={`#${task.number} ${task.title}`}
             titleAccessory={
                 <>
@@ -218,7 +218,6 @@ export function TaskDetail({
                 </>
             }
             onClose={onClose}
-            size="detail"
         >
             <div className="space-y-4">
                 {current.error && <ErrorNotice error={current.error} />}
@@ -346,6 +345,6 @@ export function TaskDetail({
                     </div>
                 </details>
             </div>
-        </Modal>
+        </Inspector>
     );
 }

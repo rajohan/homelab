@@ -4,12 +4,12 @@ import {
     Badge,
     DetailFacts,
     DetailSection,
-    ErrorNotice,
+    EmptyState,
     formatMetric,
+    Inspector,
     listContinuation,
-    LoadingState,
-    Modal,
     queryRefresh,
+    QueryStatus,
     SortControl,
     sortedListQuery,
 } from "@homelab/ui";
@@ -52,7 +52,7 @@ export function SnapshotDetails({
     const unavailable =
         stale || query.isError || (query.data?.pages.some((page) => page.stale) ?? true);
     return (
-        <Modal size="detail" title={group.name} onClose={onClose}>
+        <Inspector title={group.name} onClose={onClose}>
             <div className="space-y-4">
                 <DetailSection icon={Archive} title="Backup group">
                     <DetailFacts
@@ -90,9 +90,8 @@ export function SnapshotDetails({
                         )
                     }
                 >
-                    {query.isPending && <LoadingState label="Loading snapshots…" />}
-                    {query.isError && rows.length === 0 && (
-                        <ErrorNotice error={query.error} />
+                    {rows.length === 0 && (
+                        <QueryStatus query={query} label="Loading snapshots…" />
                     )}
                     {unavailable && !query.isPending && !query.isError && (
                         <Badge tone="warning">Snapshot status unavailable</Badge>
@@ -107,13 +106,11 @@ export function SnapshotDetails({
                         !query.isPending &&
                         !query.isError &&
                         !unavailable && (
-                            <p className="text-sm text-primary-400">
-                                No snapshots are available for this backup group.
-                            </p>
+                            <EmptyState message="No snapshots are available for this backup group." />
                         )
                     )}
                 </DetailSection>
             </div>
-        </Modal>
+        </Inspector>
     );
 }

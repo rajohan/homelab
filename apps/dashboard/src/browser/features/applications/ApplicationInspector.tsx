@@ -1,9 +1,10 @@
-import { DetailSection, EmptyState, Modal, SectionJumpMenu } from "@homelab/ui";
+import { DetailSection, EmptyState, Inspector, SectionJumpMenu } from "@homelab/ui";
 import { Boxes, History } from "lucide-react";
 import { useId, useRef } from "react";
 
 import { ApplicationMeasurements } from "../infrastructure/ApplicationMeasurements";
 import { AvailabilityReadings } from "../infrastructure/AvailabilityReadings";
+import { resourceSections } from "../infrastructure/resourceSections";
 import { ResourceStatus } from "../infrastructure/ResourceStatus";
 import type { ApplicationEntry } from "./applicationDirectory";
 import { ApplicationLogs } from "./ApplicationLogs";
@@ -13,7 +14,7 @@ import { ContainerActions } from "./ContainerActions";
 
 /**
  * Inspect selected safe metadata and request logs when the log section is reached.
- * @returns A bounded detail dialog preserving the live container identity.
+ * @returns A bounded detail view preserving the live container identity.
  */
 export function ApplicationInspector({
     entry,
@@ -36,13 +37,7 @@ export function ApplicationInspector({
     const scrollRef = useRef<HTMLElement>(null);
     const { metric, container } = entry;
     const sections = [
-        ...(metric
-            ? [
-                  { value: prefix + "-usage", label: "Resource usage" },
-                  { value: prefix + "-history", label: "Resource history" },
-                  { value: prefix + "-availability", label: "Availability" },
-              ]
-            : []),
+        ...(metric ? Object.values(resourceSections(prefix)) : []),
         ...(container
             ? [
                   { value: prefix + "-details", label: "Container details" },
@@ -55,7 +50,7 @@ export function ApplicationInspector({
             : []),
     ];
     return (
-        <Modal
+        <Inspector
             title={entry.name}
             titleAccessory={
                 metric ? (
@@ -83,7 +78,6 @@ export function ApplicationInspector({
                     />
                 )
             }
-            size="inspector"
         >
             <div className="space-y-4">
                 {!metric && !container && (
@@ -133,6 +127,6 @@ export function ApplicationInspector({
                     <ApplicationLogs application={container} anchor={prefix + "-logs"} />
                 )}
             </div>
-        </Modal>
+        </Inspector>
     );
 }

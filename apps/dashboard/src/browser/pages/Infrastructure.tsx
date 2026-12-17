@@ -1,4 +1,10 @@
-import { Card, ErrorNotice, LoadingState, PageHeader } from "@homelab/ui";
+import {
+    EmptyState,
+    LoadingState,
+    PageHeader,
+    readFailed,
+    RetryNotice,
+} from "@homelab/ui";
 import { Server } from "lucide-react";
 
 import { InfrastructureOverview } from "../features/infrastructure/InfrastructureOverview";
@@ -27,24 +33,24 @@ export function Infrastructure() {
                     )
                 }
             />
-            {query.isPending ? (
+            {query.isPending && !readFailed(query) ? (
                 <LoadingState label="Loading infrastructure…" />
             ) : (
                 <InfrastructureOverview
                     inventory={inventory}
                     stale={stale}
                     notice={
-                        query.isError ? (
-                            <ErrorNotice error={query.error} />
+                        readFailed(query) ? (
+                            <RetryNotice query={query} source="Infrastructure metrics" />
                         ) : (
                             !inventory && (
-                                <Card>
-                                    <p className="text-sm text-primary-400">
-                                        {configured
+                                <EmptyState
+                                    message={
+                                        configured
                                             ? "Waiting for the first inventory from the monitoring endpoint."
-                                            : "No infrastructure inventory is available."}
-                                    </p>
-                                </Card>
+                                            : "No infrastructure inventory is available."
+                                    }
+                                />
                             )
                         )
                     }

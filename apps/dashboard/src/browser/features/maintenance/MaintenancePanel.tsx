@@ -3,8 +3,10 @@ import {
     Button,
     EmptyState,
     ErrorNotice,
-    LoadingState,
     queryRefresh,
+    QueryStatus,
+    readFailed,
+    RetryNotice,
     ScrollList,
     SearchInput,
     SectionPanel,
@@ -86,8 +88,7 @@ export function MaintenancePanel() {
                 )
             }
         >
-            {query.isPending && <LoadingState label="Loading restart status…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading restart status…" />
             {refresh.isError && <ErrorNotice error={refresh.error} />}
             {query.isSuccess && plans.length === 0 && !refresh.error && (
                 <EmptyState message="No hosts are configured for restart monitoring." />
@@ -164,8 +165,8 @@ export function MaintenancePanel() {
                     </div>
                 </>
             )}
-            {workload.eligible.length > 0 && batch.isError && (
-                <ErrorNotice error={batch.error} />
+            {workload.eligible.length > 0 && readFailed(batch) && (
+                <RetryNotice query={batch} source="Restart batch status" />
             )}
 
             {plans.length > 0 && groups.length === 0 && (

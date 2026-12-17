@@ -4,7 +4,7 @@ import {
     DetailFacts,
     DetailList,
     DetailSection,
-    formatDateTime,
+    Timestamp,
 } from "@homelab/ui";
 import { Box, Folder, Network } from "lucide-react";
 import type { ReactNode } from "react";
@@ -41,9 +41,11 @@ export function ApplicationMetadata({
                         { label: "Image ID", value: application.imageId },
                         {
                             label: "Started",
-                            value: application.startedAt.startsWith("0001-")
-                                ? "Not started"
-                                : formatDateTime(application.startedAt),
+                            value: application.startedAt.startsWith("0001-") ? (
+                                "Not started"
+                            ) : (
+                                <Timestamp value={application.startedAt} />
+                            ),
                         },
                         {
                             label: "Networks",

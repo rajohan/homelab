@@ -1,11 +1,11 @@
 import type { InfrastructureInventory } from "@homelab/contracts/infrastructure";
 import {
     EmptyState,
-    ErrorNotice,
     formatMetric,
     GroupedDirectory,
-    LoadingState,
+    Inspector,
     Notice,
+    QueryStatus,
     SearchInput,
     SectionPanel,
     SortControl,
@@ -18,8 +18,9 @@ import { type ReactNode, useState } from "react";
 import { ApplicationReadings } from "../infrastructure/ApplicationReadings";
 import { resourceStateLabels } from "../infrastructure/resourceStateLabels";
 import { ResourceStatus } from "../infrastructure/ResourceStatus";
+import { useInfrastructureSelection } from "../infrastructure/useInfrastructureSelection";
 import { ApplicationActions } from "./ApplicationActions";
-import { applicationDirectory, type ApplicationEntry } from "./applicationDirectory";
+import { applicationDirectory } from "./applicationDirectory";
 import { ApplicationInspector } from "./ApplicationInspector";
 import { ApplicationStatus } from "./ApplicationStatus";
 import { ContainerActions } from "./ContainerActions";
@@ -39,19 +40,17 @@ export function ApplicationCatalog({
 }) {
     const control = useApplicationControl();
     const [search, setSearch] = useState("");
-    const [selected, setSelected] =
-        useState<Pick<ApplicationEntry, "id" | "host" | "name" | "project">>();
+    const selection = useInfrastructureSelection("application");
     const entries = applicationDirectory(
         inventory?.applications ?? [],
         control.containers
     );
     // A container-only row gains a monitoring identity when the second inventory arrives.
-    const active =
-        entries.find(
-            (entry) =>
-                entry.id === selected?.id ||
-                (entry.container && "container:" + entry.container.id === selected?.id)
-        ) ?? selected;
+    const active = entries.find(
+        (entry) =>
+            entry.id === selection.id ||
+            (entry.container && "container:" + entry.container.id === selection.id)
+    );
     const term = search.trim().toLowerCase();
     const matches = (value: string) => !term || value.toLowerCase().includes(term);
     const rows = term
@@ -175,10 +174,7 @@ export function ApplicationCatalog({
                 clearLabel="Clear application search"
                 placeholder="Search applications…"
             />
-            {control.query.isPending && (
-                <LoadingState label="Loading application inventory…" />
-            )}
-            {control.query.isError && <ErrorNotice error={control.query.error} />}
+            <QueryStatus query={control.query} label="Loading application inventory…" />
             {control.query.data && !control.query.data.configured && (
                 <p className="text-sm text-primary-400">
                     Container control is not configured.
@@ -192,6 +188,7 @@ export function ApplicationCatalog({
                     </Notice>
                 )}
             <GroupedDirectory
+                triggerPrefix="inspect-application"
                 ordered
                 items={ordered}
                 group={(row) => projectKey(row.host, row.project)}
@@ -257,11 +254,9 @@ export function ApplicationCatalog({
                         />
                     )
                 }
-                onSelect={({ id, host, name, project }) =>
-                    setSelected({ id, host, name, project })
-                }
+                onSelect={(row) => selection.select(row.id)}
             />
-            {groups.size === 0 && !control.query.isPending && (
+            {groups.size === 0 && control.query.isSuccess && (managed || monitored) && (
                 <EmptyState
                     icon={Boxes}
                     title={
@@ -269,16 +264,27 @@ export function ApplicationCatalog({
                     }
                 />
             )}
+            {selection.id && !active && (
+                <Inspector title="Application details" onClose={selection.close}>
+                    <QueryStatus
+                        query={control.query}
+                        label="Loading application inventory…"
+                    />
+                    {control.query.isSuccess && (
+                        <EmptyState message="This application is no longer in the inventory." />
+                    )}
+                </Inspector>
+            )}
             {active && (
                 <ApplicationInspector
-                    key={selected?.id}
+                    key={selection.id}
                     entry={active}
                     capturedAt={inventory?.capturedAt}
                     cores={cores.get(active.host) ?? null}
                     stale={stale}
                     available={control.available(active.host)}
                     logsAvailable={control.logsAvailable(active.host)}
-                    onClose={() => setSelected(undefined)}
+                    onClose={selection.close}
                 />
             )}
         </SectionPanel>

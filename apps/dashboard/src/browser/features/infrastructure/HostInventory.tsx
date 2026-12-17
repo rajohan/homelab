@@ -36,14 +36,18 @@ export function HostInventory({
     );
     const vms = hosts.filter((host) => host.kind === "vm").length;
     const containers = hosts.filter((host) => host.kind === "container").length;
+    const physical = hosts.length - vms - containers;
     return (
         <SectionPanel icon={Server} title="Hosts and guests">
             <SummaryStrip
                 label="Host and guest counts"
                 items={[
-                    { label: "Hosts", value: hosts.length - vms - containers },
-                    { label: "VMs", value: vms },
-                    { label: "Containers", value: containers },
+                    { label: physical === 1 ? "Host" : "Hosts", value: physical },
+                    { label: vms === 1 ? "VM" : "VMs", value: vms },
+                    {
+                        label: containers === 1 ? "Container" : "Containers",
+                        value: containers,
+                    },
                 ]}
             />
             {rows.length > 0 ? (
@@ -58,6 +62,7 @@ export function HostInventory({
                         onSelect={onSelect}
                     />
                     <GroupedDirectory
+                        triggerPrefix="inspect-host"
                         ordered
                         items={rows.filter(
                             (host) => host.kind !== "node" && host.kind !== "host"

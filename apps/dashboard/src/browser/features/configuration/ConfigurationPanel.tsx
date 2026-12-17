@@ -2,7 +2,7 @@ import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     EmptyState,
     ErrorNotice,
-    LoadingState,
+    QueryStatus,
     RefreshButton,
     SectionPanel,
     SummaryStrip,
@@ -41,28 +41,25 @@ export function ConfigurationPanel() {
             title="Configuration"
             icon={FileCog}
             actions={
-                <RefreshButton
-                    pending={check.isPending || (query.isError && query.isFetching)}
-                    pendingLabel={query.isError ? "Loading" : "Checking"}
-                    onClick={() => {
-                        if (query.isError) {
-                            void query.refetch();
-                            return;
-                        }
-                        void check
-                            .mutateAsync({
-                                action: "configuration.inspect",
-                                requestId: crypto.randomUUID(),
-                            })
-                            .catch(() => {});
-                    }}
-                >
-                    {query.isError ? "Try again" : "Check"}
-                </RefreshButton>
+                query.isSuccess && (
+                    <RefreshButton
+                        pending={check.isPending}
+                        pendingLabel="Checking"
+                        onClick={() => {
+                            void check
+                                .mutateAsync({
+                                    action: "configuration.inspect",
+                                    requestId: crypto.randomUUID(),
+                                })
+                                .catch(() => {});
+                        }}
+                    >
+                        Check
+                    </RefreshButton>
+                )
             }
         >
-            {query.isPending && <LoadingState label="Loading host configuration…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading host configuration…" />
             {check.isError && <ErrorNotice error={check.error} />}
             {query.data && hosts.length === 0 && (
                 <EmptyState message="No hosts are configured for configuration checks." />

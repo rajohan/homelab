@@ -1,20 +1,25 @@
-import { formatDateTime } from "@homelab/ui";
-
 import { incidentTitle } from "../alerts/incidentTitle";
 import {
     configurationIssues,
     configurationSummary,
 } from "../configuration/configurationStatus";
 import { restartWorkload } from "../maintenance/restartNavigation";
+import { inventorySearch } from "../operations/inventoryLocation";
 import type { OverviewReadings } from "./useOverviewReadings";
 
-type Priority = {
+export type Priority = {
     tone: "danger" | "warning" | "clear" | "unknown";
     title: string;
     detail: string;
+    time?: string | undefined;
     to: "/alerts" | "/backups" | "/infrastructure" | "/jobs" | "/updates";
     hash?: string;
-    incident?: string;
+    search?:
+        | { incident: string }
+        | { backup: string }
+        | { host: string }
+        | { check: string }
+        | { application: string };
     action: string;
 };
 
@@ -34,16 +39,12 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 ? incidentTitle(incident.name)
                 : `${r.active} active incidents`,
             detail: incident
-                ? [
-                      incident.host,
-                      incident.service,
-                      "Started " + formatDateTime(incident.startedAt),
-                  ]
-                      .filter(Boolean)
-                      .join(" · ")
+                ? [incident.host, incident.service, "Started"].filter(Boolean).join(" · ")
                 : "Monitoring has reported a current problem.",
+            time: incident?.startedAt,
             to: "/alerts",
-            ...(incident ? { incident: incident.id } : {}),
+            hash: "incidents",
+            ...(incident ? { search: { incident: incident.id } } : {}),
             action: incident ? "Inspect incident" : "Inspect incidents",
         });
     if (backup)
@@ -53,11 +54,14 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             detail: [
                 backup.task,
                 backup.lastSuccessAt
-                    ? "Last successful backup " + formatDateTime(backup.lastSuccessAt)
+                    ? "Last successful backup"
                     : "No successful backup reported",
             ].join(" · "),
+            time: backup.lastSuccessAt ?? undefined,
             to: "/backups",
-            action: "Inspect backups",
+            hash: "protection",
+            search: { backup: backup.id },
+            action: "Inspect backup",
         });
     if (backup && !urgent && r.active > 0) problems.reverse();
     const failedHost = r.hosts.find((host) => host.state === "unhealthy");
@@ -70,7 +74,8 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             detail: "Host monitoring reported an unhealthy state.",
             to: "/infrastructure",
             hash: "hosts",
-            action: "Inspect hosts",
+            search: inventorySearch("hosts", failedHost.id),
+            action: "Inspect host",
         });
     if (failedProbe)
         problems.push({
@@ -79,7 +84,8 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             detail: failedProbe.host,
             to: "/infrastructure",
             hash: "services",
-            action: "Inspect service checks",
+            search: inventorySearch("services", failedProbe.id),
+            action: "Inspect service check",
         });
     if (failedApp)
         problems.push({
@@ -88,7 +94,8 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             detail: failedApp.host,
             to: "/infrastructure",
             hash: "applications",
-            action: "Inspect monitored applications",
+            search: inventorySearch("applications", failedApp.id),
+            action: "Inspect application",
         });
     if (r.queue && (r.queue.control.paused || !r.queue.workers.some((w) => w.online)))
         problems.push({
@@ -98,6 +105,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 : "No worker is online",
             detail: `${r.jobCount("queued")} queued · ${r.jobCount("running")} running`,
             to: "/jobs",
+            hash: "workers",
             action: "Inspect jobs",
         });
     if (r.security > 0)
@@ -108,6 +116,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 ? `${r.incompleteSources} ${r.incompleteSources === 1 ? "source has" : "sources have"} incomplete checks.`
                 : `${r.reports.length} ${r.reports.length === 1 ? "source" : "sources"} checked.`,
             to: "/updates",
+            hash: "software",
             action: "Inspect updates",
         });
     const hostNames = new Map<string, string>();
@@ -194,22 +203,25 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 title: "Checking your homelab",
                 detail: "Waiting for current observations.",
                 to: "/infrastructure",
+                hash: "hosts",
                 action: "View infrastructure",
             },
         ];
     // Incomplete or unavailable observations can hide a problem, so they ask for attention
     // as a warning.
-    if (
-        !r.inventory ||
-        r.hosts.length === 0 ||
-        [...r.hosts, ...r.apps, ...r.probes].some((item) => item.state === "unknown")
-    )
+    const missing = [
+        { hash: "hosts", rows: r.hosts },
+        { hash: "applications", rows: r.apps },
+        { hash: "services", rows: r.probes },
+    ].find((group) => group.rows.some((row) => row.state === "unknown"));
+    if (!r.inventory || r.hosts.length === 0 || missing)
         return [
             {
                 tone: "warning",
                 title: "Infrastructure visibility is incomplete",
                 detail: "Some resources have no current health reading.",
                 to: "/infrastructure",
+                hash: missing?.hash ?? "hosts",
                 action: "Inspect infrastructure",
             },
         ];
@@ -220,6 +232,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 title: "Incident status is unavailable",
                 detail: "Current monitoring coverage could not be confirmed.",
                 to: "/alerts",
+                hash: "incidents",
                 action: "Inspect monitoring",
             },
         ];
@@ -230,6 +243,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 title: "Backup coverage is incomplete",
                 detail: "Current protection could not be confirmed for all backup tasks.",
                 to: "/backups",
+                hash: "protection",
                 action: "Inspect backups",
             },
         ];
@@ -243,6 +257,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                         ? `${r.unknown} ${r.unknown === 1 ? "package has" : "packages have"} no confirmed update status.`
                         : "One or more software sources have no current report.",
                 to: "/updates",
+                hash: "software",
                 action: "Inspect updates",
             },
         ];
@@ -302,6 +317,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 title: "Worker status is unavailable",
                 detail: "Current queue activity could not be confirmed.",
                 to: "/jobs",
+                hash: "workers",
                 action: "Inspect jobs",
             },
         ];
@@ -311,6 +327,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             title: "No active problems reported",
             detail: "No active incidents. Backup, update, restart, configuration and worker observations are current.",
             to: "/infrastructure",
+            hash: "hosts",
             action: "View infrastructure",
         },
     ];

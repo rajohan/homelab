@@ -5,8 +5,9 @@ import {
     ConfirmDialog,
     DetailFacts,
     EmptyState,
-    LoadingState,
+    listContinuation,
     queryRefresh,
+    QueryStatus,
     ScrollList,
     SectionHeader,
 } from "@homelab/ui";
@@ -74,9 +75,11 @@ export function AutomationAccess() {
                     </Button>
                 }
             />
-            {inventory.isPending && <LoadingState label="Loading automation accounts…" />}
+            {!inventory.isFetchNextPageError && (
+                <QueryStatus query={inventory} label="Loading automation accounts…" />
+            )}
             {empty && <EmptyState icon={Bot} title="No automation accounts" />}
-            {!inventory.isPending && !empty && (
+            {inventory.data && !empty && (
                 <ScrollList
                     label="Automation accounts"
                     bounded
@@ -93,17 +96,11 @@ export function AutomationAccess() {
                         ) ?? []
                     }
                     getKey={(row) => row.account.id}
-                    continuation={{
-                        hasMore: inventory.hasNextPage,
-                        loading: inventory.isFetchingNextPage,
-                        refreshing: inventory.isRefetching,
-                        error: inventory.isError ? inventory.error : undefined,
-                        loadingLabel: "Loading more accounts…",
-                        onLoadMore: () =>
-                            void (inventory.isRefetchError
-                                ? inventory.refetch()
-                                : inventory.fetchNextPage()),
-                    }}
+                    continuation={listContinuation(
+                        inventory,
+                        "Loading more accounts…",
+                        "next"
+                    )}
                     renderItem={({ account, credentials }) => (
                         <AutomationAccountCard
                             key={account.id}

@@ -60,6 +60,11 @@ export function ApplicationActions({
             <DropdownMenu
                 label={`Actions for ${name}`}
                 triggerText={selection.kind === "project" ? "Project actions" : undefined}
+                triggerClassName={
+                    selection.kind === "project"
+                        ? "@max-[26rem]/directory:size-11 @max-[26rem]/directory:px-0 @max-[26rem]/directory:[&>span]:sr-only"
+                        : undefined
+                }
                 disabled={
                     disabled || !revision || request.isPending || available.length === 0
                 }

@@ -1,3 +1,4 @@
+import { revealListItem } from "@homelab/ui";
 import { type RefObject, useEffect, useRef } from "react";
 
 /**
@@ -9,26 +10,36 @@ export function useLinkedDialogFocus(
     id: string | number | undefined,
     target?: string | RefObject<HTMLElement | null>
 ) {
-    const previous = useRef(id);
+    const previous = useRef({ id, target });
     useEffect(() => {
-        const closed = previous.current;
-        previous.current = id;
+        const { id: closed, target: source } = previous.current;
+        previous.current = { id, target };
         if (closed === undefined || id !== undefined) return;
 
-        // Give the dialog time to restore its own opener before using the fallback.
-        const frame = requestAnimationFrame(() => {
-            // A persistent navigation link can outlive the actual opener.
+        // A persistent navigation link can outlive the original opener.
+        function needsFocus() {
             const active = document.activeElement;
-            if (
-                (active !== document.body && !active?.matches("aside a, header nav a")) ||
-                document.querySelector('[role="dialog"]')
-            )
-                return;
-            if (typeof target === "string")
-                document
-                    .querySelector<HTMLElement>(`#${CSS.escape(`${target}-${closed}`)}`)
-                    ?.focus();
-            else target?.current?.focus({ preventScroll: true });
+            return (
+                (active === document.body || active?.matches("aside a, header nav a")) &&
+                !document.querySelector('dialog[open], [role="dialog"]')
+            );
+        }
+        const trigger = () =>
+            typeof source === "string"
+                ? [
+                      ...document.querySelectorAll<HTMLElement>(
+                          "#" + CSS.escape(source + "-" + closed)
+                      ),
+                  ].find((element) => element.getClientRects().length)
+                : source?.current;
+        if (typeof source === "string" && needsFocus() && !trigger())
+            revealListItem(source, String(closed));
+
+        // Let a virtualized list mount the row. Never override a new selection.
+        const frame = requestAnimationFrame(() => {
+            if (!needsFocus()) return;
+            const active = document.activeElement;
+            trigger()?.focus({ preventScroll: typeof source !== "string" });
             if (document.activeElement === active)
                 document
                     .querySelector<HTMLElement>("#main-content")

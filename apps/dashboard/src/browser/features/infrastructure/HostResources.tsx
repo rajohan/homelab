@@ -8,7 +8,6 @@ import { FolderTree, HardDrive, Network } from "lucide-react";
 import { useState } from "react";
 
 import { HostApplications } from "./HostApplications";
-import { HostHistory } from "./HostHistory";
 import type { hostInventorySections } from "./hostInventorySections";
 import { ResourceUsage } from "./ResourceUsage";
 import { StoragePools } from "./StoragePools";
@@ -38,11 +37,6 @@ export function HostResources({
     const { filesystems, pools, networks, disks, sections } = scoped;
     return (
         <>
-            <HostHistory
-                host={host}
-                inventory={inventory}
-                anchor={sections.history.value}
-            />
             {!stale && !host.guestMetricsAvailable && host.state !== "stopped" && (
                 <p className="text-sm leading-relaxed text-primary-400">
                     {host.guestMetricsConfigured

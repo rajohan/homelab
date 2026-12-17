@@ -3,6 +3,8 @@ import type {
     InfrastructureInventory,
 } from "@homelab/contracts/infrastructure";
 
+import { resourceSections } from "./resourceSections";
+
 /** Scope the resource lists and their section destinations to the selected host.
  * @param host - The inspected physical machine or guest.
  * @param inventory - The latest observed infrastructure inventory.
@@ -22,13 +24,7 @@ export function hostInventorySections(
     const networks = inventory.networks.filter((row) => row.host === host.host);
     const disks = inventory.disks.filter((row) => row.host === host.host);
     const sections = {
-        usage: { label: "Resource usage", value: prefix + "-usage", visible: true },
-        availability: {
-            label: "Availability",
-            value: prefix + "-availability",
-            visible: true,
-        },
-        history: { label: "Resource history", value: prefix + "-history", visible: true },
+        ...resourceSections(prefix),
         mounts: {
             label: "Filesystems",
             value: prefix + "-mounts",

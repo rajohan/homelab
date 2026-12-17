@@ -2,11 +2,10 @@ import { controllerRestartMessages } from "@homelab/contracts/maintenance";
 import {
     DetailFacts,
     EmptyState,
-    ErrorNotice,
-    formatDateTime,
-    LoadingState,
-    Modal,
+    Inspector,
     queryRefresh,
+    QueryStatus,
+    Timestamp,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw } from "lucide-react";
@@ -66,9 +65,8 @@ export function RestartActivityDialog({
     });
     const detail = query.data;
     return (
-        <Modal title={title} icon={RotateCw} onClose={onClose}>
-            {query.isPending && <LoadingState label="Loading restart details…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+        <Inspector title={title} icon={RotateCw} onClose={onClose}>
+            <QueryStatus query={query} label="Loading restart details…" />
             {query.isSuccess && !detail && (
                 <EmptyState message="This restart is no longer available." />
             )}
@@ -79,7 +77,7 @@ export function RestartActivityDialog({
                         { label: "Target", value: detail.controller.label },
                         {
                             label: "Requested",
-                            value: formatDateTime(detail.controller.started),
+                            value: <Timestamp value={detail.controller.started} />,
                         },
                         {
                             label: "Status",
@@ -88,6 +86,6 @@ export function RestartActivityDialog({
                     ]}
                 />
             )}
-        </Modal>
+        </Inspector>
     );
 }

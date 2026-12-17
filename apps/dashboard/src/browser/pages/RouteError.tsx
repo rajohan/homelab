@@ -1,10 +1,22 @@
 import { ErrorState } from "@homelab/ui";
-import type { ErrorComponentProps } from "@tanstack/react-router";
+import {
+    type ErrorComponentProps,
+    useRouter,
+    useRouterState,
+} from "@tanstack/react-router";
 
 /**
- * Show a safe route error and retry through the router's reset callback.
- * @returns The component's rendered content for its current state.
+ * Retry a failed page download without reloading the tab or losing chat drafts.
+ * @returns A recoverable error inside the current layout.
  */
-export function RouteError({ reset }: ErrorComponentProps) {
-    return <ErrorState onRetry={reset} />;
+export function RouteError({ error, reset }: ErrorComponentProps) {
+    const router = useRouter();
+    const loading = useRouterState({ select: (state) => state.isLoading });
+    // A render reset cannot fetch a missing route module. Let the router
+    // run the page's preload again before rendering the next match.
+    const retry =
+        error instanceof Error && error.name === "ChunkLoadError"
+            ? () => void router.invalidate()
+            : reset;
+    return <ErrorState busy={loading} onRetry={retry} />;
 }

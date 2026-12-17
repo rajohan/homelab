@@ -1,89 +1,155 @@
-import { DayPicker } from "@daypicker/react";
-import { enGB } from "@daypicker/react/locale";
 import type { CalendarEvent } from "@homelab/contracts/miraCalendar";
-import { Button, IconButton, SectionPanel } from "@homelab/ui";
-import { addMonths, startOfMonth } from "date-fns";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+    addDays,
+    Button,
+    Card,
+    ChoiceBar,
+    gridStart,
+    HeadingLabel,
+    IconButton,
+    MonthGrid,
+} from "@homelab/ui";
+import {
+    CalendarCheck,
+    CalendarDays,
+    CalendarRange,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    ChevronUp,
+} from "lucide-react";
+import { useState } from "react";
 
-import { CalendarDayButton } from "./CalendarDayButton";
-import { MonthEvents } from "./MonthEvents";
+import { CalendarWeek } from "./CalendarWeek";
 
 const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
-const components = { DayButton: CalendarDayButton };
-/** Display a keyboard-navigable month and its events with a compact mobile layout.
- * @param props - Selected date, visible month, loaded events and navigation handlers.
- * @returns Month grid using the same calendar library as dashboard form controls.
+const weekFormat = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+});
+const modes = [
+    { label: "Month", value: "month", icon: CalendarDays },
+    { label: "Week", value: "week", icon: CalendarRange },
+] as const;
+
+/** Keep period navigation and keyboard focus in place while changing calendar views.
+ * @param props - Selected date, visible period, day index and navigation callbacks.
+ * @returns A month grid or a seven-day schedule with the same day selection.
  */
 export function CalendarMonth({
     selected,
     month,
-    events,
+    appointments,
     onSelect,
-    onMonth,
+    week,
+    ready,
+    onView,
+    onMove,
 }: {
-    selected: Date;
-    month: Date;
-    events: readonly CalendarEvent[];
-    onSelect: (d: Date) => void;
-    onMonth: (d: Date) => void;
+    readonly selected: Date;
+    readonly month: Date;
+    readonly appointments: (day: Date) => readonly CalendarEvent[];
+    readonly week: boolean;
+    readonly ready: boolean;
+    readonly onSelect: (day: Date) => void;
+    readonly onView: (view: "month" | "week") => void;
+    readonly onMove: (direction: -1 | 1) => void;
 }) {
+    const [expanded, setExpanded] = useState(false);
+    const mode = week ? "week" : "month";
+    const monday = gridStart(selected);
+    const title = week
+        ? weekFormat.formatRange(monday, addDays(monday, 6))
+        : monthFormat.format(month);
     return (
-        <SectionPanel
-            icon={CalendarDays}
-            centerWhenStacked
-            title={monthFormat.format(month)}
-            actions={
-                <div className="flex items-center gap-1">
-                    <IconButton
-                        size="sm"
-                        icon={ChevronLeft}
-                        label="Previous month"
-                        onClick={() => onMonth(addMonths(month, -1))}
-                    />
-                    <Button
-                        icon={CalendarDays}
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => onSelect(new Date())}
+        <Card
+            aria-label={title}
+            className="@container/period @max-[16rem]/calendar:px-3"
+            header={
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5 @max-[15rem]/period:gap-x-0 @min-[34rem]/period:grid-cols-[minmax(0,1fr)_auto_auto]">
+                    <h2
+                        aria-live="polite"
+                        className="min-w-0 text-base leading-snug font-semibold tracking-[-0.015em] text-primary-50 @max-[18rem]/period:text-sm"
                     >
-                        Today
-                    </Button>
-                    <IconButton
-                        size="sm"
-                        icon={ChevronRight}
-                        label="Next month"
-                        onClick={() => onMonth(addMonths(month, 1))}
-                    />
+                        <HeadingLabel
+                            icon={week ? CalendarRange : CalendarDays}
+                            className="@max-[18rem]/period:[&>svg]:hidden"
+                        >
+                            {title.replace(/\s*–\s*/, "–")}
+                        </HeadingLabel>
+                    </h2>
+                    <div className="flex shrink-0 items-center gap-1">
+                        <IconButton
+                            size="sm"
+                            icon={ChevronLeft}
+                            label={"Previous " + mode}
+                            onClick={() => onMove(-1)}
+                        />
+                        <Button
+                            title="Today"
+                            aria-label="Today"
+                            icon={CalendarCheck}
+                            size="sm"
+                            variant="secondary"
+                            className="@max-[23rem]/period:size-11 @max-[23rem]/period:p-0"
+                            onClick={() => onSelect(new Date())}
+                        >
+                            <span className="@max-[23rem]/period:hidden">Today</span>
+                        </Button>
+                        <IconButton
+                            size="sm"
+                            icon={ChevronRight}
+                            label={"Next " + mode}
+                            onClick={() => onMove(1)}
+                        />
+                    </div>
+                    <div className="col-span-full flex min-w-0 items-center gap-1.5 @min-[34rem]/period:col-span-1 @max-[16rem]/period:[&>fieldset_svg]:hidden">
+                        <ChoiceBar
+                            label="Calendar view"
+                            fullWidth
+                            value={mode}
+                            options={modes}
+                            onChange={onView}
+                        />
+                        {week && (
+                            <IconButton
+                                className="@min-[44rem]/calendar:hidden"
+                                size="sm"
+                                variant="secondary"
+                                label={
+                                    expanded
+                                        ? "Collapse week schedule"
+                                        : "Expand week schedule"
+                                }
+                                icon={expanded ? ChevronUp : ChevronDown}
+                                aria-expanded={expanded}
+                                onClick={() => setExpanded(!expanded)}
+                            />
+                        )}
+                    </div>
                 </div>
             }
         >
-            <MonthEvents value={events}>
-                <DayPicker
-                    mode="single"
-                    required
-                    locale={enGB}
-                    month={startOfMonth(month)}
-                    selected={selected}
-                    onSelect={onSelect}
-                    onMonthChange={onMonth}
-                    showOutsideDays
-                    fixedWeeks
-                    hideNavigation
-                    components={components}
-                    classNames={{
-                        root: "min-w-0",
-                        months: "w-full",
-                        month: "w-full",
-                        month_caption: "sr-only",
-                        month_grid: "w-full table-fixed border-collapse",
-                        weekday: "pb-2 text-center text-xs font-medium text-primary-400",
-                        day: "border-t border-primary-700/70 p-0.5 align-top",
-                        today: "",
-                        selected: "",
-                        outside: "",
-                    }}
-                />
-            </MonthEvents>
-        </SectionPanel>
+            <div className="min-w-0 pt-3">
+                {week ? (
+                    <CalendarWeek
+                        expanded={expanded}
+                        monday={monday}
+                        selected={selected}
+                        appointments={appointments}
+                        onSelect={onSelect}
+                        ready={ready}
+                    />
+                ) : (
+                    <MonthGrid
+                        selected={selected}
+                        month={month}
+                        onSelect={onSelect}
+                        appointments={appointments}
+                    />
+                )}
+            </div>
+        </Card>
     );
 }

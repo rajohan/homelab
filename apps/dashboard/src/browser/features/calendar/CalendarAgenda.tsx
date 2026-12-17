@@ -1,7 +1,13 @@
 import type { CalendarEvent } from "@homelab/contracts/miraCalendar";
-import { EmptyState, SectionPanel } from "@homelab/ui";
-import { isSameDay } from "date-fns";
-import { Bell, CalendarClock, ChevronRight, MapPin } from "lucide-react";
+import {
+    EmptyState,
+    isSameDay,
+    LoadingState,
+    OpenArrow,
+    SectionPanel,
+    useClock,
+} from "@homelab/ui";
+import { Bell, CalendarClock, MapPin } from "lucide-react";
 
 import { calendarEventTime } from "./calendarDays";
 
@@ -33,22 +39,42 @@ export function CalendarAgenda({
     day,
     events,
     onSelect,
-    ready,
+    pending,
+    failed,
 }: {
     day: Date;
     events: readonly CalendarEvent[];
     onSelect: (event: CalendarEvent) => void;
-    ready: boolean;
+    pending: boolean;
+    failed: boolean;
 }) {
+    const now = useClock("minute");
+    const empty = pending ? (
+        <LoadingState label="Loading calendar…" />
+    ) : (
+        <EmptyState
+            message={failed ? "Events unavailable." : "No events scheduled for this day."}
+        />
+    );
+    const next = isSameDay(day, now)
+        ? events.find(
+              (event) => !event.allDay && Date.parse(event.startsAt) > now.getTime()
+          )
+        : undefined;
     return (
         <SectionPanel
             title={dayFormat.format(day)}
             icon={CalendarClock}
-            className="self-start"
+            className="self-start overflow-clip"
         >
             {events.length > 0 ? (
-                <ul className="divide-y divide-primary-700 @min-[44rem]/calendar:max-h-[max(15rem,calc(100dvh-19rem))] @min-[44rem]/calendar:overflow-y-auto">
+                <ul className="-mx-4 grid min-w-0 gap-2 px-4 motion-safe:animate-[plan-in_0.18s_var(--ease-panel)] sm:-mx-5 sm:px-5 @min-[44rem]/calendar:max-h-[max(15rem,calc(100dvh-19rem))] @min-[44rem]/calendar:overflow-y-auto">
                     {events.map((event) => {
+                        const live =
+                            !event.allDay &&
+                            isSameDay(day, now) &&
+                            Date.parse(event.startsAt) <= now.getTime() &&
+                            now.getTime() < Date.parse(event.endsAt);
                         const reminders = [
                             formatReminder("You", event.operatorReminderAt, day),
                             formatReminder("Mira", event.miraReminderAt, day),
@@ -56,15 +82,45 @@ export function CalendarAgenda({
                             .filter(Boolean)
                             .join(" / ");
                         return (
-                            <li key={event.id}>
+                            <li key={event.id} className="min-w-0">
                                 <button
                                     id={`event-${event.id}`}
-                                    className="flex w-full cursor-pointer items-start gap-3 rounded-lg px-2 py-3 text-left hover:bg-primary-800 focus-visible:outline-2 focus-visible:outline-accent-300"
+                                    className={
+                                        "group/event flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-xl border p-3 text-left transition-colors hover:bg-white/8 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none " +
+                                        (live
+                                            ? "border-accent-400/25 bg-linear-to-r from-accent-500/15 to-accent-400/4 shadow-[inset_3px_0_var(--color-accent-400)]"
+                                            : "border-white/8 bg-white/3")
+                                    }
                                     onClick={() => onSelect(event)}
                                 >
                                     <span className="min-w-0 flex-1">
-                                        <span className="block text-xs font-semibold text-accent-300 tabular-nums">
+                                        <span
+                                            className={
+                                                "flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold tabular-nums " +
+                                                (event.allDay
+                                                    ? "text-teal-300"
+                                                    : "text-accent-300")
+                                            }
+                                        >
                                             {calendarEventTime(event)}
+                                            {(next === event || live) && (
+                                                <span
+                                                    className={
+                                                        "inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs " +
+                                                        (live
+                                                            ? "bg-accent-400/20 text-accent-100"
+                                                            : "bg-white/8 text-primary-200")
+                                                    }
+                                                >
+                                                    {live && (
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className="size-1.5 rounded-full bg-accent-300"
+                                                        />
+                                                    )}
+                                                    {live ? "Now" : "Next"}
+                                                </span>
+                                            )}
                                         </span>
                                         <span className="mt-1 block font-semibold wrap-anywhere text-primary-50">
                                             {event.title}
@@ -100,18 +156,14 @@ export function CalendarAgenda({
                                             </span>
                                         )}
                                     </span>
-                                    <ChevronRight
-                                        size={16}
-                                        className="mt-1 shrink-0 text-primary-400"
-                                        aria-hidden="true"
-                                    />
+                                    <OpenArrow className="mt-0.5 text-primary-400 group-hover/event:text-accent-300 group-focus-visible/event:text-accent-300" />
                                 </button>
                             </li>
                         );
                     })}
                 </ul>
             ) : (
-                ready && <EmptyState message="No events scheduled for this day." />
+                empty
             )}
         </SectionPanel>
     );

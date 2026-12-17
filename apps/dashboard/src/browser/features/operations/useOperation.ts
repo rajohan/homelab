@@ -53,7 +53,8 @@ export function useOperation<T, R>(
             const active = document.activeElement;
             if (
                 button.isConnected &&
-                (active === document.body || active === button.closest('[role="dialog"]'))
+                (active === document.body ||
+                    active === button.closest('dialog[open], [role="dialog"]'))
             ) {
                 button.focus({ preventScroll: true });
                 button.scrollIntoView({ block: "nearest" });

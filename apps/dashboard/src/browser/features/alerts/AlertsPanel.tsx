@@ -2,10 +2,10 @@ import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     BreakableName,
     EmptyState,
-    ErrorNotice,
     EventTimeline,
     listContinuation,
-    LoadingState,
+    OpenArrow,
+    QueryStatus,
     SectionPanel,
     SortControl,
     SummaryStrip,
@@ -89,8 +89,9 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                 )
             }
         >
-            {query.isPending && <LoadingState label="Loading incidents…" />}
-            {query.isError && rows.length === 0 && <ErrorNotice error={query.error} />}
+            {rows.length === 0 && (
+                <QueryStatus query={query} label="Loading incidents…" />
+            )}
             {data && (
                 <>
                     {state === "current" && (
@@ -116,6 +117,7 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                     {rows.length > 0 && (
                         <EventTimeline
                             scroll={{
+                                triggerPrefix: "incident",
                                 label:
                                     state === "resolved"
                                         ? "Resolved events"
@@ -138,11 +140,12 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                                             view: state,
                                             incident: row.id,
                                         }}
-                                        className="rounded-sm hover:text-accent-300 hover:underline focus-visible:outline-2 focus-visible:outline-accent-300"
+                                        className="arrow-link -my-1 inline-block max-w-full rounded-sm py-1 text-pretty hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300"
                                     >
                                         <BreakableName>
                                             {incidentTitle(row.name)}
                                         </BreakableName>
+                                        <OpenArrow className="text-accent-300" />
                                     </Link>
                                 ),
                                 badge: state === "current" && (

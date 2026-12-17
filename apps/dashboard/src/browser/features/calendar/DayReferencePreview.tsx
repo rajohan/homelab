@@ -1,8 +1,8 @@
+import { addDays, Badge } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { addDays, parseISO } from "date-fns";
 
 import { api } from "../../api/client";
-import { calendarEventTime, eventsOnDay } from "./calendarDays";
+import { calendarDays, calendarEventTime } from "./calendarDays";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "full" });
 
@@ -10,10 +10,12 @@ const dayFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "full" });
  * @returns Up to three appointments and an indication when the agenda contains more.
  */
 export function DayReferencePreview({ date }: { date: string }) {
-    const day = parseISO(date);
+    const day = new Date(date + "T00:00:00");
+    const end = addDays(day, 1);
+    end.setHours(0, 0, 0, 0);
     const range = {
         start: day.toISOString(),
-        end: addDays(day, 1).toISOString(),
+        end: end.toISOString(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
     const query = useQuery({
@@ -21,10 +23,13 @@ export function DayReferencePreview({ date }: { date: string }) {
         queryFn: ({ signal }) => api.mira.calendar.list.query(range, { signal }),
         staleTime: 15_000,
     });
-    const events = eventsOnDay(query.data?.items ?? [], day);
+    const events = calendarDays(query.data?.items ?? [], day, 1)(day);
     return (
         <>
-            <p className="font-medium">{dayFormat.format(day)}</p>
+            <p className="flex flex-wrap items-center gap-2 font-medium">
+                {dayFormat.format(day)}
+                {query.isError && query.data && <Badge tone="warning">Stale</Badge>}
+            </p>
             {events.slice(0, 3).map((event) => (
                 <p key={event.id} className="flex items-baseline gap-2">
                     <span className="shrink-0 text-xs text-primary-300 tabular-nums">

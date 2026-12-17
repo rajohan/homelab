@@ -1,4 +1,12 @@
-import { ActivityPanel, Button, Popover } from "@homelab/ui";
+import {
+    ActivityPanel,
+    LoadingState,
+    Notice,
+    Popover,
+    readFailed,
+    RetryNotice,
+    Timestamp,
+} from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
     ChevronDown,
@@ -7,10 +15,10 @@ import {
     CloudFog,
     CloudLightning,
     CloudMoon,
+    CloudOff,
     CloudRain,
     CloudSun,
     Moon,
-    RotateCw,
     Snowflake,
     Sun,
 } from "lucide-react";
@@ -54,24 +62,37 @@ export function OverviewWeather() {
         retry: false,
     });
     const weather = query.data;
-    const fallback = query.isPending ? "Weather…" : "Weather unavailable";
+    const failed = readFailed(query);
+    const unavailable = !weather && failed;
     const current = weather
         ? condition(weather.code, weather.daylight)
         : { label: "Weather", Icon: Cloud };
+    const forecast = "View Spydeberg weather forecast";
+    const status = weather ? "Forecast may be out of date." : "Weather unavailable.";
+    const WeatherIcon = failed ? CloudOff : current.Icon;
     return (
         <Popover
-            label="View Spydeberg weather forecast"
+            label={failed ? `${status} ${forecast}` : forecast}
             layout="feed"
             triggerStyle="label"
+            triggerClassName="@max-[30rem]/page-header:px-2"
             panelClassName="w-[min(24rem,calc(100vw-1rem))]"
             trigger={
                 <>
-                    <current.Icon
+                    <WeatherIcon
                         size={17}
-                        className="text-accent-300"
+                        className={
+                            weather && failed ? "text-amber-300" : "text-accent-300"
+                        }
                         aria-hidden="true"
                     />
-                    {weather ? `${temperature(weather.temperature)}C` : fallback}
+                    {weather ? (
+                        `${temperature(weather.temperature)}C`
+                    ) : (
+                        <span className="hidden @min-[22rem]/page-header:inline">
+                            {unavailable ? "Weather unavailable" : "Weather…"}
+                        </span>
+                    )}
                     <ChevronDown size={13} aria-hidden="true" />
                 </>
             }
@@ -79,12 +100,15 @@ export function OverviewWeather() {
             {({ close }) => (
                 <ActivityPanel
                     title="Spydeberg weather"
-                    icon={current.Icon}
+                    icon={WeatherIcon}
                     onClose={close}
                 >
                     {weather && (
                         <ul className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card px-3">
-                            <ForecastRow title="Now" condition={current}>
+                            <ForecastRow
+                                title={failed ? "Last reading" : "Now"}
+                                condition={current}
+                            >
                                 {temperature(weather.temperature)}C
                             </ForecastRow>
                             {weather.days.map((row) => (
@@ -104,27 +128,25 @@ export function OverviewWeather() {
                             ))}
                         </ul>
                     )}
-                    {query.isPending && <output>Loading forecast…</output>}
-                    {query.isError && (
-                        <div className="flex flex-wrap items-center gap-2">
-                            <output>
-                                {weather
-                                    ? "Showing the last available forecast."
-                                    : "The forecast is temporarily unavailable."}
-                            </output>
-                            <Button
-                                icon={RotateCw}
-                                variant="secondary"
-                                size="sm"
-                                busy={query.isFetching}
-                                onClick={() => void query.refetch()}
-                            >
-                                Retry
-                            </Button>
-                        </div>
+                    {query.isPending && !failed && (
+                        <LoadingState size="sm" label="Loading forecast…" />
+                    )}
+                    {failed && (
+                        <RetryNotice query={query}>
+                            <Notice tone={weather ? "warning" : "danger"}>
+                                {weather ? (
+                                    <>
+                                        Could not refresh. Last updated{" "}
+                                        <Timestamp value={weather.fetchedAt} />
+                                    </>
+                                ) : (
+                                    "Could not load the forecast."
+                                )}
+                            </Notice>
+                        </RetryNotice>
                     )}
                     <a
-                        className="mx-auto block w-fit text-center text-sm text-accent-300 underline"
+                        className="mx-auto block w-fit text-center text-sm text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                         href="https://open-meteo.com/"
                         target="_blank"
                         rel="noreferrer"

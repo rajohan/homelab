@@ -11,7 +11,11 @@ import {
     ConfirmDialog,
     EmptyState,
     ErrorNotice,
+    listContinuation,
     LoadingState,
+    Notice,
+    readFailed,
+    RetryNotice,
     ScrollList,
     Select,
 } from "@homelab/ui";
@@ -47,9 +51,8 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
         !query.isError && latest?.through
             ? { through: latest.through, ...(severity === "all" ? {} : { severity }) }
             : undefined;
-    const countStatus = query.isError
-        ? "Counts unavailable"
-        : "Loading notification counts…";
+    const failed = readFailed(query);
+    const countStatus = failed ? "Counts unavailable" : "Loading notification counts…";
     return (
         <ActivityPanel
             title="Notifications"
@@ -104,11 +107,18 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
             {!clear && (actions.acknowledge.error || actions.bulk.error) && (
                 <ErrorNotice error={actions.acknowledge.error ?? actions.bulk.error} />
             )}
-            {query.isPending && <LoadingState label="Loading notifications…" />}
+            {query.isPending && !failed && (
+                <LoadingState label="Loading notifications…" />
+            )}
+            {!latest && failed && (
+                <RetryNotice query={query}>
+                    <Notice tone="danger">Could not load notifications.</Notice>
+                </RetryNotice>
+            )}
             {!query.isPending && !query.isError && rows.length === 0 && (
                 <EmptyState compact icon={Bell} title="No matching notifications." />
             )}
-            {(rows.length > 0 || query.isError) && (
+            {latest && (rows.length > 0 || query.isError) && (
                 <ScrollList
                     label="Notification history"
                     itemClassName="pb-0"
@@ -131,17 +141,7 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                         />
                     )}
                     className="min-h-0"
-                    continuation={{
-                        hasMore: query.hasNextPage,
-                        loading: query.isFetchingNextPage,
-                        refreshing: query.isRefetching,
-                        error: query.isError ? query.error : undefined,
-                        loadingLabel: "Loading older notifications…",
-                        onLoadMore: () =>
-                            void (query.isError && !query.isFetchNextPageError
-                                ? query.refetch()
-                                : query.fetchNextPage()),
-                    }}
+                    continuation={listContinuation(query, "Loading older notifications…")}
                 />
             )}
             <ActionGroup className="border-t border-primary-700 pt-3">

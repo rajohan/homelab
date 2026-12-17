@@ -1,13 +1,6 @@
-import { ErrorNotice, formatDateTime, SectionPanel } from "@homelab/ui";
+import { ErrorNotice, FeedRow, SectionPanel, Timestamp } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
-import {
-    Archive,
-    ChevronRight,
-    Download,
-    ListChecks,
-    PackageSearch,
-    Radio,
-} from "lucide-react";
+import { Archive, Download, ListChecks, PackageSearch, Radio } from "lucide-react";
 
 import type { OverviewReadings } from "./useOverviewReadings";
 
@@ -18,7 +11,12 @@ const colors = {
     info: "text-accent-300",
 };
 
-type Reading = { value: string; detail: string; tone: keyof typeof colors };
+type Reading = {
+    value: string;
+    detail: string;
+    time?: string | undefined;
+    tone: keyof typeof colors;
+};
 
 function incidentReading(r: OverviewReadings): Reading {
     if (!r.alerts)
@@ -62,9 +60,13 @@ function backupReading(r: OverviewReadings): Reading {
     const normalTone = running ? "info" : "healthy";
     return {
         value: status[0] ?? "Unavailable",
-        detail: [...status.slice(1), latest && `Last success ${formatDateTime(latest)}`]
+        detail: [
+            ...status.slice(1),
+            latest ? "Last success" : "No successful backup reported",
+        ]
             .filter(Boolean)
             .join(" · "),
+        time: latest,
         tone: attention || unknown ? "warning" : normalTone,
     };
 }
@@ -78,7 +80,6 @@ function updateReading(r: OverviewReadings): Reading {
             detail: missing ? coverage : "No current update inventory",
             tone: "neutral",
         };
-    const availabilityTone = r.available ? "info" : "healthy";
     return {
         value: `${r.available} available`,
         detail: [
@@ -88,19 +89,30 @@ function updateReading(r: OverviewReadings): Reading {
         ]
             .filter(Boolean)
             .join(" · "),
-        tone: r.security || r.incompleteSources ? "warning" : availabilityTone,
+        tone: r.available || r.security || r.incompleteSources ? "warning" : "healthy",
     };
 }
 
 function dependencyReading({ dependencies }: OverviewReadings): Reading {
-    const { summary, fresh, unknown, available } = dependencies;
-    const tone = available.length > 0 ? "info" : "healthy";
+    const { summary, fresh, snapshot, items, unknown, available } = dependencies;
+    let detail = "No dependency data";
+    if (fresh) {
+        detail = [
+            `${items.length - unknown} checked`,
+            unknown > 0 && `${unknown} unavailable`,
+        ]
+            .filter(Boolean)
+            .join(" · ");
+    } else if (snapshot) {
+        detail = "Last check";
+    } else if (items.length > 0) {
+        detail = `${items.length} tracked`;
+    }
     return {
         value: available.length > 0 ? `${available.length} available` : summary,
-        detail: unknown
-            ? `${unknown} ${unknown === 1 ? "check" : "checks"} unavailable`
-            : "",
-        tone: !fresh || unknown ? "warning" : tone,
+        detail,
+        time: fresh ? undefined : snapshot?.capturedAt,
+        tone: !fresh || unknown || available.length > 0 ? "warning" : "healthy",
     };
 }
 
@@ -110,7 +122,8 @@ function jobReading(r: OverviewReadings): Reading {
     const queued = r.jobCount("queued"),
         running = r.jobCount("running");
     const failures = r.queue.failuresLastDay;
-    const offline = r.queue.workers.every((worker) => !worker.online);
+    const online = r.queue.workers.filter((worker) => worker.online).length;
+    const offline = online === 0;
     const workerState = offline ? "Offline" : undefined;
     const condition = r.queue.control.paused ? "Paused" : workerState;
     const waiting = queued ? `${queued} queued` : "Idle";
@@ -118,13 +131,14 @@ function jobReading(r: OverviewReadings): Reading {
     const activityTone = queued || running ? "info" : "neutral";
     return {
         value: condition ?? activity,
-        detail: [
-            condition && running > 0 && `${running} running`,
-            (condition || running) && queued > 0 && `${queued} queued`,
-            failures > 0 && `${failures} failed or timed out · 24h`,
-        ]
-            .filter(Boolean)
-            .join(" · "),
+        detail:
+            [
+                condition && running > 0 && `${running} running`,
+                (condition || running) && queued > 0 && `${queued} queued`,
+                failures > 0 && `${failures} failed or timed out in\u00A024h`,
+            ]
+                .filter(Boolean)
+                .join(" · ") || `${online} ${online === 1 ? "worker" : "workers"} online`,
         tone: condition || failures ? "warning" : activityTone,
     };
 }
@@ -142,6 +156,7 @@ export function OperationsSummary({
         {
             label: "Incidents",
             to: "/alerts",
+            hash: "incidents",
             icon: Radio,
             reading: incidentReading(r),
             query: r.incidents,
@@ -149,6 +164,7 @@ export function OperationsSummary({
         {
             label: "Backups",
             to: "/backups",
+            hash: "protection",
             icon: Archive,
             reading: backupReading(r),
             query: r.protection.query,
@@ -156,6 +172,7 @@ export function OperationsSummary({
         {
             label: "Software updates",
             to: "/updates",
+            hash: "software",
             icon: Download,
             reading: updateReading(r),
             query: r.updates,
@@ -171,6 +188,7 @@ export function OperationsSummary({
         {
             label: "Jobs",
             to: "/jobs",
+            hash: "workers",
             icon: ListChecks,
             reading: jobReading(r),
             query: r.worker,
@@ -185,47 +203,56 @@ export function OperationsSummary({
     ] as const;
     return (
         <SectionPanel icon={ListChecks} title="Operations">
-            <ul className="flex flex-1 flex-col divide-y divide-primary-700">
+            <ul className="-mx-2 -mt-3 flex flex-1 flex-col divide-y divide-primary-700">
                 {items.map((item) => {
                     const { label, to, icon: Icon, reading, query } = item;
                     return (
                         <li key={label} className="flex flex-1 flex-col">
-                            <Link
-                                to={to}
-                                {...("hash" in item && { hash: item.hash })}
-                                {...("reviewFailures" in item &&
-                                    item.reviewFailures && {
-                                        hash: "history",
-                                        search: { history: "failures24h" as const },
-                                    })}
-                                className="group grid min-h-16 flex-1 grid-cols-[1.125rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md px-1 py-2.5 hover:bg-primary-800/70 focus-visible:outline-2 focus-visible:outline-accent-300"
-                            >
-                                <Icon
-                                    size={17}
-                                    className="text-primary-400 group-hover:text-accent-300"
-                                    aria-hidden="true"
-                                />
-                                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                                    <span className="text-sm font-semibold text-primary-50">
-                                        {label}
-                                    </span>
+                            <FeedRow
+                                render={(props) => (
+                                    <Link
+                                        {...props}
+                                        to={to}
+                                        hash={item.hash}
+                                        hashScrollIntoView={false}
+                                        {...("reviewFailures" in item &&
+                                            item.reviewFailures && {
+                                                hash: "history",
+                                                search: {
+                                                    history: "failures24h" as const,
+                                                },
+                                            })}
+                                    />
+                                )}
+                                icon={
+                                    <Icon className="text-primary-400 group-hover:text-accent-300" />
+                                }
+                                status={
                                     <span
-                                        className={`text-sm font-semibold tabular-nums ${query.isPending ? colors.neutral : colors[reading.tone]}`}
+                                        className={`font-semibold tabular-nums ${query.isPending ? colors.neutral : colors[reading.tone]}`}
                                     >
                                         {query.isPending ? "Checking…" : reading.value}
                                     </span>
-                                </div>
-                                <ChevronRight
-                                    size={14}
-                                    className="text-primary-400 group-hover:text-accent-300"
-                                    aria-hidden="true"
-                                />
-                                {!query.isPending && reading.detail && (
-                                    <span className="col-start-2 col-end-4 text-xs leading-relaxed wrap-anywhere text-primary-400">
-                                        {reading.detail}
-                                    </span>
-                                )}
-                            </Link>
+                                }
+                                detail={
+                                    !query.isPending &&
+                                    reading.detail && (
+                                        <span className="text-xs leading-5 text-pretty text-primary-400">
+                                            {reading.detail}
+                                            {reading.time && (
+                                                <>
+                                                    {" "}
+                                                    <Timestamp value={reading.time} />
+                                                </>
+                                            )}
+                                        </span>
+                                    )
+                                }
+                            >
+                                <strong className="font-semibold text-primary-50">
+                                    {label}
+                                </strong>
+                            </FeedRow>
                             {query.error && <ErrorNotice error={query.error} />}
                         </li>
                     );

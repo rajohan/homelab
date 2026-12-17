@@ -1,5 +1,5 @@
 import type { LogEntry } from "@homelab/contracts/logs";
-import { Badge, formatDateTime } from "@homelab/ui";
+import { Badge, Timestamp } from "@homelab/ui";
 
 /**
  * Display untrusted log text as escaped, wrapped content with consistent timestamps.
@@ -12,9 +12,7 @@ export function ApplicationLogLine({ entry }: { readonly entry: LogEntry }) {
     return (
         <article className="space-y-1 px-3 py-2">
             <div className="flex flex-wrap items-center gap-2 text-xs text-primary-400">
-                <time>
-                    {formatDateTime(Number(BigInt(entry.timestamp) / 1_000_000n))}
-                </time>
+                <Timestamp value={Number(BigInt(entry.timestamp) / 1_000_000n)} />
                 <Badge tone={tone}>{entry.level}</Badge>
             </div>
             <pre className="font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-primary-200">

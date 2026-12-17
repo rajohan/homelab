@@ -1,7 +1,13 @@
-import { ActionGroup, AuthFrame, Button, LoadingState, Redirect } from "@homelab/ui";
+import {
+    AuthFrame,
+    LoadingState,
+    Notice,
+    readFailed,
+    Redirect,
+    RetryNotice,
+} from "@homelab/ui";
 import { SecurityPrompt, useIdentitySession } from "@homelab/ui/identity";
 import { IdentityClient } from "@homelab/ui/identity/client";
-import { RotateCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { AuthorizationDeclined } from "./AuthorizationDeclined";
@@ -28,29 +34,21 @@ export function IdentityBoundary({
     if (globalThis.location.pathname === "/auth/declined")
         return <AuthorizationDeclined />;
     if (settingUp) return <SecuritySetupPage client={client} />;
-    if (session.isPending)
+    if (session.isPending && !readFailed(session))
         return (
             <main className="flex min-h-dvh items-center justify-center p-4">
                 <LoadingState label="Verifying your session…" />
             </main>
         );
-    if (session.isError)
+    if (!session.isSuccess)
         return (
             <AuthFrame title="Welcome to Homelab">
-                <p className="text-sm leading-6 text-primary-300">
-                    The identity service is unavailable. Your session has not been
-                    verified.
-                </p>
-                <ActionGroup>
-                    <Button
-                        icon={RotateCw}
-                        onClick={() => {
-                            void session.refetch();
-                        }}
-                    >
-                        Try again
-                    </Button>
-                </ActionGroup>
+                <RetryNotice query={session}>
+                    <Notice tone="danger">
+                        The identity service is unavailable. Your session has not been
+                        verified.
+                    </Notice>
+                </RetryNotice>
             </AuthFrame>
         );
     if (!session.data.authenticated) {

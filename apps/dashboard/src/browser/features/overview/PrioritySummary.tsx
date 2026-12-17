@@ -1,4 +1,4 @@
-import { BreakableName, Card } from "@homelab/ui";
+import { BreakableName, Card, Timestamp } from "@homelab/ui";
 import { CircleCheck, CircleHelp, PackageOpen, TriangleAlert } from "lucide-react";
 
 import { FleetCoverage } from "./FleetCoverage";
@@ -16,49 +16,52 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
         clear: {
             icon: CircleCheck,
             color: "text-emerald-300",
-            surface: "bg-coverage-surface border-emerald-300/20",
         },
         danger: {
             icon: TriangleAlert,
             color: "text-red-300",
-            surface: "bg-red-950/50 border-red-400/35",
         },
         warning: {
             icon: TriangleAlert,
             color: "text-amber-300",
-            surface: "bg-amber-950/45 border-amber-400/35",
         },
         unknown: {
             icon: CircleHelp,
             color: "text-primary-300",
-            surface: "bg-surface-card border-primary-700",
         },
     }[priority.tone];
     const Icon = appearance.icon;
     return (
         <Card
             aria-label="Operational priority"
-            className={`grid min-w-0 items-center gap-x-8 gap-y-4 p-4 sm:p-5 @min-[47rem]/overview:grid-cols-[minmax(0,1.5fr)_minmax(15rem,1fr)] ${appearance.surface}`}
+            data-priority={priority.tone}
+            className="grid min-w-0 items-center gap-x-8 gap-y-4 p-4 sm:px-7 sm:py-6 @min-[47rem]/overview:grid-cols-[minmax(0,1fr)_minmax(20rem,42%)]"
         >
-            <div className="min-w-0">
+            <div className="priority-lead min-w-0">
                 <div className="flex items-start gap-3">
                     <Icon
-                        size={25}
+                        size={22}
                         aria-hidden="true"
-                        className={`mt-1 shrink-0 ${appearance.color}`}
+                        className={`mt-1 shrink-0 sm:mt-2 ${appearance.color}`}
                     />
                     <div className="min-w-0">
-                        <h2 className="text-2xl leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-3xl">
+                        <h2 className="text-2xl leading-tight font-semibold tracking-[-0.04em] text-balance wrap-anywhere sm:text-3xl">
                             <BreakableName>{priority.title}</BreakableName>
                         </h2>
-                        <p className="mt-2 max-w-prose text-sm leading-relaxed wrap-anywhere text-primary-300">
+                        <p className="mt-1.5 max-w-prose text-sm leading-relaxed wrap-anywhere text-primary-300">
                             {priority.detail}
+                            {priority.time && (
+                                <>
+                                    {" "}
+                                    <Timestamp value={priority.time} />
+                                </>
+                            )}
                         </p>
                         {priority.tone !== "clear" && (
                             <OverviewLink
                                 to={priority.to}
                                 hash={priority.hash}
-                                incident={priority.incident}
+                                search={priority.search}
                             >
                                 {priority.action}
                             </OverviewLink>
@@ -69,7 +72,7 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
                                 <div className="mt-1 flex flex-wrap items-center gap-x-3 text-accent-300">
                                     <PackageOpen size={15} aria-hidden="true" />
                                     {readings.available > 0 && (
-                                        <OverviewLink to="/updates">
+                                        <OverviewLink to="/updates" hash="software">
                                             {readings.available} software{" "}
                                             {readings.available === 1
                                                 ? "update"
@@ -93,14 +96,15 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
             {others.length > 0 && (
                 <ul
                     aria-label="Also needs attention"
-                    className="flex flex-wrap gap-x-5 border-t border-primary-700 @min-[47rem]/overview:col-span-2"
+                    className="priority-actions @min-[47rem]/overview:col-span-2"
                 >
                     {others.map((item) => (
                         <li key={JSON.stringify([item.to, item.hash, item.title])}>
                             <OverviewLink
                                 to={item.to}
                                 hash={item.hash}
-                                incident={item.incident}
+                                search={item.search}
+                                tone={item.tone}
                             >
                                 {item.title}
                             </OverviewLink>

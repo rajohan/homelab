@@ -1,5 +1,5 @@
 import type { AvailabilityKind } from "@homelab/contracts/infrastructure";
-import { AvailabilityTimeline, ErrorNotice, LoadingState } from "@homelab/ui";
+import { AvailabilityTimeline, EmptyState, QueryStatus } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -22,14 +22,12 @@ export function AvailabilityReadings({
         refetchInterval: 300_000,
         retry: false,
     });
-    if (query.isError) return <ErrorNotice error={query.error} />;
-    if (!query.data) return <LoadingState label="Loading availability history…" />;
+    if (!query.data || query.isError)
+        return <QueryStatus query={query} label="Loading availability history…" />;
     const history = query.data;
     if (history.monitorUnavailable && history.firstSampleAt === null)
         return (
-            <p className="text-sm text-primary-400">
-                No availability history has been collected for this resource.
-            </p>
+            <EmptyState message="No availability history has been collected for this resource." />
         );
     return (
         <div className="space-y-3">

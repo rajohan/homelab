@@ -58,7 +58,7 @@ export function TerminalTabs({
         return () => observer.disconnect();
     }, [selected, tabs.length]);
     return (
-        <div className="flex shrink-0 items-center gap-0.5 rounded-t-lg border border-b-0 border-primary-700 bg-surface-heading px-1.5 pt-1">
+        <div className="flex shrink-0 items-center gap-1 rounded-t-lg border border-b-0 border-primary-700 bg-surface-heading px-1.5 pt-1">
             {tabs.length > 0 && (
                 <div
                     ref={strip}

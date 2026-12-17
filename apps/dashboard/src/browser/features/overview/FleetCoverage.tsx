@@ -1,111 +1,234 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type KeyboardEvent, useId, useState } from "react";
 
+import { inventorySearch } from "../operations/inventoryLocation";
 import type { OverviewReadings } from "./useOverviewReadings";
 
 const colors = {
-    healthy: "bg-emerald-300",
-    unhealthy: "bg-rose-400",
-    unknown: "bg-primary-500",
-    stopped: "bg-amber-300",
+    healthy: "text-emerald-300",
+    unhealthy: "text-rose-400",
+    unknown: "text-primary-500",
+    stopped: "text-amber-300",
 };
 
-// The segment under the pointer rises slightly out of its bar with a thin outline, and the
-// others in the bar fade a little, without moving anything.
-const segment =
-    "relative min-w-0 transition first:rounded-l-xs last:rounded-r-xs group-has-hover/bar:opacity-55 hover:z-10 hover:-my-0.5 hover:rounded-xs hover:opacity-100 hover:ring-1 hover:ring-white/80 motion-reduce:transition-none";
+type Reading = {
+    id: string;
+    name: string;
+    host: string | null;
+    state: keyof typeof colors;
+};
 
-/** Link each part of the monitored estate to its inventory, using one mark per resource for small inventories.
- * @returns Named health counts and accessible links for hosts, applications and probes.
+function point(at: number) {
+    const angle = (at * Math.PI) / 50;
+    return `${50 + 40 * Math.cos(angle)} ${50 + 40 * Math.sin(angle)}`;
+}
+
+// The link's bounds must follow its own arc. A dashed circle still has
+// the entire meter as its bounds, so a centered activation hits the group.
+function arc(start: number, length: number) {
+    const end = point(start + length);
+    // Two semicircles also cover the single-resource case.
+    if (length === 100) return `M90 50 A40 40 0 1 1 10 50 A40 40 0 1 1 90 50`;
+    return `M${point(start)} A40 40 0 ${length > 50 ? 1 : 0} 1 ${end}`;
+}
+
+function marks(rows: readonly Reading[]) {
+    // At high density group by state. A single failing resource still has an exact link.
+    const names = Map.groupBy(rows, (item) => item.name);
+    const groups = Map.groupBy(rows, (item) => (rows.length > 96 ? item.state : item.id));
+    const step = 100 / (rows.length || 1);
+    const gap = rows.length === 1 ? 0 : Math.min(0.9, step * 0.22);
+    let offset = 0;
+    return Array.from(groups, ([id, group]) => {
+        const { name, host, state } = group[0]!;
+        const single = group.length === 1;
+        const description =
+            host && names.get(name)!.length > 1 ? name + " · " + host : name;
+        const label = single ? description + " · " + state : group.length + " " + state;
+        const start = offset * step;
+        offset += group.length;
+        const length = group.length * step;
+        return {
+            id,
+            state,
+            label,
+            spoken: single && host ? name + " on " + host + ", " + state : label,
+            target: single ? group[0]!.id : undefined,
+            stroke: arc(start + gap / 2, length - gap),
+            hitArea: arc(start, length),
+        };
+    });
+}
+
+// One tab stop per instrument. Arrow keys traverse the same links as a pointer.
+function move(event: KeyboardEvent<HTMLAnchorElement>) {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const group = event.currentTarget.closest(".fleet-link");
+    if (!group) return;
+    const links = [...group.querySelectorAll<HTMLAnchorElement>("a")];
+    const index = links.indexOf(event.currentTarget);
+    if (links.length < 2) return;
+    const last = links.length - 1;
+    const next: Record<string, number> = {
+        ArrowRight: index === last ? 1 : index + 1,
+        ArrowDown: index === last ? 1 : index + 1,
+        ArrowLeft: index <= 1 ? last : index - 1,
+        ArrowUp: index <= 1 ? last : index - 1,
+        Home: 1,
+        End: last,
+        Escape: 0,
+    };
+    if (!Object.hasOwn(next, event.key)) return;
+    event.preventDefault();
+    links[next[event.key]!]?.focus({ preventScroll: true });
+}
+
+/** Link each monitoring group to its inventory. Small groups keep one arc per resource.
+ * @param props - Current observations, with stale data excluded by the caller.
+ * @returns Three named links with exact healthy counts and inspectable segments.
  */
 export function FleetCoverage({ readings: r }: { readonly readings: OverviewReadings }) {
-    // What the pointer rests on is named in its row at once, not only in a delayed tooltip.
-    const [pointed, setPointed] = useState<{
-        readonly hash: string;
-        readonly text: string;
-    }>();
+    const hint = useId();
+    const [pointed, setPointed] = useState<{ hash: string; id: string }>();
+    const clear = () => setPointed(undefined);
     const groups = [
         { label: "Hosts & guests", hash: "hosts", rows: r.hosts },
         { label: "Applications", hash: "applications", rows: r.apps },
         { label: "Service checks", hash: "services", rows: r.probes },
-    ];
+    ] as const;
     return (
-        <div aria-label="Monitoring coverage" className="grid min-w-0 gap-2">
-            {groups.map(({ label, hash, rows }) => {
-                const healthy = rows.filter((item) => item.state === "healthy").length;
-                const summary =
-                    rows.length > 0
-                        ? `${healthy} of ${rows.length} healthy`
-                        : "No current reading";
-                const shown = pointed?.hash === hash ? pointed.text : undefined;
-                return (
-                    <Link
-                        key={hash}
-                        to="/infrastructure"
-                        hash={hash}
-                        title={summary}
-                        aria-label={`${label}, ${summary}`}
-                        className="group block min-w-0 rounded-sm py-0.5 focus-visible:outline-2 focus-visible:outline-accent-300"
-                    >
-                        <span className="mb-1 flex items-center justify-between gap-2 text-xs font-medium text-primary-200 group-hover:text-white">
-                            <span className="shrink-0">{label}</span>
-                            <span
-                                className={`min-w-0 truncate tabular-nums ${shown ? "text-white" : ""}`}
+        <>
+            <span id={hint} className="sr-only">
+                Use the arrow keys to inspect individual readings. Press Enter to open one
+                or Escape to return to the group.
+            </span>
+            <div aria-label="Monitoring coverage" className="fleet">
+                {groups.map(({ label, hash, rows }) => {
+                    const healthy = rows.filter(
+                        (item) => item.state === "healthy"
+                    ).length;
+                    const summary =
+                        rows.length > 0
+                            ? `${healthy} of ${rows.length} healthy`
+                            : "No current reading";
+                    const parts = marks(rows);
+                    const shown =
+                        pointed?.hash === hash
+                            ? parts.find((p) => p.id === pointed.id)
+                            : undefined;
+                    return (
+                        <div key={hash} className="fleet-link">
+                            <Link
+                                to="/infrastructure"
+                                hash={hash}
+                                hashScrollIntoView={false}
+                                aria-label={`${label}, ${summary}`}
+                                onKeyDown={move}
+                                aria-describedby={rows.length > 0 ? hint : undefined}
+                                className="fleet-name"
                             >
-                                {shown ??
-                                    (rows.length > 0
-                                        ? `${healthy} / ${rows.length}`
-                                        : "No data")}
+                                {label}
+                            </Link>
+                            <span className="fleet-gauge">
+                                <svg aria-label={label} viewBox="0 0 100 100" fill="none">
+                                    <g>
+                                        <circle
+                                            r="47"
+                                            cx="50"
+                                            cy="50"
+                                            stroke="currentColor"
+                                            strokeOpacity=".3"
+                                            strokeWidth="3"
+                                            pathLength="120"
+                                            strokeDasharray=".33 1.67"
+                                        />
+                                        <circle
+                                            r="40"
+                                            cx="50"
+                                            cy="50"
+                                            stroke="currentColor"
+                                            strokeOpacity=".09"
+                                            strokeWidth="6"
+                                        />
+                                        {parts.map(
+                                            ({
+                                                id,
+                                                state,
+                                                label: reading,
+                                                spoken,
+                                                target,
+                                                stroke,
+                                                hitArea,
+                                            }) => {
+                                                const identify = () =>
+                                                    setPointed({ hash, id });
+                                                return (
+                                                    <Link
+                                                        key={id}
+                                                        to="/infrastructure"
+                                                        hash={hash}
+                                                        hashScrollIntoView={false}
+                                                        search={
+                                                            target
+                                                                ? inventorySearch(
+                                                                      hash,
+                                                                      target
+                                                                  )
+                                                                : {}
+                                                        }
+                                                        tabIndex={-1}
+                                                        aria-label={
+                                                            hash === "hosts"
+                                                                ? reading
+                                                                : spoken
+                                                        }
+                                                        className={`fleet-arc ${colors[state]}`}
+                                                        onKeyDown={move}
+                                                        onFocus={identify}
+                                                        onBlur={clear}
+                                                        onMouseEnter={identify}
+                                                        onMouseLeave={clear}
+                                                    >
+                                                        <path
+                                                            d={stroke}
+                                                            stroke="currentColor"
+                                                            strokeWidth="5"
+                                                        />
+                                                        <path
+                                                            d={hitArea}
+                                                            stroke="transparent"
+                                                            strokeWidth="16"
+                                                            pointerEvents="visiblePainted"
+                                                        />
+                                                    </Link>
+                                                );
+                                            }
+                                        )}
+                                    </g>
+                                </svg>
+                                {rows.length > 0 ? (
+                                    <span
+                                        className="fleet-total"
+                                        data-large={rows.length > 999 || undefined}
+                                    >
+                                        <strong>{healthy}</strong>
+                                        <span> / {rows.length}</span>
+                                    </span>
+                                ) : (
+                                    <span className="text-xs text-primary-400">
+                                        No data
+                                    </span>
+                                )}
                             </span>
-                        </span>
-                        <span
-                            aria-hidden="true"
-                            className="group/bar flex h-1.5 w-full gap-px rounded-xs bg-primary-700/50 empty:hidden"
-                            onMouseLeave={() => setPointed(undefined)}
-                        >
-                            {rows.length <= 96
-                                ? rows.map((item) => (
-                                      <span
-                                          key={item.id}
-                                          className={`flex-1 ${segment} ${colors[item.state]}`}
-                                          title={`${item.name} · ${item.state}`}
-                                          onMouseEnter={() =>
-                                              setPointed({
-                                                  hash,
-                                                  text: `${item.name} · ${item.state}`,
-                                              })
-                                          }
-                                      />
-                                  ))
-                                : (Object.keys(colors) as (keyof typeof colors)[]).map(
-                                      (state) => {
-                                          const count = rows.filter(
-                                              (item) => item.state === state
-                                          ).length;
-                                          return (
-                                              count > 0 && (
-                                                  <span
-                                                      key={state}
-                                                      className={`${segment} ${colors[state]}`}
-                                                      title={`${count} ${state}`}
-                                                      onMouseEnter={() =>
-                                                          setPointed({
-                                                              hash,
-                                                              text: `${count} ${state}`,
-                                                          })
-                                                      }
-                                                      style={{
-                                                          width: `${(100 * count) / rows.length}%`,
-                                                      }}
-                                                  />
-                                              )
-                                          );
-                                      }
-                                  )}
-                        </span>
-                    </Link>
-                );
-            })}
-        </div>
+                            {shown && (
+                                <span className="fleet-reading" aria-hidden="true">
+                                    {shown.label}
+                                </span>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        </>
     );
 }

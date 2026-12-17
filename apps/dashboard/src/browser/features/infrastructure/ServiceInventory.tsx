@@ -1,5 +1,10 @@
 import type { ServiceMetric } from "@homelab/contracts/infrastructure";
 import {
+    DetailSection,
+    EmptyState,
+    FeedRow,
+    FilterBar,
+    Inspector,
     ScrollList,
     SearchInput,
     SectionPanel,
@@ -7,10 +12,12 @@ import {
     SortControl,
     useInventorySort,
 } from "@homelab/ui";
-import { Activity } from "lucide-react";
+import { Activity, History } from "lucide-react";
 import { useState } from "react";
 
+import { AvailabilityReadings } from "./AvailabilityReadings";
 import { ResourceStatus } from "./ResourceStatus";
+import { useInfrastructureSelection } from "./useInfrastructureSelection";
 
 /**
  * Distinguish end-to-end probes, native services and telemetry collection health.
@@ -23,7 +30,9 @@ export function ServiceInventory({
     readonly stale: boolean;
     readonly services: readonly ServiceMetric[];
 }) {
-    const [kind, setKind] = useState("probe");
+    const selection = useInfrastructureSelection("check");
+    const current = services.find((service) => service.id === selection.id);
+    const [kind, setKind] = useState<string>(current?.kind ?? "probe");
     const [search, setSearch] = useState("");
     const checks = services.filter((row) => row.kind === kind);
     const matching = checks.filter((row) =>
@@ -42,10 +51,20 @@ export function ServiceInventory({
                 matching.length > 1 && <SortControl label="service checks" {...control} />
             }
         >
-            <div className="flex flex-wrap items-center gap-2">
+            <FilterBar
+                search={
+                    (checks.length > 1 || search) && (
+                        <SearchInput
+                            value={search}
+                            onChange={setSearch}
+                            label="Search service checks"
+                            placeholder="Find a check or host…"
+                        />
+                    )
+                }
+            >
                 <Select
-                    compact
-                    icon={Activity}
+                    className="first:col-span-full @min-[30rem]/filters:first:max-w-60"
                     label="Check type"
                     value={kind}
                     onChange={(value) => {
@@ -58,48 +77,75 @@ export function ServiceInventory({
                         { value: "exporter", label: "Metrics exporters" },
                     ]}
                 />
-            </div>
+            </FilterBar>
             {kind === "exporter" && (
                 <p className="text-sm text-primary-400">
                     Exporter reachability is separate from application health and
                     end-to-end checks.
                 </p>
             )}
-            {(checks.length > 1 || search) && (
-                <SearchInput
-                    value={search}
-                    onChange={setSearch}
-                    label="Search service checks"
-                    placeholder="Find a check or host…"
-                />
-            )}
             {ordered.length > 0 ? (
                 <ScrollList
                     label="Service check results"
+                    triggerPrefix="inspect-check"
                     rows={ordered}
                     getKey={(row) => row.id}
                     framed
-                    itemClassName="px-3 py-2.5 sm:px-4"
                     renderItem={(row) => (
-                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                            <div className="min-w-0">
-                                <p className="text-sm font-medium wrap-anywhere">
-                                    {row.name}
-                                </p>
-                                <p className="text-xs wrap-anywhere text-primary-400">
+                        <FeedRow
+                            render={(props) => (
+                                <button
+                                    {...props}
+                                    type="button"
+                                    id={"inspect-check-" + row.id}
+                                    onClick={() => selection.select(row.id)}
+                                />
+                            )}
+                            icon={<Activity className="text-accent-300" />}
+                            status={
+                                <ResourceStatus state={stale ? "unknown" : row.state} />
+                            }
+                            detail={
+                                <span className="text-xs text-primary-400">
                                     {row.host}
-                                </p>
-                            </div>
-                            <ResourceStatus state={stale ? "unknown" : row.state} />
-                        </div>
+                                </span>
+                            }
+                        >
+                            <span className="font-medium">{row.name}</span>
+                        </FeedRow>
                     )}
                 />
             ) : (
-                <p className="text-sm text-primary-400">
-                    {search
-                        ? "No matching checks."
-                        : "No checks reported in this category."}
-                </p>
+                <EmptyState
+                    message={
+                        search
+                            ? "No matching checks."
+                            : "No checks reported in this category."
+                    }
+                />
+            )}
+            {selection.id && (
+                <Inspector
+                    key={selection.id}
+                    title={current?.name ?? "Service check"}
+                    icon={Activity}
+                    titleAccessory={
+                        current && (
+                            <ResourceStatus state={stale ? "unknown" : current.state} />
+                        )
+                    }
+                    description={current?.host}
+                    returnTo="service checks"
+                    onClose={selection.close}
+                >
+                    {current ? (
+                        <DetailSection title="Availability" icon={History} framed={false}>
+                            <AvailabilityReadings kind="service" id={current.id} />
+                        </DetailSection>
+                    ) : (
+                        <EmptyState message="This check is no longer in the inventory." />
+                    )}
+                </Inspector>
             )}
         </SectionPanel>
     );

@@ -2,7 +2,7 @@ import type {
     AutomationAccount,
     AutomationCredential,
 } from "@homelab/contracts/operations";
-import { ActionGroup, Badge, Button, formatDateTime } from "@homelab/ui";
+import { ActionGroup, Badge, Button, Timestamp } from "@homelab/ui";
 import { KeyRound, Settings2, UserRoundX } from "lucide-react";
 
 export type AutomationAction =
@@ -49,17 +49,26 @@ export function AutomationAccountCard({
                                 Token ID <code>{credential.prefix}</code>
                             </p>
                             <p className="text-primary-400">
-                                Created {formatDateTime(credential.createdAt)}
+                                Created <Timestamp value={credential.createdAt} />
                             </p>
                             <p className="text-primary-400">
-                                {credential.lastUsedAt
-                                    ? `Last used ${formatDateTime(credential.lastUsedAt)}`
-                                    : "Not used yet"}
+                                {credential.lastUsedAt ? (
+                                    <>
+                                        Last used{" "}
+                                        <Timestamp value={credential.lastUsedAt} />
+                                    </>
+                                ) : (
+                                    "Not used yet"
+                                )}
                             </p>
                             <p className="text-primary-400">
-                                {credential.expiresAt
-                                    ? `Expires ${formatDateTime(credential.expiresAt)}`
-                                    : "No expiry"}
+                                {credential.expiresAt ? (
+                                    <>
+                                        Expires <Timestamp value={credential.expiresAt} />
+                                    </>
+                                ) : (
+                                    "No expiry"
+                                )}
                             </p>
                         </div>
                         {credential.revokedAt ? (

@@ -1,12 +1,16 @@
 import type { CalendarEvent } from "@homelab/contracts/miraCalendar";
-import { isSameDay } from "date-fns";
+import { isSameDay } from "@homelab/ui";
 
 /** Convert a calendar date to its floating all-day storage instant.
  * @param date - Day in the viewer's local calendar.
  * @returns UTC midnight milliseconds representing that same date.
  */
 export function floatingDay(date: Date) {
-    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    return new Date(0).setUTCFullYear(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate()
+    );
 }
 
 /** Return a viewer-local date for a floating all-day instant.
@@ -15,29 +19,50 @@ export function floatingDay(date: Date) {
  */
 export function localDay(instant: number) {
     const date = new Date(instant);
-    return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    const local = new Date(0);
+    local.setFullYear(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    local.setHours(0, 0, 0, 0);
+    return local;
 }
 
-/** Select appointments intersecting one day, handling exclusive ends and DST.
- * @param events - Events returned by the shared calendar.
- * @param day - Calendar day in the viewer's time zone.
- * @returns All-day entries first, then timed events in chronological order.
+/** Index appointments once for the visible dates, including overnight events.
+ * @param events - Calendar results with exclusive ends.
+ * @param first - First date on the viewer's calendar.
+ * @param count - Number of local calendar days to index.
+ * @returns A day lookup ordered by all-day first, then time and title.
  */
-export function eventsOnDay(events: readonly CalendarEvent[], day: Date) {
-    const start = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-    return events
-        .filter((event) => {
-            const from = event.allDay ? floatingDay(start) : start.getTime();
-            const until = event.allDay ? floatingDay(end) : end.getTime();
-            return Date.parse(event.startsAt) < until && Date.parse(event.endsAt) > from;
-        })
-        .toSorted(
-            (a, b) =>
-                Number(b.allDay) - Number(a.allDay) ||
-                a.startsAt.localeCompare(b.startsAt) ||
-                a.title.localeCompare(b.title)
-        );
+export function calendarDays(
+    events: readonly CalendarEvent[],
+    first: Date,
+    count: number
+) {
+    // Use date coordinates, not elapsed local milliseconds. DST does not
+    // change the distance between two adjacent floating calendar dates.
+    const step = 86_400_000;
+    const from = floatingDay(first);
+    const after = from + count * step;
+    const days = new Map<number, CalendarEvent[]>();
+    for (const event of events.toSorted(
+        (a, b) =>
+            Number(b.allDay) - Number(a.allDay) ||
+            a.startsAt.localeCompare(b.startsAt) ||
+            a.title.localeCompare(b.title)
+    )) {
+        const start = Date.parse(event.startsAt);
+        const end = Date.parse(event.endsAt);
+        const begins = event.allDay ? start : floatingDay(new Date(start));
+        const until = event.allDay ? end : floatingDay(new Date(end - 1)) + step;
+        for (
+            let key = Math.max(from, begins);
+            key < Math.min(after, until);
+            key += step
+        ) {
+            const rows = days.get(key);
+            if (rows) rows.push(event);
+            else days.set(key, [event]);
+        }
+    }
+    return (day: Date): readonly CalendarEvent[] => days.get(floatingDay(day)) ?? [];
 }
 
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });

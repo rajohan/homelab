@@ -1,6 +1,13 @@
 import type { InfrastructureHost } from "@homelab/contracts/infrastructure";
-import { ErrorNotice, LoadingState, Select, TimeSeriesChart } from "@homelab/ui";
+import {
+    ErrorNotice,
+    LoadingState,
+    SectionIcon,
+    Select,
+    TimeSeriesChart,
+} from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { ChartLine } from "lucide-react";
 import { useState } from "react";
 
 import { hostHistoryOptions } from "../infrastructure/hostHistoryOptions";
@@ -21,19 +28,19 @@ export function PhysicalHostHistory({
     });
     if (!host) return null;
     return (
-        <section
-            aria-label="CPU history"
-            className="mt-4 grid min-w-0 grid-rows-[auto_1fr] items-start gap-2 border-t border-primary-700 pt-4 @min-[53rem]/overview:mt-0 @min-[53rem]/overview:ml-3 @min-[53rem]/overview:border-t-0 @min-[53rem]/overview:border-l @min-[53rem]/overview:pt-0 @min-[53rem]/overview:pl-3"
-        >
+        <section aria-label="CPU history" className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                    <h3 className="text-base font-semibold tracking-tight">
-                        CPU history
-                    </h3>
-                    <p className="mt-0.5 text-xs text-primary-400">Last 6 hours</p>
+                <div className="flex items-start gap-3">
+                    <SectionIcon icon={ChartLine} className="h-7" />
+                    <div>
+                        <h3 className="text-base leading-7 font-semibold tracking-tight">
+                            CPU history
+                        </h3>
+                        <p className="text-xs text-primary-400">Last 6 hours</p>
+                    </div>
                 </div>
                 {hosts.length > 1 && (
-                    <div className="w-36 max-w-full">
+                    <div className="max-w-36 min-w-0 flex-1 basis-24">
                         <Select
                             label="Chart host"
                             value={host.id}
@@ -49,15 +56,13 @@ export function PhysicalHostHistory({
             {history.isPending && <LoadingState label="Loading CPU history…" />}
             {history.isError && <ErrorNotice error={history.error} />}
             {history.data && (
-                <div className="h-full min-h-44">
-                    <TimeSeriesChart
-                        fill
-                        compact
-                        label={`${host.name} CPU over the last six hours`}
-                        series={history.data.cpu}
-                        unit="percent"
-                    />
-                </div>
+                <TimeSeriesChart
+                    fill
+                    compact
+                    label={`${host.name} CPU over the last six hours`}
+                    series={history.data.cpu}
+                    unit="percent"
+                />
             )}
         </section>
     );

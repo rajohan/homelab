@@ -2,7 +2,7 @@ import type {
     AvailabilityKind,
     InfrastructureInventory,
 } from "@homelab/contracts/infrastructure";
-import { SectionPanel, Select } from "@homelab/ui";
+import { EmptyState, SectionPanel, Select } from "@homelab/ui";
 import { ChartNoAxesCombined } from "lucide-react";
 import { useState } from "react";
 
@@ -177,9 +177,7 @@ export function AvailabilityBrowser({
                     <AvailabilityReadings kind={selected.kind} id={current.id} />
                 </>
             ) : (
-                <p className="text-sm text-primary-400">
-                    No monitored resources have been reported.
-                </p>
+                <EmptyState message="No monitored resources have been reported." />
             )}
         </SectionPanel>
     );
