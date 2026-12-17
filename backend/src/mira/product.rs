@@ -11,7 +11,6 @@ pub(crate) fn change(op: &str) -> bool {
                 | "mira_agents_delegate"
                 | "mira_agents_pass"
                 | "mira_code_workspace_snapshot"
-                | "mira_skill_update_plan"
                 | "mira_file_create"
                 | "tasks.create"
                 | "tasks.update"
@@ -65,12 +64,7 @@ async fn write_reviewed(
     } else {
         None
     };
-    let skill_request = (op == "mira_skill_update_plan")
-        .then(|| source::skill_plan::Request::deserialize(&input))
-        .transpose()?;
-    let prepared = if let Some(request) = &skill_request {
-        Some(request.prepare(pool, run).await?)
-    } else if op == "mira_code_workspace_snapshot" {
+    let prepared = if op == "mira_code_workspace_snapshot" {
         let (body, paths, commit) =
             super::runtime::workspace::capture(run, &input).await?;
         super::flows::verify_snapshot(pool, run, &body, &commit).await?;
@@ -150,9 +144,6 @@ async fn write_reviewed(
     let result = if let Some(mail) = mail.as_ref() {
         mail.apply(&mut tx, run, imported).await?
     } else if let Some(pending) = pending {
-        if let Some(request) = &skill_request {
-            request.authorize(&mut tx, run).await?;
-        }
         let delivered = files::deliver(&mut tx, run, pending).await?;
         if let Some((_, mut detail)) = prepared {
             detail["editsId"] = delivered["file"]["id"].clone();

@@ -19,7 +19,7 @@ mod webview2;
 
 pub(super) const DEFINITION: &str = concat!(
     r#"{"key":"homelab.dependencies","label":"Check source dependencies","#,
-    r#""description":"Check bundled skills, Windows tools and runtime versions.","#,
+    r#""description":"Check Windows tools and runtime versions.","#,
     r#""capability":"updates:refresh","intervalSeconds":3600,"resourceClass":"network","resourceKeys":["snapshot:homelab.dependencies"],"#,
     r#""timeoutMs":30000,"attemptLimit":3,"retrySafe":true}"#
 );
@@ -28,17 +28,9 @@ pub(super) const DEFINITION: &str = concat!(
 mod source_pin;
 pub(crate) use source_pin::numeric;
 use source_pin::{Pin, Source};
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
-enum SkillField {
-    Text(String),
-    List(Vec<String>),
-    Map(IndexMap<String, String>),
-}
 #[derive(Deserialize)]
 struct Configuration {
     windows: IndexMap<String, Pin>,
-    skills: IndexMap<String, IndexMap<String, SkillField>>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,8 +66,6 @@ fn build_pins() -> Result<Pins, Error> {
             "inno" => "Inno Setup",
             "webview2" => "WebView2 SDK",
             "browserRuntime" => "WebView2 Runtime",
-            "impeccable" => "Impeccable",
-            "intent" => "Intent",
             "bun" => "Bun",
             "bun-lint" => "Bun Canary (lint)",
             "rust" => "Rust",
@@ -92,13 +82,6 @@ fn build_pins() -> Result<Pins, Error> {
     };
     for (id, pin) in manifest.config.windows {
         add("windows", &id, pin)?;
-    }
-    for (id, raw) in &manifest.config.skills {
-        add(
-            "skills",
-            id,
-            serde_json::from_value(serde_json::to_value(raw)?)?,
-        )?;
     }
     let lint = manifest
         .dev_dependencies
@@ -146,7 +129,7 @@ fn build_pins() -> Result<Pins, Error> {
             },
         },
     )?;
-    let fingerprint = hash_identity(&(&entries, &manifest.config.skills))?;
+    let fingerprint = hash_identity(&entries)?;
     Ok(Pins {
         fingerprint,
         entries,

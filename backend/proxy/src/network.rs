@@ -92,13 +92,13 @@ impl Network {
         let home = self.mode == Mode::Connected;
         let dev_acl = match self.dev_host {
             Some(ip) => format!(
-                "hosts_file /tmp/dev-hosts\nacl dev_host dstdomain localhost\nacl dev_ports port 3100 3101 8400\nacl dev_target dst {ip}/32\nhttp_access allow dev_host dev_ports dev_target\nhttp_access deny dev_host"
+                "hosts_file /tmp/dev-hosts\nacl dev_host dstdomain localhost\nacl dev_ports port 3100 3101\nacl dev_target dst {ip}/32\nhttp_access allow dev_host dev_ports dev_target\nhttp_access deny dev_host"
             ),
             None => "acl dev_host dstdomain localhost\nhttp_access deny dev_host".into(),
         };
         let dev_network = self
             .dev_host
-            .map(|ip| format!("ip daddr {ip} tcp dport {{ 3100, 3101, 8400 }} accept"))
+            .map(|ip| format!("ip daddr {ip} tcp dport {{ 3100, 3101 }} accept"))
             .unwrap_or_default();
         write(
             &output.join("dev-hosts"),

@@ -15,8 +15,7 @@
         "lint": "cargo xtask-build lint",
         "typecheck": "tsc -p tsconfig.browser.json --noEmit && tsc -p tsconfig.tooling.json --noEmit",
         "auth:admin": "cargo run --locked --quiet --package homelab-auth --",
-        "dev:services": "cargo xtask dev-services",
-        "skills:sync": "cargo xtask skills sync"
+        "dev:services": "cargo xtask dev-services"
     },
     "dependencies": {
         "@ai-markdown/remark-mark-highlight": "1.0.6",
@@ -93,53 +92,6 @@
         "postcss-selector-parser": "7.2.1"
     },
     "config": {
-        "skills": {
-            "impeccable": {
-                "version": "4.13.8",
-                "revision": "246123e2cff965b81ae1faafcacd793fb3fea470",
-                "update": {
-                    "kind": "github",
-                    "repository": "pbakaus/impeccable",
-                    "tagPrefix": "skill-v"
-                },
-                "paths": [
-                    ".agents/skills/impeccable/SKILL.md",
-                    ".agents/skills/impeccable/reference/init.md"
-                ],
-                "include": [
-                    ".agents/skills/impeccable",
-                    "LICENSE",
-                    "NOTICE.md",
-                    "README.md"
-                ],
-                "entrypoint": ".agents/skills/impeccable/SKILL.md",
-                "contentHash": "a1f42e4accca08ee974ca3ce4bcb3aeb007e4c9cecf747822c8f656be5ce7743"
-            },
-            "intent": {
-                "version": "1.7.6",
-                "revision": "1c892613256656df4afe90c220774562ebc7b8d8",
-                "update": {
-                    "kind": "github",
-                    "repository": "ghaida/intent",
-                    "tagPrefix": "v"
-                },
-                "paths": [
-                    "skills/intent/SKILL.md",
-                    "HOW-TO-USE.md"
-                ],
-                "include": [
-                    "skills",
-                    "agents",
-                    "hooks",
-                    ".claude-plugin",
-                    "README.md",
-                    "HOW-TO-USE.md",
-                    "LICENSE"
-                ],
-                "entrypoint": "skills/intent/SKILL.md",
-                "contentHash": "2442f378139ed134e1b4ebf5f6de3c602743dd6c725d8f92990a586516437e4a"
-            }
-        },
         "windows": {
             "browserRuntime": {
                 "version": "159.0.4402.55",

@@ -1,13 +1,11 @@
-use super::config::{dir, invalid_skills, open_regular, read_regular};
+use super::config::{dir, invalid_skills, read_regular};
 use crate::{
     Error,
     mira::{runtime::skills::mentioned, skills::SkillPackage},
 };
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -31,47 +29,8 @@ pub(super) fn mentions(text: &str, skills: &Selections) -> Vec<Value> {
         .collect()
 }
 
-fn engine(package: &SkillPackage) -> Result<Option<(PathBuf, &str)>, Error> {
-    if package.id != "impeccable" {
-        return Ok(None);
-    }
-    let (path, digest, _) =
-        crate::mira::skill_source::engine(package.files).map_err(|_| invalid_skills())?;
-    Ok(Some((path, digest)))
-}
-
-fn verify_engine(path: &Path, expected: &str) -> Result<(), Error> {
-    const MAX: u64 = crate::mira::skill_source::ENGINE_MAX;
-    let (file, meta) = open_regular(path, MAX)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 == 0 {
-            return Err(invalid_skills());
-        }
-    }
-    let mut file = file.take(MAX + 1);
-    let mut buf = [0_u8; 65536];
-    let mut hash = Sha256::new();
-    let mut size = 0u64;
-    loop {
-        let read = file.read(&mut buf).map_err(|_| invalid_skills())?;
-        if read == 0 {
-            break;
-        }
-        size += read as u64;
-        hash.update(&buf[..read]);
-    }
-    let actual = hex::encode(hash.finalize());
-    if size == 0 || size != meta.len() || actual != expected {
-        return Err(invalid_skills());
-    }
-    Ok(())
-}
-
 impl Installed {
-    /// Codex parses the original SKILL.md files. Only reviewed package directories and
-    /// their pinned native executable may participate in process-local discovery.
+    /// Only reviewed package files may participate in process-local discovery.
     pub fn verify(command: &Path, packages: Vec<SkillPackage>) -> Result<Self, Error> {
         let mut installed = Self::default();
         if packages.is_empty() {
@@ -90,9 +49,8 @@ impl Installed {
                 .iter()
                 .map(|(p, s)| (PathBuf::from(p), s))
                 .collect();
-            let mut binary = engine(&package)?;
             let mut directories = BTreeSet::new();
-            for path in files.keys().chain(binary.iter().map(|(p, _)| p)) {
+            for path in files.keys() {
                 for parent in path.ancestors().skip(1) {
                     directories.insert(parent.to_owned());
                 }
@@ -121,16 +79,12 @@ impl Installed {
                                     .map_err(|_| invalid_skills())?,
                             );
                         }
-                    } else if typ.is_file()
-                        && binary.as_ref().is_some_and(|(p, _)| p == &key)
-                    {
-                        verify_engine(&item.path(), binary.take().unwrap().1)?;
                     } else {
                         return Err(invalid_skills());
                     }
                 }
             }
-            if !files.is_empty() || binary.is_some() {
+            if !files.is_empty() {
                 return Err(invalid_skills());
             }
             installed.roots.push(base.join(skill_root));

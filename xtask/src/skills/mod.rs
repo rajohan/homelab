@@ -1,9 +1,8 @@
 mod runtime;
 #[path = "../../../backend/src/mira/skill_source.rs"]
 mod source;
-mod sync;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,50 +21,24 @@ const IDS: &[&str] = &[
     "here-now",
     "moltbook",
     "frontend-improvement",
-    "impeccable",
-    "intent",
 ];
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Package {
     id: String,
     title: String,
     description: String,
     version: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    revision: Option<String>,
     entrypoint: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     integration: Option<String>,
-    repository_context: bool,
+    #[serde(rename = "repositoryContext")]
+    _repository_context: bool,
     sources: Vec<String>,
     files: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Pin {
-    version: String,
-    revision: String,
-    entrypoint: String,
-    include: Vec<String>,
-    paths: Vec<String>,
-    content_hash: String,
-    update: Upstream,
-}
-#[derive(Deserialize)]
-struct Upstream {
-    repository: String,
-    kind: String,
-}
-
 use source::valid_path;
-fn hex(s: &str, len: usize) -> bool {
-    s.len() == len
-        && s.bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-}
 fn text(s: &str, limit: usize) -> bool {
     !s.is_empty() && s.chars().count() <= limit
 }
@@ -87,12 +60,9 @@ fn validate(packages: &[Package]) -> Result<()> {
             || !text(&p.description, 300)
             || !source::version(&p.version)
             || p.integration.as_ref().is_some_and(|s| !text(s, 3000))
-            || p.revision.as_ref().is_some_and(|s| !hex(s, 40))
             || !(1..=8).contains(&p.sources.len())
             || p.sources.iter().any(|s| {
-                !text(s, 500)
-                    || !s.starts_with("https://")
-                    || reqwest::Url::parse(s).is_err()
+                !text(s, 500) || !s.starts_with("https://") || url::Url::parse(s).is_err()
             })
             || !(1..=256).contains(&p.files.len())
             || bytes > MAX_BYTES
@@ -109,67 +79,21 @@ fn validate(packages: &[Package]) -> Result<()> {
     }
     Ok(())
 }
-fn pins(manifest: &Value) -> Result<BTreeMap<String, Pin>> {
-    let pins: BTreeMap<String, Pin> =
-        serde_json::from_value(manifest["config"]["skills"].clone())?;
-    if pins.keys().map(String::as_str).ne(["impeccable", "intent"]) {
-        return Err("Unexpected upstream skills.".into());
-    }
-    for (id, p) in &pins {
-        let repo = if id == "impeccable" {
-            "pbakaus/impeccable"
-        } else {
-            "ghaida/intent"
-        };
-        if p.update.repository != repo
-            || p.update.kind != "github"
-            || !source::version(&p.version)
-            || !hex(&p.revision, 40)
-            || !hex(&p.content_hash, 64)
-            || !valid_path(&p.entrypoint)
-            || p.include.is_empty()
-            || p.paths.is_empty()
-            || p.include.iter().chain(&p.paths).any(|s| !valid_path(s))
-        {
-            return Err(format!("Invalid source pin for {id}.").into());
-        }
-    }
-    Ok(pins)
-}
-fn verify(manifest: &Value, packages: &[Package]) -> Result<()> {
-    validate(packages)?;
-    for (id, p) in pins(manifest)? {
-        let entry = packages
-            .iter()
-            .find(|e| e.id == id)
-            .ok_or("Missing upstream skill.")?;
-        if p.version != entry.version
-            || Some(&p.revision) != entry.revision.as_ref()
-            || p.entrypoint != entry.entrypoint
-            || p.paths.iter().any(|s| !entry.files.contains_key(s))
-            || source::content_hash(&entry.files)? != p.content_hash
-        {
-            return Err(format!("{id} does not match its pin in package.json. Run cargo xtask skills sync.").into());
-        }
-    }
-    Ok(())
-}
-
 pub fn run(args: &[String]) -> Result<()> {
-    let manifest_text = fs::read_to_string("package.json")?;
-    let manifest: Value = serde_json::from_str(&manifest_text)?;
     let packages = serde_json::from_slice::<Vec<Package>>(&fs::read(BUNDLE)?)?;
+    validate(&packages)?;
     match args {
         [op] if op == "verify" => {
-            verify(&manifest,&packages)?;
-            println!("Verified all {} skill packages and upstream pins.",packages.len());
+            println!("Verified all {} skill packages.", packages.len());
             Ok(())
         }
-        [op] if op == "sync" => sync::synchronize(manifest_text,manifest,packages),
-        [op,dir] if op == "runtime" && Path::new(dir).is_absolute() => {
-            verify(&manifest,&packages)?;
-            runtime::build(&manifest,&packages,Path::new(dir))
+        [op, dir] if op == "runtime" && Path::new(dir).is_absolute() => {
+            let manifest: Value = serde_json::from_slice(&fs::read("package.json")?)?;
+            runtime::build(&manifest, &packages, Path::new(dir))
         }
-        _ => Err("Usage: cargo xtask skills verify | sync | runtime <absolute output directory>".into())
+        _ => Err(
+            "Usage: cargo xtask skills verify | runtime <absolute output directory>"
+                .into(),
+        ),
     }
 }

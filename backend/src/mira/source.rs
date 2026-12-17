@@ -1,9 +1,5 @@
-mod json_edit;
-mod release;
-pub(super) use release::valid_path;
-pub(super) mod skill_plan;
 use super::{turns::Tx, *};
-use crate::ops::dependencies::{self, Item, numeric};
+use crate::ops::dependencies::{self, Item};
 use serde::Serialize;
 use sqlx::Row;
 #[derive(Deserialize, Serialize, JsonSchema, Clone, Eq, PartialEq)]
@@ -67,7 +63,6 @@ struct Package {
 pub(super) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
         "mira_dependency_package" => dependencies::package_schema(),
-        "mira_skill_update_plan" => skill_plan::output_schema(),
         _ => return None,
     })
 }
@@ -77,13 +72,9 @@ pub(super) async fn package(input: Value) -> Result<Value, Error> {
 }
 
 pub(super) const OPS: &[Operation] = &[
-    Operation::operator::<skill_plan::Request>(
-        "mira_skill_update_plan",
-        "Prepare one edit plan for the exact skill versions reviewed in Updates. Supply the full Homelab commit and optionally the editsId for other dependencies in this conversation.",
-    ),
     Operation::operator::<Package>(
         "mira_dependency_package",
-        "Read the official archive URL and SHA-256 for windows:webview2 (NuGet SDK) or windows:browserRuntime (fixed x64 CAB), or npm package records and SHA-512 integrities for tooling:bun-lint. Supply the selected upstream version. For skills use mira_skill_update_plan.",
+        "Read the official archive URL and SHA-256 for windows:webview2 (NuGet SDK) or windows:browserRuntime (fixed x64 CAB), or npm package records and SHA-512 integrities for tooling:bun-lint. Supply the selected upstream version.",
     ),
     Operation::operator::<Prepare>(
         "mira_source_prepare",
@@ -202,7 +193,7 @@ async fn prepare(
     offered.sort_by(|a, b| a.pin.dependency.cmp(&b.pin.dependency));
     let key = key(owner, repository, &offered)?;
     let mut description = format!(
-        "In an isolated checkout of {repository}, prepare these source dependency updates together:\n{}\nOpen the Main workspace and use its returned commit as the base for all edits. Verify each upstream release and update its pins. For NuGet and WebView2 Runtime, use mira_dependency_package to obtain the exact archive URL and SHA-256. For the runtime, update config.windows.browserRuntime.version, url and sha256 in package.json. Capture non-skill edits with mira_code_workspace_snapshot. For bundled skills, pass the selected versions, the same commit and the snapshot editsId (when present) to mira_skill_update_plan. Check the combined edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator with a scoped title such as chore(deps): update source dependencies. Record its URL on the task. Leave merge, release and deployment to the operator.",
+        "In an isolated checkout of {repository}, prepare these source dependency updates together:\n{}\nOpen the Main workspace and use its returned commit as the base for all edits. Verify each upstream release and update its pins. For NuGet and WebView2 Runtime, use mira_dependency_package to obtain the exact archive URL and SHA-256. For the runtime, update config.windows.browserRuntime.version, url and sha256 in package.json. Capture edits with mira_code_workspace_snapshot. Check the edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator with a scoped title such as chore(deps): update source dependencies. Record its URL on the task. Leave merge, release and deployment to the operator.",
         lines(&offered)
     );
     if offered

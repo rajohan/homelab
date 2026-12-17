@@ -52,7 +52,9 @@ pub(in crate::mira) struct Switch {
 }
 async fn list(pool: &PgPool, owner: &str) -> Result<Value, Error> {
     let mut rows=sqlx::query_scalar::<_,sqlx::types::Json<Switch>>("SELECT jsonb_build_object('key',s.key,'enabled',s.enabled,'reason',s.reason,'until',coalesce(s.skill_resume_at,s.until),'version',s.version) FROM mira_switches s WHERE s.owner=$1 AND (s.key NOT LIKE 'automation:%' OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=s.owner AND a.deleted_at IS NULL AND s.key='automation:'||a.id::text)) ORDER BY s.key").bind(owner).fetch_all(pool).await?;
-    for key in known()? {
+    let keys = known()?;
+    rows.retain(|row| !row.key.starts_with("skill:") || keys.contains(&row.key));
+    for key in keys {
         if !rows.iter().any(|r| r.key == key) {
             let default = key == "autonomy";
             rows.push(sqlx::types::Json(Switch {
@@ -88,8 +90,11 @@ async fn reset_occurrences(
     Ok(())
 }
 async fn available(tx: &mut Tx<'_>, key: &str) -> Result<bool, Error> {
-    if !key.starts_with("skill:") {
+    let Some(id) = key.strip_prefix("skill:") else {
         return Ok(true);
+    };
+    if !skills::ids()?.any(|installed| installed == id) {
+        return Ok(false);
     }
     Ok(sqlx::query_scalar(concat!(
         "SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready AND ",

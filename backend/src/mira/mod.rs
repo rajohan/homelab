@@ -668,7 +668,6 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_workspace_show"
             | "mira_improvement_status"
             | "mira_improvement_submit"
-            | "mira_skill_update_plan"
             | "mira_dependency_package"
             | "mira_code_workspace_snapshot"
             | "mira_file_create"

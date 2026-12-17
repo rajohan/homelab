@@ -1,4 +1,4 @@
-use super::{Package, Result, source};
+use super::{Package, Result};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -139,7 +139,7 @@ pub(super) fn build(
         .block_on(async {
             claude_version(&output, claude).await?;
             system_skills(&output, temp.path(), app_version, version).await?;
-            install_skills(&output, packages).await
+            install_skills(&output, packages)
         })?;
     if destination.exists() {
         fs::remove_dir(destination)?;
@@ -326,16 +326,14 @@ fn fingerprints(
     Ok(())
 }
 
-fn write_new(path: &Path, bytes: &[u8], executable: bool) -> io::Result<()> {
+fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(path.parent().unwrap())?;
     let mut options = fs::OpenOptions::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(if executable { 0o555 } else { 0o444 });
+        options.mode(0o444);
     }
-    #[cfg(not(unix))]
-    let _ = executable;
     options
         .write(true)
         .create_new(true)
@@ -343,67 +341,12 @@ fn write_new(path: &Path, bytes: &[u8], executable: bool) -> io::Result<()> {
         .write_all(bytes)
 }
 
-async fn install_skills(output: &Path, packages: &[Package]) -> Result<()> {
+fn install_skills(output: &Path, packages: &[Package]) -> Result<()> {
     for skill in packages {
         let base = output.join("skills").join(&skill.id);
         for (path, body) in &skill.files {
-            let executable = skill.id == "impeccable"
-                && path == &format!("{}/impeccable", source::ENGINE_DIR);
-            write_new(&base.join(path), body.as_bytes(), executable)?;
-        }
-        if skill.id == "impeccable" {
-            let (path, digest, asset) = source::engine(&skill.files)?;
-            let url = format!(
-                "https://github.com/pbakaus/impeccable/releases/download/{asset}"
-            );
-            let bytes = download(&url).await?;
-            if bytes.is_empty() || hex::encode(Sha256::digest(&bytes)) != digest {
-                return Err(
-                    "Impeccable download does not match its published SHA-256.".into()
-                );
-            }
-            write_new(&base.join(path), &bytes, true)?;
+            write_new(&base.join(path), body.as_bytes())?;
         }
     }
     Ok(())
-}
-
-async fn download(url: &str) -> Result<Vec<u8>> {
-    // reqwest has no built-in crypto provider here and panics unless one is installed.
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .timeout(Duration::from_secs(60))
-        .build()?;
-    for attempt in 1..=3 {
-        let mut response = match client
-            .get(url)
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-        {
-            Ok(r) => r,
-            Err(err)
-                if attempt < 3
-                    && (err.is_connect()
-                        || err.is_timeout()
-                        || err.status().is_some_and(|s| {
-                            s.is_server_error() || s.as_u16() == 429
-                        })) =>
-            {
-                tokio::time::sleep(Duration::from_secs(attempt)).await;
-                continue;
-            }
-            Err(err) => return Err(err.into()),
-        };
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            if (bytes.len() + chunk.len()) as u64 > source::ENGINE_MAX {
-                return Err("Native skill engine exceeds size limit.".into());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        return Ok(bytes);
-    }
-    unreachable!()
 }

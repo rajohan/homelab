@@ -96,7 +96,7 @@ pub(super) async fn bridge(address: Ipv4Addr, listeners: &mut Listeners) -> Resu
     let subnet = u32::from(address) & mask;
     let local: HashSet<_> = interfaces.into_iter().map(|(_, ip, _)| ip).collect();
     let capacity = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
-    for port in [3100, 3101, 8400] {
+    for port in [3100, 3101] {
         let listener = TcpListener::bind((address, port)).await?;
         let local = local.clone();
         let capacity = capacity.clone();

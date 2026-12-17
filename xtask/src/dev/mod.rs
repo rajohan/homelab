@@ -29,7 +29,6 @@ struct Options {
     computer: Option<u16>,
     postgres: Option<PathBuf>,
     bridge: Option<Ipv4Addr>,
-    live: bool,
 }
 fn port(input: &str) -> Result<u16> {
     let value = input
@@ -48,15 +47,12 @@ impl Options {
             computer: None,
             postgres: None,
             bridge: None,
-            live: false,
         };
         if options.port == u16::MAX {
             return Err("The preview requires two adjacent ports.".into());
         }
         for arg in args {
-            if arg == "--live" {
-                options.live = true;
-            } else if let Some(value) = arg.strip_prefix("--computer-port=") {
+            if let Some(value) = arg.strip_prefix("--computer-port=") {
                 options.computer = Some(port(value)?);
             } else if let Some(value) = arg.strip_prefix("--postgres-bin=") {
                 if !Path::new(value).is_absolute() {
@@ -73,8 +69,8 @@ impl Options {
                 return Err(format!("Unknown development option: {arg}").into());
             }
         }
-        if options.bridge.is_some() && (!options.live || options.port != 3100) {
-            return Err("Browser preview requires --live, ports 3100/3101/8400 and an explicit Docker bridge gateway.".into());
+        if options.bridge.is_some() && options.port != 3100 {
+            return Err("Browser preview requires ports 3100/3101 and an explicit Docker bridge gateway.".into());
         }
         Ok(options)
     }
@@ -226,9 +222,6 @@ async fn preview(opts: Options) -> Result<()> {
             web.into_string()
                 .map_err(|_| "Invalid dashboard assets path.")?,
         );
-    }
-    if opts.live {
-        dashboard_env.insert("HOMELAB_PREVIEW_IMPECCABLE".into(), "true".into());
     }
     if let Some(port) = opts.computer {
         dashboard_env.extend([

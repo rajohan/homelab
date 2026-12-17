@@ -38,9 +38,6 @@ struct Metadata {
     title: String,
     description: String,
     version: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "String")]
-    revision: Option<String>,
     entrypoint: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
@@ -139,7 +136,6 @@ pub(crate) async fn permitted_packages(
 fn hash(bytes: impl AsRef<[u8]>) -> String {
     crate::ops::sha256(bytes.as_ref())
 }
-pub(super) use super::skill_source::content_hash;
 fn sorted(entries: &BTreeMap<String, String>) -> Vec<(&String, &String)> {
     let mut entries: Vec<_> = entries.iter().collect();
     // File paths are restricted to ASCII. Case-fold first and then compare the original bytes.
@@ -160,42 +156,19 @@ pub(super) fn ids() -> Result<impl Iterator<Item = &'static str>, Error> {
     Ok(bundle()?.packages.iter().map(|p| p.source.meta.id.as_str()))
 }
 fn build() -> Result<Bundle, String> {
-    load_bundle(
-        include_str!("../../../package.json"),
-        include_str!("../../../apps/mira/src/server/skills/packages.json"),
-    )
-}
-
-pub(super) fn verify_candidate(manifest: &str, source: &str) -> Result<(), Error> {
-    let candidate = load_bundle(manifest, source)
-        .map_err(|_| Error::bad("The candidate skill bundle failed verification."))?;
-    let installed: std::collections::BTreeSet<_> = ids()?.collect();
-    if candidate
-        .packages
-        .iter()
-        .map(|p| p.source.meta.id.as_str())
-        .collect::<std::collections::BTreeSet<_>>()
-        != installed
-    {
-        return Err(Error::bad(
-            "The candidate changed the set of installed skills.",
-        ));
-    }
-    Ok(())
-}
-
-fn load_bundle(manifest: &str, source: &str) -> Result<Bundle, String> {
-    let config: Value = serde_json::from_str(manifest).map_err(|e| e.to_string())?;
+    let source = include_str!("../../../apps/mira/src/server/skills/packages.json");
     let sources: Vec<Source> = serde_json::from_str(source).map_err(|e| e.to_string())?;
     let mut seen = std::collections::BTreeSet::new();
     let mut bytes = 0usize;
     let mut packages = Vec::new();
     let mut hashes = Vec::new();
-    for mut source in sources {
-        if !seen.insert(source.meta.id.clone())
+    for source in sources {
+        if !super::skill_source::version(&source.meta.version)
+            || !seen.insert(source.meta.id.clone())
             || !(1..=256).contains(&source.files.len())
             || !source.files.iter().all(|(path, file)| {
-                super::source::valid_path(path) && (1..=2_097_152).contains(&file.len())
+                super::skill_source::valid_path(path)
+                    && (1..=2_097_152).contains(&file.len())
             })
         {
             return Err("invalid skill package".into());
@@ -203,30 +176,6 @@ fn load_bundle(manifest: &str, source: &str) -> Result<Bundle, String> {
         bytes += source.files.values().map(String::len).sum::<usize>();
         if bytes > 8_388_608 {
             return Err("skill package sources exceed 8 MiB".into());
-        }
-        if let Some(pin) = config["config"]["skills"].get(&source.meta.id) {
-            let digest = content_hash(&source.files).map_err(|e| e.to_string())?;
-            if pin["version"] != source.meta.version
-                || pin["revision"].as_str() != source.meta.revision.as_deref()
-                || pin["entrypoint"] != source.meta.entrypoint
-                || pin["contentHash"] != digest
-            {
-                return Err("a release pin does not match its skill".into());
-            }
-            let base = format!(
-                "https://github.com/{}",
-                pin["update"]["repository"]
-                    .as_str()
-                    .ok_or("missing repository")?
-            );
-            let revision = source.meta.revision.as_deref().ok_or("missing revision")?;
-            source.meta.sources = vec![format!("{base}/tree/{revision}")];
-            for p in pin["paths"].as_array().ok_or("missing source paths")? {
-                source.meta.sources.push(format!(
-                    "{base}/blob/{revision}/{}",
-                    p.as_str().ok_or("invalid source path")?
-                ));
-            }
         }
         if !source.files.contains_key(&source.meta.entrypoint) {
             return Err("missing skill entrypoint".into());
