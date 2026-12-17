@@ -30,6 +30,33 @@ monitoring system's event history. Pausing the worker also pauses observation.
 Only allowlisted resource labels are retained; arbitrary annotations, URLs and
 raw payloads are discarded. Resolved history follows job retention.
 
+### Maintenance windows
+
+Open **Automations → Maintenance** or choose **Maintenance** on a new timed
+Calendar entry. Both views edit the same owner-scoped appointment. Choose a host,
+an optional service and up to twelve hours. The list includes the last seven
+days, today and twelve weeks ahead. Calendar still shows other dates. The
+window links the latest matching incidents, with active ones first. Their
+timelines link back to the appointment. A matching interval does not prove
+that the work caused the incident.
+
+By default investigations continue. To wait for a known interruption, a signed-in
+operator can select one **Defer investigation** rule before the window starts.
+Only the owner's **Incident opened** triggers for that exact rule, host and
+optional service wait. The incident must start in the half-open interval from
+start to end and have warning or informational severity. This leaves critical
+incidents, earlier outages, other triggers, queued work, notifications and
+upstream alerting alone. The next fresh observation at or after the end must
+confirm the incident is still active before the normal delay, cooldown and
+access checks can admit work. A recovery during the window needs no late
+investigation. Set the end to now and save to finish early. Deleting a window
+removes its calendar links and releases its hold.
+
+Calendar grants allow reading the owner's schedule and planning informational
+windows. They cannot enable or edit a deferral. Linked incident records in the
+calendar require the operator dashboard. An appointment cannot start a restart,
+change an update policy or grant a deployment window.
+
 ## Backups
 
 The `backups.status` job reuses the existing read-only VictoriaMetrics endpoint

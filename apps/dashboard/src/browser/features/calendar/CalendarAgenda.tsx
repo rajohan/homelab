@@ -7,8 +7,9 @@ import {
     SectionPanel,
     useClock,
 } from "@homelab/ui";
-import { Bell, CalendarClock, MapPin } from "lucide-react";
+import { Bell, CalendarClock, MapPin, Wrench } from "lucide-react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { calendarEventTime } from "./calendarDays";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
@@ -125,6 +126,23 @@ export function CalendarAgenda({
                                         <span className="mt-1 block font-semibold wrap-anywhere text-primary-50">
                                             {event.title}
                                         </span>
+                                        {event.maintenance && (
+                                            <span className="mt-1 flex items-start gap-1.5 text-sm wrap-anywhere text-primary-300">
+                                                <Wrench
+                                                    size={13}
+                                                    className="mt-1 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                                Maintenance ·{" "}
+                                                {[
+                                                    event.maintenance.host,
+                                                    event.maintenance.service,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .map((name) => resourceLabel(name))
+                                                    .join(" · ")}
+                                            </span>
+                                        )}
                                         {event.location && (
                                             <span className="mt-1 flex items-baseline gap-1.5 text-sm wrap-anywhere text-primary-300">
                                                 <MapPin

@@ -66,6 +66,7 @@ pub(super) async fn poll(
     let mut closed = vec![];
     let mut access = BTreeMap::new();
     let mut readings = BTreeMap::new();
+    let mut deferred = BTreeMap::new();
     for row in definitions {
         let id: Uuid = row.get("id");
         let owner: String = row.get("owner");
@@ -124,6 +125,14 @@ pub(super) async fn poll(
                 entry.insert(observations::read(tx, event, now).await?)
             }
         };
+        // The owner lock serializes this read with dashboard edits. Each poll
+        // sees a fresh window and incident state, even for a delayed trigger.
+        if event == schedule::Event::IncidentOpened && !deferred.contains_key(&owner) {
+            deferred.insert(
+                owner.clone(),
+                crate::calendar::maintenance::deferred(tx, &owner, now).await?,
+            );
+        }
         let mut captured = 0;
         let mut matched = BTreeSet::new();
         for reading in &source.matches {
@@ -148,6 +157,16 @@ pub(super) async fn poll(
                 &reading.occurrence,
             ))?;
             matched.insert(key.clone());
+            if event == schedule::Event::IncidentOpened
+                && reading.severity != Some(conditions::Severity::Error)
+                && deferred
+                    .get(&owner)
+                    .is_some_and(|set| set.contains(&reading.id))
+            {
+                // Do not spend a delivery or consume a cooldown. If the condition
+                // clears in the meantime it leaves no delayed work behind.
+                continue;
+            }
             if let Some(existing) = watch.episodes.get_mut(&key) {
                 existing.seen = now;
                 ready.push(existing.id);
