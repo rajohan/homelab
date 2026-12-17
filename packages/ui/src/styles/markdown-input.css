@@ -119,13 +119,15 @@
     background: var(--color-surface-card);
 }
 .markdown-content .markdown-code-block {
-    display: block;
     margin-block: 0.4rem;
+    font-family: var(--font-mono, monospace);
+}
+.markdown-code-block {
+    display: block;
     overflow: hidden;
     border: 1px solid var(--homelab-line);
     border-radius: 0.5rem;
     background: var(--color-surface-card);
-    font-family: var(--font-mono, monospace);
 }
 .markdown-code-actions {
     display: flex;
@@ -139,6 +141,18 @@
     font-family: var(--font-sans, sans-serif);
     white-space: normal;
     user-select: none;
+}
+.markdown-code-actions:only-child {
+    border-bottom: 0;
+}
+.markdown-code-actions[data-toggle] {
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+}
+.markdown-code-actions[data-toggle] > button {
+    height: auto;
+    border-radius: 0;
 }
 .markdown-code-lines {
     display: block;

@@ -56,10 +56,12 @@ export function GitPanel({
             icon={Link2}
             variant="secondary"
             size="sm"
+            title="Link PR"
+            className="@max-[16rem]/task-actions:gap-1.5 @max-[16rem]/task-actions:px-2 @max-[13rem]/task-actions:not-only:w-11 @max-[13rem]/task-actions:not-only:[&>span]:sr-only"
             ref={trigger}
             onClick={() => setLinking(true)}
         >
-            Link PR
+            <span>Link PR</span>
         </Button>
     );
     const feed = (

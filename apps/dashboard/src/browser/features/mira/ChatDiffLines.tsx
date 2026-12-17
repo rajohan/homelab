@@ -1,8 +1,9 @@
-import { describeFile } from "@homelab/contracts/files";
 import { SyntaxTokens } from "@homelab/ui";
 
 import { diffSyntax } from "./diffSyntax";
 import type { DiffFile } from "./unifiedDiff";
+
+const markers = { removed: "text-red-300", added: "text-emerald-300", context: "" };
 
 const tones = {
     context: "",
@@ -17,13 +18,14 @@ const tones = {
  */
 export function ChatDiffLines({
     file,
+    language,
     limit,
 }: {
     readonly file: DiffFile;
+    readonly language: string;
     readonly limit: number;
 }) {
     const rows = file.lines.slice(0, limit);
-    const { language } = describeFile({ name: file.path });
     const tokens = diffSyntax(rows, language);
     let largest = 10;
     for (const row of rows) largest = Math.max(largest, row.before ?? 0, row.after ?? 0);
@@ -47,15 +49,9 @@ export function ChatDiffLines({
                                     <span style={{ width }}>{line.after}</span>
                                 </span>
                             )}
-                            {pieces ? (
+                            {pieces && line.kind !== "meta" && line.kind !== "hunk" ? (
                                 <>
-                                    <span
-                                        className={
-                                            line.kind === "removed"
-                                                ? "text-red-300"
-                                                : "text-emerald-300"
-                                        }
-                                    >
+                                    <span className={markers[line.kind]}>
                                         {line.text[0]}
                                     </span>
                                     <SyntaxTokens tokens={pieces} language={language} />

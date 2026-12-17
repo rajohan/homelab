@@ -1,5 +1,6 @@
+import { describeFile } from "@homelab/contracts/files";
 import type { GitPull } from "@homelab/contracts/mira";
-import { CompactFilePath, InfiniteScrollTrigger, Notice } from "@homelab/ui";
+import { CodeBlock, CompactFilePath, InfiniteScrollTrigger, Notice } from "@homelab/ui";
 import { ChevronRight } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -44,75 +45,99 @@ export function ChatDiffPreview(
                     Showing the beginning of the patch. Download it for all changes.
                 </p>
             )}
-            {files.slice(0, visible).map((file, index) => (
-                <section
-                    key={index + ":" + file.path}
-                    className="min-w-0 scroll-my-2 overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
-                >
-                    <button
-                        type="button"
-                        aria-expanded={selected === index}
-                        onClick={(event) => {
-                            toggle(index, event.currentTarget);
-                            setLimit(180);
+            {files.slice(0, visible).map((file, index) => {
+                const open = selected === index;
+                const language = describeFile({ name: file.path }).language;
+                const copyable = open && !file.binary && file.lines.length > 0;
+                return (
+                    <CodeBlock
+                        key={index + ":" + file.path}
+                        language={copyable ? language : undefined}
+                        copy={
+                            copyable
+                                ? {
+                                      text: file.patch,
+                                      label: `Copy ${file.incomplete || truncated ? "partial diff" : "diff"} for ${file.path}`,
+                                  }
+                                : undefined
+                        }
+                        toggle={{
+                            expanded: open,
+                            onToggle: (button) => {
+                                toggle(index, button);
+                                setLimit(180);
+                            },
                         }}
-                        className="flex w-full cursor-pointer items-center gap-2 bg-surface-heading px-3 py-2 text-left text-sm hover:bg-primary-800 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
+                        header={
+                            <>
+                                <ChevronRight
+                                    size={15}
+                                    aria-hidden="true"
+                                    className={open ? "shrink-0 rotate-90" : "shrink-0"}
+                                />
+                                <CompactFilePath
+                                    path={file.path}
+                                    className="flex-1 font-mono text-xs"
+                                />
+                                {!file.binary && !truncated && (
+                                    <span className="inline-flex @max-[16rem]/code-block:ms-5 @max-[16rem]/code-block:w-full">
+                                        <DiffTotals
+                                            added={file.added}
+                                            removed={file.removed}
+                                        />
+                                    </span>
+                                )}
+                            </>
+                        }
                     >
-                        <ChevronRight
-                            size={15}
-                            aria-hidden="true"
-                            className={
-                                selected === index ? "shrink-0 rotate-90" : "shrink-0"
-                            }
-                        />
-                        <CompactFilePath path={file.path} className="flex-1 font-mono" />
-                        {!file.binary && !truncated && (
-                            <DiffTotals added={file.added} removed={file.removed} />
+                        {open && file.status && (
+                            <p className="px-3 py-2 text-xs wrap-anywhere text-primary-300">
+                                <span className="capitalize">{file.status}</span>
+                                {file.previousPath && (
+                                    <>
+                                        {" "}
+                                        from <code>{file.previousPath}</code>
+                                    </>
+                                )}
+                            </p>
                         )}
-                    </button>
-                    {selected === index && file.status && (
-                        <p className="border-t border-white/5 px-3 py-2 text-xs wrap-anywhere text-primary-300">
-                            <span className="capitalize">{file.status}</span>
-                            {file.previousPath && (
-                                <>
-                                    {" "}
-                                    from <code>{file.previousPath}</code>
-                                </>
-                            )}
-                        </p>
-                    )}
-                    {selected === index && file.lines.length === 0 && (
-                        <p className="border-t border-white/5 p-3 text-xs text-primary-400">
-                            {"changes" in props
-                                ? "GitHub returned no patch for this file."
-                                : "No diff lines in this preview."}
-                        </p>
-                    )}
-                    {selected === index && file.incomplete && (
-                        <Notice tone="warning" urgent={false}>
-                            Partial patch. Open the pull request for the full diff.
-                        </Notice>
-                    )}
-                    {selected === index && file.lines.length > 0 && (
-                        <section
-                            ref={lineViewport}
-                            tabIndex={0}
-                            className="max-h-[clamp(6rem,100dvh-14rem,50dvh)] overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
-                            aria-label={`Diff for ${file.path}`}
-                        >
-                            <ChatDiffLines file={file} limit={limit} />
-                            <InfiniteScrollTrigger
-                                rootRef={lineViewport}
-                                itemCount={limit}
-                                hasMore={file.lines.length > limit}
-                                loading={false}
-                                onLoadMore={() => setLimit((n) => n + 180)}
-                                loadingLabel="Loading more lines…"
-                            />
-                        </section>
-                    )}
-                </section>
-            ))}
+                        {open && file.lines.length === 0 && (
+                            <p className="p-3 text-xs text-primary-400">
+                                {"changes" in props
+                                    ? "GitHub returned no patch for this file."
+                                    : "No diff lines in this preview."}
+                            </p>
+                        )}
+                        {open && file.incomplete && (
+                            <Notice tone="warning" urgent={false}>
+                                Partial patch. Open the pull request for the full diff.
+                            </Notice>
+                        )}
+                        {open && file.lines.length > 0 && (
+                            <section
+                                ref={lineViewport}
+                                tabIndex={0}
+                                className="max-h-[clamp(6rem,100dvh-14rem,50dvh)] overflow-auto overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
+                                aria-label={`Diff for ${file.path}`}
+                            >
+                                <ChatDiffLines
+                                    file={file}
+                                    language={language}
+                                    limit={limit}
+                                />
+                                <InfiniteScrollTrigger
+                                    rootRef={lineViewport}
+                                    itemCount={limit}
+                                    hasMore={file.lines.length > limit}
+                                    loading={false}
+                                    onLoadMore={() => setLimit((n) => n + 180)}
+                                    loadingLabel="Loading more lines…"
+                                />
+                            </section>
+                        )}
+                    </CodeBlock>
+                );
+            })}
             <InfiniteScrollTrigger
                 itemCount={visible}
                 hasMore={files.length > visible}

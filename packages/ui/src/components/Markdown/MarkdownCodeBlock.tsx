@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import type { ExtraProps } from "react-markdown";
 
-import { CopyTextButton } from "../Button/CopyTextButton";
+import { CodeBlock } from "./CodeBlock";
 import { markdownLanguage } from "./markdownLanguages";
 import { SyntaxSource } from "./SyntaxSource";
 
@@ -31,20 +31,13 @@ export function MarkdownCodeBlock({
               .toLowerCase()
         : "";
     return (
-        <div className="markdown-code-block not-prose min-w-0">
-            <div className="markdown-code-actions">
-                <span className="truncate font-mono text-xs text-primary-300">
-                    {markdownLanguage(language) || "text"}
-                </span>
-                <CopyTextButton
-                    text={source}
-                    label={`Copy ${language || "code"} block`}
-                    iconOnly
-                />
-            </div>
+        <CodeBlock
+            language={markdownLanguage(language) || "text"}
+            copy={{ text: source, label: `Copy ${language || "code"} block` }}
+        >
             <div className="max-h-(--code-block-height,24rem) overflow-auto overscroll-x-contain">
                 <SyntaxSource source={source} language={language} />
             </div>
-        </div>
+        </CodeBlock>
     );
 }
