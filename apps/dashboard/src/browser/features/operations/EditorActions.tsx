@@ -43,12 +43,14 @@ export function EditorActions({
     const controls = (
         <>
             <Button
+                className="@max-[16rem]/record:w-11"
+                title="Cancel"
                 icon={CircleX}
                 variant="secondary"
                 disabled={pending}
                 onClick={onClose}
             >
-                Cancel
+                <span className="@max-[16rem]/record:sr-only">Cancel</span>
             </Button>
             <Button
                 form={form}

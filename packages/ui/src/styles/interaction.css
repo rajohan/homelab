@@ -52,7 +52,7 @@
     [data-ui="open-arrow"] {
         transition: translate var(--motion-panel) var(--ease-panel);
     }
-    :is(a, button):is(:hover, :focus-visible) > [data-ui="open-arrow"] {
+    :is(a, button):is(:hover, :focus-visible) [data-ui="open-arrow"] {
         translate: 2px;
     }
     details[open] > :not(summary),

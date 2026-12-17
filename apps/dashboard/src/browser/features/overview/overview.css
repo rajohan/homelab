@@ -129,12 +129,23 @@
 .priority-lead > a > svg {
     margin: 0;
 }
-@container overview (width < 38rem) {
+@container overview (width < 30rem) {
     .priority-lead > a {
         width: 100%;
     }
 }
-@container overview (min-width: 38rem) {
+@container overview (30rem <= width < 47rem) {
+    .priority-lead:has(> a) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 1rem;
+    }
+    .priority-lead > a {
+        margin-top: 0;
+    }
+}
+@container overview (width >= 47rem) {
     .priority-lead > a {
         margin-inline-start: calc(22px + 0.75rem);
     }
