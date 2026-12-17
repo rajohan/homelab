@@ -3,7 +3,7 @@ use crate::{http::Failure, sessions::Principal};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
+use sqlx::{PgConnection, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -40,7 +40,7 @@ struct Cursor<T> {
     sort: Sort,
     last: T,
 }
-#[derive(Deserialize, Serialize, FromRow)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Event {
     id: Uuid,
@@ -118,7 +118,17 @@ pub async fn page(
             " DESC,id DESC"
         })
         .push(" LIMIT 51");
-    let mut rows = query.build_query_as::<Event>().fetch_all(db).await?;
+    let mut rows = query
+        .build()
+        .try_map(|row| {
+            Ok(Event {
+                id: row.try_get("id")?,
+                event: row.try_get("event")?,
+                created_at: row.try_get("created_at")?,
+            })
+        })
+        .fetch_all(db)
+        .await?;
     let more = rows.len() > 50;
     rows.truncate(50);
     let next = rows

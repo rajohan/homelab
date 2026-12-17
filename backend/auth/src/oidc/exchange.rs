@@ -334,11 +334,6 @@ pub async fn userinfo(
     userinfo_response(&a, h, None).await
 }
 
-#[derive(Deserialize)]
-pub struct UserinfoForm {
-    access_token: Option<String>,
-}
-
 pub async fn post_userinfo(
     State(a): State<Arc<Auth>>,
     h: HeaderMap,
@@ -354,10 +349,13 @@ pub async fn post_userinfo(
         {
             return Ok(error(StatusCode::BAD_REQUEST, "invalid_request"));
         }
-        match serde_urlencoded::from_bytes::<UserinfoForm>(&raw) {
-            Ok(form) => form.access_token,
-            Err(_) => return Ok(error(StatusCode::BAD_REQUEST, "invalid_request")),
+        let mut tokens =
+            url::form_urlencoded::parse(&raw).filter(|(name, _)| name == "access_token");
+        let token = tokens.next().map(|(_, value)| value.into_owned());
+        if tokens.next().is_some() {
+            return Ok(error(StatusCode::BAD_REQUEST, "invalid_request"));
         }
+        token
     };
     userinfo_response(&a, h, submitted).await
 }
