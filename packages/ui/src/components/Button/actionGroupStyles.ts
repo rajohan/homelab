@@ -16,7 +16,8 @@ export function actionGroupStyles(
 ): string {
     return cn(
         "flex items-stretch gap-2",
-        // On small surfaces the labels decide whether two actions fit side by side.
+        // Size compact rows by their labels. Leave room for icons and long
+        // confirmation text before switching to equal widths.
         !stacked && stretch ? "flex-wrap" : "flex-col",
         align === "start" ? "justify-start" : "justify-end",
         !stacked &&
@@ -25,13 +26,13 @@ export function actionGroupStyles(
         // Three or more actions in a narrow row take a row each. Select the first of them and every control after it:
         // the same rule as `:has()` made Chrome restyle the whole page on every DOM change, on every page.
         !stacked && [
-            "@max-[26.5rem]/actions:[&>:nth-child(1_of_button,a,span):nth-last-child(n+3_of_button,a,span)]:basis-full",
-            "@max-[26.5rem]/actions:[&>:nth-child(1_of_button,a,span):nth-last-child(n+3_of_button,a,span)~*]:basis-full",
+            "@max-[29rem]/actions:[&>:nth-child(1_of_button,a,span):nth-last-child(n+3_of_button,a,span)]:basis-full",
+            "@max-[29rem]/actions:[&>:nth-child(1_of_button,a,span):nth-last-child(n+3_of_button,a,span)~*]:basis-full",
         ],
         "[&>:is(button,a)]:min-h-form-control [&>:is(button,a)]:max-w-full [&>:is(button,a)]:min-w-0 [&>:is(button,a)]:px-3 [&>:is(button,a)]:py-2 [&>:is(button,a)]:text-sm [&>:is(button,a)]:leading-5 [&>:is(button,a)]:wrap-anywhere [&>:is(button,a)]:whitespace-normal",
         !stacked &&
             (stretch
-                ? "@max-[20rem]/actions:[&>:is(button,a)]:flex-[1_1_max-content] @min-[20rem]/actions:[&>:is(button,a)]:flex-[1_1_8.5rem]"
+                ? "@max-[34rem]/actions:[&>:is(button,a)]:flex-[1_1_max-content] @min-[34rem]/actions:[&>:is(button,a)]:flex-[1_1_8.5rem]"
                 : "@min-[20rem]/actions:[&>:is(button,a)]:min-w-34")
     );
 }

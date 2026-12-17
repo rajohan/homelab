@@ -112,10 +112,10 @@ export function AutomationAccountCard({
                     </Button>
                     <Button
                         icon={KeyRound}
-                        aria-label={`Create replacement token for ${account.label}`}
+                        aria-label={`Create token for ${account.label}`}
                         onClick={() => onAction({ kind: "rotate", account })}
                     >
-                        Create replacement token
+                        Create token
                     </Button>
                 </ActionGroup>
             )}
