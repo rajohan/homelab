@@ -1,4 +1,3 @@
-import { useDraggable } from "@dnd-kit/react";
 import type { MiraConversationSummary } from "@homelab/contracts/mira";
 import { DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
@@ -14,13 +13,14 @@ import {
     Pencil,
     Trash2,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 
 import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { type Destination, isAt, placement } from "./conversationMove";
 import { conversationTime } from "./conversationTime";
 import { InlineName } from "./InlineName";
+import { MoveContext } from "./moveGesture";
 import { useSidebar, useSidebarFocus } from "./sidebarContext";
 import { UnreadBadge } from "./UnreadBadge";
 import { unreadCount } from "./unreadCount";
@@ -52,15 +52,7 @@ export function ConversationRow({
     const menu = useMenuPoint();
     const [moving, setMoving] = useState(false);
     const archived = chat.archivedAt !== null;
-    // Archived conversations drag too, out of the archive. A disabled draggable would be
-    // marked aria-disabled, as a link that cannot be opened, with the not-allowed cursor.
-    const { isDragSource } = useDraggable({
-        id: key,
-        type: "conversation",
-        data: { chat },
-        element: link,
-        disabled: sidebar.renaming === key,
-    });
+    const surface = useContext(MoveContext);
     if (sidebar.renaming === key)
         return (
             <InlineName
@@ -212,16 +204,18 @@ export function ConversationRow({
                     else sidebar.open(chat, place);
                 }}
                 draggable={false}
-                // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- The drag library gives an element without a role the button role; this one stays a link.
-                role="link"
+                onPointerDown={(event) => surface?.start(event, { chat })}
+                data-chat-key={key}
                 aria-current={current ? "page" : undefined}
                 aria-keyshortcuts="Shift+F10"
                 onContextMenu={(event) => {
-                    setMoving(false);
-                    menu.open(event);
+                    if (!event.defaultPrevented) {
+                        setMoving(false);
+                        menu.open(event);
+                    }
                 }}
-                data-dragging={isDragSource || undefined}
-                className={`flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm transition-colors select-none data-dragging:opacity-40 pointer-coarse:min-h-11 ${current ? "bg-primary-700 text-primary-50" : "text-primary-300 hover:bg-primary-800 hover:text-primary-50"}`}
+                data-dragging={surface?.active?.dataset.chatKey === key || undefined}
+                className={`flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm transition-colors select-none data-dragging:opacity-40 pointer-coarse:min-h-11 ${current ? "active-view" : "text-primary-300 hover:bg-primary-800 hover:text-primary-50"}`}
             >
                 <span
                     className={`min-w-0 flex-1 truncate ${unread ? "font-semibold text-primary-50" : "font-medium"}`}

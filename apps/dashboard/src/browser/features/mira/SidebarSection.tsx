@@ -1,9 +1,9 @@
-import { useDroppable } from "@dnd-kit/react";
 import { buttonStyles, DropdownMenu } from "@homelab/ui";
 import { ChevronDown, ChevronRight, type LucideIcon, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import type { DropTarget } from "./conversationMove";
+import { useDestination } from "./moveGesture";
 import { SIDEBAR_ADD, SIDEBAR_MENU_ROOM } from "./sidebarColumn";
 import { useSidebarFocus } from "./sidebarContext";
 import { useSidebarOpen } from "./sidebarOpen";
@@ -57,12 +57,7 @@ export function SidebarSection({
     const menu = useMenuPoint();
     const ActionIcon = add?.icon ?? Plus;
     const Chevron = open ? ChevronDown : ChevronRight;
-    const { ref: dropRef, isDropTarget } = useDroppable({
-        id: `drop:section:${id}`,
-        accept: ["conversation"],
-        ...(drop && { data: drop }),
-        disabled: !drop,
-    });
+    const { ref: dropRef, isDropTarget } = useDestination(drop);
     return (
         <section
             ref={dropRef}

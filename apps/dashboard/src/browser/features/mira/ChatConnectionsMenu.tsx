@@ -40,7 +40,7 @@ export function ChatConnectionsMenu({ auth }: { readonly auth: ChatgptConnection
                         aria-hidden="true"
                         className={`size-2 shrink-0 rounded-full ${dot}`}
                     />
-                    <span className="hidden @min-[28rem]/chat-header:inline">
+                    <span className="chat-header-caption hidden @min-[28rem]/chat-header:inline">
                         {runtimeLabel}
                     </span>
                     <ChevronDown size={14} aria-hidden="true" />

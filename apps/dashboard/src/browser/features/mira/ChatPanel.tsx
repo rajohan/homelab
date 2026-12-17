@@ -5,23 +5,25 @@ import {
     type MiraWorkspaceTab,
 } from "@homelab/contracts/mira";
 import {
-    Button,
     Card,
     DropdownMenu,
     ErrorNotice,
     LoadingState,
+    type MarkdownFieldHandle,
     type PopoverControl,
+    QueryStatus,
+    RetryNotice,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
 import {
     AlertCircle,
     Brain,
+    GitPullRequest,
     Globe,
     Monitor,
     Network,
     RotateCcw,
-    RotateCw,
     Settings2,
     X,
 } from "lucide-react";
@@ -47,7 +49,6 @@ import { AttentionIcon } from "./AttentionIcon";
 import { AttentionSlot } from "./AttentionSlot";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
-import { ChatChanges } from "./ChatChanges";
 import { chatCommand, chatMessage } from "./chatCommands";
 import { ChatComposer } from "./ChatComposer";
 import { ChatContextMeter } from "./ChatContextMeter";
@@ -58,12 +59,13 @@ import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
 import { ChatSpeakers } from "./ChatSpeakers";
 import { ChatTranscript } from "./ChatTranscript";
+import { ChatWork } from "./ChatWork";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { ComposerSurface } from "./ComposerSurface";
 import { ComputerAccessDialog } from "./ComputerAccessDialog";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
-import { LiveChatActivity } from "./LiveChatActivity";
+import { GitPanel } from "./GitPanel";
 import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
 import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
@@ -102,8 +104,8 @@ export function ChatPanel({
     settingsOpen,
     initialBrowser,
     onBrowserClose,
-    focusRequest,
     focusMessage,
+    focusRequest,
     onMemory,
 }: {
     readonly id: string;
@@ -115,16 +117,29 @@ export function ChatPanel({
     /** The operator's ChatGPT sign-in, which signs in from the attention slot. */
     readonly auth: ChatgptConnectionState;
     /** The message a link asked to show, revealed once it has loaded. */
-    readonly focusRequest?: string | undefined;
     readonly focusMessage?: string | undefined;
+    /** The outstanding decision selected from Overview or Activity. */
+    readonly focusRequest?: string | undefined;
     /** Open the Memory library. */
     readonly onMemory: () => void;
 }) {
     const client = useQueryClient();
-    const { text, attachments, setText, appendText, setAttachments, addFile, clear } =
-        useChatDraft(id);
+    const {
+        text,
+        attachments,
+        target,
+        review,
+        setReview,
+        setTarget,
+        setText,
+        appendText,
+        setAttachments,
+        addFile,
+        clear,
+    } = useChatDraft(id);
     const [display, setDisplay] = useState(readChatDisplay);
     const [uploading, setUploading] = useState(false);
+    const messageField = useRef<MarkdownFieldHandle>(null);
     const composerFiles = useRef<AttachmentPickerHandle>(null);
     const modelControl = useRef<PopoverControl>(null);
     const [selectingFile, setSelectingFile] = useState(false);
@@ -183,6 +198,8 @@ export function ChatPanel({
     );
     const [presented, setPresented] = useState(false);
     const workspaceButton = useRef<HTMLButtonElement>(null);
+    const assignmentsButton = useRef<HTMLButtonElement>(null);
+    const gitTrigger = useRef<HTMLButtonElement>(null);
     useLinkedDialogFocus(settingsOpen ? id : undefined, workspaceButton);
     const [viewingBrowser, setViewingBrowser] = useState(initialBrowser);
     const launch = useOpenChatBrowser(id, (grant) =>
@@ -262,7 +279,7 @@ export function ChatPanel({
             present(request);
             lastPresentation.current = request.id;
         }
-        const blocked = () => document.querySelector('[aria-modal="true"]');
+        const blocked = () => document.querySelector('dialog[open], [aria-modal="true"]');
         if (!blocked()) {
             show(workspaceRequest);
             return;
@@ -278,9 +295,14 @@ export function ChatPanel({
     function hideTabs() {
         setPresented(false);
         setSelectedTab(undefined);
-        requestAnimationFrame(() =>
-            workspaceButton.current?.focus({ preventScroll: true })
-        );
+        requestAnimationFrame(() => {
+            let target = workspaceButton.current;
+            if (selectedTab === "assignments" && assignmentsButton.current)
+                target = assignmentsButton.current;
+            if (selectedTab === "git" && gitTrigger.current?.isConnected)
+                target = gitTrigger.current;
+            target?.focus({ preventScroll: true });
+        });
         setViewingBrowser(undefined);
         onBrowserClose();
     }
@@ -313,11 +335,13 @@ export function ChatPanel({
         refetchOnReconnect: false,
     });
     const choices = useWorkChoices();
-    const { agents, catalog } = choices;
+    const { agents, catalog, fresh } = choices;
     const channels = useChannels();
     const send = useOperation(async (_input: undefined, signal) => {
         const contentKey = JSON.stringify({
             text,
+            target,
+            followUp: review?.target,
             attachmentIds: attachments.map((file) => file.id),
         });
         if (request.current?.text !== contentKey)
@@ -329,6 +353,8 @@ export function ChatPanel({
                 conversationId: id,
                 requestId: request.current.id,
                 ...chatMessage(text),
+                ...(target && { target }),
+                ...(review && { followUp: review.target }),
                 attachmentIds: attachments.map((file) => file.id),
             },
             { signal }
@@ -369,13 +395,47 @@ export function ChatPanel({
     );
     const failed = cancel.error ?? reactions.error;
     const steerable = run?.manual === true && !run.automationId;
+    const step = target && run?.activity?.plan?.[target.step.number - 1];
+    const canGuide =
+        steerable &&
+        run?.state === "running" &&
+        !run.cancelRequested &&
+        !cancel.isPending;
+    let stepWarning: string | undefined;
+    if (target && attachments.length > 0)
+        stepWarning = "Remove the attachments or the step reference to send.";
+    if (
+        target &&
+        (!canGuide ||
+            run?.id !== target.runId ||
+            step?.step !== target.step.label ||
+            step.status === "completed")
+    )
+        stepWarning =
+            "This step changed or ended. Choose another step or remove the reference.";
+    const referenced = run?.flows?.find((item) => item.id === review?.target.id);
+    let reviewWarning: string | undefined;
+    if (
+        review &&
+        (active ||
+            run?.id !== review.target.runId ||
+            referenced?.round !== review.target.round ||
+            referenced.current !== review.target.current ||
+            !["blocked", "interrupted"].includes(referenced.state))
+    )
+        reviewWarning =
+            "This review changed. Check the latest findings or remove this reference.";
+    else if (review && chatCommand(text)?.goal)
+        reviewWarning = "Remove the review reference before starting a new goal.";
     // Try again sends the draft as Send would, so it waits for what Send waits for.
     const sendable = canSendMessage({
         text,
         uploading,
         sending: send.isPending,
         blocked:
-            (Boolean(chatCommand(text)) && (active || !!run?.taskId)) ||
+            !!stepWarning ||
+            !!reviewWarning ||
+            (Boolean(chatCommand(text)) && (active || !!run?.taskId || !!target)) ||
             sendBlocked({
                 active,
                 steerable,
@@ -445,22 +505,47 @@ export function ChatPanel({
         });
     const waiting = [...connections, ...failures, ...computer, ...requests.items];
     const attention = <AttentionSlot items={waiting} preferred={focusRequest} />;
-    if (query.isPending)
-        return (
-            <Card>
-                <LoadingState label="Loading conversation…" />
-            </Card>
-        );
+
     if (!latest)
         return (
             <Card>
-                <ErrorNotice error={query.error} />
+                <QueryStatus query={query} label="Loading conversation…" />
             </Card>
         );
     const { conversation } = latest;
     // An assignment's conversation shows its request under the name of whoever gave it,
     // and takes no messages.
     const asker = conversation.assignment && (conversation.assignment.by ?? MIRA.name);
+    const discuss =
+        !active && run && !send.isPending && !archived && !asker
+            ? (flowId: string) => {
+                  const flow = run.flows?.find((item) => item.id === flowId);
+                  const step = flow?.steps[flow.current];
+                  if (!flow || !step || !["blocked", "interrupted"].includes(flow.state))
+                      return;
+                  setReview({
+                      target: {
+                          runId: run.id,
+                          id: flow.id,
+                          round: flow.round,
+                          current: flow.current,
+                      },
+                      reference: {
+                          id: flow.id,
+                          name: flow.name,
+                          agent: step.agent,
+                          round: flow.round,
+                          message: flow.message,
+                          findings: flow.findings,
+                      },
+                  });
+                  if (selectedTab === "assignments") {
+                      setPresented(false);
+                      setSelectedTab(undefined);
+                  }
+                  requestAnimationFrame(() => messageField.current?.focus());
+              }
+            : undefined;
     // Older pages are prepended; the live first page wins if page boundaries overlap.
     const messages = [
         ...new Map(
@@ -494,7 +579,6 @@ export function ChatPanel({
         catalog.data?.models.find((model) => model.isDefault)?.model ??
         null;
     const selectedModel = catalog.data?.models.find((model) => model.model === modelId);
-    const fresh = !catalog.isError && !!catalog.data?.fresh;
     const supportsImages = Boolean(
         catalog.data?.fresh && selectedModel?.inputModalities.includes("image")
     );
@@ -522,23 +606,33 @@ export function ChatPanel({
         );
     } else if (browserError || (launch.isSuccess && !viewingBrowser)) {
         browserPane = (
-            <div className="grid gap-3 p-4">
-                <ErrorNotice
-                    error={browserError ?? new Error("The browser is unavailable.")}
-                />
-                <Button
-                    icon={RotateCw}
-                    variant="secondary"
-                    className="justify-self-start"
-                    onClick={() => selectTab("browser")}
-                >
-                    Try again
-                </Button>
+            <div className="p-4">
+                <RetryNotice busy={launch.isPending} onRetry={() => selectTab("browser")}>
+                    <ErrorNotice
+                        error={browserError ?? new Error("The browser is unavailable.")}
+                    />
+                </RetryNotice>
             </div>
         );
     }
     return (
         <>
+            {/* Consume the selection once resolved or dismissed. The same link
+                can then reopen the card after it was minimized or switched. */}
+            {focusRequest && requests.handled === focusRequest && (
+                <Navigate
+                    to="/mira/$conversationId"
+                    params={{ conversationId: id }}
+                    search={{
+                        ...(focusMessage && { message: focusMessage }),
+                        ...(settingsOpen && { settings: true }),
+                    }}
+                    hash
+                    replace
+                    resetScroll={false}
+                    hashScrollIntoView={false}
+                />
+            )}
             <section
                 id={"chat-pane-" + id}
                 aria-label="Chat"
@@ -547,50 +641,73 @@ export function ChatPanel({
                 <ChatHeader
                     title={conversation.title}
                     historyControl={renderHistoryControl(paneOpen)}
-                    details={
+                    speakers={
+                        <ChatSpeakers
+                            agent={agent}
+                            channel={channel}
+                            agents={agents.data}
+                        />
+                    }
+                    tools={
                         <>
-                            <ChatSpeakers
-                                agent={agent}
-                                channel={channel}
-                                agents={agents.data}
+                            <ChatModelControl
+                                controlRef={modelControl}
+                                model={selectedModel}
+                                modelId={modelId}
+                                settings={runSettings}
+                                active={active}
+                                resolved={active && run?.settingsResolved === true}
+                                archived={archived}
+                                fresh={fresh}
+                                loading={catalog.isPending}
+                            >
+                                {({ close }) => (
+                                    <ChatSettings
+                                        modelOnly
+                                        destination={{
+                                            id,
+                                            version: conversation.version,
+                                        }}
+                                        settings={stored}
+                                        choices={choices}
+                                        onClose={close}
+                                    />
+                                )}
+                            </ChatModelControl>
+                            <ChatContextMeter context={latest?.context} runId={run?.id} />
+                            <ProviderQuota
+                                quotas={catalog.data?.quotas ?? []}
+                                provider={selectedModel?.provider}
+                                fresh={fresh}
                             />
-                            {/* Model, context and quota measure the room left to them, so they
-                                drop their words before the row would wrap. */}
-                            <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
-                                <ChatModelControl
-                                    controlRef={modelControl}
-                                    model={selectedModel}
-                                    modelId={modelId}
-                                    settings={runSettings}
-                                    active={active}
-                                    resolved={active && run?.settingsResolved === true}
-                                    archived={archived}
-                                    fresh={fresh}
-                                    loading={catalog.isPending}
-                                >
-                                    {({ close }) => (
-                                        <ChatSettings
-                                            modelOnly
-                                            destination={{
-                                                id,
-                                                version: conversation.version,
-                                            }}
-                                            settings={stored}
-                                            choices={choices}
-                                            onClose={close}
-                                        />
-                                    )}
-                                </ChatModelControl>
-                                <ChatContextMeter context={latest?.context} />
-                                <ProviderQuota
-                                    quotas={catalog.data?.quotas ?? []}
-                                    provider={selectedModel?.provider}
-                                    fresh={fresh}
-                                />
-                            </div>
                         </>
                     }
                 >
+                    {conversation.hasAssignments && (
+                        <button
+                            ref={assignmentsButton}
+                            type="button"
+                            aria-expanded={selectedTab === "assignments"}
+                            aria-controls={
+                                selectedTab === "assignments"
+                                    ? "chat-workspace-" + id
+                                    : undefined
+                            }
+                            aria-label="Assignments"
+                            title="Assignments"
+                            className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium text-accent-300 hover:bg-white/8 focus-visible:outline-2 focus-visible:outline-accent-300 aria-expanded:bg-accent-400/15 @min-[34rem]/chat-header:min-h-9 @min-[34rem]/chat-header:bg-accent-400/10 @min-[34rem]/chat-header:px-3 @min-[34rem]/chat-header:hover:bg-accent-400/20"
+                            onClick={() =>
+                                selectedTab === "assignments"
+                                    ? hideTabs()
+                                    : selectTab("assignments")
+                            }
+                        >
+                            <Network size={16} aria-hidden="true" />
+                            <span className="chat-header-caption hidden @min-[34rem]/chat-header:inline">
+                                Assignments
+                            </span>
+                        </button>
+                    )}
                     {connectionControl}
                     <DropdownMenu
                         triggerRef={workspaceButton}
@@ -604,11 +721,24 @@ export function ChatPanel({
                                 onSelect: () => selectTab("browser"),
                             },
                             {
-                                id: "assignments",
-                                label: "Assignments",
-                                icon: Network,
-                                onSelect: () => selectTab("assignments"),
+                                id: "git",
+                                label: "Git",
+                                icon: GitPullRequest,
+                                onSelect: () => {
+                                    gitTrigger.current = null;
+                                    selectTab("git");
+                                },
                             },
+                            ...(conversation.hasAssignments
+                                ? []
+                                : [
+                                      {
+                                          id: "assignments",
+                                          label: "Assignments",
+                                          icon: Network,
+                                          onSelect: () => selectTab("assignments"),
+                                      },
+                                  ]),
                             {
                                 id: "settings",
                                 label: "Chat settings",
@@ -674,17 +804,50 @@ export function ChatPanel({
                                 }
                             },
                         }}
+                        replyId={run?.replyId}
                         activity={
-                            <div className="grid min-w-0 gap-2 empty:hidden">
-                                <LiveChatActivity
-                                    conversationId={id}
-                                    run={run}
-                                    display={display}
-                                />
-                                {display.showFiles && (
-                                    <ChatChanges conversationId={id} active={active} />
-                                )}
-                            </div>
+                            <ChatWork
+                                id={id}
+                                run={run}
+                                display={display}
+                                hasGit={!!conversation.hasGit}
+                                gitOpen={selectedTab === "git"}
+                                onGit={(button) => {
+                                    gitTrigger.current = button;
+                                    if (selectedTab === "git") hideTabs();
+                                    else selectTab("git");
+                                }}
+                                steps={{
+                                    agents: agents.data,
+                                    selected:
+                                        target?.runId === run?.id
+                                            ? target?.step
+                                            : undefined,
+                                    onGuide:
+                                        canGuide &&
+                                        run &&
+                                        !send.isPending &&
+                                        !archived &&
+                                        !asker
+                                            ? (step) => {
+                                                  setTarget({ runId: run.id, step });
+                                                  messageField.current?.focus();
+                                              }
+                                            : undefined,
+                                    guidance: active
+                                        ? latest.messages.findLast(
+                                              (message) =>
+                                                  message.delivery?.runId === run?.id &&
+                                                  !!message.delivery &&
+                                                  message.delivery.state !==
+                                                      "continued" &&
+                                                  message.delivery.state !== "stopped"
+                                          )
+                                        : undefined,
+                                    onDiscuss: discuss,
+                                    discussing: review?.target.id,
+                                }}
+                            />
                         }
                     />
                     {run?.taskId && !active && !conversation.archivedAt && (
@@ -694,12 +857,13 @@ export function ChatPanel({
                     )}
                     {conversation.archivedAt || asker ? (
                         <div className="chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden sm:pb-4">
-                            {asker && !conversation.archivedAt ? (
+                            {asker && conversation.assignment ? (
                                 <AssignmentComposer
                                     asker={asker}
+                                    parent={conversation.assignment.askedIn}
                                     attention={waiting.length > 0 && attention}
                                     stop={
-                                        active && run
+                                        !archived && active && run
                                             ? {
                                                   stopping: run.cancelRequested,
                                                   pending: cancel.isPending,
@@ -716,6 +880,28 @@ export function ChatPanel({
                         </div>
                     ) : (
                         <ChatComposer
+                            agents={agents.data}
+                            messageField={messageField}
+                            review={
+                                review && {
+                                    reference: review.reference,
+                                    warning: reviewWarning,
+                                    remove: () => {
+                                        setReview(undefined);
+                                        messageField.current?.focus();
+                                    },
+                                }
+                            }
+                            guidance={
+                                target && {
+                                    step: target.step,
+                                    warning: stepWarning,
+                                    remove: () => {
+                                        setTarget(undefined);
+                                        messageField.current?.focus();
+                                    },
+                                }
+                            }
                             to={agent?.name ?? MIRA.name}
                             working={run?.agent ?? undefined}
                             channel={channel?.name}
@@ -818,13 +1004,20 @@ export function ChatPanel({
                         hasOwnHeader={selectedTab === "browser" && Boolean(openBrowser)}
                         onClose={hideTabs}
                     >
-                        {selectedTab === "browser" ? (
-                            browserPane
-                        ) : (
+                        {selectedTab === "browser" && browserPane}
+                        {selectedTab === "git" && (
+                            <GitPanel
+                                key={id}
+                                target={{ kind: "chat", id }}
+                                active={active}
+                                readOnly={archived}
+                            />
+                        )}
+                        {selectedTab === "assignments" && (
                             <AssignmentPanel
                                 agents={agents.data}
+                                onDiscuss={discuss}
                                 currentFlows={run?.flows}
-                                onDiscuss={undefined}
                                 conversationId={id}
                                 active={active}
                                 runId={run?.id}

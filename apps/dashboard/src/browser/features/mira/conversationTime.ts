@@ -1,4 +1,5 @@
-import { format, isSameDay, isSameYear, isValid } from "date-fns";
+import { formatDateTimeParts, isSameDay } from "@homelab/ui";
+const month = new Intl.DateTimeFormat("en-US", { month: "short" });
 
 /**
  * Show today's time or a compact date, retaining the time on older messages.
@@ -13,8 +14,14 @@ export function conversationTime(
     context: "sidebar" | "message" = "sidebar"
 ): string {
     const date = new Date(value);
-    if (!isValid(date)) return "";
-    if (isSameDay(date, now)) return format(date, "HH:mm");
-    const day = isSameYear(date, now) ? "d MMM" : "d MMM yyyy";
-    return format(date, context === "message" ? day + " · HH:mm" : day);
+    if (!Number.isFinite(date.getTime())) return "";
+    const time = formatDateTimeParts(date)[1].slice(0, 5);
+    if (isSameDay(date, now)) return time;
+    const year = date.getFullYear();
+    const day =
+        date.getDate() +
+        " " +
+        month.format(date) +
+        (year === now.getFullYear() ? "" : " " + String(year).padStart(4, "0"));
+    return context === "message" ? day + " · " + time : day;
 }

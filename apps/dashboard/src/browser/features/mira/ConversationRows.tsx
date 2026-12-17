@@ -1,5 +1,13 @@
 import type { MiraConversationCursor } from "@homelab/contracts/mira";
-import { InfiniteScrollTrigger, queryRefresh } from "@homelab/ui";
+import {
+    EmptyState,
+    InfiniteScrollTrigger,
+    listContinuation,
+    Notice,
+    queryRefresh,
+    readFailed,
+    RetryNotice,
+} from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -76,18 +84,18 @@ export function ConversationRows({
     }
     return (
         <>
-            {threads.isPending && (
+            {threads.isPending && !readFailed(threads) && (
                 <p className="px-2.5 py-1 text-xs text-primary-400">Loading…</p>
             )}
-            {threads.data && rows.length === 0 && (
-                <p className="px-2.5 py-1 text-xs text-primary-400">
-                    {filter.unread ? "No unread conversations." : empty}
-                </p>
+            {threads.isSuccess && rows.length === 0 && (
+                <EmptyState
+                    message={filter.unread ? "No unread conversations." : empty}
+                />
             )}
-            {threads.error && !threads.isFetchNextPageError && (
-                <p className="px-2.5 py-1 text-xs text-red-300">
-                    The conversations could not be loaded.
-                </p>
+            {readFailed(threads) && !threads.isFetchNextPageError && (
+                <RetryNotice query={threads}>
+                    <Notice tone="danger">The conversations could not be loaded.</Notice>
+                </RetryNotice>
             )}
             {rows.map((chat) => (
                 <ConversationRow key={chat.id} chat={chat} place={place} />
@@ -95,11 +103,11 @@ export function ConversationRows({
             {threads.data && (
                 <InfiniteScrollTrigger
                     itemCount={rows.length}
-                    hasMore={threads.hasNextPage}
-                    loading={threads.isFetchingNextPage}
-                    refreshing={threads.isRefetching}
-                    error={threads.isFetchNextPageError ? threads.error : undefined}
-                    onLoadMore={() => void threads.fetchNextPage()}
+                    {...listContinuation(
+                        threads,
+                        "Loading earlier conversations…",
+                        "next"
+                    )}
                 />
             )}
         </>

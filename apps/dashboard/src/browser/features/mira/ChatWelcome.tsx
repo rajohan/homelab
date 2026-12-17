@@ -10,6 +10,8 @@ import {
     ErrorNotice,
     LoadingState,
     type PopoverControl,
+    readFailed,
+    RetryNotice,
 } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -28,6 +30,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
+import { AgentPicture } from "./AgentPicture";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
 import { AttentionSlot } from "./AttentionSlot";
@@ -91,7 +94,7 @@ export function ChatWelcome({
     const channels = useChannels();
     const room = channels.data?.find((entry) => entry.id === channel);
     const choices = useWorkChoices();
-    const { agents: profiles, catalog } = choices;
+    const { agents: profiles, catalog, fresh } = choices;
     const agents = profiles.data;
     // The route owns the recipient. Switching between Mira, a specialist and a
     // channel keeps the shared draft without carrying its last recipient along.
@@ -145,7 +148,6 @@ export function ChatWelcome({
         title = `New chat with ${speaker.name}`;
         heading = `How can ${speaker.name} help?`;
     }
-    const fresh = !catalog.isError && !!catalog.data?.fresh;
     const shown = shownChoice(begin, speaker, catalog.data);
     const model = catalog.data?.models.find((entry) => entry.model === shown.model);
 
@@ -208,26 +210,23 @@ export function ChatWelcome({
         : [];
     if ((channel && !room) || (lead && !speaker)) {
         const missing = channel && !room ? channels : profiles;
-        if (missing.isPending) return <LoadingState label="Loading chat…" />;
+        if (missing.isPending && !readFailed(missing))
+            return <LoadingState label="Loading chat…" />;
         return (
             <div className="mx-auto grid max-w-lg min-w-0 auto-rows-min gap-3 overflow-y-auto p-4">
-                <ErrorNotice
-                    error={
-                        missing.error ??
-                        new Error(
-                            channel && !room
-                                ? "Channel unavailable."
-                                : "Agent unavailable."
-                        )
-                    }
-                />
-                <Button
-                    icon={RotateCcw}
-                    busy={missing.isFetching}
-                    onClick={() => void missing.refetch()}
-                >
-                    Try again
-                </Button>
+                <RetryNotice query={missing}>
+                    {readFailed(missing) ? null : (
+                        <ErrorNotice
+                            error={
+                                new Error(
+                                    channel && !room
+                                        ? "Channel unavailable."
+                                        : "Agent unavailable."
+                                )
+                            }
+                        />
+                    )}
+                </RetryNotice>
                 <Button
                     icon={Bot}
                     variant="secondary"
@@ -252,42 +251,38 @@ export function ChatWelcome({
                 <ChatHeader
                     title={title}
                     historyControl={renderHistoryControl(Boolean(tab))}
-                    details={
+                    speakers={
+                        <ChatSpeakers agent={speaker} channel={room} agents={agents} />
+                    }
+                    tools={
                         <>
-                            <ChatSpeakers
-                                agent={speaker}
-                                channel={room}
-                                agents={agents}
+                            <ChatModelControl
+                                controlRef={modelControl}
+                                key={lead}
+                                model={model}
+                                modelId={shown.model ?? null}
+                                settings={shown}
+                                active={false}
+                                resolved={false}
+                                archived={false}
+                                fresh={fresh}
+                                loading={catalog.isPending}
+                            >
+                                {({ close }) => (
+                                    <ChatSettings
+                                        modelOnly
+                                        destination={{ saveDraft }}
+                                        settings={begin}
+                                        choices={choices}
+                                        onClose={close}
+                                    />
+                                )}
+                            </ChatModelControl>
+                            <ProviderQuota
+                                quotas={catalog.data?.quotas ?? []}
+                                provider={model?.provider}
+                                fresh={fresh}
                             />
-                            <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
-                                <ChatModelControl
-                                    controlRef={modelControl}
-                                    key={lead}
-                                    model={model}
-                                    modelId={shown.model ?? null}
-                                    settings={shown}
-                                    active={false}
-                                    resolved={false}
-                                    archived={false}
-                                    fresh={fresh}
-                                    loading={catalog.isPending}
-                                >
-                                    {({ close }) => (
-                                        <ChatSettings
-                                            modelOnly
-                                            destination={{ saveDraft }}
-                                            settings={begin}
-                                            choices={choices}
-                                            onClose={close}
-                                        />
-                                    )}
-                                </ChatModelControl>
-                                <ProviderQuota
-                                    quotas={catalog.data?.quotas ?? []}
-                                    provider={model?.provider}
-                                    fresh={fresh}
-                                />
-                            </div>
                         </>
                     }
                 >
@@ -322,14 +317,17 @@ export function ChatWelcome({
                     <section className="chat-column my-auto shrink-0 py-5 sm:py-8 [@media(max-height:28rem)]:py-1">
                         <div className="w-full">
                             <div className="mb-6 flex flex-col items-center gap-3 text-center sm:mb-8 [@media(max-height:20rem)]:sr-only [@media(max-height:28rem)]:mb-2">
-                                <div className="grid size-12 place-items-center rounded-2xl border border-accent-400/20 bg-accent-400/10 text-accent-300 [@media(max-height:28rem)]:hidden">
+                                <div className="chat-emblem mb-3 grid size-12 place-items-center rounded-2xl text-accent-300 [@media(max-height:28rem)]:hidden">
                                     {room ? (
                                         <Hash size={26} aria-hidden="true" />
                                     ) : (
-                                        <Bot size={26} aria-hidden="true" />
+                                        <AgentPicture
+                                            agent={speaker ?? "mira"}
+                                            size="lg"
+                                        />
                                     )}
                                 </div>
-                                <h2 className="max-w-full text-3xl font-semibold tracking-tight wrap-anywhere text-primary-50 sm:text-4xl">
+                                <h2 className="max-w-full text-3xl font-semibold tracking-[-0.04em] text-balance wrap-anywhere text-primary-50 sm:text-4xl">
                                     {heading}
                                 </h2>
                                 {room?.purpose && (
@@ -339,6 +337,7 @@ export function ChatWelcome({
                                 )}
                             </div>
                             <ChatComposer
+                                agents={agents}
                                 text={text}
                                 onText={setText}
                                 attachments={draft.attachments}

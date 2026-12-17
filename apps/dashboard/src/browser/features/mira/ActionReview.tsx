@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
 import { useState } from "react";
 
-import { api } from "../../api/client";
+import type { api } from "../../api/client";
+import { useActionDetails } from "./useActionDetails";
 
 export type ActionRequest = Awaited<
     ReturnType<typeof api.mira.proposals.actions.query>
@@ -36,14 +37,7 @@ export function ActionReview({
         staleTime: Infinity,
         retry: false,
     });
-    const scope = kind === "job" ? "code_jobs" : kind;
-    const current = useQuery({
-        queryKey: ["operations", "mira", scope, "review", id],
-        queryFn: ({ signal }) =>
-            api.mira.proposals.action.query({ kind, id }, { signal }),
-        refetchInterval: kind === "job" ? 3000 : 5000,
-        gcTime: 0,
-    });
+    const current = useActionDetails(action);
     const details = current.data;
     // Follow delivery, but never replace a decision under the operator's pointer.
     const [opened, setOpened] = useState<{

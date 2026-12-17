@@ -29,7 +29,7 @@ export function AttentionStrip({
     const main = last && (last.variant ?? "primary") === "primary" ? last : undefined;
     const compact = "shrink-0 gap-1.5 px-2.5 py-1 text-xs";
     return (
-        <div className="flex min-h-11 items-center gap-2 border-b border-primary-700 bg-primary-800/40 ps-3 pe-2 text-sm">
+        <div className="flex min-h-11 items-center gap-2 ps-3 pe-2 text-sm">
             <span
                 aria-hidden="true"
                 className="size-2 shrink-0 rounded-full bg-amber-400 motion-safe:animate-pulse"

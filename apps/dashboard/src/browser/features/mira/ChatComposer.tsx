@@ -1,7 +1,12 @@
-import type { MiraAttachment } from "@homelab/contracts/mira";
+import type {
+    MiraAgent,
+    MiraAttachment,
+    MiraReviewReference,
+    MiraStepTarget,
+} from "@homelab/contracts/mira";
 import { IconButton, type MarkdownFieldHandle } from "@homelab/ui";
 import { SlidersHorizontal, Target } from "lucide-react";
-import { type ReactNode, type Ref, useRef, useState } from "react";
+import { type ReactNode, type Ref, type RefObject, useRef, useState } from "react";
 
 import { AttachmentPicker, type AttachmentPickerHandle } from "./AttachmentPicker";
 import { ChatAgentsContext, ChatDraftContext } from "./chatAgents";
@@ -12,9 +17,10 @@ import { ComposerSurface } from "./ComposerSurface";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
 import { MiraVoice } from "./MiraVoice";
+import { ReviewReference } from "./ReviewReference";
 import { SendMessageButton } from "./SendMessageButton";
+import { StepReference } from "./StepReference";
 import { StopRunButton } from "./StopRunButton";
-import { useAgents } from "./useAgents";
 import type { MiraVoiceConnection } from "./voiceConnection";
 
 /**
@@ -22,6 +28,10 @@ import type { MiraVoiceConnection } from "./voiceConnection";
  * @returns An accessible composer using the shared inputs and buttons at every viewport size.
  */
 export function ChatComposer({
+    agents,
+    messageField,
+    guidance,
+    review,
     voice,
     transcript,
     welcome = false,
@@ -52,6 +62,22 @@ export function ChatComposer({
     attention,
     files,
 }: {
+    readonly agents: readonly MiraAgent[] | undefined;
+    readonly messageField?: RefObject<MarkdownFieldHandle | null>;
+    readonly review?:
+        | {
+              readonly reference: MiraReviewReference;
+              readonly warning: string | undefined;
+              readonly remove: () => void;
+          }
+        | undefined;
+    readonly guidance?:
+        | {
+              readonly step: MiraStepTarget["step"];
+              readonly warning: string | undefined;
+              readonly remove: () => void;
+          }
+        | undefined;
     /** Lets the browser beside the chat add a picture to this message. */
     readonly files?: Ref<AttachmentPickerHandle>;
     readonly voice?: MiraVoiceConnection;
@@ -95,21 +121,27 @@ export function ChatComposer({
     /** What needs the operator, docked on the composer's top edge. */
     readonly attention?: ReactNode;
 }) {
-    const field = useRef<MarkdownFieldHandle>(null);
+    const internal = useRef<MarkdownFieldHandle>(null);
+    const field = messageField ?? internal;
     const [dialog, setDialog] = useState<"help" | "goal">();
     // Writing in the box only hides a reply's suggestion: the field offers it again once
     // the box is empty. A sent message answers that reply, so its suggestion stays gone,
     // also while the conversation has yet to show the message.
     const [answered, setAnswered] = useState<string>();
     const offered =
-        suggestion && suggestion.id !== answered && !active && !sending
+        !guidance &&
+        !review &&
+        suggestion &&
+        suggestion.id !== answered &&
+        !active &&
+        !sending
             ? suggestion.text
             : undefined;
-    const agents = useAgents();
     const recipient = channel ? `#${channel}` : to;
-    const placeholder = active
-        ? `Add guidance while ${working ?? to} works…`
-        : `Message ${recipient}…`;
+    let placeholder = `Message ${recipient}…`;
+    if (active) placeholder = `Add guidance while ${working ?? to} works…`;
+    if (review) placeholder = "What would you like to follow up on?";
+    if (guidance) placeholder = "What should change about this step?";
     // Cancellation remains part of a terminal run's history, not a composer lock.
     const blocked = sendBlocked({ active, steerable, stopping, stopPending });
     const commands = chatCommands.filter(
@@ -123,7 +155,11 @@ export function ChatComposer({
               text,
               uploading,
               sending,
-              blocked: blocked || (!!command && active),
+              blocked:
+                  blocked ||
+                  !!guidance?.warning ||
+                  !!review?.warning ||
+                  (!!command && (active || !!guidance || !!review)),
           });
     const actions = {
         "/goal": () => setDialog("goal"),
@@ -154,7 +190,23 @@ export function ChatComposer({
             {/* The slot sits outside the form, so its answers and dialogs never send the
                 message. */}
             <ComposerSurface attention={attention}>
-                {command?.goal && (
+                {review && (
+                    <ReviewReference
+                        reference={review.reference}
+                        warning={review.warning}
+                        onRemove={review.remove}
+                        disabled={sending}
+                    />
+                )}
+                {guidance && (
+                    <StepReference
+                        step={guidance.step}
+                        warning={guidance.warning}
+                        onRemove={guidance.remove}
+                        disabled={sending}
+                    />
+                )}
+                {command?.goal && !review && (
                     <output className="mb-2 block px-2 text-sm text-primary-300">
                         {goalHint}
                     </output>
@@ -191,6 +243,7 @@ export function ChatComposer({
                         onBusyChange={onUploading}
                         onBrowse={onBrowse}
                         disabled={sending || blocked}
+                        preventAdd={!!guidance}
                         controls={
                             <>
                                 <ChatEmojiPicker
@@ -233,7 +286,7 @@ export function ChatComposer({
                             value={
                                 voices
                                     ? {
-                                          agents: (agents.data ?? []).filter(
+                                          agents: (agents ?? []).filter(
                                               (agent) =>
                                                   agent.id === voices.leader ||
                                                   voices.members.includes(agent.id)
