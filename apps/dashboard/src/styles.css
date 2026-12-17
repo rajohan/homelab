@@ -213,9 +213,9 @@ button[data-inspected] {
         }
     }
 }
-/* The tab strip and its focus target must not change when a long page
-   switches to a short section with its own scrolling list. */
-:root:has([data-ui="section-links"]) {
+/* Keep the header, section links and footer aligned across scrolling pages
+   and workspaces that scroll inside a panel. Overlay scrollbars use no gutter. */
+:root:has(#main-content) {
     scrollbar-gutter: stable;
 }
 /* Reserve the available height for a single list. Ordinary cards use document scrolling. */
