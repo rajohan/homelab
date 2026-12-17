@@ -68,9 +68,10 @@ export function HostInventory({
                         items={rows.filter(
                             (host) => host.kind !== "node" && host.kind !== "host"
                         )}
-                        group={(host) =>
-                            host.node
-                                ? `Guests on ${host.node}`
+                        group={(host) => host.node ?? ""}
+                        groupLabel={(node) =>
+                            node
+                                ? `Guests on ${resourceLabel(node)}`
                                 : "Guests without a reported node"
                         }
                         getKey={(host) => host.id}

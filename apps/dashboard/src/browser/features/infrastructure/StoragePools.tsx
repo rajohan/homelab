@@ -2,6 +2,7 @@ import type { StoragePoolMetric } from "@homelab/contracts/infrastructure";
 import { DetailEntry, DetailList } from "@homelab/ui";
 import { Database } from "lucide-react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { ResourceStatus } from "./ResourceStatus";
 import { ResourceUsage } from "./ResourceUsage";
 
@@ -31,7 +32,7 @@ export function StoragePools({
             render={(row) => (
                 <DetailEntry
                     name={row.name}
-                    description={`${row.node} · ${row.type}`}
+                    description={`${resourceLabel(row.node)} · ${row.type}`}
                     accessory={<ResourceStatus state={stale ? "unknown" : row.state} />}
                 >
                     <ResourceUsage
