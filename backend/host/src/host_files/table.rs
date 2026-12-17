@@ -14,6 +14,18 @@ const fn requires_secrets(path: &'static str, hosts: &'static [&'static str]) ->
     }
 }
 
+// The spare adapter on these guests has no carrier and stays in "configuring".
+const fn apt_network(path: &'static str) -> Entry {
+    Entry {
+        path,
+        mode: 0o644,
+        group: "root",
+        hosts: &["db", "main", "mesh", "monitor", "nas", "nextcloud"],
+        body: include_bytes!("../../files/all/etc/systemd/system/apt-network-ready.conf"),
+        rollout: Rollout::Plain,
+    }
+}
+
 // Assemble a single file at compile time. Validate the complete configuration
 // on the host before replacing it, including any extra sources.
 macro_rules! alloy {
@@ -1837,6 +1849,10 @@ pub(super) const FILES: &[Entry] = &[
             unit: "docker.service",
         },
     },
+    apt_network("/etc/systemd/system/apt-daily.service.d/40-homelab-network.conf"),
+    apt_network(
+        "/etc/systemd/system/apt-daily-upgrade.service.d/40-homelab-network.conf",
+    ),
     Entry {
         path: "/etc/systemd/system/apt-daily.timer.d/20-homelab-refresh.conf",
         mode: 0o644,
