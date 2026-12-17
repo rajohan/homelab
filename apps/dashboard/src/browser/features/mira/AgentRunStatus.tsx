@@ -1,6 +1,7 @@
 import type { MiraRunSummary } from "@homelab/contracts/mira";
 import { Badge } from "@homelab/ui";
 
+import { reportOutcomes } from "./reportOutcomes";
 import { miraStatusTone } from "./statusTone";
 
 /** Report a pending stop only until the worker records the final outcome.
@@ -23,9 +24,7 @@ export function AgentRunStatus({
                     <i />
                 </span>
             )}
-            <span className="capitalize">
-                {stopping ? "Stopping" : run.state.replaceAll("_", " ")}
-            </span>
+            <span>{stopping ? "Stopping" : reportOutcomes[run.state]}</span>
         </Badge>
     );
 }

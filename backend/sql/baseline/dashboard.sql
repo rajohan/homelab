@@ -1549,6 +1549,8 @@ CREATE UNIQUE INDEX job_runs_idempotency ON public.job_runs USING btree (idempot
 
 CREATE INDEX job_runs_queue ON public.job_runs USING btree (state, available_at, priority);
 
+CREATE INDEX job_runs_search ON public.job_runs USING btree (label, action, requested_by);
+
 CREATE INDEX job_runs_sort_actor ON public.job_runs USING btree (lower(
 CASE
     WHEN starts_with(requested_by, 'human:'::text) THEN ('User: '::text || SUBSTRING(requested_by FROM 7))
@@ -1564,6 +1566,8 @@ CREATE INDEX job_runs_sort_label ON public.job_runs USING btree (lower(label), i
 CREATE INDEX job_runs_sort_size ON public.job_runs USING btree (resource_class, id);
 
 CREATE INDEX job_runs_sort_state ON public.job_runs USING btree (state, id);
+
+CREATE INDEX job_runs_warnings ON public.job_runs USING btree (created_at, id) WHERE state = 'succeeded' AND results @? '$[*].warnings[*]';
 
 CREATE INDEX mira_addressees_pending ON public.mira_addressees USING btree (conversation_id, message_id, "position") WHERE (state = 'pending'::text);
 

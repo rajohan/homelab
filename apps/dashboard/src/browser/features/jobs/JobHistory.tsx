@@ -4,21 +4,27 @@ import {
     listContinuation,
     queryRefresh,
     QueryStatus,
-    SectionPanel,
+    SearchInput,
+    SortControl,
     sortedListQuery,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { History, ListTodo } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { jobPage } from "../../api/tablePages";
 import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
+import { jobFields } from "./jobPresentation";
 import { JobRunList } from "./JobRunList";
 
 const emptyMessages = {
     active: "No queued or running jobs.",
+    queued: "No queued jobs.",
+    running: "No running jobs.",
+    warnings: "No completed jobs with warnings.",
     all: "No runs yet.",
     recent: "No completed runs yet.",
     failures24h: "No failures or timeouts in the last 24 hours.",
@@ -32,23 +38,32 @@ const emptyMessages = {
 export function JobHistory({
     action,
     view = "recent",
-    title = "Job history",
+    filter,
     embedded = false,
 }: {
     readonly action?: string;
-    readonly view?: "all" | "active" | "recent" | "failures" | "failures24h";
-    readonly title?: string;
+    readonly view?: keyof typeof emptyMessages;
+    readonly filter?: ReactNode;
     readonly embedded?: boolean;
 }) {
     const [selected, setSelected] = useInspectorSelection<string>();
     const [sort, setSort] = useState<TableSort | null>(null);
+    const [search, setSearch] = useState("");
+    const [needle, setNeedle] = useState("");
+    // Avoid sending a retained-history search for every intermediate keystroke.
+    useEffect(() => {
+        const timer = globalThis.setTimeout(() => setNeedle(search.trim()), 210);
+        return () => globalThis.clearTimeout(timer);
+    }, [search]);
+    const active = view === "active" || view === "running" || view === "queued";
     const query = useInfiniteQuery({
-        ...sortedListQuery(["operations", "jobs", "history", action, view], sort),
+        ...sortedListQuery(["operations", "jobs", "history", action, view, needle], sort),
         queryFn: ({ pageParam, signal }) =>
             api.jobs.list.query(
                 {
                     ...jobPage(pageParam, sort),
                     ...(action ? { action } : {}),
+                    ...(needle ? { search: needle } : {}),
                     view,
                 },
                 { signal }
@@ -57,21 +72,54 @@ export function JobHistory({
         retry: false,
     });
     const rows = query.data?.pages.flatMap((page) => page.runs) ?? [];
-    const content = (
+    return (
         <>
-            {rows.length === 0 && <QueryStatus query={query} label="Loading jobs…" />}
+            {!embedded && (
+                <InventoryToolbar
+                    title={active ? "Work queue" : "Job history"}
+                    icon={active ? ListTodo : History}
+                    filter={filter}
+                    search={
+                        <SearchInput
+                            label={active ? "Search work queue" : "Search job history"}
+                            placeholder="Find a job…"
+                            maxLength={120}
+                            value={search}
+                            onChange={setSearch}
+                        />
+                    }
+                    order={
+                        <SortControl
+                            label="Job runs"
+                            options={jobFields}
+                            sort={sort}
+                            onChange={setSort}
+                            onReset={() => setSort(null)}
+                        />
+                    }
+                />
+            )}
+            {rows.length === 0 && (
+                <div className={embedded ? undefined : "p-4 sm:p-5"}>
+                    <QueryStatus query={query} label="Loading jobs…" />
+                    {query.isSuccess && (
+                        <EmptyState
+                            icon={active ? ListTodo : History}
+                            message={needle ? "No matching jobs." : emptyMessages[view]}
+                        />
+                    )}
+                </div>
+            )}
             {rows.length > 0 && (
                 <JobRunList
                     rows={rows}
+                    selected={selected}
                     stale={query.isRefetchError}
                     sort={sort}
                     onSortChange={setSort}
                     onSelect={setSelected}
                     continuation={listContinuation(query, "Loading more runs…")}
                 />
-            )}
-            {!query.isPending && !query.isError && rows.length === 0 && (
-                <EmptyState message={emptyMessages[view]} />
             )}
             {selected && (
                 <DetailPanel
@@ -81,16 +129,5 @@ export function JobHistory({
                 />
             )}
         </>
-    );
-    return embedded ? (
-        <section className="space-y-4">{content}</section>
-    ) : (
-        <SectionPanel
-            listSort
-            title={title}
-            icon={view === "active" ? ListTodo : History}
-        >
-            {content}
-        </SectionPanel>
     );
 }

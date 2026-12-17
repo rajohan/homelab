@@ -3,18 +3,19 @@ import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     Button,
     ConfirmDialog,
-    FeedRow,
     type InfiniteScrollContinuation,
     SortedList,
-    Timestamp,
 } from "@homelab/ui";
-import { ListChecks, Square } from "lucide-react";
+import { Square } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { formatJobActor } from "./jobPresentation";
+import { jobIcon } from "./jobIcon";
+import { formatJobActor, jobFields } from "./jobPresentation";
 import { JobStatus } from "./JobStatus";
+import { WorkDuration } from "./WorkDuration";
+import { WorkRow } from "./WorkRow";
 
 /**
  * Render the same run details and cancellation semantics in every history view.
@@ -22,12 +23,14 @@ import { JobStatus } from "./JobStatus";
  */
 export function JobRunList({
     rows,
+    selected,
     stale,
     onSelect,
     continuation,
     sort,
     onSortChange,
 }: {
+    readonly selected: string | undefined;
     readonly rows: readonly JobSummary[];
     readonly stale: boolean;
     readonly onSelect: (id: string) => void;
@@ -36,6 +39,18 @@ export function JobRunList({
     readonly onSortChange?: (sort: TableSort | null) => void;
 }) {
     const [stopping, setStopping] = useState<JobSummary>();
+    const current = stopping && rows.find((row) => row.id === stopping.id);
+    const cannotStop =
+        stale ||
+        !current ||
+        current.cancelRequested ||
+        (current.state !== "queued" &&
+            (current.state !== "running" || current.action === "backups.control"));
+    const question =
+        stopping &&
+        (stopping.action === "backups.control"
+            ? `Cancel “${stopping.label}” while it is queued? Once Proxmox starts, the job must finish.`
+            : `Stop “${stopping.label}”? Queued work will be cancelled. Running work stops at its next cancellation checkpoint; completed changes are not undone.`);
     const cancel = useOperation((id: string, signal) =>
         api.jobs.cancel.mutate({ id }, { signal })
     );
@@ -44,55 +59,29 @@ export function JobRunList({
             <SortedList
                 label="Job runs"
                 triggerPrefix="job"
+                className="rounded-none border-0 bg-transparent"
                 framed
                 rows={rows}
                 {...(sort === undefined ? {} : { sort })}
                 {...(onSortChange ? { onSortChange } : {})}
                 {...(continuation ? { continuation } : {})}
                 getKey={(run) => run.id}
-                fields={[
-                    { value: "job", label: "Job" },
-                    { value: "state", label: "Status" },
-                    { value: "size", label: "Work size" },
-                    { value: "attempt", label: "Attempt" },
-                    { value: "time", label: "Queued" },
-                    { value: "actor", label: "Requested by" },
-                ]}
+                fields={jobFields}
                 renderItem={(run) => {
                     const active = run.state === "queued" || run.state === "running";
+                    const Icon = jobIcon(run.action);
                     return (
-                        <FeedRow
-                            render={(props) => (
-                                <button
-                                    {...props}
-                                    type="button"
-                                    id={"job-" + run.id}
-                                    onClick={() => onSelect(run.id)}
-                                />
-                            )}
-                            icon={<ListChecks className="text-accent-300" />}
-                            detail={
-                                <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs leading-5 text-primary-400">
-                                    <span className="sr-only">Queued </span>
-                                    <Timestamp value={run.createdAt} />
-                                    <span title={formatJobActor(run.requestedBy)}>
-                                        <span className="sr-only">Requested by </span>
-                                        {formatJobActor(run.requestedBy, true)}
-                                    </span>
-                                    {sort?.id === "size" && (
-                                        <span className="capitalize">
-                                            <span className="sr-only">Work size </span>
-                                            {run.resourceClass}
-                                        </span>
-                                    )}
-                                    {(run.attempt > 1 || sort?.id === "attempt") && (
-                                        <span className="tabular-nums">
-                                            Attempt {run.attempt}/{run.attemptLimit}
-                                        </span>
-                                    )}
-                                </span>
-                            }
+                        <WorkRow
+                            id={"job-" + run.id}
+                            title={run.label}
+                            onSelect={() => onSelect(run.id)}
+                            selected={selected === run.id}
+                            icon={<Icon size={18} />}
                             status={<JobStatus run={run} stale={stale} />}
+                            time={run.createdAt}
+                            timeLabel="Submitted"
+                            description={stale && active ? null : run.message}
+                            reserveStop={active}
                             accessory={
                                 active &&
                                 (run.state === "queued" ||
@@ -105,7 +94,7 @@ export function JobRunList({
                                         className="@max-[30rem]:relative @max-[30rem]:mx-1.5 @max-[30rem]:size-8 @max-[30rem]:min-h-0 @max-[30rem]:p-0 @max-[30rem]:after:absolute @max-[30rem]:after:-inset-1.5 pointer-coarse:@min-[30rem]:min-h-11 @max-[30rem]:[&>svg]:size-3.5"
                                         aria-label={`Stop ${run.label}`}
                                         title={`Stop ${run.label}`}
-                                        disabled={cancel.isPending}
+                                        disabled={stale || cancel.isPending}
                                         onClick={() => setStopping(run)}
                                     >
                                         <span className="sr-only @min-[30rem]:not-sr-only">
@@ -115,25 +104,39 @@ export function JobRunList({
                                 )
                             }
                         >
-                            <span className="font-medium">
-                                <span className="sr-only">Open details for </span>
-                                {run.label}
+                            <span title={formatJobActor(run.requestedBy)}>
+                                <span className="sr-only">Requested by </span>
+                                {formatJobActor(run.requestedBy, true)}
                             </span>
-                        </FeedRow>
+                            {sort?.id === "size" && (
+                                <span className="capitalize">
+                                    <span className="sr-only">Work size </span>
+                                    {run.resourceClass}
+                                </span>
+                            )}
+                            {(run.attempt > 1 || sort?.id === "attempt") && (
+                                <span>
+                                    Attempt {run.attempt}/{run.attemptLimit}
+                                </span>
+                            )}
+                            <WorkDuration run={run} stale={stale} />
+                        </WorkRow>
                     );
                 }}
             />
             {stopping && (
                 <ConfirmDialog
+                    confirmDisabled={cannotStop}
                     title="Stop this job?"
                     description={
-                        stopping.action === "backups.control"
-                            ? `Cancel “${stopping.label}” while it is queued? Once Proxmox starts, the job must finish.`
-                            : `Stop “${stopping.label}”? Queued work will be cancelled. Running work stops at its next cancellation checkpoint; completed changes are not undone.`
+                        cannotStop
+                            ? "Job status changed or is unavailable. Close and check the current status."
+                            : (question ?? "")
                     }
                     confirmLabel="Stop job"
                     onClose={() => setStopping(undefined)}
                     onConfirm={async () => {
+                        if (cannotStop) return;
                         await cancel.mutateAsync(stopping.id);
                         setStopping(undefined);
                     }}

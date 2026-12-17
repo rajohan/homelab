@@ -5,6 +5,7 @@
 @import "./browser/features/backups/backups.css";
 @import "./browser/features/alerts/incidents.css";
 @import "./browser/features/reports/reports.css";
+@import "./browser/features/jobs/jobs.css";
 @source "./browser";
 
 @theme {

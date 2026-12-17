@@ -14,6 +14,7 @@ import { ChevronRight, History, Logs, Play } from "lucide-react";
 
 import { api } from "../../api/client";
 import { RelatedLink } from "../../layout/RelatedLink";
+import { jobIcon } from "./jobIcon";
 import { formatJobActor, jobEvent } from "./jobPresentation";
 import { JobStatus } from "./JobStatus";
 import { MaintenanceResults } from "./MaintenanceResults";
@@ -60,6 +61,7 @@ export function RunDetailDialog({
     return (
         <Inspector
             compactTitle="Job"
+            icon={jobIcon(run?.action ?? "")}
             title={run?.label ?? "Run details"}
             titleAccessory={run && <JobStatus run={run} stale={stale} />}
             onClose={onClose}

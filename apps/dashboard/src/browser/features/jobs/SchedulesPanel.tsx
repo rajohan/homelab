@@ -2,32 +2,40 @@ import { describeSchedule, type ScheduleSummary } from "@homelab/contracts/opera
 import {
     Badge,
     EmptyState,
-    FeedRow,
     isCancellation,
     queryRefresh,
     QueryStatus,
-    SectionPanel,
-    SortedList,
-    Timestamp,
+    ScrollList,
+    SearchInput,
+    SortControl,
     Toast,
     type ToastMessage,
+    useInventorySort,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
+import { jobIcon } from "./jobIcon";
+import { jobStateLabels } from "./jobPresentation";
 import { ScheduleActions } from "./ScheduleActions";
 import { ScheduleDialog } from "./ScheduleDialog";
 import { ScheduleHistory } from "./ScheduleHistory";
+import { WorkRow } from "./WorkRow";
+
+const next = (row: ScheduleSummary) => (row.enabled ? row.nextRunAt : row.disabledUntil);
 
 /**
  * List registered jobs with scheduling intent, manual actions and a per-job inspector.
  * @returns A live schedule inventory; disabled schedules are neutral, not failures.
  */
 export function SchedulesPanel() {
+    const [search, setSearch] = useState("");
     const [toast, setToast] = useState<ToastMessage>();
-    const [selected, setSelected] = useState<{
+    const [selected, setSelected] = useInspectorSelection<{
         schedule: ScheduleSummary;
         edit: boolean;
     }>();
@@ -37,138 +45,135 @@ export function SchedulesPanel() {
         ...queryRefresh("fast"),
         retry: false,
     });
+    const needle = search.trim().toLowerCase();
+    const stale = query.isRefetchError;
+
+    const rows = (query.data ?? []).filter((row) =>
+        [
+            row.action,
+            row.label,
+            row.description,
+            describeSchedule(row.schedule),
+            row.enabled ? "enabled" : "disabled",
+            row.disableReason,
+            row.resourceClass,
+            row.activeRun?.state,
+        ]
+            .join(" ")
+            .toLowerCase()
+            .includes(needle)
+    );
+    const { ordered, control } = useInventorySort(
+        rows,
+        [
+            { label: "Job", value: (row) => row.label },
+            { label: "Status", value: (row) => row.enabled },
+            { label: "Work size", value: (row) => row.resourceClass },
+            { label: "Schedule", value: (row) => describeSchedule(row.schedule) },
+            { label: "Next run", value: (row) => next(row) },
+            { label: "Disable reason", value: (row) => row.disableReason },
+        ],
+        "Next run"
+    );
     return (
         <>
-            <SectionPanel
-                listSort
-                icon={CalendarClock}
+            <InventoryToolbar
                 title="Schedules"
-                badge={query.isRefetchError && <Badge tone="warning">Stale</Badge>}
-            >
+                icon={CalendarClock}
+                badge={stale && <Badge tone="warning">Stale</Badge>}
+                order={<SortControl label="Job schedules" {...control} />}
+                search={
+                    <SearchInput
+                        label="Search schedules"
+                        placeholder="Find a schedule…"
+                        value={search}
+                        onChange={setSearch}
+                    />
+                }
+            />
+            <div className="space-y-3 p-4 empty:hidden sm:p-5">
                 <QueryStatus query={query} label="Loading schedules…" />
-                {query.isSuccess && query.data.length === 0 && (
-                    <EmptyState message="No job schedules registered." />
-                )}
-                {query.data && query.data.length > 0 && (
-                    <SortedList
-                        label="Job schedules"
-                        framed
-                        rows={query.data}
-                        getKey={(row) => row.id}
-                        fields={[
-                            { value: "job", label: "Job", by: (row) => row.label },
-                            { value: "state", label: "Status", by: (row) => row.enabled },
-                            {
-                                value: "size",
-                                label: "Work size",
-                                by: (row) => row.resourceClass,
-                            },
-                            {
-                                value: "schedule",
-                                label: "Schedule",
-                                by: (row) => describeSchedule(row.schedule),
-                            },
-                            {
-                                value: "next",
-                                label: "Next run",
-                                by: (row) => row.nextRunAt,
-                            },
-                            {
-                                value: "reason",
-                                label: "Disable reason",
-                                by: (row) => row.disableReason,
-                            },
-                        ]}
-                        renderItem={(row) => {
-                            const next = row.enabled ? row.nextRunAt : row.disabledUntil;
-                            return (
-                                <FeedRow
-                                    render={(props) => (
-                                        <button
-                                            {...props}
-                                            type="button"
-                                            onClick={() =>
-                                                setSelected({
-                                                    schedule: row,
-                                                    edit: false,
-                                                })
-                                            }
-                                        />
-                                    )}
-                                    icon={
-                                        <CalendarClock
-                                            className={
-                                                row.enabled
-                                                    ? "text-accent-300"
-                                                    : "text-primary-400"
-                                            }
-                                        />
-                                    }
-                                    status={
-                                        <Badge
-                                            tone={
-                                                row.enabled && !query.isRefetchError
-                                                    ? "positive"
-                                                    : "neutral"
-                                            }
-                                        >
-                                            {row.enabled ? "Enabled" : "Disabled"}
-                                        </Badge>
-                                    }
-                                    detail={
-                                        <span className="mt-0.5 grid gap-1 text-xs leading-5 text-primary-400">
-                                            <span className="flex flex-wrap gap-x-3">
-                                                <span className="text-primary-300">
-                                                    {describeSchedule(row.schedule)}
-                                                </span>
-                                                {next ? (
-                                                    <span className="flex min-w-0 flex-wrap gap-x-1">
-                                                        {row.enabled ? "Next" : "Resumes"}
-                                                        <Timestamp value={next} />
-                                                    </span>
-                                                ) : (
-                                                    <span>Disabled indefinitely</span>
-                                                )}
-                                                <span className="capitalize">
-                                                    <span className="sr-only">
-                                                        Work size{" "}
-                                                    </span>
-                                                    {row.resourceClass}
-                                                </span>
-                                            </span>
-                                            {row.disableReason && (
-                                                <span>{row.disableReason}</span>
-                                            )}
-                                        </span>
-                                    }
-                                    accessory={
-                                        <ScheduleActions
-                                            onEdit={() =>
-                                                setSelected({ schedule: row, edit: true })
-                                            }
-                                            schedule={row}
-                                            onError={(error) =>
-                                                setToast({
-                                                    id: Date.now(),
-                                                    message: `${row.label} · ${error.message}`,
-                                                    tone: isCancellation(error)
-                                                        ? "neutral"
-                                                        : "danger",
-                                                })
-                                            }
-                                        />
-                                    }
-                                >
-                                    <span className="font-medium">
-                                        <span className="sr-only">Open history for </span>
-                                        {row.label}
-                                    </span>
-                                </FeedRow>
-                            );
-                        }}
+                {query.isSuccess && rows.length === 0 && (
+                    <EmptyState
+                        icon={CalendarClock}
+                        message={
+                            needle
+                                ? "No matching schedules."
+                                : "No job schedules registered."
+                        }
                     />
                 )}
-            </SectionPanel>
+            </div>
+            <ScrollList
+                label="Job schedules"
+                framed
+                className="rounded-none border-0 bg-transparent"
+                rows={ordered}
+                getKey={(row) => row.id}
+                triggerPrefix="schedule"
+                renderItem={(row) => {
+                    const Icon = jobIcon(row.action);
+                    const when = next(row);
+                    const disabled = when ? "Resumes" : "Disabled indefinitely";
+                    return (
+                        <WorkRow
+                            title={row.label}
+                            id={"schedule-" + row.id}
+                            selected={selected?.schedule.id === row.id}
+                            onSelect={() => setSelected({ schedule: row, edit: false })}
+                            icon={
+                                <Icon
+                                    size={18}
+                                    className={
+                                        row.enabled ? undefined : "text-primary-400"
+                                    }
+                                />
+                            }
+                            time={when}
+                            timeLabel={row.enabled ? "Next" : disabled}
+                            status={
+                                <Badge
+                                    tone={row.enabled && !stale ? "positive" : "neutral"}
+                                >
+                                    {row.enabled ? "Enabled" : "Disabled"}
+                                </Badge>
+                            }
+                            description={row.disableReason}
+                            accessory={
+                                <ScheduleActions
+                                    schedule={row}
+                                    stale={stale}
+                                    onEdit={() =>
+                                        setSelected({ schedule: row, edit: true })
+                                    }
+                                    onError={(error) =>
+                                        setToast({
+                                            id: Date.now(),
+                                            message: row.label + " · " + error.message,
+                                            tone: isCancellation(error)
+                                                ? "neutral"
+                                                : "danger",
+                                        })
+                                    }
+                                />
+                            }
+                        >
+                            <span className="text-primary-200">
+                                {describeSchedule(row.schedule)}
+                            </span>
+                            <span className="capitalize">
+                                <span className="sr-only">Work size </span>
+                                {row.resourceClass}
+                            </span>
+                            {row.activeRun && !stale && (
+                                <span className="text-accent-300">
+                                    {jobStateLabels[row.activeRun.state]}
+                                </span>
+                            )}
+                        </WorkRow>
+                    );
+                }}
+            />
             <Toast toast={toast} onDismiss={() => setToast(undefined)} />
             {selected?.edit ? (
                 <ScheduleDialog

@@ -1,6 +1,15 @@
 import type { JobState } from "@homelab/contracts/operations";
 
 /** Shared wording for individual job badges and aggregate counts. */
+export const jobFields = [
+    { value: "job", label: "Job" },
+    { value: "state", label: "Status" },
+    { value: "size", label: "Work size" },
+    { value: "attempt", label: "Attempt" },
+    { value: "time", label: "Submitted" },
+    { value: "actor", label: "Requested by" },
+] as const;
+
 export const jobStateLabels = {
     queued: "Queued",
     running: "Running",
@@ -19,6 +28,8 @@ export const jobStateLabels = {
 export function formatJobActor(actor: string, compact = false): string {
     if (compact && /^human:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(actor))
         return `User · …${actor.slice(-8)}`;
+    if (actor === "operator" || actor === "scheduler" || actor === "worker")
+        return actor[0]!.toUpperCase() + actor.slice(1);
     return actor.startsWith("human:") ? `User: ${actor.slice(6)}` : actor;
 }
 

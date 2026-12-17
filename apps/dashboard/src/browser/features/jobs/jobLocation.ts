@@ -6,5 +6,5 @@ export const jobLocation = v.object({
     agentRun: v.optional(idSchema),
     check: v.optional(idSchema),
     change: v.optional(idSchema),
-    history: v.optional(v.picklist(["failures24h", "failures", "code"])),
+    history: v.optional(v.picklist(["failures24h", "failures", "warnings", "code"])),
 });
