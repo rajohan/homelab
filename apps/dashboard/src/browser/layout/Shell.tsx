@@ -91,8 +91,8 @@ export function Shell() {
                                 <div
                                     className={`flex min-w-0 flex-col ${compactNavigation ? "lg:pl-18" : "lg:pl-52"} ${viewportWorkspace ? "h-full min-h-0" : "min-h-dvh"}`}
                                 >
-                                    <header className="h-shell-header sticky top-0 z-30 flex shrink-0 items-center justify-between gap-3 border-b border-primary-700 bg-primary-950/95 px-4 backdrop-blur-lg max-[20rem]:gap-1 max-[20rem]:px-2 sm:px-5">
-                                        <div className="flex min-w-0 items-center gap-3 max-[20rem]:gap-1">
+                                    <header className="h-shell-header sticky top-0 z-30 flex shrink-0 items-center justify-between gap-3 border-b border-primary-700 bg-primary-950/95 px-4 backdrop-blur-lg max-[22.5rem]:gap-1 max-[22.5rem]:px-2 sm:px-5">
+                                        <div className="flex min-w-0 items-center gap-3 max-[22.5rem]:gap-1">
                                             <IconButton
                                                 icon={Menu}
                                                 label="Open navigation menu"
