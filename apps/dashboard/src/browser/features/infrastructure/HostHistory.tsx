@@ -12,7 +12,7 @@ import {
     TimeRangeSelect,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { ChartNoAxesCombined, HardDrive, Network } from "lucide-react";
+import { ChartNoAxesCombined } from "lucide-react";
 import { useState } from "react";
 
 import { hostChartReadings } from "./hostChartReadings";
@@ -74,42 +74,11 @@ export function HostHistory({
             title="Resource history"
             anchor={anchor}
             actions={
-                <fieldset
-                    className="flex max-w-full min-w-0 flex-wrap items-center gap-2"
-                    aria-label="History filters"
-                >
-                    <TimeRangeSelect
-                        ranges={historyRanges}
-                        value={range}
-                        onChange={setRange}
-                    />
-                    {networks.length > 1 && (
-                        <Select
-                            compact
-                            icon={Network}
-                            label="Network interface"
-                            value={network ?? ""}
-                            onChange={setNetwork}
-                            options={networks.map((row) => ({
-                                value: row.device,
-                                label: `${row.device}${row.virtual ? " (virtual)" : ""}`,
-                            }))}
-                        />
-                    )}
-                    {disks.length > 1 && (
-                        <Select
-                            compact
-                            icon={HardDrive}
-                            label="Block device"
-                            value={disk ?? ""}
-                            onChange={setDisk}
-                            options={disks.map((row) => ({
-                                value: row.device,
-                                label: row.device,
-                            }))}
-                        />
-                    )}
-                </fieldset>
+                <TimeRangeSelect
+                    ranges={historyRanges}
+                    value={range}
+                    onChange={setRange}
+                />
             }
         >
             {(host.kind === "vm" || host.kind === "container") &&
@@ -128,6 +97,36 @@ export function HostHistory({
                 readings={hostChartReadings(host)}
                 name={host.name}
                 history={query.data}
+                networkPicker={
+                    networks.length > 1 && (
+                        <Select
+                            compact
+                            className="max-w-[65%]"
+                            label="Network interface"
+                            value={network ?? ""}
+                            onChange={setNetwork}
+                            options={networks.map((row) => ({
+                                value: row.device,
+                                label: `${row.device}${row.virtual ? " (virtual)" : ""}`,
+                            }))}
+                        />
+                    )
+                }
+                diskPicker={
+                    disks.length > 1 && (
+                        <Select
+                            compact
+                            className="max-w-[65%]"
+                            label="Block device"
+                            value={disk ?? ""}
+                            onChange={setDisk}
+                            options={disks.map((row) => ({
+                                value: row.device,
+                                label: row.device,
+                            }))}
+                        />
+                    )
+                }
                 networkLabel={`Network${network ? ` · ${network}` : ""}`}
                 diskLabel={`Disk I/O${disk ? ` · ${disk}` : ""}`}
             />

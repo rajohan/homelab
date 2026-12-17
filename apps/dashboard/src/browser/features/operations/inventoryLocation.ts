@@ -4,7 +4,7 @@ import * as v from "valibot";
 const id = v.optional(v.pipe(v.string(), v.nonEmpty()));
 
 export const infrastructureLocation = v.pipe(
-    v.object({ host: id, application: id, check: id }),
+    v.object({ host: id, application: id, check: id, storage: id }),
     v.check((target) => Object.keys(target).length <= 1)
 );
 export const backupLocation = v.pipe(

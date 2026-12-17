@@ -49,7 +49,6 @@ export function InfrastructureHealth({
                     }
                 >
                     <HostShelf
-                        compact
                         filesystems={inventory?.filesystems ?? []}
                         hosts={hosts}
                         stale={stale}

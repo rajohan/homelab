@@ -32,10 +32,11 @@ export function InfrastructureOverview({
             defaultSection={
                 host.section ?? (inventory === null ? "applications" : "hosts")
             }
-            notice={notice}
+            notice={notice && <div className="pb-3">{notice}</div>}
             sections={[
                 {
                     id: "hosts",
+                    list: true,
                     label: "Hosts and guests",
                     content: inventory && (
                         <>
@@ -65,6 +66,7 @@ export function InfrastructureOverview({
                 },
                 {
                     id: "storage",
+                    list: true,
                     label: "Storage",
                     content: inventory && (
                         <StorageInventory
@@ -78,6 +80,7 @@ export function InfrastructureOverview({
                     ? [
                           {
                               id: "power",
+                              list: !inventory,
                               label: "Power",
                               content: inventory && (
                                   <PowerInventory units={inventory.power} stale={stale} />
@@ -87,12 +90,13 @@ export function InfrastructureOverview({
                     : []),
                 {
                     id: "applications",
+                    list: true,
                     label: "Applications",
                     content: <ApplicationCatalog inventory={inventory} stale={stale} />,
                 },
                 {
                     id: "services",
-                    list: Boolean(inventory),
+                    list: true,
                     label: "Service checks",
                     content: inventory && (
                         <ServiceInventory services={inventory.services} stale={stale} />
@@ -100,6 +104,7 @@ export function InfrastructureOverview({
                 },
                 {
                     id: "availability",
+                    list: !inventory,
                     label: "Availability",
                     content: inventory && <AvailabilityBrowser inventory={inventory} />,
                 },

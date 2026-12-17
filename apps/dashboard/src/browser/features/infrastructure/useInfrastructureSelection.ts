@@ -6,6 +6,7 @@ import { infrastructureLocation } from "../operations/inventoryLocation";
 
 const sections = {
     host: "hosts",
+    storage: "storage",
     application: "applications",
     check: "services",
 } as const;
@@ -23,6 +24,7 @@ export function useInfrastructureSelection(kind: keyof typeof sections) {
     const section =
         (target.application && sections.application) ||
         (target.check && sections.check) ||
+        (target.storage && sections.storage) ||
         (target.host && sections.host);
     const navigate = useNavigate({ from: "/infrastructure" });
     useLinkedDialogFocus(id, "inspect-" + kind);

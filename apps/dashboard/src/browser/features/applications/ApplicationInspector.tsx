@@ -5,9 +5,9 @@ import { useId, useRef } from "react";
 import { ApplicationMeasurements } from "../infrastructure/ApplicationMeasurements";
 import { AvailabilityReadings } from "../infrastructure/AvailabilityReadings";
 import { resourceSections } from "../infrastructure/resourceSections";
-import { ResourceStatus } from "../infrastructure/ResourceStatus";
 import { resourceLabel } from "../operations/resourceLabel";
 import type { ApplicationEntry } from "./applicationDirectory";
+import { ApplicationHealth } from "./ApplicationHealth";
 import { ApplicationLogs } from "./ApplicationLogs";
 import { ApplicationMetadata } from "./ApplicationMetadata";
 import { ApplicationStatus } from "./ApplicationStatus";
@@ -55,19 +55,13 @@ export function ApplicationInspector({
             compactTitle="App"
             title={resourceLabel(entry.name)}
             titleAccessory={
-                metric ? (
-                    <ResourceStatus state={stale ? "unknown" : metric.state} />
-                ) : (
-                    container && (
-                        <ApplicationStatus
-                            state={container.state}
-                            health={container.health}
-                            available={available}
-                        />
-                    )
-                )
+                <ApplicationHealth entry={entry} stale={stale} available={available} />
             }
-            description={[resourceLabel(entry.host), resourceLabel(entry.project)]
+            description={[
+                resourceLabel(entry.host),
+                resourceLabel(entry.project),
+                !metric && container?.containerName,
+            ]
                 .filter(Boolean)
                 .join(" · ")}
             onClose={onClose}
