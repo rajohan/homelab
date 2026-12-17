@@ -142,8 +142,13 @@ groups fail explicitly rather than silently dropping records. Retention remains 
 Loki log ranges include `start` and exclude `end`. A complete same-timestamp group is read with
 `[timestamp, timestamp + 1 ns)`; the next page ends at that timestamp so it cannot repeat the group.
 
-Live updates poll every five seconds. Loading older history pauses live updates to preserve the
-reading position. Enabling live updates returns to the newest page. A refresh
+Live updates poll the newest page every five seconds. In the **Logs** workspace,
+scrolling down holds the visible records and their cursor while Live keeps
+fetching new records. **New records** means newer entries are waiting.
+Scroll to the top, press Home with the list focused or choose **Back to top**
+to see the newest page. A manual pause stays in effect. In **Application logs**,
+the list scrolls with the inspector. Loading older history there turns off
+**Live updates**. Turn it on to refresh the newest page. A refresh
 error appears with the filters above the previous results. An error while
 loading older rows stays at the end of the list. Retry preserves the Live
 switch in both log views. Only an open log view queries

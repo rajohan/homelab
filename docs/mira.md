@@ -117,8 +117,8 @@ isolated synthetic preview before production deployment.
   Live ownership, lease and cancellation are rechecked at acceptance; rejected writes
   remove unexposed reservations. A lost acknowledgement after a committed file is
   treated as uncertain, retains the attachment and fences further tool actions.
-  Generated file IDs can be selected by the existing email/publication draft tools;
-  sending or publishing requires the operator's authorization.
+  An authorized send or publication can select generated files that have
+  been shared in the current conversation.
 - Independent conversations and automations execute concurrently; an active Chat
   does not occupy the capacity needed by a scheduled brief or another conversation.
   Each lane admits up to four turns (eight total), including cleanup. Delegated
@@ -306,14 +306,16 @@ isolated synthetic preview before production deployment.
   fallback model.
 - **Settings → Agents and models** manages all profiles. **Manage agents** in
   Chat opens the same section. The dashboard's first request for the operator's
-  agents adds Coder, Researcher, Monitor, QA, Planner, Designer and Recovery once. It skips
+  agents adds Coder, Reviewer, Researcher, Monitor, QA, Planner, Designer and Recovery once. It skips
   existing names regardless of case and stops at the 24-profile limit. The
   `system:agents` setup event in `mira_audit` must survive retention and restore.
   A deleted or renamed starter stays that way. Coder can edit the delegating
   run's open code workspace. Monitor, QA and Planner can create or update tasks
-  and appointments and create reports. Designer, Researcher and Recovery only read.
+  and appointments and create reports. Reviewer, Designer, Researcher and Recovery only read.
   These are initial delegation settings. Setup never changes an existing
-  profile, pins a model or creates a schedule.
+  profile, pins a model or creates a schedule. When setup creates both
+  Coder and Reviewer, it also tries to add **Code review** and assign
+  that new flow to the new Coder. Existing teams keep their choices.
 - A specialist profile has a one-word name, a one-line role, instructions and optionally a model with a
   thinking level and a fallback model, a title of at most 40 characters such as Team lead, and a picture.
   The picture is a coloured tile with a white icon, one of ten colours and ten
@@ -387,11 +389,13 @@ isolated synthetic preview before production deployment.
 - What needs the operator shares one attention slot, docked on the composer's top
   edge: Mira offline, a provider account to sign in again, a message or action that
   failed, a computer Mira waits for or holds, questions and approvals. The most
-  urgent shows first, in that order; up to five pictures beside its title switch to the others,
-  and with more, Previous and Next step through them; both say how many wait. A
-  question is answered in the slot, and a half-written answer survives a look at
-  another item or folding the slot; an approval or action request opens its review
-  dialog. ChatGPT signs in right in the slot: **Sign in** brings it forward with the
+  urgent shows first unless a link on Overview selects a specific request. The
+  counter opens a list of senders and questions, review summaries or draft times.
+  A link selects only a request returned by Chat for the current operator. If the
+  request expired, Chat explains that and leaves other decisions in the list.
+  Choose an answer or write one in the slot. A half-written answer survives
+  switching requests or folding the slot. **Review** opens the existing dialog
+  for the selected action. ChatGPT signs in right in the slot. **Sign in** brings it forward with the
   one-time code, Copy and the OpenAI page, and on a narrow screen only that box is
   centred. The slot folds to one line whose Open button brings it back; an item whose
   main action is its primary one, such as Review or Try again, also offers that action
@@ -434,16 +438,12 @@ isolated synthetic preview before production deployment.
   assignment's answer started, since a reaction is shown like its reply. Automations,
   reminders, task turns and delegated assignments do not, as no one reads along there.
 - The operator reacts to any message of a live conversation, their own included, with
-  the "Add reaction" button. Every message is a bubble: the operator's own in the card
-  colour on the right, Mira's and an agent's tinted on the left. The bubble's first line
-  names the writer, with their picture and their title (Mira's is Team lead) in the
-  picture's colour, the operator as You with the title Manager, and the message's time: the time of day, after the day and month
-  when the message is not from today, and the year when it is not from this year, with
-  the full date and time in its tooltip. The button and a reply's copy and read-aloud
-  actions sit at the end of that line as small icons that change colour on hover, with a
-  44 px touch target around each. The button always shows. It opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and
-  More, the composer's emoji picker; Escape closes it and gives focus back to the
-  button. Under the bubble each emoji is a small chip with the pictures of the agents
+  **Add reaction**. Instructions appear on the right. Replies appear on the left.
+  The header shows the writer, their picture, title and time. Older messages
+  include the date. Hover over the time for the full timestamp. Message actions
+  sit in the top right on both sides. Completed text replies also offer **Copy reply**
+  and, when available, **Read aloud**. **More emoji** opens the full emoji picker.
+  Escape returns focus to the button. Under the bubble each emoji is a small chip with the pictures of the agents
   who gave it and how many reacted. Its tooltip and what a screen reader reads name
   them, the operator as "You", such as "You, Ada and Mira reacted with 👍". A chip of the
   operator's own is highlighted and pressed, and clicking a chip gives or takes back the
@@ -618,13 +618,12 @@ isolated synthetic preview before production deployment.
   request and its permission limits. It does not promote the specialist's
   message to an operator request. A newer operator turn, guidance to
   the answering turn or a manual stop still takes precedence.
-  A delegated run reads. With "Let delegated work edit tasks, calendars and reports"
+  A delegated run reads. With "Tasks, events and reports" under Delegated access
   enabled, it can create and update tasks and appointments, and create reports. A helper
-  only reads. "Let delegated work edit code" is a
-  consent of its own and lets the agent edit in the code workspace. For that
-  the asking run must already have the workspace open: the agent's
-  `mira_code_workspace_open` joins that checkout, on the asking conversation, and never
-  opens, saves or closes one of its own. The checkout stays open to the agent only
+  only reads. "Code edits" is a
+  separate permission. For eligible assignments the lead prepares its
+  checkout before dispatch. The agent joins the lead's checkout and
+  cannot open a separate checkout, capture a snapshot or close it. The checkout stays open to the agent only
   while the asking run works, so Mira waits for a coding agent before she finishes.
   Its edits stay in the checkout for Mira to
   review, capture and publish; the agent cannot capture them. Both settings are read on
@@ -636,18 +635,21 @@ isolated synthetic preview before production deployment.
   or publish, send or approve anything: those stay with the run
   that asked. It recalls no more memory or history than the asking conversation, also when that
   conversation's setting is turned off while the agent works. One run
-  gives at most eight assignments. An assignment has no time limit of its own, like
+  gives at most eight assignments. A flow counts once across handoffs and retries. An assignment has no time limit of its own, like
   other chat runs. An agent without
   a model of its own works on the asking run's model and thinking level. An assignment
   stops when the operator stops the run that gave it or archives or deletes its
   conversation. It sends no notification, is not reviewed for
   memories and is left out of recall from other conversations. Deleting the asking
   conversation deletes the agents' conversations too. An answer is
-  capped at 32,000 characters. The Assignments pane of the asking conversation lists
-  its delegated work, the work that work gave in turn, each assignment's state and
-  answer, and a link to its conversation. An assignment's conversation takes no further
-  messages: it shows the request under the name of whoever gave it and says so in place
-  of the composer.
+  capped at 32,000 characters. **Assignments** shows who delegated each
+  step and the result, timing and conversation of each specialist. Filter to
+  active work or issues while keeping the chain of agents visible. An
+  assignment's conversation takes no further messages. It shows who gave
+  the assignment and links to the immediate parent chat while that chat
+  remains available to the same operator. The first page contains up to
+  20 recent assignments plus active work and its ancestors. Expand a step
+  for its result or load eight earlier attempts at a time.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
   rechecks current settings. Resuming does not replay every missed occurrence.
@@ -684,7 +686,7 @@ and does not use production credentials.
   choice. It removes the text of its messages, the activity and work notes of its
   runs and the mail, social and website drafts that were
   never approved or sent to a provider, and takes it out of history search. Its
-  runs stay listed in Runs without their activity or tool calls.
+  runs stay listed in **Jobs → Agent runs** without their activity or tool calls.
   Reports, tasks, saved memories and files stay, as do records that were approved
   or reached a provider, including cancelled ones. Internal work files
   follow the seven-day rule below. Text and voice share context. Memory is separately inspectable,
@@ -730,9 +732,13 @@ or restart hosts.
 
 Follow the adapter guides for [AgentMail](mira-agentmail.md),
 [here.now](mira-herenow.md), [Moltbook](mira-moltbook.md) and
-[GitHub](mira-github.md). A request for a draft authorizes preparation only.
-For an authorized send or publication, check the destination receipt after
-queueing. Treat incoming content as untrusted.
+[GitHub](mira-github.md). A request for a draft returns wording or files in
+Chat. An explicit send or publication request can queue a checked snapshot
+directly if the integration and permissions allow it. Use the same action
+ID when retrying. Check the destination receipt after queueing. If the
+request changed, expired or needs provider verification, follow its status
+in Chat and review the exact content again when prompted. Treat incoming
+content as untrusted.
 
 ## Skill catalog
 
@@ -795,7 +801,13 @@ form. Old task, calendar, memory and command proposals cannot execute.
 
 ## Local code execution
 
-Main runs reviewed code jobs in an isolated container. Chat and Jobs retain command history, logs and selected output attachments. The Code changes view binds a checked diff and source revision to the reviewed GitHub draft. See the [deployment configuration](../deploy/README.md#optional-local-code-execution).
+Main runs code in an isolated container. An authorized Chat request can
+queue the check and the requested PR directly. A receipt in Chat can open
+the exact run when the link is available. In **Jobs → Job history** choose
+**Code runs and PRs** to see the outcome. A pull request and its check
+share one entry. **View check** opens the command, logs and output files.
+Follow-up actions keep their own permission checks. See the
+[deployment configuration](../deploy/README.md#optional-local-code-execution).
 
 Source inspection can read earlier revisions without installing dependencies.
 A build check needs a regular `Cargo.toml`, one exact Rust version in
@@ -810,6 +822,17 @@ Main approval explicitly confirms the target, exact fixed-profile content, input
 Main admits one active code job at a time. The local dispatcher renews a fenced lease while running, rechecks pause/cancellation and records each lifecycle transition conditionally. Interrupted attempts reconcile against the original host and image without rerunning the check. Uncertain cleanup keeps capacity reserved. Results are stored only after confirmed container removal, and a lost final commit response cannot downgrade committed results.
 
 The trusted host selects an immutable image and a dedicated isolated network using the existing public-egress proxy. The model and dashboard never receive the Docker socket. A check has no host mounts, published ports or provider credentials, runs as the unprivileged UID and GID 65534, and uses bounded CPU, memory, temporary storage and processes. The existing fixed check profile has a ten-minute deadline; the container's eleven-minute outer limit includes setup and transfer. The [dispatcher](../backend/src/mira/code_host.rs) limits execution to 650 seconds including setup. The host checks cleanup separately.
+
+### Git in Chat and Tasks
+
+**Git** groups workspace edits and snapshots, recorded checks, publications
+and linked pull requests for the selected conversation or task. **Link PR**
+and **Unlink** change the local association only. Links use the configured
+Homelab repository. Authorized inspection can load changed files and
+available patches from GitHub. The view distinguishes those observations
+from a local patch or an earlier checked revision. If the head changes
+while paging, refresh before comparing the new set. A link alone cannot
+authorize GitHub access, publication, merge or deployment.
 
 ### Browser host supervision
 
@@ -851,6 +874,47 @@ The **Update report** template creates a paused summary with editable instructio
 to inspect software and source dependency observations. A schedule must be
 enabled explicitly. An unavailable source is not evidence of a current version.
 
+### Specialist flows
+
+In **Settings → Agents and models → Flows**, arrange 2–24 steps. For
+example, have Planner prepare the task, Coder implement it, Reviewer
+inspect the result and QA check the acceptance criteria. Choose **Work**
+for a step that must use tools or run checks. A **Review** step evaluates
+the supplied evidence without tools. It must use a different specialist
+from the preceding author. A flow starts with work and, if it includes
+reviews, finishes with a review.
+
+Select **Default flow** on the profile that begins the sequence.
+**Conversation flow** can follow that default, select a saved flow or
+disable automatic routing for this chat. An ordinary chat or task can
+start the selected flow automatically. A thread handoff, delegated
+assignment or scheduled run cannot recursively start a flow. Mira can
+list available routes, request a saved version or supply a temporary
+sequence for a delegation. She cannot edit the saved library. Required
+reviews retain the operator's instructions and order. The server applies
+these instructions without disclosing them in the route list.
+
+A review considers the assignment, answer, recorded checks, previous
+findings and any captured edit plan and diff. The complete request must
+fit in 192 KiB. A larger one needs smaller assignments. The alternative
+provider preference follows the provider that actually did the work.
+If the other account is unavailable, the same provider may review.
+The step identifies that fallback. A malformed verdict, wrong digest or
+a finding cannot be retried with another provider to get a different answer.
+
+Findings return to the author. A correction repeats the affected checks.
+There is no fixed round limit. A repeated result among the last 64 at
+that step, or two successive revisions that resolve none of the previous
+findings, stops automatic corrections. **Discuss findings** opens a draft
+for the latest stopped flow. Send it to quote the public findings in a
+new turn. The server checks the chat, run, step and round again. The
+quote grants no permission to publish or resume the earlier run.
+
+A later change to reviewed code calls for another review of the actual
+workspace when capturing it. Publication still checks the exact edit
+digest and the applicable grants. The conversation plan records intended
+steps separately from these release checks.
+
 ## Tool receipts and interruptions
 
 Each provider uses the same run policy in `backend/src/mira/runtime/tools.rs`.
@@ -891,8 +955,11 @@ short outcome in the original activity and linked open task, even while the
 model provider is unavailable. No application output becomes an instruction.
 
 A successful queue submission establishes only that work was accepted. A
-completed job without health evidence still needs verification. The worker
-reports failures, outstanding restarts and missing receipts separately.
+completed job without health evidence still needs verification. For an
+update or service job, every result must explicitly rule out a pending host
+restart. A missing measurement leaves the job for review even if the
+service passed its health check. The worker reports failures, outstanding
+checks and missing receipts separately.
 Chat activity presents job status separately from submission or approval. A
 worker can verify the job after the original agent turn ends. Waiting receipts
 in the current activity feed keep refreshing. A disconnected credential,
@@ -933,11 +1000,25 @@ including retained actions without a live conversation.
 
 ### Chat activity and provider allowance
 
-**Activity**, below the last message, collects the tool outcomes and provider-supplied
-work summaries of every run in the conversation, each agent's included, and shows the
-latest on one line beside the run status. Expand it for the chronological list; earlier
-entries load as you scroll. Open a recorded command to see its target, exit code when
-available, and retained output. Command output is fetched when opened. Chat settings let you show or hide Activity and Files and changes independently.
+**Activity** combines tool outcomes with public progress updates from
+the lead and its assignments. Expand the latest activity to see earlier
+steps, reported web searches, file reads, handoffs, task updates and
+review outcomes. Event detail depends on what the provider and tool
+actually reported. Open a recorded command to see its target, exit code
+and retained output when available. Output is fetched on demand.
+
+Use **Steps** to switch between a plan and its specialist flows when both
+are present. In a running manual chat, select an unfinished step to
+attach a note to that exact step.
+Check the delivery label on the message. If the plan changes before you
+send, select the new step or remove the reference. A review follow-up
+quotes the selected findings separately from your own text.
+
+Turning off **Show activity** hides the timeline and steps. A running turn
+keeps a brief status. **Show files and changes** controls the file and Git
+shortcuts independently. A failed refresh leaves the last timeline available
+for inspection. Failure to load an older page does not invalidate a current
+reading.
 
 Manual chat records the command after the SSH transport sends it, then adds its
 exit code and output when the host confirms the outcome. Code jobs add their observed
@@ -969,8 +1050,11 @@ Generated, imported and browser-downloaded files allow up to 100 attachments per
 Files retain their originating reply even as more commentary arrives; files created before
 the first reply attach to that first reply. Existing artifact links are backfilled using file
 creation time and reply boundaries. Message previews initially show eight files, with **Show
-more files** for the rest. The separate eight-file input limit and provider image-context
-limits are unchanged.
+more files** for the rest. Attach up to eight files per message, each up to 25 MiB.
+Choose files, drag them into the composer or paste supported files.
+Individual uploads show progress and can be cancelled or retried. A
+retry of the same upload reuses its file ID. Provider image-context
+limits apply separately.
 
 New automation forms and five of the six [presets](../backend/src/mira/automations/presets.json)
 default to 15 minutes. **Memory review** has a 10-minute budget. The editor
