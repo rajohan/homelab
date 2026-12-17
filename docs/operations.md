@@ -506,8 +506,11 @@ or full metric labels are returned to browsers.
 
 Mira can use this API from an operator-started chat or task with a dedicated machine account. Morning briefs and daily summaries can read the same granted views. Its discovery tool lists granted reads, granted actions and direct dashboard links for steps requiring a human operator. [Mira dashboard operations and setup](mira-operations.md#dashboard-operations-in-chat)
 
-Settings manages named accounts with explicit capabilities. Administration requires a
-live human session and recent MFA through Auth; machine tokens cannot administer access.
+Open **Settings → Connections → API access** to manage machine accounts.
+Search by permission name, group, description or code. **Select matches** and
+**Clear matches** affect only the search results. Clear the search and choose
+**Selected only** to review all grants before saving. Administration requires a
+live human session and recent MFA through Auth. Machine tokens cannot administer access.
 Dashboard users are governed by the Auth client's group policy. Account and credential
 changes use version checks so stale browser state cannot silently overwrite new grants.
 
