@@ -1,4 +1,6 @@
+import { $isLinkNode } from "@lexical/link";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { $getNearestNodeFromDOMNode, $getSelection, $isRangeSelection } from "lexical";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -10,13 +12,14 @@ import { DropdownMenu, type DropdownMenuAction } from "../DropdownMenu/DropdownM
 export function MarkdownContextMenu({
     actions,
 }: {
-    actions: readonly DropdownMenuAction[];
+    actions: (linkKey: string | null) => readonly DropdownMenuAction[];
 }) {
     const [editor] = useLexicalComposerContext();
     const [anchor, setAnchor] = useState<{
         x: number;
         y: number;
         host: HTMLElement;
+        linkKey: string | null;
         restoreFocus: () => void;
     } | null>(null);
     useEffect(() => {
@@ -41,8 +44,28 @@ export function MarkdownContextMenu({
                 ? range.getRangeAt(0).getBoundingClientRect()
                 : root.getBoundingClientRect();
             const keyboard = event.clientX === 0 && event.clientY === 0;
+            const target = event.target;
+            const linkKey = editor.getEditorState().read(
+                () => {
+                    const selection = $getSelection();
+                    const node =
+                        (keyboard || target === root) && $isRangeSelection(selection)
+                            ? selection.anchor.getNode()
+                            : $getNearestNodeFromDOMNode(
+                                  target instanceof Node ? target : root
+                              );
+                    if (!node) return null;
+                    return (
+                        [node, ...node.getParents()]
+                            .find((n) => $isLinkNode(n))
+                            ?.getKey() ?? null
+                    );
+                },
+                { editor }
+            );
             event.preventDefault();
             setAnchor({
+                linkKey,
                 restoreFocus: () => editor.focus(),
                 x: keyboard ? rect.left : event.clientX,
                 y: keyboard ? rect.bottom : event.clientY,
@@ -58,7 +81,11 @@ export function MarkdownContextMenu({
     }, [editor]);
     if (!anchor) return null;
     return createPortal(
-        <DropdownMenu label="Editor actions" point={anchor} actions={actions} />,
+        <DropdownMenu
+            label="Editor actions"
+            point={anchor}
+            actions={actions(anchor.linkKey)}
+        />,
         anchor.host
     );
 }

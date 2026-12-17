@@ -6,7 +6,7 @@ import {
 import { CodeIndentExtension, CodeNode } from "@lexical/code-core";
 import { CodePrismExtension } from "@lexical/code-prism";
 import { HistoryExtension } from "@lexical/history";
-import { LinkExtension } from "@lexical/link";
+import { $isLinkNode, LinkExtension, TOGGLE_LINK_COMMAND } from "@lexical/link";
 import { CheckListExtension, ListExtension } from "@lexical/list";
 import {
     $convertSelectionToMarkdownString,
@@ -236,6 +236,27 @@ export const markdownEditorExtension = defineExtension({
                     if (copiedMarkdown(clipboard.getData("text/html"), source) !== null)
                         return false;
                     if (!source || $inCode(selection)) return false;
+                    // Keep the selected label and its inline formatting when pasting a URL.
+                    if (
+                        !selection.isCollapsed() &&
+                        /^https?:\/\/[^\s\\]+$/i.test(source) &&
+                        URL.canParse(source) &&
+                        !new URL(source).username &&
+                        !new URL(source).password &&
+                        selection
+                            .getNodes()
+                            .every(
+                                (node) =>
+                                    $isTextNode(node) &&
+                                    node.isSimpleText() &&
+                                    !node.hasFormat("code") &&
+                                    !$isLinkNode(node.getParent())
+                            ) &&
+                        editor.dispatchCommand(TOGGLE_LINK_COMMAND, source)
+                    ) {
+                        event.preventDefault();
+                        return true;
+                    }
                     event.preventDefault();
                     $pasteMarkdown(selection, source);
                     return true;

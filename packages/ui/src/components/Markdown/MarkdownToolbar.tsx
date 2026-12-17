@@ -1,6 +1,6 @@
 import { $createCodeNode } from "@lexical/code-core";
 import { INSERT_HORIZONTAL_RULE_COMMAND } from "@lexical/extension";
-import { $createLinkNode, TOGGLE_LINK_COMMAND } from "@lexical/link";
+import { $createLinkNode, $isLinkNode, TOGGLE_LINK_COMMAND } from "@lexical/link";
 import {
     $isListNode,
     INSERT_CHECK_LIST_COMMAND,
@@ -51,7 +51,6 @@ import {
     ImagePlus,
     Italic,
     Link as LinkIcon,
-    Link2,
     List,
     ListOrdered,
     ListTodo,
@@ -68,18 +67,17 @@ import {
     Undo2,
     Unlink,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../Button/Button";
 import { IconButton } from "../Button/IconButton";
 import { DropdownMenu } from "../DropdownMenu/DropdownMenu";
-import { Input } from "../Input/Input";
-import { Popover } from "../Popover/Popover";
 import { Select } from "../Select/Select";
 import { copiedMarkdown } from "./markdownClipboard";
 import { MarkdownContextMenu } from "./MarkdownContextMenu";
 import { $makeMarkdownImage } from "./MarkdownImageNode";
 import { MarkdownInsertImage } from "./MarkdownInsertImage";
+import { MarkdownLinkDialog } from "./MarkdownLinkDialog";
 import { MarkdownToolbarActions } from "./MarkdownToolbarActions";
 
 const headings = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
@@ -145,14 +143,14 @@ export function MarkdownToolbar({
     readonly disabled: boolean;
 }) {
     const [editor] = useLexicalComposerContext();
-    const linkId = useId();
+    const [link, setLink] = useState<{ key?: string; address?: string } | null>(null);
+    const [activeLink, setActiveLink] = useState<string | null>(null);
     const [clipboardHint, setClipboardHint] = useState("");
     const [insertingImage, setInsertingImage] = useState(false);
     const saved = useRef<RangeSelection | null>(null);
     const [active, setActive] = useState(initial);
     const [undo, setUndo] = useState(false),
         [redo, setRedo] = useState(false);
-    const [url, setUrl] = useState("");
     useEffect(
         () =>
             mergeRegister(
@@ -163,6 +161,12 @@ export function MarkdownToolbar({
                         saved.current = s.clone();
                         const anchor = s.anchor.getNode();
                         const parents = [anchor, ...anchor.getParents()];
+                        const current = parents.find((node) => $isLinkNode(node));
+                        setActiveLink(
+                            current?.isParentOf(s.focus.getNode())
+                                ? current.getKey()
+                                : null
+                        );
                         const h = parents.find((node) => $isHeadingNode(node)),
                             l = parents.find((node) => $isListNode(node));
                         const next: typeof initial = {
@@ -408,24 +412,71 @@ export function MarkdownToolbar({
         ...marks.map((m) => ({ ...m, onSelect: () => format(m.id) })),
         ...more,
     ];
-    const cleanUrl = url.trim();
-    const validUrl =
-        /^(?:https?:\/\/|mailto:|\/|#)/i.test(cleanUrl) && !cleanUrl.startsWith("//");
-    function insertLink(close: () => void) {
-        if (!validUrl) return;
-        close();
-        apply((s) => {
-            if (s.isCollapsed())
-                s.insertNodes([
-                    $createLinkNode(cleanUrl).append($createTextNode(cleanUrl)),
-                ]);
-            else editor.dispatchCommand(TOGGLE_LINK_COMMAND, cleanUrl);
+    function editLink(key: string | null) {
+        if (!key) {
+            setLink({});
+            return;
+        }
+        editor.read(() => {
+            const node = $getNodeByKey(key);
+            if ($isLinkNode(node)) setLink({ key, address: node.getURL() });
         });
-        setUrl("");
     }
+    function changeLink(key: string | undefined, url: string | null) {
+        setLink(null);
+        apply((s) => {
+            if (key) {
+                const node = $getNodeByKey(key);
+                if (!$isLinkNode(node)) return;
+                // Detach this occurrence from any shared Markdown reference definition.
+                if (url)
+                    node.replace($createLinkNode(url, { title: node.getTitle() }), true);
+                else {
+                    for (const child of node.getChildren()) node.insertBefore(child);
+                    node.remove();
+                }
+            } else if (url) {
+                if (s.isCollapsed())
+                    s.insertNodes([$createLinkNode(url).append($createTextNode(url))]);
+                else editor.dispatchCommand(TOGGLE_LINK_COMMAND, url);
+            }
+        });
+    }
+    const linkActions = (key: string | null) => [
+        {
+            id: "link",
+            label: key ? "Edit link" : "Insert link",
+            icon: LinkIcon,
+            onSelect: () => editLink(key),
+        },
+        ...(key
+            ? [
+                  {
+                      id: "unlink",
+                      label: "Remove link",
+                      icon: Unlink,
+                      onSelect: () => changeLink(key, null),
+                  },
+              ]
+            : []),
+    ];
     return (
         <>
-            {!disabled && <MarkdownContextMenu actions={contextActions} />}
+            {!disabled && (
+                <MarkdownContextMenu
+                    actions={(key) => [...linkActions(key), ...contextActions]}
+                />
+            )}
+            {!disabled && link && (
+                <MarkdownLinkDialog
+                    address={link.address}
+                    onClose={() => {
+                        setLink(null);
+                        editor.focus();
+                    }}
+                    onApply={(url) => changeLink(link.key, url)}
+                />
+            )}
             {clipboardHint && (
                 <output className="flex items-center gap-2 px-2 text-xs text-primary-300">
                     {clipboardHint}
@@ -528,68 +579,15 @@ export function MarkdownToolbar({
                             onClick={() => format(m.id)}
                         />
                     ))}
-                    <Popover
-                        label="Insert link"
-                        focus
-                        trigger={<LinkIcon size={16} />}
-                        triggerClassName="markdown-format-control"
+                    <IconButton
+                        label={activeLink ? "Edit link" : "Insert link"}
+                        icon={LinkIcon}
+                        size="sm"
                         disabled={disabled}
-                        anchor="bottom start"
-                        panelClassName="w-[min(19rem,calc(100vw-1rem))] overflow-y-auto! overscroll-contain p-3 sm:p-3"
-                    >
-                        {({ close }) => (
-                            <div className="grid grid-cols-1 gap-2">
-                                <label
-                                    htmlFor={linkId}
-                                    className="grid gap-1 text-sm text-primary-200"
-                                >
-                                    Link address
-                                    <Input
-                                        id={linkId}
-                                        type="url"
-                                        value={url}
-                                        placeholder="https://"
-                                        onChange={(e) => setUrl(e.target.value)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === "Enter") {
-                                                e.preventDefault();
-                                                insertLink(close);
-                                            }
-                                        }}
-                                    />
-                                </label>
-                                <div className="flex flex-wrap justify-end gap-2">
-                                    <Button
-                                        icon={Unlink}
-                                        aria-label="Remove link"
-                                        variant="secondary"
-                                        size="sm"
-                                        onClick={() => {
-                                            close();
-                                            apply(() =>
-                                                editor.dispatchCommand(
-                                                    TOGGLE_LINK_COMMAND,
-                                                    null
-                                                )
-                                            );
-                                            setUrl("");
-                                        }}
-                                    >
-                                        Remove
-                                    </Button>
-                                    <Button
-                                        icon={Link2}
-                                        aria-label="Apply link"
-                                        size="sm"
-                                        disabled={!validUrl}
-                                        onClick={() => insertLink(close)}
-                                    >
-                                        Apply
-                                    </Button>
-                                </div>
-                            </div>
-                        )}
-                    </Popover>
+                        className="markdown-format-control"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => editLink(activeLink)}
+                    />
                     {listActions.map((a) => (
                         <IconButton
                             key={a.id}
@@ -623,6 +621,7 @@ export function MarkdownToolbar({
                                     onSelect: () => format("code"),
                                 },
                                 ...listActions,
+                                ...linkActions(activeLink),
                                 ...more,
                             ]}
                         />

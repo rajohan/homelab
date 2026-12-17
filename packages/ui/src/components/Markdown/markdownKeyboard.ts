@@ -1,4 +1,6 @@
+import { parseMarkdown } from "@homelab/markdown/syntax";
 import { $isCodeNode } from "@lexical/code-core";
+import { $createLinkNode, $isLinkNode } from "@lexical/link";
 import { $isListItemNode } from "@lexical/list";
 import { $generateNodesFromMarkdownString } from "@lexical/mdast";
 import { $createQuoteNode, $isHeadingNode, $isQuoteNode } from "@lexical/rich-text";
@@ -8,14 +10,17 @@ import {
     $getRoot,
     $getSelection,
     $getState,
+    $hasUpdateTag,
     $isElementNode,
     $isLineBreakNode,
     $isParagraphNode,
     $isRangeSelection,
+    $isTextNode,
     $setState,
     COMMAND_PRIORITY_HIGH,
     createState,
     DELETE_CHARACTER_COMMAND,
+    HISTORIC_TAG,
     INDENT_CONTENT_COMMAND,
     INSERT_PARAGRAPH_COMMAND,
     KEY_BACKSPACE_COMMAND,
@@ -25,6 +30,7 @@ import {
     mergeRegister,
     OUTDENT_CONTENT_COMMAND,
     type ParagraphNode,
+    PASTE_TAG,
     SKIP_DOM_SELECTION_TAG,
     SKIP_SCROLL_INTO_VIEW_TAG,
     TextNode,
@@ -35,6 +41,27 @@ import { MarkdownDefinitionNode } from "./MarkdownDefinitionNode";
 const openingFence = createState("markdownOpeningFence", {
     parse: (value) => (typeof value === "string" ? value : ""),
 });
+
+// Let the Markdown parser decide which punctuation belongs to the URL.
+function $finishLink(node: TextNode, end: number) {
+    if (!node.isSimpleText() || node.hasFormat("code") || $isLinkNode(node.getParent()))
+        return;
+    const text = node.getTextContent().slice(0, end);
+    const match = /(?:^|\s)(https?:\/\/[^\s\\]+)$/i.exec(text);
+    if (!match || text.includes("`") || /^\s*\[.+\]:/.test(text)) return;
+    const word = match[1]!;
+    const block = parseMarkdown(word).children[0];
+    const link = block?.type === "paragraph" ? block.children[0] : null;
+    if (link?.type !== "link" || !word.startsWith(link.url) || !URL.canParse(link.url))
+        return;
+    const url = new URL(link.url);
+    if (url.username || url.password) return;
+    const start = end - word.length;
+    const label = node.splitText(start, start + link.url.length)[start ? 1 : 0]!;
+    const wrapper = $createLinkNode(link.url);
+    label.insertBefore(wrapper);
+    wrapper.append(label);
+}
 
 function $openFence(paragraph: ParagraphNode, line: string) {
     const fence = line.match(/^ {0,3}(`{3,}|~{3,})([^\s`~]*)$/);
@@ -143,7 +170,13 @@ export function registerMarkdownKeys(
                 selection.anchor.offset !== last.getTextContentSize()
             )
                 return;
-            $openFence(block, block.getTextContent().slice(0, -1));
+            if ($openFence(block, block.getTextContent().slice(0, -1))) return;
+            if (
+                !$hasUpdateTag(HISTORIC_TAG) &&
+                !$hasUpdateTag(PASTE_TAG) &&
+                !$hasUpdateTag("markdown-load")
+            )
+                $finishLink(last, selection.anchor.offset - 1);
         }),
         editor.registerCommand(
             INSERT_PARAGRAPH_COMMAND,
@@ -266,6 +299,7 @@ export function registerMarkdownKeys(
                     selection.isCollapsed() &&
                     selection.anchor.offset === anchor.getTextContentSize()
                 ) {
+                    if ($isTextNode(anchor)) $finishLink(anchor, selection.anchor.offset);
                     const line = block.getTextContent();
                     if ($openFence(block, line)) {
                         event.preventDefault();
