@@ -5,7 +5,7 @@ use super::*;
 use sqlx::PgConnection;
 
 /// Agents one owner can keep. Their names and roles are listed to the model that delegates.
-const LIMIT: i64 = 24;
+pub(super) const LIMIT: i64 = 24;
 
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<Empty>(
@@ -1505,9 +1505,6 @@ impl Mention {
     }
 }
 
-/// How many addressees one message can have.
-const ADDRESSED: usize = 8;
-
 /// The names a message addresses: every `@word` in its text as GitHub-flavoured Markdown
 /// reads it, so not in code, HTML or a link's address, that opens the message or follows
 /// white space, an opening bracket or an emphasis marker, lower-cased, in order and once
@@ -1560,7 +1557,7 @@ fn names(text: &str) -> indexmap::IndexSet<String> {
 
 /// Everyone who can answer a thread, in the order used by @all. A missing
 /// leader defaults to Mira. Read membership and model choices in one snapshot.
-async fn voices(
+pub(super) async fn voices(
     db: &mut PgConnection,
     owner: &str,
     chat: Uuid,
@@ -1627,7 +1624,7 @@ pub(in crate::mira) async fn mentioned(
                 && !found.iter().any(|entry| entry.agent == voice.agent)
             {
                 found.push(voice.clone());
-                if found.len() == ADDRESSED {
+                if found.len() == voices.len() {
                     return Ok(found);
                 }
             }

@@ -107,6 +107,7 @@ export { formatDateTime, formatDateTimeParts } from "./lib/formatDateTime";
 export { CopyTextButton } from "./components/Button/CopyTextButton";
 
 export { Switch } from "./components/Switch/Switch";
+export { MultiSelect } from "./components/Select/MultiSelect";
 export { Select, type SelectOption } from "./components/Select/Select";
 export { TimePicker } from "./components/TimePicker/TimePicker";
 export { DatePicker } from "./components/DatePicker/DatePicker";

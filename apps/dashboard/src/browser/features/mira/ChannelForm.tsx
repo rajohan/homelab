@@ -1,16 +1,16 @@
 import type { MiraChannel } from "@homelab/contracts/mira";
 import {
     Button,
-    Checkbox,
     FormField,
     Input,
     Inspector,
+    MultiSelect,
     Notice,
     QueryStatus,
     Select,
     Textarea,
 } from "@homelab/ui";
-import { UserMinus } from "lucide-react";
+import { UserMinus, Users } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -20,9 +20,6 @@ import { MIRA } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
 import { AgentPicture } from "./AgentPicture";
 import { useAgents } from "./useAgents";
-
-/** One fewer than a message can address, so `@all` reaches every member and the leader. */
-const MEMBERS = 7;
 
 /**
  * The fields of a channel: its name, what it is for, its agents and who leads it.
@@ -36,15 +33,16 @@ export function ChannelForm({
     readonly onClose: () => void;
 }) {
     const agents = useAgents();
-    const memberList = useRef<HTMLFieldSetElement>(null);
+    const channelNameField = useRef<HTMLInputElement>(null);
+    const memberList = useRef<HTMLButtonElement>(null);
     const [name, setName] = useState(channel?.name ?? "");
     const [purpose, setPurpose] = useState(channel?.purpose ?? "");
     const [members, setMembers] = useState<string[]>(channel?.members ?? []);
     const [leader, setLeader] = useState(channel?.leader ?? "");
-    const lead = members.includes(leader) ? leader : "";
     const channelName = name.trim().replace(/^#/u, "").trim();
     const available = agents.data ?? [];
     const present = members.filter((id) => available.some((agent) => agent.id === id));
+    const lead = present.includes(leader) ? leader : "";
     const missing = agents.isSuccess && present.length !== members.length;
     const canSave =
         !!channelName && !missing && (agents.isSuccess || members.length === 0);
@@ -81,6 +79,7 @@ export function ChannelForm({
             >
                 <FormField label="Name">
                     <Input
+                        ref={channelNameField}
                         value={name}
                         disabled={save.isPending}
                         onChange={(event) => setName(event.target.value)}
@@ -97,56 +96,41 @@ export function ChannelForm({
                         maxLength={2000}
                     />
                 </FormField>
-                <fieldset
-                    ref={memberList}
-                    tabIndex={-1}
-                    className="min-w-0 space-y-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300"
-                >
-                    <legend className="text-sm font-medium text-primary-100">
-                        Members
-                    </legend>
-                    <QueryStatus query={agents} label="Loading agents…" />
-                    {agents.isSuccess && available.length === 0 && (
-                        <p className="text-sm text-primary-400">
-                            Mira answers alone. Add specialists in Settings.
-                        </p>
-                    )}
-                    {available.map((agent) => {
-                        const checked = members.includes(agent.id);
-                        return (
-                            <div
-                                key={agent.id}
-                                className="flex items-start gap-3 text-sm"
-                            >
-                                <Checkbox
-                                    checked={checked}
-                                    disabled={
-                                        save.isPending ||
-                                        (!checked && members.length >= MEMBERS)
-                                    }
-                                    label={`Member: ${agent.name}`}
-                                    onChange={(next) =>
-                                        setMembers((current) =>
-                                            next
-                                                ? [...current, agent.id]
-                                                : current.filter((id) => id !== agent.id)
-                                        )
-                                    }
+                <QueryStatus query={agents} label="Loading agents…" />
+                {agents.isSuccess && available.length === 0 && (
+                    <p className="text-sm text-primary-400">
+                        Mira answers alone. Add specialists in Settings.
+                    </p>
+                )}
+                {(available.length > 0 || missing) && (
+                    <MultiSelect
+                        label="Members"
+                        icon={Users}
+                        placeholder="Choose specialists"
+                        bulk
+                        triggerRef={memberList}
+                        options={available.map((agent) => ({
+                            value: agent.id,
+                            label: agent.name,
+                            icon: (
+                                <AgentPicture
+                                    agent={agent}
+                                    size="xs"
+                                    className="mt-0.5"
                                 />
-                                <AgentPicture agent={agent} />
-                                <span className="min-w-0 wrap-anywhere">
-                                    <span className="font-medium text-primary-100">
-                                        {agent.name}
-                                    </span>
-                                    <span className="text-primary-300">
-                                        {" · "}
-                                        {agent.role}
-                                    </span>
-                                </span>
-                            </div>
-                        );
-                    })}
-                </fieldset>
+                            ),
+                            detail: agent.role,
+                        }))}
+                        value={members}
+                        disabled={
+                            save.isPending || !agents.isSuccess || available.length === 0
+                        }
+                        onChange={(next) => {
+                            setMembers(next);
+                            if (!next.includes(leader)) setLeader("");
+                        }}
+                    />
+                )}
                 <FormField label="Leader">
                     <Select
                         label="Channel leader"
@@ -182,7 +166,11 @@ export function ChannelForm({
                             disabled={save.isPending}
                             onClick={() => {
                                 setMembers(present);
-                                memberList.current?.focus();
+                                setLeader(lead);
+                                (memberList.current?.disabled
+                                    ? channelNameField
+                                    : memberList
+                                ).current?.focus();
                             }}
                         >
                             Remove from draft

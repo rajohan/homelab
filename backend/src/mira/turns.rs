@@ -106,8 +106,9 @@ pub(super) enum To {
     Mentions,
     /// The agent the message opens with, and no other it names.
     Leading,
-    /// One addressee, an agent or Mira: one a message's queue names, or the one whose
-    /// questions the message answers. No name in the message addresses anyone else.
+    /// A queued channel reply. Recheck membership before admitting the turn.
+    Member(Option<Uuid>),
+    /// The agent or Mira whose question the operator answered.
     Agent(Option<Uuid>),
 }
 
@@ -184,6 +185,15 @@ pub(super) async fn enqueue_for(
                     first.apply(&mut settings);
                 }
             }
+            To::Member(agent) => super::agents::voices(tx, owner, turn.chat)
+                .await?
+                .into_iter()
+                .find(|(_, voice)| voice.agent == agent)
+                .ok_or_else(|| {
+                    Error::missing("The recipient is no longer in this thread.")
+                })?
+                .1
+                .apply(&mut settings),
             To::Agent(agent) => super::agents::addressee(tx, owner, agent)
                 .await?
                 .ok_or_else(|| Error::missing("The addressed agent was deleted."))?

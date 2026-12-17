@@ -16,6 +16,8 @@ export interface ChatAddressees {
     readonly agents: readonly AddressableAgent[];
     /** Whether `@Mira` names Mira, which she does only as the thread's leader. */
     readonly mira: boolean;
+    /** Distinct recipients of @all, even while agent profiles load. */
+    readonly recipients: number;
 }
 
 /** Who Mira's chat composer suggests after @. Absent outside a channel's thread, where @

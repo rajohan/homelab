@@ -264,7 +264,7 @@ async fn next_addressee(
                 task: None,
                 existing_message: Some(turns::ExistingMessage::Confirmed(message)),
                 ceiling: None,
-                to: turns::To::Agent(agent),
+                to: turns::To::Member(agent),
             },
         )
         .await;
@@ -302,7 +302,7 @@ async fn next_addressee(
                 ) {
                     return Err(e);
                 }
-                // This addressee cannot answer, such as a deleted agent.
+                // The specialist may have left the channel or been deleted.
                 sqlx::query(
                     "UPDATE mira_addressees SET state='stopped' WHERE id=$1 AND owner=$2",
                 )
