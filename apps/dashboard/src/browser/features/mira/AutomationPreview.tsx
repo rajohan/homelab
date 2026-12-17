@@ -1,13 +1,23 @@
 import type { MiraAutomation, MiraSchedule } from "@homelab/contracts/mira";
 import { Badge, Button, Notice, queryRefresh, QueryStatus, Timestamp } from "@homelab/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { CalendarClock, FlaskConical, Waypoints } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, CalendarClock, FlaskConical, Waypoints } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { AutomationSample } from "./AutomationSample";
-import { automationEvents } from "./automationSchedule";
+import {
+    automationEvents,
+    isInvestigation,
+    operationsEvents,
+} from "./automationSchedule";
 
+const severityLabel = {
+    info: "Any severity",
+    warning: "Warning or higher",
+    error: "Error",
+};
 type ForecastInput = Parameters<typeof api.mira.automations.preview.query>[0];
 export type Sample = NonNullable<ForecastInput["sample"]>;
 
@@ -52,6 +62,10 @@ export function AutomationPreview({
     const result = query.isError ? undefined : query.data;
     const times = result?.upcoming ?? [];
     const event = schedule.kind === "event";
+    const resource =
+        event && isInvestigation(schedule.event)
+            ? operationsEvents[schedule.event]
+            : null;
     const blocked = (result?.blockers.length ?? 0) > 0;
     const outcome =
         query.isPlaceholderData || (probe?.kind === "clock" && tested?.first !== times[0])
@@ -122,6 +136,40 @@ export function AutomationPreview({
                                 and cron schedules follow Oslo time.
                             </p>
                         )}
+                    {event && schedule.conditions && (
+                        <div className="flex flex-wrap gap-1.5 text-xs">
+                            <Badge>{schedule.conditions.target || "All resources"}</Badge>
+                            {schedule.conditions.minimumSeverity && (
+                                <Badge>
+                                    {severityLabel[schedule.conditions.minimumSeverity]}
+                                </Badge>
+                            )}
+                            {schedule.conditions.thresholdPercent !== null && (
+                                <Badge>≥ {schedule.conditions.thresholdPercent}%</Badge>
+                            )}
+                            {schedule.conditions.delayMinutes > 0 && (
+                                <Badge>
+                                    {schedule.conditions.delayMinutes} min delay
+                                </Badge>
+                            )}
+                            {schedule.conditions.cooldownMinutes > 0 && (
+                                <Badge>
+                                    {schedule.conditions.cooldownMinutes} min between runs
+                                </Badge>
+                            )}
+                            <Badge tone="neutral">Read only</Badge>
+                        </div>
+                    )}
+                    {saved && resource && (
+                        <Link
+                            to={resource.destination.split("#")[0] ?? "/"}
+                            hash={resource.destination.split("#")[1] ?? ""}
+                            className="title-link inline-flex items-center gap-1.5"
+                        >
+                            {resource.area}
+                            <ArrowRight size={15} aria-hidden="true" />
+                        </Link>
+                    )}
                     {blocked && (
                         <Notice tone="warning">{result.blockers.join(" ")}</Notice>
                     )}
@@ -152,6 +200,15 @@ export function AutomationPreview({
                             </Badge>
                             <span className="min-w-0 flex-1 basis-40">
                                 {outcome.reason}{" "}
+                                {event &&
+                                    schedule.conditions &&
+                                    outcome.eligibleAt &&
+                                    !blocked && (
+                                        <>
+                                            Earliest start{" "}
+                                            <Timestamp value={outcome.eligibleAt} />.{" "}
+                                        </>
+                                    )}
                                 {outcome.matched &&
                                     blocked &&
                                     "Execution is currently blocked."}

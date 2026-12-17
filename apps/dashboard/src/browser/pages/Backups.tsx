@@ -7,6 +7,7 @@ import { BackupDetails } from "../features/backups/BackupDetails";
 import { BackupsPanel } from "../features/backups/BackupsPanel";
 import type { BackupTarget } from "../features/backups/backupTargets";
 import { useBackups } from "../features/backups/useBackups";
+import { AutomationLink } from "../features/mira/AutomationLink";
 import { backupLocation } from "../features/operations/inventoryLocation";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
@@ -32,7 +33,11 @@ export function Backups() {
     }
     return (
         <>
-            <PageHeader icon={Archive} title="Backups" />
+            <PageHeader
+                actions={<AutomationLink event="backup_failed" />}
+                icon={Archive}
+                title="Backups"
+            />
             <SectionContent label="Backup inventory">
                 <BackupsPanel source={source} onSelect={select} />
             </SectionContent>

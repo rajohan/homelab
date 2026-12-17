@@ -16,6 +16,7 @@ import { logLocation } from "./features/logs/logLocation";
 import { restartLocation } from "./features/maintenance/restartLocation";
 import { taskLocation } from "./features/mira/taskByNumber";
 import {
+    automationLocation,
     backupLocation,
     infrastructureLocation,
 } from "./features/operations/inventoryLocation";
@@ -153,6 +154,7 @@ export function createDashboardRouter() {
             createRoute({
                 getParentRoute: () => root,
                 path: "/mira-automations",
+                ...linkedView(automationLocation),
                 component: MiraAutomations,
             }),
             createRoute({

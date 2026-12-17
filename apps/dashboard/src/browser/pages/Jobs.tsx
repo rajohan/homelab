@@ -9,6 +9,7 @@ import { RunDetailDialog } from "../features/jobs/RunDetailDialog";
 import { SchedulesPanel } from "../features/jobs/SchedulesPanel";
 import { WorkerPanel } from "../features/jobs/WorkerPanel";
 import { ActionReview } from "../features/mira/ActionReview";
+import { AutomationLink } from "../features/mira/AutomationLink";
 import { CodeHistory } from "../features/mira/CodeHistory";
 import { MiraRunDetails } from "../features/mira/MiraRunDetails";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
@@ -76,7 +77,11 @@ export function Jobs() {
     );
     return (
         <>
-            <PageHeader icon={ListChecks} title="Jobs" />
+            <PageHeader
+                actions={<AutomationLink event="job_failed" />}
+                icon={ListChecks}
+                title="Jobs"
+            />
             <SectionViews
                 label="Jobs sections"
                 sections={[

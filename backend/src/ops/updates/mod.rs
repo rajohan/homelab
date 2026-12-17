@@ -8,6 +8,7 @@ mod oci;
 pub(super) mod policies;
 pub(in crate::ops) mod report;
 mod selection;
+pub(crate) mod signals;
 pub(in crate::ops) mod worker;
 
 use crate::{

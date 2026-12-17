@@ -124,7 +124,7 @@ pub(crate) async fn record(
             .bind(id).bind(owner).bind(key).bind(reference).bind(available).bind(received).execute(&mut **tx).await?;
         (id, received)
     };
-    events::capture_subscribers(tx, owner, "agentmail", id, eligibility, available)
+    events::capture_subscribers(tx, owner, "agentmail", id, eligibility, available, None)
         .await?;
     Ok(existing.is_none())
 }

@@ -265,6 +265,7 @@ pub(crate) async fn capture_subscribers(
     event_id: Uuid,
     eligible_at: DateTime<Utc>,
     available_at: DateTime<Utc>,
+    selected: Option<Uuid>,
 ) -> Result<(), Error> {
     sqlx::query(include_str!("events/capture.sql"))
         .bind(owner)
@@ -272,6 +273,7 @@ pub(crate) async fn capture_subscribers(
         .bind(event_id)
         .bind(eligible_at)
         .bind(available_at)
+        .bind(selected)
         .execute(&mut **tx)
         .await?;
     Ok(())

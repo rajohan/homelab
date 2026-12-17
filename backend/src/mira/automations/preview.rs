@@ -24,8 +24,13 @@ pub(super) struct Preview {
     deny_unknown_fields
 )]
 enum Sample {
-    Clock { at: DateTime<Utc> },
-    Event { event: Event },
+    Clock {
+        at: DateTime<Utc>,
+    },
+    Event {
+        event: Event,
+        observation: Option<conditions::Probe>,
+    },
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -69,13 +74,24 @@ fn simulate(
 ) -> Result<Outcome, Error> {
     match (schedule, sample) {
         (
-            MiraSchedule::Trigger(Trigger::Event { event }),
-            Sample::Event { event: source },
+            MiraSchedule::Trigger(Trigger::Event { event, conditions }),
+            Sample::Event {
+                event: source,
+                observation,
+            },
         ) => {
             if source != *event {
                 return Ok(Outcome::skipped(
                     "This event belongs to a different trigger.",
                 ));
+            }
+            if let Some(rule) = conditions {
+                return rule.probe(
+                    source,
+                    observation
+                        .ok_or_else(|| Error::bad("Provide a sample observation."))?,
+                    now,
+                );
             }
             let reason = match source {
                 Event::Agentmail => {
@@ -88,6 +104,7 @@ fn simulate(
                 Event::ChatIdle => {
                     "The shared sample conversation has enough new messages and has gone quiet."
                 }
+                _ => return Err(Error::bad("Missing observation conditions.")),
             };
             Ok(Outcome::matches(reason, now))
         }
@@ -130,6 +147,9 @@ pub(super) async fn forecast(
         ));
     }
     let mut blockers = vec![];
+    if let MiraSchedule::Trigger(Trigger::Event { event, conditions }) = &schedule {
+        event.validate(conditions.as_ref())?;
+    }
     if let Some(Versioned { id, version }) = saved {
         let row=sqlx::query(concat!("SELECT a.schedule,a.next_run_at,
       a.kind='memory' AND a.settings->>'useMemory' IS NOT DISTINCT FROM 'false' AS memory_off,
@@ -160,6 +180,16 @@ pub(super) async fn forecast(
         if row.get::<bool, _>("busy") {
             blockers.push("A run is already queued or in progress.");
         }
+        if matches!(
+            &schedule,
+            MiraSchedule::Trigger(Trigger::Event {
+                conditions: Some(_),
+                ..
+            })
+        ) && signals::blocked(pool, id).await?
+        {
+            blockers.push("The executor lacks the required dashboard read access.");
+        }
         if row.get::<bool, _>("memory_off") {
             blockers.push("Saved memory is disabled.");
         }
@@ -169,7 +199,8 @@ pub(super) async fn forecast(
         if matches!(
             schedule,
             MiraSchedule::Trigger(Trigger::Event {
-                event: Event::Agentmail
+                event: Event::Agentmail,
+                ..
             })
         ) {
             if !row.get::<bool, _>("mail") {

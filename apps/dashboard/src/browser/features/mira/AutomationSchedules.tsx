@@ -34,7 +34,7 @@ import { useOperation } from "../operations/useOperation";
 import { AutomationDetails } from "./AutomationDetails";
 import { AutomationEditor } from "./AutomationEditor";
 import { AutomationRow } from "./AutomationRow";
-import { automationSchedule } from "./automationSchedule";
+import { automationSchedule, type Investigation } from "./automationSchedule";
 import { ImprovementPermission } from "./ImprovementPermission";
 import { MiraDisableDialog } from "./MiraDisableDialog";
 import { workSummary } from "./modelChoices";
@@ -52,14 +52,17 @@ const orderBy = [
  * @returns Live, searchable schedules, one inspector, and the operator's versioned confirmations.
  */
 export function AutomationSchedules({
+    preset,
     controls,
     onHistory,
 }: {
+    readonly preset?: Investigation | undefined;
     readonly controls: readonly MiraSwitch[] | undefined;
     readonly onHistory: (item: MiraAutomation) => void;
 }) {
-    const [view, setView] = useState<View>("all");
-    const [search, setSearch] = useState("");
+    const [view, setView] = useState<View>(preset ? "events" : "all");
+    const specific = preset?.replaceAll("_", " ") ?? "";
+    const [search, setSearch] = useState(specific);
     const [sort, setSort] = useState<TableSort | null>(null);
     const term = useDeferredValue(search).trim();
     const query = useInfiniteQuery({
@@ -301,6 +304,11 @@ export function AutomationSchedules({
             {selected && "edit" in selected && (
                 <AutomationEditor
                     key={selected.edit === "new" ? "new" : selected.edit.id}
+                    preset={
+                        selected.edit === "new" && view === "events" && term === specific
+                            ? preset
+                            : undefined
+                    }
                     automation={selected.edit === "new" ? undefined : selected.edit}
                     onClose={close}
                 />

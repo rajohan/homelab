@@ -1,8 +1,10 @@
-use super::*;
+use super::{conditions::Conditions, *};
 use crate::ops::schedules::Schedule;
 use std::collections::BTreeSet;
 
-#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Eq, PartialEq)]
+#[derive(
+    Serialize, Deserialize, JsonSchema, Clone, Copy, Eq, PartialEq, Ord, PartialOrd,
+)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Event {
     Agentmail,
@@ -11,12 +13,26 @@ pub(super) enum Event {
     /// An operator conversation that has gone quiet with new messages since it was
     /// last reviewed.
     ChatIdle,
+    IncidentOpened,
+    IncidentResolved,
+    JobFailed,
+    ApplicationUnhealthy,
+    BackupFailed,
+    SecurityUpdate,
+    StorageThreshold,
+    ConfigurationDrift,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase", tag = "kind", deny_unknown_fields)]
 pub(super) enum Trigger {
-    Once { at: DateTime<Utc> },
-    Event { event: Event },
+    Once {
+        at: DateTime<Utc>,
+    },
+    Event {
+        event: Event,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conditions: Option<Conditions>,
+    },
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
@@ -28,16 +44,18 @@ impl MiraSchedule {
     /// A conversation review is given the conversation's messages, which only a memory
     /// automation may receive.
     pub(super) fn for_kind(&self, kind: &Kind) -> Result<(), Error> {
-        let review = matches!(
-            self,
-            Self::Trigger(Trigger::Event {
-                event: Event::ChatIdle
-            })
-        );
-        if review && !matches!(kind, Kind::Memory) {
-            return Err(Error::bad(
-                "Only a memory automation can run when a conversation has gone quiet.",
-            ));
+        if let Self::Trigger(Trigger::Event { event, conditions }) = self {
+            event.validate(conditions.as_ref())?;
+            if *event == Event::ChatIdle && !matches!(kind, Kind::Memory) {
+                return Err(Error::bad(
+                    "Only a memory automation can review an idle conversation.",
+                ));
+            }
+            if event.operation().is_some() && !matches!(kind, Kind::Summary) {
+                return Err(Error::bad(
+                    "Operational events require a read-only summary automation.",
+                ));
+            }
         }
         Ok(())
     }
@@ -129,7 +147,8 @@ pub(crate) async fn tick(pool: &PgPool) -> Result<usize, Error> {
     }
     queued += super::continuations::dispatch(&mut tx, now).await?;
     super::events::observe(&mut tx, now).await?;
-    queued += super::events::dispatch(&mut tx, now).await?;
+    let signals = super::signals::poll(pool, &mut tx, now).await?;
+    queued += super::events::dispatch(&mut tx, now, &signals).await?;
     tx.commit().await?;
     Ok(queued)
 }

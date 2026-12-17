@@ -4,7 +4,8 @@ import { FlaskConical } from "lucide-react";
 import { useState } from "react";
 
 import type { Sample } from "./AutomationPreview";
-import { automationEvents } from "./automationSchedule";
+import { automationEvents, isInvestigation } from "./automationSchedule";
+import { ObservationSample } from "./ObservationSample";
 
 /** Supply a test event or exact occurrence without issuing an automation command.
  * @param props - Schedule and available instants, test handler and request state.
@@ -35,6 +36,19 @@ export function AutomationSample({
         selected === "offset" && times[0]
             ? new Date(Date.parse(times[0]) + 1000).toISOString()
             : times[Number(selected)];
+    if (
+        schedule.kind === "event" &&
+        isInvestigation(schedule.event) &&
+        schedule.conditions
+    )
+        return (
+            <ObservationSample
+                event={schedule.event}
+                rule={schedule.conditions}
+                onTest={onTest}
+                busy={busy}
+            />
+        );
     if (schedule.kind !== "event" && times.length === 0) return null;
     const execute = () => {
         if (schedule.kind === "event") onTest({ kind: "event", event });
@@ -47,11 +61,13 @@ export function AutomationSample({
                     className="min-w-0 flex-[1_1_12rem]"
                     label="Sample event"
                     value={event}
-                    options={Object.entries(automationEvents).map(([key, opt]) => ({
-                        value: key as keyof typeof automationEvents,
-                        label: opt.label,
-                        icon: opt.icon,
-                    }))}
+                    options={Object.entries(automationEvents)
+                        .filter(([key]) => !isInvestigation(key))
+                        .map(([key, opt]) => ({
+                            value: key as keyof typeof automationEvents,
+                            label: opt.label,
+                            icon: opt.icon,
+                        }))}
                     onChange={(next) => {
                         setEvent(next);
                         onTest(undefined);

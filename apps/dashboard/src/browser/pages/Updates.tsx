@@ -7,6 +7,7 @@ import { ConfigurationPanel } from "../features/configuration/ConfigurationPanel
 import { MaintenancePanel } from "../features/maintenance/MaintenancePanel";
 import { RestartActivityDialog } from "../features/maintenance/RestartActivityDialog";
 import { restartLocation } from "../features/maintenance/restartLocation";
+import { AutomationLink } from "../features/mira/AutomationLink";
 import { BuildDependencies } from "../features/releases/BuildDependencies";
 import { ReleasesPanel } from "../features/releases/ReleasesPanel";
 import { UpdatesPanel } from "../features/updates/UpdatesPanel";
@@ -22,7 +23,21 @@ export function Updates() {
     const navigate = useNavigate({ from: "/updates" });
     return (
         <>
-            <PageHeader icon={PackageCheck} title="Updates" />
+            <PageHeader
+                actions={
+                    <AutomationLink
+                        event="security_update"
+                        sections={{
+                            configuration: "configuration_drift",
+                            releases: null,
+                            dependencies: null,
+                            maintenance: null,
+                        }}
+                    />
+                }
+                icon={PackageCheck}
+                title="Updates"
+            />
             <SectionViews
                 label="Updates sections"
                 sections={[
