@@ -7,7 +7,7 @@ import { ChatgptSignInCode } from "./ChatgptSignInCode";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
 import { useProviderConnections } from "./useProviderConnections";
 
-const text = "text-sm text-primary-300";
+const text = "ps-7 text-sm text-primary-300";
 
 /**
  * What Mira's connections need from the operator: Mira offline, or a provider account to

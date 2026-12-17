@@ -25,7 +25,14 @@ export function AttachmentFileActions({
     const Icon = fileTypeIcons[describeFile(file).kind];
     const description = useId();
     return (
-        <div className="@container/file flex min-w-0 items-center gap-1 py-1 first:pt-0 last:pb-0">
+        <div
+            className={
+                "@container/file flex min-w-0 items-center gap-1 " +
+                (compact
+                    ? "rounded-xl border border-white/10 bg-white/5 p-1"
+                    : "py-1 first:pt-0 last:pb-0")
+            }
+        >
             <button
                 type="button"
                 className={buttonStyles({

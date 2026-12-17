@@ -80,7 +80,7 @@ export function ViewEditor({
         );
     }
     return (
-        <div className="space-y-3 p-4 text-sm">
+        <div className="@container/view-editor space-y-3 p-3 text-sm sm:p-4">
             {remove ? (
                 <Notice tone="warning">
                     Delete the saved view “{source?.name}”? This keeps the underlying
@@ -128,7 +128,7 @@ export function ViewEditor({
             {write.isError && <ErrorNotice error={write.error} />}
             <div
                 data-ui="action-group"
-                className="flex flex-wrap items-center justify-end gap-2"
+                className="flex flex-wrap items-center justify-end gap-2 @max-[15rem]/view-editor:gap-1.5 @max-[15rem]/view-editor:[&>button]:gap-1 @max-[15rem]/view-editor:[&>button]:px-1.5"
             >
                 {source && !remove && (
                     <IconButton

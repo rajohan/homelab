@@ -19,8 +19,8 @@ import { useUnreadTitle } from "../features/mira/useUnreadTitle";
 import { NotificationCenter } from "../features/notifications/NotificationCenter";
 import { QuickFind } from "../features/operator/QuickFind";
 import { DetailScope } from "./DetailScope";
-import { MobileNavigation } from "./MobileNavigation";
 import { navigationSection } from "./navigation";
+import { NavigationDrawer } from "./NavigationDrawer";
 import { Sidebar } from "./Sidebar";
 import { SkipToContent } from "./SkipToContent";
 
@@ -41,6 +41,7 @@ export function Shell() {
     const nativeChat = chatWorkspace && usesNativeTouchScroll();
     const chatMode = nativeChat ? "native" : "visual";
     const [navigationPath, setNavigationPath] = useState<string>();
+    const closeNavigation = () => setNavigationPath(undefined);
     const [compactNavigation, setCompactNavigation] = useState(() => {
         try {
             return localStorage.getItem("homelab.navigation.compact") === "true";
@@ -84,10 +85,17 @@ export function Shell() {
                                 >
                                     <Sidebar compact={compactNavigation} />
                                 </aside>
-                                <MobileNavigation
-                                    open={navigationPath === location.pathname}
-                                    onClose={() => setNavigationPath(undefined)}
-                                />
+                                {navigationPath === location.pathname && (
+                                    <NavigationDrawer
+                                        label="Homelab navigation"
+                                        onClose={closeNavigation}
+                                    >
+                                        <Sidebar
+                                            onClose={closeNavigation}
+                                            onNavigate={closeNavigation}
+                                        />
+                                    </NavigationDrawer>
+                                )}
                                 <div
                                     className={`flex min-w-0 flex-col ${compactNavigation ? "lg:pl-18" : "lg:pl-52"} ${viewportWorkspace ? "h-full min-h-0" : "min-h-dvh"}`}
                                 >

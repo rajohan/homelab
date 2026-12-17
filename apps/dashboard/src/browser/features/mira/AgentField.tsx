@@ -52,11 +52,9 @@ export function AgentField({
                     onChange(agent ? { ...rest, agent } : rest);
                 }}
             />
-            {settings.agent && (
+            {settings.agent && scope === "Automation" && (
                 <p className="text-xs text-primary-400">
-                    {scope === "Automation"
-                        ? "This agent uses the automation’s permissions."
-                        : "This agent leads the work with the same access as Mira. Delegation limits apply only to subtasks."}
+                    This agent uses the automation’s permissions.
                 </p>
             )}
         </FormField>

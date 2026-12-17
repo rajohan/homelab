@@ -65,7 +65,7 @@ export function ChatConnectionsMenu({ auth }: { readonly auth: ChatgptConnection
                                 </Badge>
                             </dd>
                             {runtimeMessage && (
-                                <dd className="col-span-2 mt-2 text-sm text-primary-300">
+                                <dd className="col-span-2 mt-2 ps-6.25 text-sm text-primary-300">
                                     {runtimeMessage}
                                 </dd>
                             )}
@@ -87,7 +87,7 @@ export function ChatConnectionsMenu({ auth }: { readonly auth: ChatgptConnection
                                     <Badge tone={view.tone}>{view.label}</Badge>
                                 </dd>
                                 {view.attention && (
-                                    <dd className="col-span-2 mt-2 text-sm text-primary-300">
+                                    <dd className="col-span-2 mt-2 ps-6.25 text-sm text-primary-300">
                                         {view.description}
                                     </dd>
                                 )}

@@ -89,6 +89,7 @@ export function ConversationRows({
             )}
             {threads.isSuccess && rows.length === 0 && (
                 <EmptyState
+                    className="rounded-lg p-2 text-xs leading-5"
                     message={filter.unread ? "No unread conversations." : empty}
                 />
             )}
