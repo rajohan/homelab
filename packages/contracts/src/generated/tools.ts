@@ -7278,6 +7278,21 @@ export interface Snapshot2 {
             name: string;
             namespace: string;
             snapshotCount: number;
+            /**
+             * Complete catalog totals, independent of the snapshot detail cursor.
+             */
+            summary?: {
+                failed: number;
+                lastVerifiedAt: string | null;
+                latestVerification: "failed" | "unverified" | "verified";
+                protected: number;
+                /**
+                 * The exact matching monitoring task, only for a configured PBS target.
+                 */
+                taskId: string | null;
+                verified: number;
+                [k: string]: unknown;
+            } | null;
             [k: string]: unknown;
         }[];
         [k: string]: unknown;

@@ -2,6 +2,7 @@
 @import "../../../packages/ui/src/styles/markdown-input.css";
 @import "@xterm/xterm/css/xterm.css" layer(base);
 @import "./browser/features/overview/overview.css";
+@import "./browser/features/backups/backups.css";
 @source "./browser";
 
 @theme {

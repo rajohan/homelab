@@ -1,8 +1,9 @@
 import type { ToolContracts } from "./generated/tools";
 
-export type BackupState = NonNullable<
+export type BackupTask = NonNullable<
     ToolContracts["ops_backups_inventory"]["unpagedOutput"]["inventory"]
->["backups"][number]["state"];
+>["backups"][number];
+export type BackupState = BackupTask["state"];
 export type BackupGroup = NonNullable<
     ToolContracts["ops_backups_catalog"]["unpagedOutput"]["inventory"]
 >["groups"][number];

@@ -2,6 +2,7 @@ import { queryRefresh } from "@homelab/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
+import { useExpired } from "../operations/useExpired";
 
 const backupInventoryQuery = queryOptions({
     queryKey: ["operations", "backups"],
@@ -16,7 +17,9 @@ const backupInventoryQuery = queryOptions({
 export function useBackupInventory() {
     const query = useQuery(backupInventoryQuery);
     const data = query.data;
-    const stale = !data?.configured || data.stale || query.isError;
+    const captured = Date.parse(data?.inventory?.capturedAt ?? "");
+    const expired = useExpired(Math.min(captured, query.dataUpdatedAt) + 180_000);
+    const stale = !data?.configured || data.stale || query.isError || expired;
     const rows = data?.inventory?.backups ?? [];
     const counts = { healthy: 0, running: 0, attention: 0, unknown: 0 };
     let issue: (typeof rows)[number] | undefined;

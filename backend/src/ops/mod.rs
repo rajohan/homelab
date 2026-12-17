@@ -352,7 +352,7 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "ops_backups_catalog",
         "backups:read",
         Access::Read,
-        "Read datastore groups and their most recent backup.",
+        "Read backup groups, linked monitoring task IDs, verification and protection totals, and latest snapshot metadata.",
     ),
     (
         "ops_backups_snapshots",

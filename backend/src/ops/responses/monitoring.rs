@@ -82,14 +82,29 @@ pub(super) struct Alerts {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct BackupGroup {
-    id: String,
-    datastore: String,
-    namespace: String,
-    name: String,
-    snapshot_count: i64,
-    latest_at: String,
-    latest_size_bytes: Option<f64>,
+pub(in crate::ops) struct BackupGroup {
+    pub(in crate::ops) id: String,
+    pub(in crate::ops) datastore: String,
+    pub(in crate::ops) namespace: String,
+    pub(in crate::ops) name: String,
+    pub(in crate::ops) snapshot_count: u32,
+    pub(in crate::ops) latest_at: String,
+    pub(in crate::ops) latest_size_bytes: Option<u64>,
+    /// Complete catalog totals, independent of the snapshot detail cursor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::ops) summary: Option<SnapshotSummary>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::ops) struct SnapshotSummary {
+    /// The exact matching monitoring task, only for a configured PBS target.
+    pub(in crate::ops) task_id: Option<String>,
+    pub(in crate::ops) verified: u32,
+    pub(in crate::ops) failed: u32,
+    pub(in crate::ops) protected: u32,
+    pub(in crate::ops) last_verified_at: Option<String>,
+    pub(in crate::ops) latest_verification: Verification,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -99,9 +114,9 @@ pub(super) struct Catalog {
     groups: Vec<BackupGroup>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum Verification {
+pub(in crate::ops) enum Verification {
     Failed,
     Unverified,
     Verified,
