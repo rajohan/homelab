@@ -1,4 +1,5 @@
 @import "../../../packages/ui/src/styles/index.css";
+@import "../../../packages/ui/src/styles/markdown-input.css";
 @import "@xterm/xterm/css/xterm.css" layer(base);
 @source "./browser";
 

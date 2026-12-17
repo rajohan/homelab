@@ -1,4 +1,3 @@
-import { getOverflowAncestors, platform } from "@floating-ui/react";
 import { type RefObject, useLayoutEffect } from "react";
 
 /** Fit the whole editor into the visible scrollport when its layout changes on touch devices.
@@ -12,32 +11,34 @@ export function useEditorFrame(ref: RefObject<HTMLDivElement | null>): void {
         const frame = field.closest<HTMLElement>("[data-editor-frame]") ?? field;
         const editor = field.querySelector<HTMLElement>(".markdown-input");
         if (!editor) return;
-        const ancestors = getOverflowAncestors(frame).filter(
-            (parent): parent is HTMLElement =>
-                parent instanceof HTMLElement &&
-                parent !== document.body &&
-                parent !== document.documentElement
-        );
+        const ancestors: HTMLElement[] = [];
+        for (
+            let node = frame.parentElement;
+            node && node !== document.body;
+            node = node.parentElement
+        ) {
+            if (getComputedStyle(node).overflowY !== "visible") ancestors.push(node);
+        }
         const scroller =
             ancestors.find((parent) =>
                 /^(auto|scroll|overlay)$/.test(getComputedStyle(parent).overflowY)
             ) ?? globalThis;
-        let disposed = false;
+
         let pending = 0;
-        const fit = async () => {
+        const fit = () => {
             pending = 0;
             if (viewport.scale !== 1 || document.activeElement !== editor) return;
-            const clip = await platform.getClippingRect({
-                element: frame,
-                boundary: ancestors,
-                rootBoundary: "viewport",
-                strategy: "absolute",
-            });
-            if (disposed || document.activeElement !== editor || clip.height <= 0) return;
+            let first = viewport.offsetTop;
+            let last = first + viewport.height;
+            for (const parent of ancestors) {
+                const start = parent.getBoundingClientRect().top + parent.clientTop;
+                first = Math.max(first, start);
+                last = Math.min(last, start + parent.clientHeight);
+            }
             const header =
                 Number(getComputedStyle(field).scrollMarginTop.replace("px", "")) || 0;
-            const top = clip.y + header + 8;
-            const bottom = clip.y + clip.height - 8;
+            const top = first + header + 8;
+            const bottom = last - 8;
             const chrome =
                 frame.scrollHeight +
                 frame.offsetHeight -
@@ -78,7 +79,7 @@ export function useEditorFrame(ref: RefObject<HTMLDivElement | null>): void {
         const schedule = () => {
             if (!pending && document.activeElement === editor)
                 pending = requestAnimationFrame(() => {
-                    void fit();
+                    fit();
                 });
         };
         const resize = new ResizeObserver(schedule);
@@ -91,7 +92,6 @@ export function useEditorFrame(ref: RefObject<HTMLDivElement | null>): void {
         viewport.addEventListener("scroll", schedule);
         schedule();
         return () => {
-            disposed = true;
             cancelAnimationFrame(pending);
             resize.disconnect();
             editor.removeEventListener("focus", schedule);

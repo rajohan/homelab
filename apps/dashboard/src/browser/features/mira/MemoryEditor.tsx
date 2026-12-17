@@ -5,7 +5,6 @@ import {
     ErrorNotice,
     FormField,
     Input,
-    MarkdownField,
     Modal,
     Switch,
 } from "@homelab/ui";
@@ -14,6 +13,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { DashboardMarkdownField } from "./DashboardMarkdownField";
 
 /**
  * Edit operator-owned persistent memory independently of message history.
@@ -64,7 +64,7 @@ export function MemoryEditor({
                         maxLength={160}
                     />
                 </FormField>
-                <MarkdownField
+                <DashboardMarkdownField
                     label="What Mira should remember"
                     value={content}
                     onChange={setContent}

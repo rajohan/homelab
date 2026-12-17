@@ -89,7 +89,11 @@ import { MarkdownToolbarActions } from "./MarkdownToolbarActions";
 const headings = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
 const blockOptions = [
     { value: "paragraph", label: "Text" },
-    ...headings.map((tag, i) => ({ value: tag, label: "Heading " + (i + 1) })),
+    ...headings.map((tag, i) => ({
+        value: tag,
+        label: "Heading " + (i + 1),
+        selected: tag.toUpperCase(),
+    })),
 ];
 const marks = [
     { id: "bold", label: "Bold", icon: Bold },
@@ -129,9 +133,13 @@ const initial = {
 
 // Text style is always present. All other controls, including those the container
 // hides, are reached with arrows. Leave the editor and popover tab order alone.
+// Listbox and menu items live inside the toolbar in the DOM but have their
+// own focus model. Their Home and End keys must stay inside the open popup.
+const toolbarControl = 'button:not([role="option"], [role="menuitem"])';
+
 function setToolbarEntry(toolbar: HTMLDivElement | null, active?: HTMLButtonElement) {
     if (!toolbar) return;
-    const buttons = toolbar.querySelectorAll("button");
+    const buttons = toolbar.querySelectorAll<HTMLButtonElement>(toolbarControl);
     const entry = active ?? buttons[0];
     for (const button of buttons) button.tabIndex = button === entry ? 0 : -1;
 }
@@ -520,6 +528,7 @@ export function MarkdownToolbar({
                     onFocusCapture={(event) => {
                         if (
                             event.target instanceof HTMLButtonElement &&
+                            event.target.matches(toolbarControl) &&
                             event.currentTarget.contains(event.target)
                         )
                             setToolbarEntry(event.currentTarget, event.target);
@@ -530,6 +539,7 @@ export function MarkdownToolbar({
                     }}
                     onKeyDown={(event) => {
                         if (
+                            event.defaultPrevented ||
                             !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
                                 event.key
                             ) ||
@@ -539,7 +549,7 @@ export function MarkdownToolbar({
                             return;
                         const buttons = [
                             ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                                "button:not(:disabled)"
+                                toolbarControl + ":not(:disabled)"
                             ),
                         ].filter((b) => b.getClientRects().length > 0);
                         const index = buttons.indexOf(event.target);
@@ -555,11 +565,11 @@ export function MarkdownToolbar({
                         buttons[next]?.focus();
                     }}
                     aria-label={label + " formatting"}
-                    className="markdown-toolbar grid min-w-0 grid-flow-col items-center gap-0.5 rounded-t-lg border-b border-primary-700 bg-surface-heading p-1 ps-3"
+                    className="markdown-toolbar grid min-w-0 grid-flow-col items-center gap-0.5 rounded-t-lg border-b border-primary-700 bg-surface-heading p-1"
                 >
                     <Select
                         compact
-                        className="w-full gap-1 px-1.5"
+                        className="w-full gap-1 rounded-md border-0 bg-transparent px-1.5 py-0 text-primary-200 ring-0 hover:bg-primary-700 data-open:bg-primary-700"
                         label="Text style"
                         disclosure
                         value={active.block}
@@ -597,7 +607,7 @@ export function MarkdownToolbar({
                         icon={LinkIcon}
                         size="sm"
                         disabled={disabled}
-                        className="markdown-format-control"
+                        className="markdown-format-control @max-[13rem]:hidden"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => editLink(activeLink)}
                     />

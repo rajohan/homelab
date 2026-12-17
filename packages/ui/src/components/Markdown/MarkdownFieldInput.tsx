@@ -16,8 +16,8 @@ import {
     SKIP_DOM_SELECTION_TAG,
 } from "lexical";
 import {
+    type ReactNode,
     type Ref,
-    useContext,
     useEffectEvent,
     useId,
     useImperativeHandle,
@@ -30,18 +30,21 @@ import { usesNativeTouchScroll } from "../../lib/usesNativeTouchScroll";
 import { fieldAppearance } from "../Input/inputStyles";
 import { MarkdownCodeLanguage } from "./MarkdownCodeLanguage";
 import { markdownContentStyles } from "./markdownContentStyles";
-import { MarkdownEditorPluginContext } from "./MarkdownContexts";
 import { registerFieldScroll } from "./markdownFieldScroll";
 import { registerMarkdownKeys } from "./markdownKeyboard";
 import { MarkdownToolbar } from "./MarkdownToolbar";
 import { useEditorFrame } from "./useEditorFrame";
 
 export interface MarkdownFieldHandle {
+    /** Focus the editor without inserting text or discarding the draft. */
+    readonly focus: () => void;
     readonly insertText: (text: string) => void;
 }
 
 export interface MarkdownFieldProps {
     readonly ref?: Ref<MarkdownFieldHandle>;
+    /** Application-specific tools mounted inside the enabled Lexical editor. */
+    readonly editorPlugin?: ReactNode;
     readonly label: string;
     readonly value: string;
     readonly onChange: (value: string) => void;
@@ -62,6 +65,7 @@ export interface MarkdownFieldProps {
  */
 export function MarkdownFieldInput({
     ref,
+    editorPlugin,
     label,
     value,
     onChange,
@@ -74,7 +78,6 @@ export function MarkdownFieldInput({
     required = false,
     suggestion,
 }: MarkdownFieldProps) {
-    const editorPlugin = useContext(MarkdownEditorPluginContext);
     const [editor] = useLexicalComposerContext();
     const surface = useRef<HTMLDivElement>(null);
     const nativeChat = chat && usesNativeTouchScroll();
@@ -219,6 +222,7 @@ export function MarkdownFieldInput({
     useImperativeHandle(
         ref,
         () => ({
+            focus: () => editor.focus(),
             insertText(text) {
                 if (!editor.isEditable()) return;
                 editor.update(
@@ -251,11 +255,14 @@ export function MarkdownFieldInput({
             className={cn(
                 "markdown-editor min-w-0 scroll-mt-(--field-scroll-margin)",
                 !chat &&
-                    "rounded-lg border border-primary-700 bg-primary-800 focus-within:border-accent-400"
+                    "rounded-lg border border-primary-600 bg-surface-field focus-within:border-accent-400"
             )}
         >
             <MarkdownToolbar label={label} disabled={disabled} chat={chat} />
-            <div className="markdown-field-frame relative min-w-0">
+            <div
+                className="markdown-field-frame relative min-w-0"
+                data-chat-input={(chat && !offered) || undefined}
+            >
                 <ContentEditable
                     data-autofocus={focusOnOpen || undefined}
                     aria-label={label}
@@ -268,17 +275,19 @@ export function MarkdownFieldInput({
                         <span
                             ref={offered ? pressThrough : undefined}
                             className={cn(
-                                "absolute text-primary-400",
+                                "text-primary-400",
                                 // A suggestion is shown whole over the box, which keeps its
                                 // height: a longer one scrolls inside it.
                                 offered
                                     ? cn(
-                                          "inset-0 scrollbar-thin overflow-y-auto overscroll-contain wrap-break-word whitespace-pre-wrap",
+                                          "absolute inset-0 scrollbar-thin overflow-y-auto overscroll-contain wrap-break-word whitespace-pre-wrap",
                                           chat ? "p-2" : "px-3 py-2"
                                       )
                                     : cn(
                                           "pointer-events-none",
-                                          chat ? "top-2 left-2" : "top-2 left-3"
+                                          chat
+                                              ? "block p-2 wrap-anywhere"
+                                              : "absolute top-2 left-3"
                                       )
                             )}
                         >
@@ -291,7 +300,7 @@ export function MarkdownFieldInput({
                             ? "w-full p-2 text-base leading-6 text-primary-50 outline-none"
                             : cn(
                                   fieldAppearance,
-                                  "rounded-t-none border-0 shadow-none focus:outline-none"
+                                  "rounded-t-none border-0 bg-transparent shadow-none focus:outline-none"
                               ),
                         markdownContentStyles()
                     )}

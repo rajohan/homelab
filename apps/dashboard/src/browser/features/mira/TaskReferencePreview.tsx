@@ -1,3 +1,4 @@
+import { Badge } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 
 import { taskByNumber } from "./taskByNumber";
@@ -11,7 +12,10 @@ export function TaskReferencePreview({ number }: { number: number }) {
     const task = query.data;
     return (
         <>
-            <p className="font-medium">Task #{number}</p>
+            <p className="flex flex-wrap items-center gap-2 font-medium">
+                Task #{number}
+                {query.isError && task && <Badge tone="warning">Stale</Badge>}
+            </p>
             {task ? (
                 <>
                     <p className="wrap-anywhere">{task.title}</p>
