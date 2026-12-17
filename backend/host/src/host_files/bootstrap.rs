@@ -280,7 +280,7 @@ fn executable(path: &str) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
 }
 
-fn missing(paths: Vec<String>) -> Result<Vec<String>> {
+pub(super) fn missing(paths: Vec<String>) -> Result<Vec<String>> {
     let mut missing = Vec::new();
     for path in paths {
         if !Path::new(&path).try_exists()? {

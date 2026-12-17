@@ -175,6 +175,9 @@ pub(in crate::ops) struct HostFiles {
     pub tool_version: Option<String>,
     pub catalog: Option<String>,
     pub managed_files: Option<u32>,
+    /// Aggregate metadata only. No paths or secret contents leave the host.
+    pub external_inputs_present: Option<bool>,
+    pub runtime_secrets_present: Option<bool>,
     /// A previous apply may still need a reload even when every file matches.
     pub apply_pending: Option<bool>,
     /// Files that differ from the release and that an apply writes.

@@ -7,6 +7,7 @@ export const monitoring = {
         list: query("ops_alerts_list"),
     },
     backups: {
+        recovery: query("ops_backups_recovery"),
         catalog: query("ops_backups_catalog"),
         request: mutation("ops_backups_request"),
         snapshots: query("ops_backups_snapshots"),

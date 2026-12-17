@@ -873,6 +873,32 @@ export type ArrayOf_Repeat = {
     service: string | null;
     state: string;
 }[];
+export type ArrayOf_Readiness = {
+    backup: string | null;
+    catalogCurrent: boolean;
+    exercise: {
+        date: string;
+        scope: string;
+        source: string;
+        [k: string]: unknown;
+    } | null;
+    group: string;
+    groupId: string | null;
+    host: string | null;
+    inputs: {
+        alignment: "current" | "drift" | "restart" | "unknown";
+        checkedAt: string;
+        external: boolean | null;
+        runtime: boolean | null;
+        [k: string]: unknown;
+    } | null;
+    instructions: string | null;
+    latestAt: string | null;
+    replacementTestedAt: string | null;
+    taskId: string;
+    verification: "failed" | "unverified" | "verified" | null;
+    [k: string]: unknown;
+}[];
 export type Nullable_InfrastructureSummary = {
     capturedAt: string;
     firingAlerts: number | null;
@@ -1048,6 +1074,10 @@ export type ArrayOf_HostConfiguration = {
          */
         changed: string[];
         /**
+         * Aggregate metadata only. No paths or secret contents leave the host.
+         */
+        externalInputsPresent: boolean | null;
+        /**
          * Guarded files that differ and need an operator's approval.
          */
         guarded: string[];
@@ -1076,6 +1106,7 @@ export type ArrayOf_HostConfiguration = {
          * Accounts no release uses any more.
          */
         retiredAccounts: string[];
+        runtimeSecretsPresent: boolean | null;
         toolVersion: string | null;
         [k: string]: unknown;
     } | null;
@@ -1987,6 +2018,11 @@ export interface ToolContracts {
         input: OpsBackupsPreviewInput;
         output: BackupPreview | Projected;
         unpagedOutput: BackupPreview;
+    };
+    ops_backups_recovery: {
+        input: OpsAlertsRecurringInput;
+        output: ArrayOf_Readiness | Projected;
+        unpagedOutput: ArrayOf_Readiness;
     };
     ops_backups_request: {
         input: OpsBackupsRequestInput;

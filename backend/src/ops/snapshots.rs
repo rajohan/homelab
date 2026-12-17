@@ -20,7 +20,7 @@ pub(super) fn schema(op: &str) -> Value {
 pub(super) fn configured(key: &str) -> bool {
     std::env::var(key).is_ok_and(|s| !s.is_empty())
 }
-fn catalog_configured() -> bool {
+pub(super) fn catalog_configured() -> bool {
     configured("HOMELAB_DASHBOARD_PBS_URL") && configured("HOMELAB_DASHBOARD_PBS_TOKEN")
 }
 

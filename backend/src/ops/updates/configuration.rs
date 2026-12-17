@@ -160,7 +160,7 @@ async fn stored<'c, 'a>(
         .collect())
 }
 
-fn catalog_match(source: &str, report: &HostFiles) -> Option<bool> {
+pub(in crate::ops) fn catalog_match(source: &str, report: &HostFiles) -> Option<bool> {
     let digest = report.catalog.as_deref()?;
     CATALOGS
         .iter()
@@ -169,16 +169,18 @@ fn catalog_match(source: &str, report: &HostFiles) -> Option<bool> {
 }
 pub(super) fn drift(source: &str, value: Value) -> Option<bool> {
     let r: HostFiles = serde_json::from_value(value).ok()?;
-    Some(
-        catalog_match(source, &r) == Some(false)
-            || r.apply_pending == Some(true)
-            || !r.changed.is_empty()
-            || !r.removed.is_empty()
-            || !r.guarded.is_empty()
-            || !r.missing.is_empty()
-            || !r.not_enabled.is_empty()
-            || !r.retired_accounts.is_empty(),
-    )
+    Some(has_drift(source, &r))
+}
+
+pub(in crate::ops) fn has_drift(source: &str, r: &HostFiles) -> bool {
+    catalog_match(source, r) == Some(false)
+        || r.apply_pending == Some(true)
+        || !r.changed.is_empty()
+        || !r.removed.is_empty()
+        || !r.guarded.is_empty()
+        || !r.missing.is_empty()
+        || !r.not_enabled.is_empty()
+        || !r.retired_accounts.is_empty()
 }
 
 pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {

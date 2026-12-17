@@ -14,8 +14,9 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 pub(in crate::ops) mod control;
 #[path = "../../../host/src/backup/targets.rs"]
 mod targets;
+pub(in crate::ops) use targets::PBS_BACKUPS;
 
-fn task_id(host: &str, task: &str) -> Result<String, Error> {
+pub(in crate::ops) fn task_id(host: &str, task: &str) -> Result<String, Error> {
     Ok(serde_json::to_string(&[host, task])?)
 }
 

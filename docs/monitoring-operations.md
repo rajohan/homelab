@@ -58,6 +58,32 @@ snapshot, independent of task success and protection. The latest verified
 copy is dated by its creation time. Verification does not prove a restore.
 The catalog does not list backup contents, download archives or restore data.
 
+### Recovery readiness
+
+Select **Recovery** on Backups to inspect the twelve expected groups in the
+Homelab profile, including groups with missing observations. The same checks
+appear in a linked backup's details. The read-only `ops_backups_recovery`
+operation requires `backups:read`. The newest copy has its own verification
+result. An older verified snapshot cannot cover a newer failed copy.
+
+- `infrastructure:read` adds current guest matches from the stored inventory.
+  A missing, ambiguous or unavailable guest leaves the name and host-specific
+  evidence unknown. A guest number alone cannot transfer a drill to a new host.
+- `updates:read` adds configuration checks from the last two hours. A failed
+  check invalidates its previous positive result. A current report must match
+  the installed release catalog before it can show the configuration in sync.
+- On a host with this release, the existing inventory checks the presence of
+  the recovery plan's external paths. It checks runtime file types, nonzero
+  lengths, ownership and modes against the local manifest. Only aggregate
+  results are added to the report. The check never opens a runtime secret,
+  contacts Doppler or copies keys. Keep independent access to credentials,
+  including [SSH for recovery](rust-backend.md#ssh-access-during-recovery).
+  A present file does not prove that a replacement can retrieve or use it.
+- Dated evidence comes from the [selective PBS restores](2.0.md#selective-pbs-recovery-14-december)
+  and [isolated Mesh boot](2.0.md#mesh-boot-from-pbs-14-december). These
+  exercises used specific older copies. Update the evidence with the next
+  documented exercise. No replacement enrollment is recorded.
+
 ### Manual backup controls
 
 The default deployment is read-only. The optional worker action is limited
