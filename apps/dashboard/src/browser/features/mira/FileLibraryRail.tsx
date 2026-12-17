@@ -28,8 +28,7 @@ interface Entry {
 
 /**
  * Choose the part of the library to show and search it by name. Wide layouts list every
- * source with its count; narrow ones offer the same choice as a single select, beside the
- * type select the library passes in for phones.
+ * source with its count. Smaller layouts use two selects that stack on narrow screens.
  * @returns The library's search field and source navigation.
  */
 export function FileLibraryRail({
@@ -48,7 +47,7 @@ export function FileLibraryRail({
     /** The first page's counts; the entries show no count before they load. */
     readonly counts: MiraFileCounts | undefined;
     readonly profiles: readonly MiraAgent[] | undefined;
-    /** The type select, shown beside the source select where the type bar has no room. */
+    /** The type select for layouts without a separate source rail. */
     readonly children: ReactNode;
 }) {
     const listed = counts?.sources.agents ?? [];
@@ -93,7 +92,7 @@ export function FileLibraryRail({
     ];
     const entries = groups.flatMap((group) => group.entries);
     return (
-        <div className="min-w-0 space-y-3">
+        <div className="flex min-w-0 flex-col gap-3">
             <SearchInput
                 label="Search library"
                 placeholder="Search library"
@@ -101,7 +100,7 @@ export function FileLibraryRail({
                 onChange={onSearch}
                 maxLength={160}
             />
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2 @4xl/library:hidden">
+            <div className="grid grid-cols-1 gap-3 @xl/library:grid-cols-2 @4xl/library:hidden">
                 <Select
                     label="Show files from"
                     className="h-auto [&>span]:wrap-anywhere [&>span]:whitespace-normal"
