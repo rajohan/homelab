@@ -353,12 +353,13 @@ isolated synthetic preview before production deployment.
   stands for the thread's leader and the channel's members. Outside a channel a
   conversation belongs to one agent: a name in a message there is ordinary text, and
   no agent can pass the turn to another.
-  One message has at most eight addressees. The conversation and its history are
+  The `@all` suggestion shows how many recipients are in the thread.
+  Each named specialist answers once. The conversation and its history are
   shared, and each reply is labelled with the agent that wrote it. A name that
   matches no agent is ordinary text, and no agent can be named Mira, All or Helper. The
   turns still waiting are dropped when a run is stopped or the conversation is
-  archived or deleted, and an addressee whose agent was deleted meanwhile is passed
-  over. Every turn keeps the computer the message came from. A background check an
+  archived or deleted. Before starting each queued reply, recheck that its recipient
+  still belongs to the thread. Skip a deleted or removed specialist. Every turn keeps the computer the message came from. A background check an
   addressee started brings it back to the result once the last of them has
   answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, and the
   composer and the run's activity name the agent it runs as, so one that
@@ -472,11 +473,13 @@ isolated synthetic preview before production deployment.
   otherwise the agent that asked answers it in a turn of its own once any running turn
   has finished, as it would a message that names it. Names in an answer address no
   one. The questions of an agent deleted since go back to Mira.
-- A channel is a named group of up to seven agents with a purpose and a leader, Mira
+- A channel can include all 24 specialists. **Select all** adds the current team.
+  A search limits the selection to its matches. Adding a specialist later leaves
+  existing groups unchanged. Each channel has a purpose and a leader, Mira
   unless the operator picks a member. Its conversations are its threads: a new thread
   belongs to the leader, who answers a message that names no one, and `@all` in it
-  stands for the leader, Mira included when she leads, and the channel's members, so
-  it fits the eight turns a message can give. Only the leader and the members answer
+  stands for the leader, Mira included when she leads, and the channel's members. A full team with Mira
+  can answer in 25 sequential turns. Only the leader and the members answer
   in a thread: `@Name` names one of them, the name of an agent outside the channel is
   ordinary text, `@Mira` names Mira only when she leads, and an agent can pass the
   thread only to one of them. The composer's `@` menu offers them alone. A run in a

@@ -292,6 +292,10 @@ export function ChatComposer({
                                                   voices.members.includes(agent.id)
                                           ),
                                           mira: voices.leader === null,
+                                          recipients: new Set([
+                                              voices.leader,
+                                              ...voices.members,
+                                          ]).size,
                                       }
                                     : null
                             }

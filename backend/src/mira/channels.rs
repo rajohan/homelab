@@ -6,9 +6,8 @@ use sqlx::PgConnection;
 use sqlx::types::Json;
 
 const READ: &str = "mira:conversations:read";
-/// The most agents one channel holds. With the thread's own responder, Mira or an
-/// agent no longer in the channel, `@all` still fits the eight turns one message has.
-const MEMBERS: usize = 7;
+/// One channel can include the owner's entire team. Mira is separate.
+const MEMBERS: usize = agents::LIMIT as usize;
 /// The most channels one operator keeps.
 const LIMIT: i64 = 64;
 pub(super) const OPS: &[Operation] = &[
@@ -43,7 +42,7 @@ struct ChannelInput {
     purpose: String,
     /// The agents in the channel.
     #[serde(default)]
-    #[schemars(length(max = 7))]
+    #[schemars(length(max = MEMBERS))]
     members: Vec<Uuid>,
     /// The member who answers a message that names no one. Leave out for Mira.
     leader: Option<Uuid>,
@@ -164,15 +163,12 @@ async fn save_channel(
         return Err(Error::bad("Name the channel without the leading #."));
     }
     let purpose = bounded(&q.purpose, 0, 2000)?;
-    let mut members = Vec::with_capacity(q.members.len());
-    for agent in q.members {
-        if !members.contains(&agent) {
-            members.push(agent);
-        }
+    if q.members.len() > MEMBERS {
+        return Err(Error::bad("Choose each specialist only once."));
     }
-    if members.len() > MEMBERS {
-        return Err(Error::bad("A channel holds at most seven agents."));
-    }
+    let mut members = q.members;
+    members.sort_unstable();
+    members.dedup();
     if q.leader.is_some_and(|leader| !members.contains(&leader)) {
         return Err(Error::bad("Choose the leader among the channel's members."));
     }

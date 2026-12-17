@@ -77,7 +77,10 @@ function agentOptions(part: string, addressees: ChatAddressees): Suggestion[] {
     return [
         {
             key: "@all",
-            title: "@all · everyone in the channel",
+            title:
+                addressees.recipients === 1
+                    ? "@all · 1 recipient"
+                    : `@all · ${addressees.recipients} recipients`,
             icon: <UsersRound aria-hidden size={16} />,
         },
         ...(addressees.mira
