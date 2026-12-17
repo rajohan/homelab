@@ -17,7 +17,16 @@ import {
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { History, MessageSquare, Play, Square, Wrench } from "lucide-react";
+import {
+    ChevronDown,
+    History,
+    MessageSquare,
+    Play,
+    ShieldCheck,
+    Square,
+    Wrench,
+} from "lucide-react";
+import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -25,6 +34,7 @@ import { MIRA, namedAgent } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
 import { AgentRunStatus } from "./AgentRunStatus";
 import { unavailableReasons } from "./fallbackText";
+import { PermissionSummary } from "./PermissionSummary";
 import { RunPlan } from "./RunPlan";
 import { toolOutcome } from "./statusTone";
 import { useAgents } from "./useAgents";
@@ -41,6 +51,7 @@ export function MiraRunDetails({
     readonly id: string;
     readonly onClose: () => void;
 }) {
+    const [inspectAccess, showAccess] = useState(false);
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "run", id],
         initialPageParam: undefined as string | undefined,
@@ -176,6 +187,29 @@ export function MiraRunDetails({
                                 )}
                             </ActionGroup>
                         </DetailSection>
+                        {run.state === "running" && !run.cancelRequested && (
+                            <details
+                                onToggle={(event) => showAccess(event.currentTarget.open)}
+                                className="group/permissions rounded-xl border border-primary-700 bg-surface-card"
+                            >
+                                <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl p-3 font-medium text-primary-100 hover:bg-primary-800">
+                                    <ShieldCheck size={17} aria-hidden="true" />
+                                    Agent access
+                                    <ChevronDown
+                                        size={16}
+                                        className="ml-auto group-open/permissions:rotate-180"
+                                        aria-hidden="true"
+                                    />
+                                </summary>
+                                {inspectAccess && (
+                                    <div className="p-3 pt-1">
+                                        <PermissionSummary
+                                            selection={{ runId: run.id }}
+                                        />
+                                    </div>
+                                )}
+                            </details>
+                        )}
                         <RunPlan
                             steps={run.activity?.plan}
                             change={run.activity?.planChange}

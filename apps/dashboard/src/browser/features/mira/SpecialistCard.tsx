@@ -9,6 +9,7 @@ import {
     GitFork,
     MessageSquarePlus,
     Pencil,
+    ShieldCheck,
     Trash2,
 } from "lucide-react";
 
@@ -23,6 +24,7 @@ export function SpecialistCard({
     agent,
     model,
     flow,
+    onAccess,
     onEdit,
     onDelete,
     onCreateFlow,
@@ -30,6 +32,7 @@ export function SpecialistCard({
     readonly agent: MiraAgent;
     readonly model: string;
     readonly flow: MiraFlow | undefined;
+    readonly onAccess: () => void;
     readonly onEdit: () => void;
     readonly onDelete: () => void;
     readonly onCreateFlow: () => void;
@@ -91,6 +94,12 @@ export function SpecialistCard({
                                 label: "Edit agent",
                                 icon: Pencil,
                                 onSelect: onEdit,
+                            },
+                            {
+                                id: "access",
+                                label: "Inspect access",
+                                icon: ShieldCheck,
+                                onSelect: onAccess,
                             },
                             {
                                 id: "flow",

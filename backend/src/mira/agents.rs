@@ -18,6 +18,10 @@ pub(super) const OPS: &[Operation] = &[
         "Read a specialist agent with its instructions.",
         "mira:agents:read",
     ),
+    Operation::operator::<authority::inspection::Selection>(
+        "mira_agents_access",
+        "Inspect current access for an owned running turn or preview delegation limits without starting work.",
+    ),
     Operation::operator::<AgentProfile>(
         "mira_agents_save",
         "Create a specialist agent, or update a particular version of one.",
@@ -1854,6 +1858,7 @@ pub(super) async fn call(
             .ok_or_else(|| Error::missing("Agent not found."))?;
             Ok(json!(row.0))
         }
+        "mira_agents_access" => authority::inspection::read(pool, owner, input).await,
         "mira_agents_save" => {
             let q: AgentProfile = serde_json::from_value(input)?;
             let name = handle(&q.name)?;

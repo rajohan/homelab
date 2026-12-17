@@ -1313,6 +1313,10 @@ export interface ToolContracts {
         input: Command1;
         output: Streams;
     };
+    mira_agents_access: {
+        input: Selection;
+        output: Access2;
+    };
     mira_agents_assignments: {
         input: Assignments;
         output: AssignmentPage;
@@ -3090,6 +3094,43 @@ export interface Streams {
     }[];
     stderr: string | null;
     stdout: string | null;
+}
+export interface Selection {
+    investigation?: boolean;
+    /**
+     * @maxItems 3
+     */
+    path?: string[];
+    runId?: string | null;
+}
+export interface Access2 {
+    backups: boolean;
+    browser: boolean;
+    calendar: boolean;
+    code: boolean;
+    dashboard: boolean;
+    delegation: boolean;
+    history: boolean | null;
+    incidents: boolean;
+    infrastructure: boolean;
+    jobs: boolean;
+    memory: boolean | null;
+    mode: string;
+    path: {
+        changes: boolean;
+        code: boolean;
+        inherited: boolean;
+        name: string;
+        [k: string]: unknown;
+    }[];
+    reports: boolean;
+    requestBackup: boolean;
+    requestRestart: boolean;
+    submitUpdate: boolean;
+    updates: boolean;
+    webSearch: boolean;
+    work: boolean;
+    [k: string]: unknown;
 }
 export interface Assignments {
     /**
