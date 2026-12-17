@@ -70,12 +70,12 @@ export function setSound(field: keyof Preferences, enabled: boolean) {
     }
 }
 
-/** Play an approved local effect, including on an explicit preview while muted.
- * @param sound - Which of the three local clips to play.
- * @returns Resolves once playback starts or rejects when the browser refuses it.
+/** Prepare one local notification effect for an event or an operator preview.
+ * @param sound - The previously selected category, independent of playback preferences.
+ * @returns An unstarted element owned by the caller, with no shared playback state.
  */
-export function playSound(sound: Sound) {
-    return new Audio(files[sound]).play();
+export function createSound(sound: Sound) {
+    return new Audio(files[sound]);
 }
 
 async function playOnce(owner: string, sound: Sound, position: string) {
@@ -90,7 +90,7 @@ async function playOnce(owner: string, sound: Sound, position: string) {
             if (!document.hasFocus()) return;
         }
         // A tab without playback permission must not claim another tab's sound.
-        await playSound(sound);
+        await createSound(sound).play();
         localStorage.setItem(last, position);
     };
     if (navigator.locks) await navigator.locks.request(last, play);

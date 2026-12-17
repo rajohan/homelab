@@ -1,18 +1,18 @@
 import type { AutomationAccount } from "@homelab/contracts/operations";
 import {
     Button,
-    Card,
     ConfirmDialog,
     DetailFacts,
     EmptyState,
+    InventoryToolbar,
     listContinuation,
     queryRefresh,
     QueryStatus,
     ScrollList,
-    SectionHeader,
+    useClock,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Bot, Plus } from "lucide-react";
+import { Cable, Plus } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -24,7 +24,7 @@ import { TokenRotationDialog } from "./TokenRotationDialog";
 
 const confirmation = {
     revoke: { title: "Revoke this token?", label: "Revoke token" },
-    disable: { title: "Disable this automation account?", label: "Disable account" },
+    disable: { title: "Disable this API account?", label: "Disable account" },
 } as const;
 
 /**
@@ -56,45 +56,59 @@ export function AutomationAccess() {
             return api.automation.disable.mutate(reference, { signal });
         }
     );
-    const empty = inventory.isSuccess && inventory.data.pages[0]?.accounts.length === 0;
+    const [expanded, setExpanded] = useState(new Set<string>());
+    const checkedAt = Math.max(inventory.dataUpdatedAt, useClock("minute").getTime());
+    const rows =
+        inventory.data?.pages.flatMap((page) =>
+            page.accounts.map((account) => ({
+                account,
+                credentials: page.credentials.filter(
+                    (credential) => credential.accountId === account.id
+                ),
+            }))
+        ) ?? [];
     return (
-        <Card className="space-y-4">
-            <SectionHeader
-                title="Automation access"
-                description="Give scripts and services their own limited access to Dashboard APIs."
-                icon={Bot}
-                actions={
+        <>
+            <InventoryToolbar
+                title="API access"
+                icon={Cable}
+                primary={
                     <Button
+                        aria-label="New API account"
+                        icon={Plus}
                         size="sm"
-                        aria-label="Add automation account"
-                        disabled={!inventory.data}
+                        className="@max-[19rem]/inventory-tools:size-11 @max-[19rem]/inventory-tools:p-0"
+                        disabled={!inventory.data || inventory.isRefetchError}
                         onClick={() => setEditor("new")}
                     >
-                        <Plus size={16} aria-hidden="true" />
-                        Add
+                        <span className="@max-[19rem]/inventory-tools:sr-only">
+                            New account
+                        </span>
                     </Button>
                 }
             />
-            {!inventory.isFetchNextPageError && (
-                <QueryStatus query={inventory} label="Loading automation accounts…" />
-            )}
-            {empty && <EmptyState icon={Bot} title="No automation accounts" />}
-            {inventory.data && !empty && (
+            <div className="space-y-3 p-4 empty:hidden sm:p-5">
+                {!inventory.isFetchNextPageError && (
+                    <QueryStatus
+                        query={inventory}
+                        label="Loading API accounts…"
+                        source="API access"
+                    />
+                )}
+                {inventory.isSuccess && rows.length === 0 && (
+                    <EmptyState
+                        icon={Cable}
+                        title="No API accounts"
+                        description="Create an account to grant a script or service limited access."
+                    />
+                )}
+            </div>
+            {inventory.data && rows.length > 0 && (
                 <ScrollList
-                    label="Automation accounts"
-                    bounded
-                    className="max-h-[min(32.5rem,60dvh)]"
+                    label="API accounts"
                     framed
-                    rows={
-                        inventory.data?.pages.flatMap((page) =>
-                            page.accounts.map((account) => ({
-                                account,
-                                credentials: page.credentials.filter(
-                                    (credential) => credential.accountId === account.id
-                                ),
-                            }))
-                        ) ?? []
-                    }
+                    className="rounded-none border-0 bg-transparent"
+                    rows={rows}
                     getKey={(row) => row.account.id}
                     continuation={listContinuation(
                         inventory,
@@ -106,6 +120,17 @@ export function AutomationAccess() {
                             key={account.id}
                             account={account}
                             credentials={credentials}
+                            checkedAt={checkedAt}
+                            stale={inventory.isRefetchError}
+                            expanded={expanded.has(account.id)}
+                            onToggle={() =>
+                                setExpanded((open) => {
+                                    const next = new Set(open);
+                                    if (next.has(account.id)) next.delete(account.id);
+                                    else next.add(account.id);
+                                    return next;
+                                })
+                            }
                             onEdit={() => setEditor(account)}
                             onAction={(next) =>
                                 next.kind === "rotate"
@@ -121,10 +146,7 @@ export function AutomationAccess() {
                     {...(editor === "new" ? {} : { account: editor })}
                     available={inventory.data?.pages[0]?.availableCapabilities ?? []}
                     onClose={() => setEditor(undefined)}
-                    onToken={(value) => {
-                        setEditor(undefined);
-                        setToken(value);
-                    }}
+                    onToken={setToken}
                 />
             )}
             {token && (
@@ -165,6 +187,6 @@ export function AutomationAccess() {
                     />
                 </ConfirmDialog>
             )}
-        </Card>
+        </>
     );
 }

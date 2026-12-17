@@ -34,10 +34,10 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { intervalUnit } from "../jobs/scheduleForm";
+import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { FallbackModel } from "./FallbackModel";
-import { MiraEditor } from "./MiraEditor";
 import { RecallSettings } from "./RecallSettings";
 import { useWorkChoices } from "./useWorkChoices";
 import { WorkSettings } from "./WorkSettings";
@@ -155,7 +155,7 @@ export function AutomationEditor({
             : api.mira.automations.create.mutate(input);
     });
     return (
-        <MiraEditor
+        <RecordEditor
             kind="automation"
             editing={!!automation}
             accessory={!automation && <Badge>Starts paused</Badge>}
@@ -169,7 +169,7 @@ export function AutomationEditor({
             {!automation && (
                 <Fieldset
                     legend="Automation type"
-                    className="@max-[21rem]/mira-editor:[&_button]:px-1 @max-[18rem]/mira-editor:[&_button]:text-xs @max-[21rem]/mira-editor:[&_svg]:hidden"
+                    className="@max-[21rem]/record-editor:[&_button]:px-1 @max-[18rem]/record-editor:[&_button]:text-xs @max-[21rem]/record-editor:[&_svg]:hidden"
                     hideLegend
                     disabled={schedule.kind === "event" && schedule.event === "chat_idle"}
                 >
@@ -220,7 +220,7 @@ export function AutomationEditor({
             />
             <div className="min-w-0 space-y-3 rounded-xl border border-primary-700 bg-surface-card p-3">
                 <Fieldset legend="Trigger">
-                    <div className="@min-[35rem]/mira-editor:hidden">
+                    <div className="@min-[35rem]/record-editor:hidden">
                         <Select
                             label="Schedule type"
                             options={triggers}
@@ -228,7 +228,7 @@ export function AutomationEditor({
                             onChange={changeTrigger}
                         />
                     </div>
-                    <div className="hidden @min-[35rem]/mira-editor:block">
+                    <div className="hidden @min-[35rem]/record-editor:block">
                         <ChoiceBar
                             label="Schedule type"
                             fullWidth
@@ -322,7 +322,7 @@ export function AutomationEditor({
                     </Fieldset>
                 )}
             </div>
-            <div className="grid items-start gap-3 @min-[31rem]/mira-editor:grid-cols-2">
+            <div className="grid items-start gap-3 @min-[31rem]/record-editor:grid-cols-2">
                 <Fieldset
                     legend={
                         <span className="inline-flex items-center gap-1.5">
@@ -387,6 +387,6 @@ export function AutomationEditor({
                     restricted={automation?.kind === "improvement"}
                 />
             </WorkSettings>
-        </MiraEditor>
+        </RecordEditor>
     );
 }

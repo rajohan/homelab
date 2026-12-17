@@ -23,11 +23,11 @@ import { ListTodo } from "lucide-react";
 import { useId, useState } from "react";
 
 import { api } from "../../api/client";
+import { EditorActions } from "../operations/EditorActions";
 import { useOperation } from "../operations/useOperation";
 import { namedAgent } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
-import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
 import { hasWorkChoices, workSummary } from "./modelChoices";
 import { useWorkChoices } from "./useWorkChoices";
