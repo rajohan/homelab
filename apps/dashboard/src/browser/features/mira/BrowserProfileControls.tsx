@@ -7,6 +7,7 @@ import {
     BreakableName,
     EmptyState,
     IconButton,
+    InventoryToolbar,
     QueryStatus,
     ScrollList,
     SearchInput,
@@ -20,7 +21,6 @@ import { Globe, KeyRound, Network, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { useOperation } from "../operations/useOperation";
 import { BrowserProfileDelete } from "./BrowserProfileDelete";
 

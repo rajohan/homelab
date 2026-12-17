@@ -2,6 +2,7 @@ import { describeSchedule, type ScheduleSummary } from "@homelab/contracts/opera
 import {
     Badge,
     EmptyState,
+    InventoryToolbar,
     isCancellation,
     queryRefresh,
     QueryStatus,
@@ -19,7 +20,6 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { InventoryRow } from "../operations/InventoryRow";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { jobIcon } from "./jobIcon";
 import { jobStateLabels } from "./jobPresentation";
 import { ScheduleActions } from "./ScheduleActions";

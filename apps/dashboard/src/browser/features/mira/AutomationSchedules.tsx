@@ -7,6 +7,7 @@ import {
     EmptyState,
     ErrorNotice,
     Inspector,
+    InventoryToolbar,
     listContinuation,
     queryRefresh,
     QueryStatus,
@@ -29,7 +30,6 @@ import { useDeferredValue, useState } from "react";
 
 import { api } from "../../api/client";
 import { InventoryFilters } from "../operations/InventoryFilters";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { useOperation } from "../operations/useOperation";
 import { AutomationDetails } from "./AutomationDetails";
 import { AutomationEditor } from "./AutomationEditor";

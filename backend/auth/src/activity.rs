@@ -14,6 +14,34 @@ pub struct Query {
     #[serde(default)]
     #[schemars(with = "String", length(max = 256))]
     sort: Option<String>,
+    /// Restrict the account history before applying the time or event cursor.
+    category: Option<Category>,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Category {
+    Failures,
+    Sessions,
+    Methods,
+    Passwords,
+    Recovery,
+    Applications,
+}
+
+impl Category {
+    fn predicate(self) -> &'static str {
+        match self {
+            Self::Failures => " AND right(event,7)='_failed'",
+            Self::Sessions => " AND event IN ('session_renewed','session_revoked','all_sessions_revoked','other_sessions_revoked')",
+            Self::Methods => " AND (starts_with(event,'totp_') OR starts_with(event,'webauthn_')
+                OR event IN ('factor_removed','security_key_failed','unsupported_webauthn_replaced'))",
+            Self::Passwords => " AND (starts_with(event,'password_') OR event='operator_password_recovery')",
+            Self::Recovery => " AND (starts_with(event,'recovery_') OR starts_with(event,'password_reset_')
+                OR event IN ('operator_mfa_recovery','operator_password_recovery'))",
+            Self::Applications => " AND starts_with(event,'application_access_')",
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -38,6 +66,7 @@ enum Direction {
 #[serde(deny_unknown_fields)]
 struct Cursor<T> {
     sort: Sort,
+    category: Option<Category>,
     last: T,
 }
 #[derive(Deserialize, Serialize)]
@@ -83,6 +112,9 @@ pub async fn page(
         "SELECT id,event,created_at FROM auth_audit_events WHERE user_id=",
     );
     query.push_bind(p.user);
+    if let Some(category) = params.category {
+        query.push(category.predicate());
+    }
     let column = match sort.id {
         Column::Time => "created_at",
         Column::Event => "lower(event)",
@@ -95,7 +127,7 @@ pub async fn page(
         let bytes = URL_SAFE_NO_PAD.decode(raw).map_err(|_| invalid())?;
         let cursor: Cursor<Event> =
             serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        if cursor.sort != sort {
+        if cursor.sort != sort || cursor.category != params.category {
             return Err(invalid());
         }
         query.push(" AND (").push(column).push(if ascending {
@@ -135,9 +167,13 @@ pub async fn page(
         .last()
         .filter(|_| more)
         .map(|last| {
-            serde_json::to_vec(&Cursor { sort, last })
-                .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
-                .map_err(|_| Failure::unavailable())
+            serde_json::to_vec(&Cursor {
+                sort,
+                category: params.category,
+                last,
+            })
+            .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
+            .map_err(|_| Failure::unavailable())
         })
         .transpose()?;
     let events = rows

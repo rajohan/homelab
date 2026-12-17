@@ -5,6 +5,7 @@ import type {
 import {
     EmptyState,
     formatMetric,
+    InventoryToolbar,
     SearchInput,
     SortControl,
     useInventorySort,
@@ -13,7 +14,6 @@ import {
 import { Database, HardDrive, HeartPulse, Thermometer } from "lucide-react";
 import { useState } from "react";
 
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { resourceLabel } from "../operations/resourceLabel";
 import { CapacityStrip } from "./CapacityStrip";
 import { ResourceEntry } from "./ResourceEntry";

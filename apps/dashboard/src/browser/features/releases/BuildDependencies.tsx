@@ -12,6 +12,7 @@ import {
     ConfirmDialog,
     EmptyState,
     ErrorNotice,
+    InventoryToolbar,
     Notice,
     QueryStatus,
     RefreshButton,
@@ -39,7 +40,6 @@ import { hasWorkChoices } from "../mira/modelChoices";
 import { useWorkChoices } from "../mira/useWorkChoices";
 import { WorkSettings } from "../mira/WorkSettings";
 import { InventoryFilters } from "../operations/InventoryFilters";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { useOperation } from "../operations/useOperation";
 import { SourcePreparationResult } from "./SourcePreparationResult";
 import { useSourceDependencies } from "./useSourceDependencies";

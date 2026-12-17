@@ -4,6 +4,7 @@ import type {
 } from "@homelab/contracts/infrastructure";
 import {
     EmptyState,
+    InventoryToolbar,
     OpenArrow,
     SearchInput,
     SortControl,
@@ -14,7 +15,6 @@ import { Box, Cpu, Layers, Monitor, Network, Server } from "lucide-react";
 import { useState } from "react";
 
 import { InventoryFilters } from "../operations/InventoryFilters";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { resourceLabel } from "../operations/resourceLabel";
 import { HostCapacity } from "./HostCapacity";
 import { ResourceEntry } from "./ResourceEntry";

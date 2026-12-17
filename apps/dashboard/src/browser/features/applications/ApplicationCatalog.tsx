@@ -2,6 +2,7 @@ import type { InfrastructureInventory } from "@homelab/contracts/infrastructure"
 import {
     EmptyState,
     Inspector,
+    InventoryToolbar,
     Notice,
     QueryStatus,
     SearchInput,
@@ -21,7 +22,6 @@ import { useState } from "react";
 
 import { useInfrastructureSelection } from "../infrastructure/useInfrastructureSelection";
 import { InventoryFilters } from "../operations/InventoryFilters";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { resourceLabel } from "../operations/resourceLabel";
 import { ApplicationActions } from "./ApplicationActions";
 import { applicationDirectory, containerNeedsAttention } from "./applicationDirectory";

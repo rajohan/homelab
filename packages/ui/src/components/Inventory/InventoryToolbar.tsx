@@ -1,6 +1,7 @@
-import { SectionHeader } from "@homelab/ui";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+
+import { SectionHeader } from "../SectionHeader/SectionHeader";
 
 /** Keep sorting beside the heading, moving the search field to its own row only when necessary.
  * @param props - Section identity, optional count or freshness, and the list controls.

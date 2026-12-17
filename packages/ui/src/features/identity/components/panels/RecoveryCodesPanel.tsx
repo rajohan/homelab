@@ -1,8 +1,7 @@
 import { RefreshCw, ShieldCheck } from "lucide-react";
 
-import { Badge, Button, SuccessNotice } from "../../../../index";
+import { Badge, Button, SectionPanel, SuccessNotice } from "../../../../index";
 import type { AccountPanelProps } from "../../types";
-import { SettingsSection } from "./SettingsSection";
 
 /**
  * Present offline recovery separately from the enrolled authenticators.
@@ -10,10 +9,11 @@ import { SettingsSection } from "./SettingsSection";
  */
 export function RecoveryCodesPanel({ data, onAction, notice }: AccountPanelProps) {
     return (
-        <SettingsSection
+        <SectionPanel
+            compactActions={false}
             id="account-recovery"
             title="Recovery codes"
-            description="Store these one-time codes offline. Full codes are shown only when generated."
+            description="Save these one-time codes offline. A new set replaces all previous codes and is shown only once."
             icon={ShieldCheck}
             badge={
                 <Badge tone={data.recoveryCodesRemaining > 0 ? "positive" : "warning"}>
@@ -32,7 +32,13 @@ export function RecoveryCodesPanel({ data, onAction, notice }: AccountPanelProps
                 </Button>
             }
         >
-            {notice && <SuccessNotice>{notice}</SuccessNotice>}
-        </SettingsSection>
+            {data.factors.length === 0 ? (
+                <p className="text-sm text-amber-300">
+                    Add a security method to create recovery codes.
+                </p>
+            ) : (
+                notice && <SuccessNotice>{notice}</SuccessNotice>
+            )}
+        </SectionPanel>
     );
 }

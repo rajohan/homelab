@@ -5,6 +5,7 @@ import {
     CatalogRow,
     EmptyState,
     ErrorNotice,
+    InventoryToolbar,
     Notice,
     OpenArrow,
     QueryStatus,
@@ -14,7 +15,6 @@ import { BookOpen } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { MiraControlButton } from "./MiraControlButton";
 import { SkillDetails } from "./SkillDetails";
 import { SKILL_ICONS } from "./skillIcons";

@@ -14,8 +14,7 @@ import type { IdentityClient } from "../api/IdentityClient";
 import { useAccountSettings } from "../hooks/useAccountSettings";
 import { AccountActionDialog } from "./dialogs/AccountActionDialog";
 import { RecoveryCodesDialog } from "./dialogs/RecoveryCodesDialog";
-import { AuthenticatorAppsPanel } from "./panels/AuthenticatorAppsPanel";
-import { SecurityKeysPanel } from "./panels/SecurityKeysPanel";
+import { SecurityMethodPanel } from "./panels/SecurityMethodPanel";
 
 /**
  * Show only the security methods of account settings to an account that has none, so
@@ -58,8 +57,16 @@ export function SecuritySetupSettings({
     else if (account.data)
         content = (
             <div className="grid min-w-0 gap-4">
-                <SecurityKeysPanel data={account.data} onAction={state.setAction} />
-                <AuthenticatorAppsPanel data={account.data} onAction={state.setAction} />
+                <SecurityMethodPanel
+                    kind="webauthn"
+                    data={account.data}
+                    onAction={state.setAction}
+                />
+                <SecurityMethodPanel
+                    kind="totp"
+                    data={account.data}
+                    onAction={state.setAction}
+                />
             </div>
         );
     else content = <RetryNotice query={account} />;

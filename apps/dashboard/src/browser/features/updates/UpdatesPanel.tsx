@@ -4,6 +4,7 @@ import {
     Badge,
     EmptyState,
     ErrorNotice,
+    InventoryToolbar,
     QueryStatus,
     RefreshButton,
     ScrollList,
@@ -25,7 +26,6 @@ import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { InventoryRow } from "../operations/InventoryRow";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { SourceInventory, type SourceSelection } from "./SourceInventory";
 import { UpdateBatchAction } from "./UpdateBatchAction";

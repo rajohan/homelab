@@ -1,4 +1,4 @@
-import { PageHeader, SectionViews, Select } from "@homelab/ui";
+import { InventoryToolbar, PageHeader, SectionViews, Select } from "@homelab/ui";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { History, ListChecks } from "lucide-react";
 import * as v from "valibot";
@@ -12,7 +12,6 @@ import { ActionReview } from "../features/mira/ActionReview";
 import { CodeHistory } from "../features/mira/CodeHistory";
 import { MiraRunDetails } from "../features/mira/MiraRunDetails";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
-import { InventoryToolbar } from "../features/operations/InventoryToolbar";
 import { useInspectorRoute } from "../layout/useInspectorSelection";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 

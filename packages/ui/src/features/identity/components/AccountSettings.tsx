@@ -12,16 +12,15 @@ import {
 import type { IdentityClient } from "../api/IdentityClient";
 import { IdentityError } from "../api/IdentityError";
 import { useAccountSettings } from "../hooks/useAccountSettings";
+import type { AccountSection } from "../types";
 import { AccountActionDialog } from "./dialogs/AccountActionDialog";
 import { RecoveryCodesDialog } from "./dialogs/RecoveryCodesDialog";
 import { AccountIdentityPanel } from "./panels/AccountIdentityPanel";
 import { ActivityPanel } from "./panels/ActivityPanel";
 import { ApprovedApplicationsPanel } from "./panels/ApprovedApplicationsPanel";
-import { AuthenticatorAppsPanel } from "./panels/AuthenticatorAppsPanel";
 import { PasswordPanel } from "./panels/PasswordPanel";
-import { ProfilePanel } from "./panels/ProfilePanel";
 import { RecoveryCodesPanel } from "./panels/RecoveryCodesPanel";
-import { SecurityKeysPanel } from "./panels/SecurityKeysPanel";
+import { SecurityMethodPanel } from "./panels/SecurityMethodPanel";
 import { SessionsPanel } from "./panels/SessionsPanel";
 /**
  * Load account security settings and coordinate dialogs, notices and session changes.
@@ -40,14 +39,21 @@ export function AccountSettings({
 }) {
     const state = useAccountSettings(client),
         { account } = state;
+
+    const title = <PageHeader icon={Settings} title="Settings" />;
     if (account.isPending && !readFailed(account))
-        return <LoadingState label="Loading account settings…" />;
+        return (
+            <>
+                {title}
+                <LoadingState label="Loading account settings…" />
+            </>
+        );
     const signInRequired =
         account.error instanceof IdentityError && account.error.status === 401;
     if (!account.data || signInRequired)
         return (
             <>
-                <PageHeader icon={Settings} title="Settings" />
+                {title}
                 {signInRequired ? (
                     <div className="space-y-3">
                         <ErrorNotice error={account.error} />
@@ -63,9 +69,15 @@ export function AccountSettings({
                 )}
             </>
         );
+    const data = account.data;
+    const panel = (section: AccountSection) => ({
+        data,
+        onAction: state.setAction,
+        notice: state.notice?.section === section ? state.notice.message : undefined,
+    });
     return (
         <div className="flex min-h-0 w-full flex-1 flex-col">
-            <PageHeader icon={Settings} title="Settings" />
+            {title}
             <SectionViews
                 label="Settings sections"
                 notice={account.isError && <ErrorNotice error={account.error} />}
@@ -73,94 +85,40 @@ export function AccountSettings({
                     {
                         id: "profile",
                         label: "Account",
-                        content: (
-                            <>
-                                <AccountIdentityPanel
-                                    data={account.data}
-                                    onAction={state.setAction}
-                                />
-                                <ProfilePanel
-                                    data={account.data}
-                                    onAction={state.setAction}
-                                    notice={
-                                        state.notice?.section === "profile"
-                                            ? state.notice.message
-                                            : undefined
-                                    }
-                                />
-                            </>
-                        ),
+                        content: <AccountIdentityPanel {...panel("profile")} />,
                     },
                     {
                         id: "sign-in",
                         label: "Sign-in & recovery",
                         content: (
-                            <>
-                                <PasswordPanel
-                                    data={account.data}
-                                    onAction={state.setAction}
-                                    notice={
-                                        state.notice?.section === "password"
-                                            ? state.notice.message
-                                            : undefined
-                                    }
-                                />
-                                <div className="grid gap-4 xl:grid-cols-2">
-                                    <SecurityKeysPanel
-                                        data={account.data}
-                                        onAction={state.setAction}
-                                        notice={
-                                            state.notice?.section === "keys"
-                                                ? state.notice.message
-                                                : undefined
-                                        }
+                            <div className="@container/methods">
+                                <div className="grid min-w-0 gap-4 @min-[49rem]/methods:grid-cols-2">
+                                    <PasswordPanel {...panel("password")} />
+                                    <RecoveryCodesPanel {...panel("recovery")} />
+                                    <SecurityMethodPanel
+                                        kind="webauthn"
+                                        {...panel("keys")}
                                     />
-                                    <AuthenticatorAppsPanel
-                                        data={account.data}
-                                        onAction={state.setAction}
-                                        notice={
-                                            state.notice?.section === "authenticators"
-                                                ? state.notice.message
-                                                : undefined
-                                        }
+                                    <SecurityMethodPanel
+                                        kind="totp"
+                                        {...panel("authenticators")}
                                     />
                                 </div>
-                                <RecoveryCodesPanel
-                                    data={account.data}
-                                    onAction={state.setAction}
-                                    notice={
-                                        state.notice?.section === "recovery"
-                                            ? state.notice.message
-                                            : undefined
-                                    }
-                                />
-                            </>
+                            </div>
                         ),
                     },
                     {
                         id: "access",
                         label: "Sessions & access",
                         content: (
-                            <>
-                                <SessionsPanel
-                                    data={account.data}
-                                    onAction={state.setAction}
-                                    notice={
-                                        state.notice?.section === "sessions"
-                                            ? state.notice.message
-                                            : undefined
-                                    }
-                                />
-                                <ApprovedApplicationsPanel
-                                    data={account.data}
-                                    onAction={state.setAction}
-                                    notice={
-                                        state.notice?.section === "applications"
-                                            ? state.notice.message
-                                            : undefined
-                                    }
-                                />
-                            </>
+                            <div className="@container/access">
+                                <div className="grid min-w-0 items-start gap-4 @min-[53rem]/access:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] [&>section>header_h2]:flex [&>section>header_h2]:min-h-11 [&>section>header_h2]:items-center">
+                                    <SessionsPanel {...panel("sessions")} />
+                                    <ApprovedApplicationsPanel
+                                        {...panel("applications")}
+                                    />
+                                </div>
+                            </div>
                         ),
                     },
                     ...extraSections,

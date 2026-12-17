@@ -1,6 +1,7 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     EmptyState,
+    InventoryToolbar,
     listContinuation,
     queryRefresh,
     QueryStatus,
@@ -16,7 +17,6 @@ import { api } from "../../api/client";
 import { jobPage } from "../../api/tablePages";
 import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { jobFields } from "./jobPresentation";
 import { JobRunList } from "./JobRunList";
 

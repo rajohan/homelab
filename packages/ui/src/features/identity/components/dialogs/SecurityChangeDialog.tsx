@@ -13,6 +13,7 @@ import type { AccountSnapshot } from "../../api/schemas";
 import type { AccountDialogProps, ConfirmationAction } from "../../types";
 import { confirmationCopy } from "../../validation/confirmationCopy";
 import { confirmationMessage } from "../../validation/confirmationMessage";
+import { sessionClient } from "../panels/sessionClient";
 
 /**
  * Confirm factor removal, recovery-code rotation or session revocation.
@@ -78,8 +79,12 @@ export function SecurityChangeDialog({
                     actions.
                 </Notice>
             )}
-            {session && !session.current && (
-                <div className="space-y-1 text-sm wrap-anywhere">
+            {session && (
+                <div className="space-y-1 rounded-lg border border-primary-700 bg-surface-card p-3 text-sm wrap-anywhere">
+                    <p className="font-medium">{sessionClient(session.userAgent).name}</p>
+                    <p>
+                        Last active <Timestamp value={session.lastSeenAt} />
+                    </p>
                     <p>
                         Started <Timestamp value={session.createdAt} />
                     </p>

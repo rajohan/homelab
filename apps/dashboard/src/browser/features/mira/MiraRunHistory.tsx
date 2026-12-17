@@ -3,6 +3,7 @@ import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     Button,
     EmptyState,
+    InventoryToolbar,
     QueryStatus,
     SearchInput,
     Select,
@@ -11,7 +12,6 @@ import {
 import { Bot, History, X } from "lucide-react";
 import { useDeferredValue, useLayoutEffect, useRef, useState } from "react";
 
-import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { MiraRunList } from "./MiraRunList";
 import { useAgentRuns } from "./useAgentRuns";
 
