@@ -28,19 +28,16 @@ const switching = new WeakMap<HTMLElement, () => void>();
 
 function rememberPosition(trigger: HTMLElement) {
     const viewport = trigger.closest<HTMLElement>(scrollViewport);
-    const y = trigger.getBoundingClientRect().top;
+    // The virtualizer keeps rows in place inside its viewport. The viewport
+    // itself can move down the page when neighboring cards stack.
+    const anchor = viewport && trigger.closest("[data-index]") ? viewport : trigger;
+    const top = () => anchor.getBoundingClientRect().top;
+    const y = top();
     const inset = y - (viewport?.getBoundingClientRect().top ?? 0);
     return () => {
-        // Virtualized lists already anchor their first visible record on resize.
-        if (
-            !trigger.isConnected ||
-            trigger.closest("[data-index]") ||
-            trigger.getClientRects().length === 0
-        )
-            return;
-        // A task can move with its entire lane AND inside its lane.
-        const top = () => trigger.getBoundingClientRect().top;
-        if (viewport) {
+        if (!anchor.isConnected || anchor.getClientRects().length === 0) return;
+        // A task can move with its entire lane and inside its lane.
+        if (viewport && anchor !== viewport) {
             const rect = viewport.getBoundingClientRect();
             const target = y >= rect.top && y < rect.bottom ? y : rect.top + inset;
             viewport.scrollTop += top() - target;
