@@ -14,11 +14,6 @@
         "label": "Read outgoing mail",
         "description": "Read your outgoing mail drafts and their delivery status."
     },
-    "mira:publications:read": {
-        "group": "Mira",
-        "label": "Read website publications",
-        "description": "Read your website drafts and their publication status."
-    },
     "mira:automations:read": {
         "group": "Mira",
         "label": "Read Mira automations",

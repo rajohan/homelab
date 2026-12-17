@@ -57,10 +57,6 @@ pub(in crate::mira) const OPS: &[Operation] = &[
         "mira_code_read_sources",
         "Inspect selected tracked files at an exact Homelab commit. Pass an empty paths list to inspect the tree.",
     ),
-    Operation::operator::<Request<publication::ChatSite>>(
-        "mira_herenow_publish",
-        "Publish the requested files from this conversation to here.now. An update replaces the current files and requires the observed base version.",
-    ),
     Operation::operator::<Request<code::Proposal>>(
         "mira_github_create_pr",
         "Queue the requested pull request from a successful structured-edit check in this conversation. Use a scoped title such as fix(dashboard): keep sort controls visible. For a new request use a stable UUID and version 0. Check mira_github_publications for delivery.",
@@ -157,9 +153,6 @@ pub(in crate::mira) async fn apply(
     op: &str,
     value: &Value,
 ) -> Result<Value, Error> {
-    if op == "mira_herenow_publish" {
-        return publication::requested(tx, run, Request::deserialize(value)?).await;
-    }
     if op == "mira_github_create_pr" {
         return code::requested(tx, run, Request::deserialize(value)?).await;
     }

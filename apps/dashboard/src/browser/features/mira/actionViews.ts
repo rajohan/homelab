@@ -2,4 +2,3 @@
 export { CodeJobDetails } from "./CodeJobDetails";
 export { CodeReview } from "./CodeReview";
 export { MailReview } from "./MailReview";
-export { PublicationReview } from "./PublicationReview";

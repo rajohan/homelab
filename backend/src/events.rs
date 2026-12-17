@@ -80,12 +80,6 @@ const STREAMS: &[(&str, &str, Scope, &str)] = &[
         "Changes to your outgoing mail drafts.",
     ),
     (
-        "publication",
-        "mira_publications_list",
-        Scope::Operator,
-        "Changes to your website publications.",
-    ),
-    (
         "releases",
         "ops_releases_deployment_overview",
         Scope::Operations,

@@ -21,12 +21,8 @@ pub(in crate::mira) const OPS: &[Operation] = &[
         "Read a recorded code job in this conversation, including its command, bounded output, cleanup and result files.",
     ),
     Operation::operator::<Before>(
-        "mira_herenow_publications",
-        "Read website publications from this conversation and their delivery results.",
-    ),
-    Operation::operator::<Before>(
         "mira_github_publications",
-        "List this conversation's publication outcomes. Use nextCursor to read older changes.",
+        "List this conversation's GitHub publication outcomes. Use nextCursor to read older changes.",
     ),
 ];
 
@@ -66,9 +62,6 @@ pub(in crate::mira) async fn read(
     let query = match op {
         "mira_mail_deliveries" => {
             Collection::for_tool("mira_mail_drafts_list").expect("mail collection")
-        }
-        "mira_herenow_publications" => {
-            Collection::for_tool("mira_publications_list").expect("website publications")
         }
         "mira_github_publications" => {
             Collection::for_tool("mira_code_list").expect("code collection")

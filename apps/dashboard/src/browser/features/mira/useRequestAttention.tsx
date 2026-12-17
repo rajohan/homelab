@@ -31,7 +31,6 @@ const actionKinds: Readonly<Record<ActionRequest["kind"], string>> = {
     code: "Code change",
     job: "Job",
     mail: "Email",
-    publication: "Publication",
 };
 
 /**

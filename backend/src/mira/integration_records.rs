@@ -6,7 +6,6 @@ mod history;
 pub(super) mod mail;
 pub(super) mod management;
 mod output;
-pub(super) mod publication;
 pub(super) mod reviews;
 pub(super) fn output_schema(name: &str) -> Option<Value> {
     output::schema(name)
@@ -40,11 +39,6 @@ pub(super) const OPS: &[Operation] = &[
         "mira_mail_drafts_list",
         "Read your outgoing mail drafts and delivery results.",
         "mira:mail:read",
-    ),
-    Operation::new::<Filter>(
-        "mira_publications_list",
-        "Read your website publications and their review state.",
-        "mira:publications:read",
     ),
     Operation::new::<Record>(
         "mira_code_read",
@@ -118,10 +112,6 @@ impl Collection {
                 "mira_mail_drafts",
                 r#"id, inbox_id AS "inboxId", version, state, content, content_hash AS "contentHash", conversation_id AS "conversationId", message, provider_message_id AS "providerMessageId", provider_thread_id AS "providerThreadId", created_at::text AS "createdAt", updated_at::text AS "updatedAt""#
             ),
-            "mira_publications_list" => collection!(
-                "mira_publications",
-                r#"id, account_id AS "accountId", version, state, content, content_hash AS "contentHash", conversation_id AS "conversationId", phase, slug, provider_version_id AS "providerVersionId", message, created_at::text AS "createdAt", updated_at::text AS "updatedAt""#
-            ),
             _ => return None,
         };
         Some(collection)
@@ -163,7 +153,7 @@ impl Collection {
                     "mira_code_publications" => "Code proposal not found.",
                     "mira_code_jobs" => "Code job not found.",
                     "mira_mail_drafts" => "Mail draft not found.",
-                    _ => "Publication not found.",
+                    _ => "Record not found.",
                 })
             })
     }

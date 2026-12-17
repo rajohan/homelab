@@ -54,11 +54,16 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 **Before installation or upgrade**, inspect each database with the tool
 from its current release and back up both databases. The 2.0 tool supports
-identity revision 1 and dashboard revisions 27 and 37. Homelab 1.18.0 and
-1.18.1 use revision 27. A fresh dashboard starts at 37.
+identity revision 1 and dashboard revisions 27 and 38. Homelab 1.18.0 and
+1.18.1 use revision 27. A fresh dashboard starts at 38.
+
+Check the old Moltbook and website publication queues before pausing writes.
+Cancel or finish queued website publications. Active website or social publishing
+and social verification block the upgrade. Review any uncertain outcomes with
+the provider. Save any local drafts or delivery details you still need.
 
 Drain browser sessions and pause writes. For the dashboard, the
-[upgrade from 1.18](../backend/sql/migrations/dashboard/0037-from-1.18.sql)
+[upgrade from 1.18](../backend/sql/migrations/dashboard/0038-from-1.18.sql)
 runs once in a transaction. It retires the conversation model cache, task run
 review table, `reviewed_run_id` and `followup_resolution`. It replaces four
 exact system notices about the former review process. Conversation and run
@@ -68,15 +73,15 @@ editable only with matching operator and audit evidence. The upgrade also
 adds shared browser commands, plan guidance, specialist flows, Git links
 and public activity events.
 
-The upgrade removes the local Moltbook outbox and cooldown, its controls,
-event subscriptions and read grant. It leaves reports, tool history and the
-external account alone. Check pending publications before upgrading. An active
-submission or verification stops the upgrade. Reconcile it before retrying.
-An automation account that loses its only grant is disabled and its credentials
-are revoked. Accounts with other grants keep them and retain their credentials.
+The upgrade drops both retired queues, the social cooldown, their controls,
+event subscriptions and read grants. It keeps reports, tool history, source
+files, mail and GitHub records. External accounts and sites are unchanged.
+If removing these grants leaves an automation account without access, the
+upgrade disables it and revokes its credentials. Accounts with other grants
+keep them and retain their credentials.
 
-Run `inspect` as the respective application roles. Require dashboard 37
-and identity 1 before starting services. Revisions 28–36 were development
+Run `inspect` as the respective application roles. Require dashboard 38
+and identity 1 before starting services. Revisions 28–37 were development
 snapshots. Recreate disposable databases with the new baseline. Never relabel
 a schema by hand.
 Recovering the retired fields or rolling back to 1.18 requires the matching
@@ -225,7 +230,7 @@ PostgreSQL 19 restore. Never run it on a live database.
 4. Commit the repair on the copy. Require a successful 1.18.1
    `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
    again at 27. Compare data and grants as above. For rollback to 1.18.1
-   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 37.
+   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 38.
    Discard the copy and investigate any unexpected result.
 
 ### Extension versions

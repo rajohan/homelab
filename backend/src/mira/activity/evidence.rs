@@ -84,7 +84,6 @@ fn caption(row: &Value, tool: &str) -> String {
         "name",
         "path",
         "label",
-        "slug",
         "automationTitle",
         "host",
         "unit",

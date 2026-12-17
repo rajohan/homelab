@@ -17,7 +17,6 @@ const KEYS: &[&str] = &[
     "integration:agentmail",
     organize::CONTROL,
     "code:main",
-    "integration:here-now",
     "integration:github",
     "computer:windows",
     "computer:browser",

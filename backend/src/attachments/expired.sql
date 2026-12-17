@@ -14,11 +14,6 @@ AND NOT EXISTS (
     AND (p.state IN ('draft','queued','publishing','needs_attention') OR p.updated_at > (now() - interval '7 days'))
 )
 AND NOT EXISTS (
-    SELECT 1 FROM mira_publications p WHERE p.owner=a.owner
-    AND p.content->'files' @> jsonb_build_array(jsonb_build_object('id',a.id::text))
-    AND (p.state IN ('draft','queued','publishing','needs_attention') OR p.updated_at > (now() - interval '7 days'))
-)
-AND NOT EXISTS (
     SELECT 1 FROM mira_mail_drafts m WHERE m.owner=a.owner
     AND m.content->'attachments' @> jsonb_build_array(jsonb_build_object('id',a.id::text))
     AND (m.state IN ('draft','queued','sending','needs_attention') OR m.updated_at > (now() - interval '7 days'))

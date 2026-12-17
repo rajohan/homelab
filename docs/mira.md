@@ -684,9 +684,9 @@ and does not use production credentials.
 - Conversations retain streaming messages, attachments, search, archive/delete and
   links to tasks. Deleting a conversation, archived or not, is always a manual
   choice. It removes the text of its messages, the activity and work notes of its
-  runs and the mail and website drafts that were
-  never approved or sent to a provider, and takes it out of history search. Its
-  runs stay listed in **Jobs → Agent runs** without their activity or tool calls.
+  runs and any mail drafts that were never approved or sent to a provider.
+  The conversation leaves history search. Its runs stay listed in
+  **Jobs → Agent runs** without their activity or tool calls.
   Reports, tasks, saved memories and files stay, as do records that were approved
   or reached a provider, including cancelled ones. Internal work files
   follow the seven-day rule below. Text and voice share context. Memory is separately inspectable,
@@ -730,10 +730,9 @@ bounded change per pass. Its [repository permission](mira-improvements.md)
 allows a fixed Main check and a draft PR after success. It cannot merge, deploy
 or restart hosts.
 
-Follow the adapter guides for [AgentMail](mira-agentmail.md),
-[here.now](mira-herenow.md) and
+Follow the adapter guides for [AgentMail](mira-agentmail.md) and
 [GitHub](mira-github.md). A request for a draft returns wording or files in
-Chat. An explicit send or publication request can queue a checked snapshot
+Chat. An explicit request to send mail or open a PR can queue a checked snapshot
 directly if the integration and permissions allow it. Use the same action
 ID when retrying. Check the destination receipt after queueing. If the
 request changed, expired or needs provider verification, follow its status
@@ -748,7 +747,7 @@ optional timed resume; provider permissions remain separate. Skills work the sam
 every provider: each run's instructions list the enabled packages it may read, and a
 `$name` mention brings the named skill's SKILL.md with the message, through Codex's own
 skill items on Codex and from Mira on any other provider. Bundled scripts do not run.
-Check the eight bundled packages with `bun run check` before publishing a release.
+Check the bundled packages with `bun run check` before publishing a release.
 
 ## Computer control acceptance
 
@@ -1140,8 +1139,8 @@ to keep a complete, applicable change within the attachment limit.
 
 [Cleanup](../backend/src/attachments/expired.sql) only considers files marked with a
 work run or code job. A file must be at least seven days old and no longer protected
-by recent or pending work, reviews, mail or publications. The code host records job
-ownership for outputs. Generating a file with a run-derived ID alone does not set
+by recent or pending work, reviews, mail or GitHub publications. The code host
+records job ownership for outputs. Generating a file with a run-derived ID alone does not set
 the work marker. Filenames cannot establish origin or expiry. Files sent as chat
 attachments in either direction stay in **Files** until the operator deletes them.
 After chat deletion, the library lists them under **Not in a chat** if no other
