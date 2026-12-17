@@ -6466,6 +6466,10 @@ export interface List3 {
     archived?: boolean;
     before?: string | null;
     from?: string | null;
+    /**
+     * Include only reports from failed or interrupted runs and runs needing attention.
+     */
+    issues?: boolean;
     kind?: ("brief" | "summary" | "improvement" | "task" | "other") | null;
     outcome?:
         | (

@@ -4,21 +4,23 @@ import {
     Button,
     buttonStyles,
     ConfirmDialog,
+    EmptyState,
     ErrorNotice,
     Inspector,
     Markdown,
     Notice,
     QueryStatus,
     RecordActions,
-    Timestamp,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ArchiveRestore, MessageSquare } from "lucide-react";
+import { Archive, ArchiveRestore, FileX2, MessageSquare } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { ReportContext } from "../reports/ReportContext";
+import { reportKind } from "../reports/reportLibrary";
 import { operatorInbox } from "./operatorInbox";
 import { reportOutcomes } from "./reportOutcomes";
 import { miraStatusTone } from "./statusTone";
@@ -65,52 +67,10 @@ export function ReportDetail({
     return (
         <Inspector
             compactTitle="Report"
-            title={report?.title ?? "Report"}
-            onClose={onClose}
-            titleAccessory={
-                report?.outcome && (
-                    <Badge tone={miraStatusTone(report.outcome)}>
-                        {reportOutcomes[report.outcome]}
-                    </Badge>
-                )
-            }
-        >
-            <QueryStatus query={query} label="Loading report…" />
-            {!deleting && change.error && <ErrorNotice error={change.error} />}
-            {report && (
-                <div className="space-y-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Badge className="capitalize">{report.kind}</Badge>
-                        <Badge className="capitalize">{report.source}</Badge>
-                        <span className="text-xs text-primary-400">
-                            <Timestamp value={report.createdAt} />
-                        </span>
-                    </div>
-                    {report.conversationId && !report.deleted && inbox.isError && (
-                        <Notice tone="warning">
-                            Could not check for requests in the linked chat.
-                        </Notice>
-                    )}
-                    {pending && report.conversationId && (
-                        <Link
-                            to="/mira/$conversationId"
-                            params={{ conversationId: report.conversationId }}
-                            className={buttonStyles({
-                                variant: "primary",
-                                className: "max-w-full whitespace-normal",
-                            })}
-                        >
-                            <MessageSquare size={16} aria-hidden="true" />
-                            Review request in linked chat
-                        </Link>
-                    )}
-                    {report.deleted ? (
-                        <p className="text-sm text-primary-400">
-                            The operator deleted the report content.
-                        </p>
-                    ) : (
-                        <Markdown externalImages="ask">{report.markdown}</Markdown>
-                    )}
+            icon={reportKind(report?.kind ?? "other").icon}
+            footer={
+                report &&
+                (!report.deleted || report.conversationId) && (
                     <RecordActions
                         deleteLabel="Delete report"
                         onDelete={
@@ -161,6 +121,51 @@ export function ReportDetail({
                             </Link>
                         )}
                     </RecordActions>
+                )
+            }
+            title={report?.title ?? "Report"}
+            onClose={onClose}
+            titleAccessory={
+                report?.outcome && (
+                    <Badge tone={miraStatusTone(report.outcome)}>
+                        {reportOutcomes[report.outcome]}
+                    </Badge>
+                )
+            }
+        >
+            <QueryStatus query={query} label="Loading report…" />
+            {!deleting && change.error && <ErrorNotice error={change.error} />}
+            {report && (
+                <div className="space-y-4">
+                    <ReportContext report={report} />
+                    {report.conversationId && !report.deleted && inbox.isError && (
+                        <Notice tone="warning">
+                            Could not check for requests in the linked chat.
+                        </Notice>
+                    )}
+                    {pending && report.conversationId && (
+                        <Link
+                            to="/mira/$conversationId"
+                            params={{ conversationId: report.conversationId }}
+                            className={buttonStyles({
+                                variant: "primary",
+                                className: "max-w-full whitespace-normal",
+                            })}
+                        >
+                            <MessageSquare size={16} aria-hidden="true" />
+                            Review request in linked chat
+                        </Link>
+                    )}
+                    {report.deleted ? (
+                        <EmptyState
+                            icon={FileX2}
+                            message="This report has been deleted."
+                        />
+                    ) : (
+                        <div className="min-w-0 border-t border-primary-700 pt-4">
+                            <Markdown externalImages="ask">{report.markdown}</Markdown>
+                        </div>
+                    )}
                 </div>
             )}
             {deleting && (
