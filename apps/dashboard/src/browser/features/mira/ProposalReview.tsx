@@ -6,6 +6,11 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 
 const labels: Record<string, string> = {
+    inboxId: "Mailbox",
+    from: "From",
+    subject: "Subject",
+    timestamp: "Date",
+    messageId: "Message ID",
     target: "Target",
     host: "Host",
     unit: "Service unit",
@@ -51,14 +56,18 @@ export function ProposalReview({
         await decide.mutateAsync(approve);
         onClose();
     };
-    const canApprove = decision?.kind === "queue_restart";
+    const mail = decision?.kind === "organize_mail" ? decision : null;
+    const canApprove = decision?.kind === "queue_restart" || mail;
     let description = "Ask for a new request in Chat.";
-    if (canApprove)
+    if (mail) description = mail.action;
+    else if (canApprove)
         description =
             "Queue this service restart and follow its result in Worker activity.";
     else if (decision?.kind === "unavailable") description = decision.reason;
     const fields = Object.entries(proposal.input).filter(
-        ([key]) => key !== "permissionEpoch"
+        ([key]) =>
+            key !== "permissionEpoch" &&
+            !(mail && ["controlVersion", "action"].includes(key))
     );
     return (
         <section aria-label="Review proposed change">
@@ -74,7 +83,7 @@ export function ProposalReview({
                                 {labels[key] ?? key}
                             </dt>
                             <dd className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100">
-                                {displayValue(value)}
+                                <bdi>{displayValue(value)}</bdi>
                             </dd>
                         </div>
                     ))}
@@ -97,7 +106,7 @@ export function ProposalReview({
                             disabled={decide.isPending}
                             onClick={() => void submit(true).catch(() => {})}
                         >
-                            Queue restart
+                            {mail?.action ?? "Queue restart"}
                         </Button>
                     )}
                 </ActionGroup>

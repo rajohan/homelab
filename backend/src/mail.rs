@@ -158,10 +158,15 @@ pub(crate) fn eligible(labels: &[String], armor: Option<&Armor>) -> bool {
 }
 
 pub(crate) fn cleared(labels: &[String], armor: Option<&Armor>) -> bool {
+    !labels.iter().any(|l| l == "trash") && allowed_content(labels, armor)
+}
+
+// Trash is reversible. Visibility there must still respect every safety hold.
+pub(crate) fn allowed_content(labels: &[String], armor: Option<&Armor>) -> bool {
     !labels.iter().any(|l| {
         matches!(
             l.as_str(),
-            "spam" | "blocked" | "unauthenticated" | "trash" | "agent-armor-held"
+            "spam" | "blocked" | "unauthenticated" | "agent-armor-held"
         )
     }) && armor.is_none_or(|a| {
         a.status == ArmorStatus::Complete

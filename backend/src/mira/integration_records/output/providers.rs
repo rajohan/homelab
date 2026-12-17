@@ -10,11 +10,13 @@ struct Message {
     from: String,
     subject: String,
     preview: String,
+    flags: mail::inbox::organize::Flags,
 }
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Inbox {
+    inbox_id: String,
     messages: Vec<Message>,
     next_cursor: Option<String>,
 }
@@ -62,6 +64,12 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         "mira_integrations" => crate::mira::integrations::output_schema(),
         "mira_mail_browse" => serialized_schema::<mail::inbox::client::Mailbox>(),
         "mira_mail_thread" => serialized_schema::<mail::inbox::client::ThreadPage>(),
+        mail::inbox::organize::PROPOSE => {
+            serialized_schema::<crate::mira::proposals::Awaiting>()
+        }
+        mail::inbox::organize::NAME => {
+            serialized_schema::<mail::inbox::organize::Flags>()
+        }
         "mira_mail_list" => serialized_schema::<Inbox>(),
         "mira_mail_read" => serialized_schema::<MessageDetail>(),
         "mira_mail_attachment_import" => serialized_schema::<Imported>(),

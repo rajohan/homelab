@@ -91,7 +91,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         PUBLISH => serialized_schema::<Collection>(),
         "mira_homelab_targets" => serialized_schema::<Vec<HostSummary>>(),
         "mira_homelab_inspect" | DIAGNOSE => serialized_schema::<InspectionResult>(),
-        PROPOSE => serialized_schema::<restart::Awaiting>(),
+        PROPOSE => serialized_schema::<super::proposals::Awaiting>(),
         _ => return None,
     })
 }
@@ -270,7 +270,7 @@ async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, b
     }
     Ok((String::from_utf8_lossy(&kept).into_owned(), cut))
 }
-async fn epoch(
+pub(super) async fn epoch(
     pool: &PgPool,
     who: &RunPrincipal,
     receipt: Uuid,
