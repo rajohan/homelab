@@ -16,5 +16,5 @@ export function SnapshotStatus({
     if (snapshot.verification === "verified")
         return <Badge tone="positive">Verified</Badge>;
     if (snapshot.verification === "failed") return <Badge tone="danger">Failed</Badge>;
-    return <Badge tone="warning">Not verified</Badge>;
+    return <Badge tone="warning">Unverified</Badge>;
 }

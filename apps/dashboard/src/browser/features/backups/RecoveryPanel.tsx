@@ -25,7 +25,7 @@ export function RecoveryPanel({
                   (a.host ?? a.group).localeCompare(b.host ?? b.group)
           );
     return (
-        <div className="space-y-4">
+        <div className="space-y-4 p-3 sm:p-5">
             <SectionHeader icon={ListChecks} title="Recovery readiness" />
             <QueryStatus
                 query={query}
@@ -45,7 +45,7 @@ export function RecoveryPanel({
                         {rows.filter((row) => row.exercise).length} with a recorded
                         restore exercise
                     </p>
-                    <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] items-start gap-3">
+                    <div className="grid min-w-0 gap-2">
                         {rows.map((row) => {
                             const target = targets.find(
                                 (t) =>

@@ -58,7 +58,11 @@ export function AgentAccess({
                         return (
                             <div
                                 key={value || "add"}
-                                className="flex min-w-0 items-center gap-2"
+                                className={
+                                    path.length > 0 && !value
+                                        ? "flex min-w-0 items-center gap-2 pe-13"
+                                        : "flex min-w-0 items-center gap-2"
+                                }
                             >
                                 <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary-800 text-xs text-primary-300 tabular-nums">
                                     {index + 1}
@@ -103,7 +107,7 @@ export function AgentAccess({
                     })}
                     <p className="text-xs leading-relaxed text-primary-400">
                         {mode === "chat"
-                            ? "A specialist leading your chat has the same access as Mira. Each assignment can only narrow it."
+                            ? "A specialist leading your chat has the same access as Mira. Nested assignments can only narrow it."
                             : "Operational investigations cannot change services, edit code or delegate new work. Only the selected flow runs."}
                     </p>
                 </DetailSection>
