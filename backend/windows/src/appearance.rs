@@ -23,12 +23,12 @@ use windows_sys::Win32::{
 pub const fn rgb(r: u32, g: u32, b: u32) -> u32 {
     r | (g << 8) | (b << 16)
 }
-pub const TEXT: u32 = rgb(231, 233, 238);
-pub const MUTED: u32 = rgb(162, 173, 189);
-pub const CANVAS: u32 = rgb(11, 14, 19);
-pub const SURFACE: u32 = rgb(20, 25, 33);
-pub const RAISED: u32 = rgb(32, 39, 49);
-pub const BORDER: u32 = rgb(49, 58, 70);
+pub const TEXT: u32 = rgb(245, 245, 245);
+pub const MUTED: u32 = rgb(179, 179, 179);
+pub const CANVAS: u32 = rgb(0, 0, 0);
+pub const SURFACE: u32 = rgb(20, 20, 20);
+pub const RAISED: u32 = rgb(34, 34, 34);
+pub const BORDER: u32 = rgb(56, 56, 56);
 pub const ACCENT: u32 = rgb(162, 200, 255);
 pub fn contrast() -> bool {
     let mut hc = HIGHCONTRASTW {
@@ -452,13 +452,13 @@ pub fn button(item: &DRAWITEMSTRUCT, primary: bool, icon: Option<Glyph>, surroun
     let (background, foreground) = if icon.is_some() {
         (
             if pressed {
-                rgb(74, 80, 90)
+                rgb(82, 82, 82)
             } else if hovered {
                 BORDER
             } else {
                 surround
             },
-            if hovered { TEXT } else { rgb(167, 173, 184) },
+            if hovered { TEXT } else { MUTED },
         )
     } else if primary {
         (
@@ -476,7 +476,7 @@ pub fn button(item: &DRAWITEMSTRUCT, primary: bool, icon: Option<Glyph>, surroun
             if pressed {
                 RAISED
             } else if hovered {
-                rgb(74, 80, 90)
+                rgb(82, 82, 82)
             } else {
                 BORDER
             },

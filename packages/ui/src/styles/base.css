@@ -5,11 +5,17 @@
     --spacing-form-control: 2.75rem;
     --spacing-scrollbar: 10px;
     --spacing-scrollbar-inset: calc(var(--spacing-scrollbar) + 1.5 * var(--spacing));
-    --color-primary-950: var(--homelab-canvas);
-    --color-primary-900: var(--homelab-panel);
-    --color-primary-800: var(--homelab-raised);
-    --color-primary-700: var(--homelab-line);
+    --color-primary-50: #f5f5f5;
+    --color-primary-100: #e5e5e5;
+    --color-primary-200: #d4d4d4;
+    --color-primary-300: #c2c2c2;
     --color-primary-400: var(--homelab-muted);
+    --color-primary-500: #858585;
+    --color-primary-600: #525252;
+    --color-primary-700: var(--homelab-line);
+    --color-primary-800: var(--homelab-raised);
+    --color-primary-900: var(--homelab-panel);
+    --color-primary-950: var(--homelab-canvas);
     --color-accent-50: #edf7f8;
     --color-accent-100: #d8edf0;
     --color-accent-200: #b9dfe4;
@@ -30,7 +36,7 @@
     --color-surface-empty: color-mix(
         in srgb,
         var(--card-fill, var(--homelab-raised)) 94%,
-        theme("colors.accent.300")
+        var(--homelab-muted)
     );
 }
 
