@@ -647,13 +647,15 @@ impl Runtime {
                                       }
                                   }
                                   match stream.observe(&message, reply)? {
-                                          Seen::Usage(tokens) => {
-                                              tokens.save(pool,claim,&turn,None,None,compact_at).await?
+                                          Seen::Usage => {
+                                              if let Some((tokens,id)) = &stream.context {
+                                                  tokens.save(pool,claim,&turn,None,runtime::Counter::Message(id),compact_at).await?
+                                              }
                                           }
                                           Seen::Ended(outcome, window) => {
                                               // Only the closing message says how large the model's window is.
-                                              if let (Some(tokens), Some(window)) = (stream.context, window) {
-                                                  tokens.save(pool,claim,&turn,Some(window),None,compact_at)
+                                              if let (Some((tokens,id)), Some(window)) = (&stream.context, window) {
+                                                  tokens.save(pool,claim,&turn,Some(window),runtime::Counter::Message(id),compact_at)
                                                       .await?
                                               }
                                               if let Some(steer) = &mut steering {
@@ -1298,7 +1300,7 @@ fn instructions(
 enum Seen<'a> {
     Nothing,
     /// Tokens the conversation held in the model request that just finished.
-    Usage(runtime::Usage),
+    Usage,
     /// How the turn went, and the model's context window when the process reports it.
     Ended(Outcome, Option<i64>),
     /// What the run is doing now, as `progress` names it.
@@ -1318,7 +1320,7 @@ struct Stream {
     input: Option<i64>,
     cached: Option<i64>,
     /// Tokens held in the latest finished model request.
-    context: Option<runtime::Usage>,
+    context: Option<(runtime::Usage, String)>,
     /// The web searches the process started and has not answered yet.
     searches: BTreeMap<String, Value>,
     /// How many web searches the run has made.
@@ -1532,7 +1534,9 @@ impl Stream {
                 if event["delta"]["stop_reason"] == "tool_use" {
                     self.calls_tool = true;
                 }
-                if let Some(output) = count(&event["usage"]["output_tokens"])
+                if message["isReplay"] != true
+                    && let Some(id) = self.id.as_ref().filter(|id| !id.is_empty())
+                    && let Some(output) = count(&event["usage"]["output_tokens"])
                     && let Some(total) =
                         self.input.and_then(|input| input.checked_add(output))
                 {
@@ -1542,8 +1546,8 @@ impl Stream {
                         cached: self.cached,
                         output: Some(output),
                     };
-                    self.context = Some(tokens);
-                    return Ok(Seen::Usage(tokens));
+                    self.context = Some((tokens, id.clone()));
+                    return Ok(Seen::Usage);
                 }
             }
             Some("message_stop") => {

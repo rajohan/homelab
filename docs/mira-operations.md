@@ -44,6 +44,30 @@ different owner or worker, a stale heartbeat and a revoked or expired
 credential. It re-reads permissions without connecting the browser to the
 account or returning a token. This observation grants no execution rights.
 
+## Agent usage
+
+Open **Usage** from **Jobs → Agent runs** or **Settings → Agents and models**.
+Both show all of the signed-in operator's retained work, independent of list
+filters. The 7, 30 and 90 day ranges end at the time of the query. The chart
+groups starts into 24-hour intervals and marks each interval at its end.
+Durations sum completed intervals from start to finish, including failed and
+interrupted work. Concurrent runs can overlap. Each breakdown lists up to 50
+groups by run count. Totals include the remaining groups.
+
+`mira_runs_usage` is an operator read. It returns aggregate measurements and
+reads no prompts, replies or tool results. Agent names follow Run history.
+Model attribution uses the last effective provider and model. Earlier attempts
+and calls made outside the run stream are excluded. Each run keeps one bounded
+observation. The chat context gauge uses the last request. The history sums
+reported requests, including cached input once. A Codex thread that predates
+the run contributes at most its latest request on the first observation.
+Later requests contribute at most the increase in the thread counter. Claude
+reports cumulative output per message, so another update for the same message
+contributes only the increase. The closing context-window update adds no tokens.
+Missing or older context-only measurements are left unknown. Use the coverage
+count when comparing periods. These observations cannot establish billing.
+Quota windows come directly from the current provider catalog.
+
 ## Deployment
 
 Use `deploy/compose.mira-operations.yaml` after a reviewed release. Provide a private, operator-owned JSON file:

@@ -140,7 +140,53 @@ pub(in crate::mira) struct Usage {
     pub cached: Option<i64>,
 }
 
+/// The lifetime of a cumulative provider counter. A thread can predate this run.
+pub(in crate::mira) enum Counter<'a> {
+    Thread(&'a str, i64),
+    Message(&'a str),
+}
+
 impl Usage {
+    // Attribute only what we actually saw. Never charge the first observation
+    // for a thread's earlier turns. A message delta includes its prior output,
+    // and the window can arrive again after the last delta.
+    fn accumulate(
+        &self,
+        previous: &Value,
+        current: &mut Value,
+        counter: Counter<'_>,
+    ) -> bool {
+        let (key, thread) = match counter {
+            Counter::Thread(id, total) => (id, Some(total)),
+            Counter::Message(id) => (id, None),
+        };
+        current["threadTokens"] = json!(thread);
+        current["counter"] = json!(crate::ops::sha256(key.as_bytes()));
+        let same_model = previous["model"] == current["model"]
+            && previous["provider"] == current["provider"];
+        let accumulated = if same_model {
+            previous["reportedTokens"].as_i64().unwrap_or(0)
+        } else {
+            0
+        };
+        let mut delta = self.total;
+        if same_model && previous["counter"] == current["counter"] {
+            let change = if let Some(thread) = thread {
+                thread - previous["threadTokens"].as_i64().unwrap_or(0)
+            } else {
+                self.total - previous["contextTokens"].as_i64().unwrap_or(0)
+            };
+            if change < 0 {
+                return false;
+            }
+            delta = delta.min(change);
+        }
+        let Some(total) = accumulated.checked_add(delta) else {
+            return false;
+        };
+        current["reportedTokens"] = json!(total);
+        true
+    }
     /// Keep the same bounded observation per run. Do not infer a breakdown from a
     /// thread total, or expose inconsistent counters as disjoint slices.
     pub(in crate::mira) async fn save(
@@ -149,11 +195,11 @@ impl Usage {
         claim: &Claim,
         turn: &str,
         window: Option<i64>,
-        thread: Option<i64>,
+        counter: Counter<'_>,
         compact_at: Option<u64>,
     ) -> Result<(), Error> {
         let mut value = json!({"contextTokens":self.total,"contextWindow":window,
-            "threadTokens":thread,"model":claim.model,"reportedAt":Utc::now().to_rfc3339(),
+            "provider":claim.provider,"model":claim.model,"reportedAt":Utc::now().to_rfc3339(),
             "compactAt":compact_at});
         if let (Some(input), Some(output)) = (self.input, self.output)
             && input >= 0
@@ -165,10 +211,19 @@ impl Usage {
             value["cachedInputTokens"] =
                 json!(self.cached.filter(|v| (0..=input).contains(v)));
         }
+        let mut tx = pool.begin().await?;
+        let previous=sqlx::query_scalar::<_,Value>(
+            "SELECT coalesce(usage,'{}'::jsonb) FROM mira_runs WHERE id=$1 AND owner=$2 AND lease_token=$3
+              AND state='running' AND provider_turn=$4 AND NOT cancel_requested AND lease_expires_at>clock_timestamp() FOR UPDATE")
+            .bind(claim.id).bind(&claim.owner).bind(claim.token).bind(turn).fetch_optional(&mut *tx).await?;
+        if !previous.is_some_and(|prior| self.accumulate(&prior, &mut value, counter)) {
+            return Ok(());
+        }
         sqlx::query("UPDATE mira_runs SET usage=$1 WHERE id=$2 AND owner=$3 AND lease_token=$4
             AND state='running' AND provider_turn=$5 AND NOT cancel_requested AND lease_expires_at>clock_timestamp()")
             .bind(value).bind(claim.id).bind(&claim.owner).bind(claim.token).bind(turn)
-            .execute(pool).await?;
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(())
     }
 }

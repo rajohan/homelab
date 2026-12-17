@@ -43,9 +43,10 @@ pub(super) async fn observe(
         "thread/tokenUsage/updated" if params["turnId"] == turn => {
             let usage = &params["tokenUsage"];
             let count = |value: &Value| value.as_i64().filter(|tokens| *tokens >= 0);
-            let (Some(context), Some(thread)) = (
+            let (Some(context), Some(thread), Some(id)) = (
                 count(&usage["last"]["totalTokens"]),
                 count(&usage["total"]["totalTokens"]),
+                params["threadId"].as_str().filter(|v| !v.is_empty()),
             ) else {
                 return Ok(());
             };
@@ -61,7 +62,7 @@ pub(super) async fn observe(
                 claim,
                 turn,
                 count(&usage["modelContextWindow"]),
-                Some(thread),
+                crate::mira::runtime::Counter::Thread(id, thread),
                 compact_at,
             )
             .await?;

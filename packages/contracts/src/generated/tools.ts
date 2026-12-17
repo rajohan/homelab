@@ -1905,6 +1905,10 @@ export interface ToolContracts {
         input: Read1;
         output: Details;
     };
+    mira_runs_usage: {
+        input: Window1;
+        output: History1;
+    };
     mira_runtime_default: {
         input: Preferred;
         output: null;
@@ -1947,7 +1951,7 @@ export interface ToolContracts {
         output: Saved;
     };
     mira_task_work_history: {
-        input: History1;
+        input: History2;
         output: TaskHistory;
     };
     mira_task_work_start: {
@@ -2286,8 +2290,8 @@ export interface ToolContracts {
     };
     ops_workspace_incident: {
         input: Occurrence;
-        output: History2 | Projected;
-        unpagedOutput: History2;
+        output: History3 | Projected;
+        unpagedOutput: History3;
     };
     ops_workspace_search: {
         input: OpsWorkspaceSearchInput;
@@ -7110,6 +7114,53 @@ export interface Details {
         }[];
     };
 }
+export interface Window1 {
+    period: "7d" | "30d" | "90d";
+}
+export interface History1 {
+    agents: {
+        counts: {
+            finished: number;
+            reported: number;
+            runs: number;
+            seconds: number;
+            tokens: number | null;
+        };
+        name: string;
+        provider: string | null;
+    }[];
+    /**
+     * Consecutive 24-hour intervals from since, grouped by start time.
+     */
+    days: {
+        finished: number;
+        reported: number;
+        runs: number;
+        seconds: number;
+        tokens: number | null;
+    }[];
+    models: {
+        counts: {
+            finished: number;
+            reported: number;
+            runs: number;
+            seconds: number;
+            tokens: number | null;
+        };
+        name: string;
+        provider: string | null;
+    }[];
+    moreAgents: boolean;
+    moreModels: boolean;
+    since: string;
+    totals: {
+        finished: number;
+        reported: number;
+        runs: number;
+        seconds: number;
+        tokens: number | null;
+    };
+}
 export interface Preferred {
     /**
      * The thinking level used with that model. `null` uses the model's own default.
@@ -7328,7 +7379,7 @@ export interface Saved {
     id: string;
     number: number;
 }
-export interface History1 {
+export interface History2 {
     before?: string | null;
     id: string;
 }
@@ -9325,7 +9376,7 @@ export interface Occurrence {
         path?: string[];
     };
 }
-export interface History2 {
+export interface History3 {
     agents: {
         at: string;
         id: string;

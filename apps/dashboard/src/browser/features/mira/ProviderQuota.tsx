@@ -46,12 +46,15 @@ export function ProviderQuota({
     quotas,
     provider,
     fresh,
+    showSummary = false,
     now,
 }: {
     readonly quotas: MiraQuota[];
     /** The account that runs the chosen model, as its models name it. */
     readonly provider: string | undefined;
     readonly fresh: boolean;
+    /** Keep the remaining allowance visible outside the compact chat toolbar. */
+    readonly showSummary?: boolean;
     readonly now?: number;
 }) {
     const clock = useSyncExternalStore(subscribeClock, readClock, readClock);
@@ -116,34 +119,42 @@ export function ProviderQuota({
                                 : undefined
                         }
                     />
-                    {remaining !== null && (
-                        <span className="hidden tabular-nums @min-[16rem]/chat-tools:@max-[36rem]/chat-tools:inline">
-                            {remaining}% left
-                        </span>
-                    )}
-                    <span
-                        className={
-                            paired ? "hidden" : "hidden @min-[36rem]/chat-tools:inline"
-                        }
-                    >
-                        {compact}
-                    </span>
-                    {paired && (
-                        <span className="hidden items-center gap-2.5 @min-[36rem]/chat-tools:inline-flex">
-                            {windows.map((entry, index) => (
-                                <span
-                                    key={entry.label}
-                                    className="flex items-baseline gap-1"
-                                >
-                                    <span className="text-primary-400">
-                                        {durations[index]}
-                                    </span>
-                                    <span className="tabular-nums">
-                                        {Math.round(entry.remainingPercent)}%
-                                    </span>
+                    {showSummary ? (
+                        <span className="tabular-nums">{compact}</span>
+                    ) : (
+                        <>
+                            {remaining !== null && (
+                                <span className="hidden tabular-nums @min-[16rem]/chat-tools:@max-[36rem]/chat-tools:inline">
+                                    {remaining}% left
                                 </span>
-                            ))}
-                        </span>
+                            )}
+                            <span
+                                className={
+                                    paired
+                                        ? "hidden"
+                                        : "hidden @min-[36rem]/chat-tools:inline"
+                                }
+                            >
+                                {compact}
+                            </span>
+                            {paired && (
+                                <span className="hidden items-center gap-2.5 @min-[36rem]/chat-tools:inline-flex">
+                                    {windows.map((entry, index) => (
+                                        <span
+                                            key={entry.label}
+                                            className="flex items-baseline gap-1"
+                                        >
+                                            <span className="text-primary-400">
+                                                {durations[index]}
+                                            </span>
+                                            <span className="tabular-nums">
+                                                {Math.round(entry.remainingPercent)}%
+                                            </span>
+                                        </span>
+                                    ))}
+                                </span>
+                            )}
+                        </>
                     )}
                 </span>
             }

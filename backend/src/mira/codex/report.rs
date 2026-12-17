@@ -296,7 +296,7 @@ impl ActiveTurn<'_> {
             }
             let method = frame["method"].as_str().ok_or_else(invalid)?;
             let p = &frame["params"];
-            if interactive
+            if (interactive || method == "thread/tokenUsage/updated")
                 && finished.is_none()
                 && frame.get("id").is_none()
                 && p["threadId"] == thread
