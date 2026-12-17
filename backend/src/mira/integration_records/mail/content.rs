@@ -62,6 +62,9 @@ pub(super) struct Draft {
     pub fields: Fields,
     #[serde(default)]
     pub attachment_ids: Vec<Uuid>,
+    /// Render text as Markdown and deliver both HTML and plain text.
+    #[serde(default)]
+    pub markdown: bool,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -71,6 +74,9 @@ pub(in crate::mira::integration_records) struct Content {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(default, schema_with = "optional::<Reply>")]
     pub(super) reply: Option<Reply>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(default, schema_with = "optional::<String>")]
+    pub(super) html: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
 }
@@ -110,7 +116,9 @@ pub(super) async fn capture(
     owner: &str,
     ids: &[Uuid],
 ) -> Result<Vec<Attachment>, Error> {
-    if ids.len() > 5 || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+    if ids.len() > crate::mail::MAX_ATTACHMENTS
+        || ids.iter().collect::<HashSet<_>>().len() != ids.len()
+    {
         return Err(Error::bad("Choose at most five different files."));
     }
     let mut snapshots = Vec::with_capacity(ids.len());
@@ -118,7 +126,7 @@ pub(super) async fn capture(
     for id in ids {
         let file = Attachment::load(tx, owner, *id).await?;
         bytes += i64::from(file.bytes);
-        if bytes > 4 * 1024 * 1024 {
+        if bytes > crate::mail::ATTACHMENT_BYTES as i64 {
             return Err(Error::bad(
                 "Email attachments must total no more than 4 MiB.",
             ));
@@ -136,6 +144,9 @@ impl Content {
         let f = &self.fields;
         let mut body =
             json!({"to":f.to,"cc":f.cc,"bcc":f.bcc,"text":f.text,"track_opens":false});
+        if let Some(html) = &self.html {
+            body["html"] = json!(html);
+        }
         if self.reply.is_some() {
             body["reply_all"] = json!(false);
         } else {

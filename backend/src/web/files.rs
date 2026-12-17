@@ -55,7 +55,8 @@ pub(crate) fn transports() -> Vec<serde_json::Value> {
     vec![
         json!({"name":"attachmentUpload", "transport":"http", "method":Method::POST.as_str(), "path":COLLECTION,
             "requestMediaType":"application/octet-stream", "maxBytes":attachments::LIMIT,
-            "maxPerMessage": attachments::MAX_PER_MESSAGE, "idHeader":FILE_ID, "nameHeader":FILE_NAME,
+            "maxPerMessage": attachments::MAX_PER_MESSAGE,
+            "maxPerEmail": crate::mail::MAX_ATTACHMENTS, "maxEmailBytes": crate::mail::ATTACHMENT_BYTES, "idHeader":FILE_ID, "nameHeader":FILE_NAME,
             "responseStatus":StatusCode::CREATED.as_u16(), "outputSchema":serialized_schema::<attachments::Metadata>()}),
         json!({"name":"mailAttachment", "transport":"http", "method":Method::GET.as_str(), "path":MAIL,
             "querySchema":schemars::schema_for!(MailFile), "maxBytes":attachments::LIMIT,

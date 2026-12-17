@@ -372,7 +372,7 @@ export function ChatWelcome({
                             />
                             {selectingFile && (
                                 <FileLibraryPicker
-                                    attached={draft.attachments.length}
+                                    attached={draft.attachments}
                                     onAttach={draft.addFile}
                                     onClose={() => setSelectingFile(false)}
                                 />

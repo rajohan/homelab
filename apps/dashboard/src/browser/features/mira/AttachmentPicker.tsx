@@ -14,7 +14,11 @@ import { AttachmentDialog } from "./AttachmentDialog";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { AttachmentRow } from "./AttachmentRow";
 import { PendingUploadRow } from "./PendingUploadRow";
-import { chatAttachmentAccept } from "./uploadChatAttachment";
+import {
+    type AttachmentLimits,
+    chatAttachmentAccept,
+    chatLimits,
+} from "./uploadChatAttachment";
 import { useAttachmentUploads } from "./useAttachmentUploads";
 
 export interface AttachmentPickerHandle {
@@ -28,6 +32,7 @@ export interface AttachmentPickerHandle {
  */
 export function AttachmentPicker({
     value,
+    limits = chatLimits,
     onChange,
     disabled = false,
     onBusyChange,
@@ -42,6 +47,7 @@ export function AttachmentPicker({
     /** Lets another part of the chat hand files to this picker. */
     readonly handle?: Ref<AttachmentPickerHandle> | undefined;
     readonly value: MiraAttachment[];
+    readonly limits?: AttachmentLimits;
     readonly onChange: (files: MiraAttachment[]) => void;
     readonly disabled?: boolean;
     /** A step note takes only text. Existing attachments can still be removed. */
@@ -62,6 +68,7 @@ export function AttachmentPicker({
     const [preview, setPreview] = useState<MiraAttachment>();
 
     const upload = useAttachmentUploads({
+        limits,
         value,
         disabled: disabled || preventAdd,
         onChange,
@@ -252,6 +259,7 @@ export function AttachmentPicker({
             {!open && !preview && files}
             {open && !preview && (
                 <AttachmentDialog
+                    limits={limits}
                     disabled={blocked}
                     count={rows.length}
                     browseDisabled={upload.unresolved}

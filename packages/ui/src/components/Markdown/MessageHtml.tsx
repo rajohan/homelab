@@ -1,3 +1,4 @@
+import { imageSize } from "@homelab/markdown/imageLayout";
 import type { Root, RootContent } from "hast";
 import { createElement, type ReactNode } from "react";
 import rehypeRaw from "rehype-raw";
@@ -57,7 +58,16 @@ const reader = unified()
             "u",
             "ul",
         ],
-        attributes: { a: ["href"], img: ["src", "alt"], ol: ["start"] },
+        attributes: {
+            a: ["href"],
+            img: [
+                "src",
+                "alt",
+                "width",
+                ["style", "display:block", "display:inline-block"],
+            ],
+            ol: ["start"],
+        },
         strip: [
             "script",
             "style",
@@ -111,9 +121,20 @@ function documentBody(source: string) {
             // Match its key to the URL used by the image button.
             properties.src = src ?? undefined;
             const alt = typeof properties.alt === "string" ? properties.alt : "";
+            // Convert only the two display hints emitted by the mail renderer.
+            // Never pass an HTML style or any other sender attributes to React.
+            let layout = "auto";
+            if (properties.style === "display:block") layout = "block";
+            if (properties.style === "display:inline-block") layout = "inline";
             if (src || alt) visible = true;
             return src ? (
-                <MarkdownImage key={key} external="ask" src={src} alt={alt} />
+                <MarkdownImage
+                    key={key}
+                    external="ask"
+                    src={src}
+                    alt={alt}
+                    {...imageSize(layout, properties.width)}
+                />
             ) : (
                 alt
             );

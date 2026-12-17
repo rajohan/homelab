@@ -3,9 +3,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { useOperation } from "../operations/useOperation";
 import {
+    type AttachmentLimits,
     attachmentSizeLabel,
     fitsAttachmentLimit,
-    messageFileLimit,
     uploadChatAttachment,
 } from "./uploadChatAttachment";
 
@@ -31,11 +31,13 @@ function originalOrder<T extends { id: string }>(entries: T[], order: string[]) 
  */
 export function useAttachmentUploads({
     value,
+    limits,
     disabled,
     onChange,
     onBusyChange,
 }: {
     readonly value: MiraAttachment[];
+    readonly limits: AttachmentLimits;
     readonly disabled: boolean;
     readonly onChange: (files: MiraAttachment[]) => void;
     readonly onBusyChange: ((busy: boolean) => void) | undefined;
@@ -107,7 +109,7 @@ export function useAttachmentUploads({
     const busy = upload.isPending;
     const unresolved = waiting.length > 0;
     const rows = unresolved ? originalOrder([...value, ...waiting], order) : value;
-    const blocked = disabled || busy || rows.length >= messageFileLimit;
+    const blocked = disabled || busy || rows.length >= limits.count;
     useLayoutEffect(
         () => () => {
             active.current?.abort();
@@ -140,11 +142,26 @@ export function useAttachmentUploads({
     }
     function add(files: File[]) {
         if (blocked || active.current || files.length === 0) return false;
-        if (files.length + rows.length > messageFileLimit) {
+        if (files.length + rows.length > limits.count) {
             setLimit(
-                `Attach up to ${messageFileLimit} files per message. Choose fewer files.`
+                `Attach up to ${limits.count} files per message. Choose fewer files.`
             );
             return false;
+        }
+        if (limits.totalBytes !== undefined) {
+            const selected = rows.reduce(
+                (sum, entry) => sum + ("cancel" in entry ? entry.file.size : entry.bytes),
+                0
+            );
+            const adding = files.reduce((sum, file) => sum + file.size, 0);
+            if (selected + adding > limits.totalBytes) {
+                setLimit(
+                    "Attachments must total no more than " +
+                        limits.totalBytes / (1024 * 1024) +
+                        " MiB."
+                );
+                return false;
+            }
         }
         setLimit("");
         const items = files.map((file) => ({

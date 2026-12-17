@@ -4,12 +4,15 @@ import {
     BreakableName,
     Button,
     Card,
+    ChoiceBar,
     ErrorNotice,
     SectionHeader,
 } from "@homelab/ui";
-import { CircleX, Mail, Paperclip, Send } from "lucide-react";
+import { CircleX, FileText, Mail, Paperclip, PenLine, Send, Text } from "lucide-react";
+import { useState } from "react";
 
 import { api } from "../../api/client";
+import { MailBody } from "../mail/MailBody";
 import { useOperation } from "../operations/useOperation";
 import { ActionStatus } from "./ActionStatus";
 import { AttachmentFileActions } from "./AttachmentFileActions";
@@ -23,12 +26,15 @@ export function MailReview({
     draft,
     current,
     onClose,
+    onEdit,
 }: Omit<ReviewControls, "current"> & {
     readonly current?: ReviewControls["current"];
     readonly draft: MiraMailDraft;
+    readonly onEdit?: () => void;
 }) {
     const { reply, to, cc, bcc } = draft.content;
-    const cancel = useOperation(() =>
+    const [view, setView] = useState<"formatted" | "plain">("formatted");
+    const cancel = useOperation((_intent: "edit" | "cancel") =>
         api.mira.mail.cancel.mutate({ id: draft.id, version: draft.version })
     );
     const approve = useOperation(() =>
@@ -37,6 +43,7 @@ export function MailReview({
             version: draft.version,
             contentHash: draft.contentHash,
             reviewedReply: draft.content.reply ?? null,
+            reviewedHtml: draft.content.html ?? null,
             reviewedAttachments: draft.content.attachments ?? [],
         })
     );
@@ -102,8 +109,26 @@ export function MailReview({
                             )}
                         </dl>
                     )}
-                    <div className="border-t border-primary-700 pt-4 text-sm wrap-anywhere whitespace-pre-wrap">
-                        {draft.content.text}
+                    <div className="space-y-3 border-t border-primary-700 pt-4 text-sm wrap-anywhere">
+                        {draft.content.html && (
+                            <ChoiceBar
+                                label="Message format"
+                                value={view}
+                                options={[
+                                    {
+                                        value: "formatted",
+                                        label: "Formatted",
+                                        icon: FileText,
+                                    },
+                                    { value: "plain", label: "Plain text", icon: Text },
+                                ]}
+                                onChange={setView}
+                            />
+                        )}
+                        <MailBody
+                            text={draft.content.text}
+                            html={view === "plain" ? undefined : draft.content.html}
+                        />
                     </div>
                     {!!draft.content.attachments?.length && (
                         <div className="space-y-2 border-t border-primary-700 pt-4">
@@ -136,16 +161,32 @@ export function MailReview({
                         <Button
                             icon={CircleX}
                             variant="danger"
-                            busy={cancel.isPending}
-                            disabled={approve.isPending}
+                            busy={cancel.isPending && cancel.variables === "cancel"}
+                            disabled={approve.isPending || cancel.isPending}
                             onClick={() =>
                                 void cancel
-                                    .mutateAsync(undefined)
+                                    .mutateAsync("cancel")
                                     .then(onClose)
                                     .catch(() => {})
                             }
                         >
                             Cancel action
+                        </Button>
+                    )}
+                    {draft.state === "draft" && onEdit && (
+                        <Button
+                            icon={PenLine}
+                            variant="secondary"
+                            busy={cancel.isPending && cancel.variables === "edit"}
+                            disabled={approve.isPending || cancel.isPending}
+                            onClick={() =>
+                                void cancel
+                                    .mutateAsync("edit")
+                                    .then(onEdit)
+                                    .catch(() => {})
+                            }
+                        >
+                            Edit
                         </Button>
                     )}
                     {draft.state === "draft" && (

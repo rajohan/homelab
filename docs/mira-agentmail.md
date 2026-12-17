@@ -16,8 +16,8 @@ includes it. Trash uses AgentMail's reversible `trash` label. Restore preserves
 earlier labels. There is no permanent delete operation. The list, thread and
 delivery history fetch additional pages as they scroll.
 Held mail is excluded. Opening a thread does not change provider labels.
-The reader displays plain text or a restricted HTML fragment when no plain text
-exists. Only explicit links and opt-in external HTTPS images survive. Formatting
+The reader displays a restricted HTML fragment when present and falls back to
+plain text. Only explicit links and opt-in external HTTPS images survive. Formatting
 is parsed without creating a live document or running sender-provided code. Select the sender to see complete addresses and
 the subject. An explicit preview or download uses the same bounded attachment
 reader as a chat import, without adding the file to the library. The operator's
@@ -127,7 +127,7 @@ fresh verification and a matching eligible message. Rejection, cancellation,
 a changed mailbox or an expired review cannot apply a change. No action exposes
 sent mail or permits permanent deletion to an agent.
 
-Mail listing and message reading remain read-only. A separately scoped manual tool can import selected attachments into the current conversation. The reviewed outbox below sends new plain-text messages and reviewed replies with its dedicated credential.
+Mail listing and message reading remain read-only. A separately scoped manual tool can import selected attachments into the current conversation. The reviewed outbox below uses its own send credential for messages and replies.
 
 Provider declarations use stable discovery and invocation tools. Each resumed
 conversation receives the current trusted server instructions and resolves the
@@ -178,6 +178,15 @@ The hash covers the submitted content.
 The executor claims a queued draft once before invoking the official [AgentMail send-message API](https://docs.agentmail.to/api-reference/inboxes/messages/send). Each attempt disables redirects and uses a fixed provider origin and bounded timeout/response. It includes a stable `Idempotency-Key` per draft, following the provider's [24-hour send deduplication contract](https://www.agentmail.to/docs/idempotency); durable local claims still prevent automatic retries after uncertain results or after that retention expires. The contract validates the provider's combined 50-recipient limit before saving or approving. A verified provider acknowledgement means accepted by AgentMail, not delivered to the recipient. A network loss, rejection or malformed response leaves **Needs attention** without automatic retry; inspect the provider inbox before deliberately preparing a new send. A late verified acknowledgement can refine an abandoned attempt to accepted.
 
 Approval expires after fifteen minutes before dispatch. Disabling/re-enabling the integration returns same-inbox queued work to draft for another review. Removing or changing the inbox cancels obsolete approvals before sending. Already-started provider calls cannot be recalled by pausing. The receiver and executor must agree on the inbox before approval/dispatch. Cancellation is available only before dispatch; it does not claim to unsend mail. Repeated approval requests return the same queued/sent/unknown record and cannot send a second copy.
+
+The dashboard composer uses the shared Markdown editor. The Rust renderer generates
+both a plain-text alternative and restricted HTML from the same source. The
+review shows both formats and the selected files. Edit cancels that approval
+candidate before returning to the local editor with the recipients and files
+intact. The next review has a new identifier. Both formats are bound to the
+content hash, and approval must include the reviewed HTML when present.
+Agent tools can opt into the same renderer with `markdown=true`. Otherwise they
+send plain text. Raw HTML does not grant control of the outgoing document.
 
 Outgoing messages support up to five explicitly selected uploaded files totaling 4 MiB. The server snapshots each owned file's name, MIME type, size and digest into the reviewed content hash. Files must still exist unchanged at approval and dispatch. The request embeds verified bytes as base64 and enforces the provider's 6 MB serialized request limit; arbitrary download URLs are never accepted. Local verification failure returns the email to draft without a provider request. A model can propose only files already shared in its current conversation. Ask Mira to revise attachment selection before approving a draft. No actual inbox or outgoing provider transport is activated by a development preview.
 

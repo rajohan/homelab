@@ -3,6 +3,14 @@ import { attachmentUpload } from "@homelab/contracts/generated/httpValidators";
 
 const route = httpOperations.attachmentUpload;
 export const messageFileLimit = route.maxPerMessage;
+export interface AttachmentLimits {
+    readonly count: number;
+    readonly totalBytes?: number;
+}
+
+export const chatLimits: AttachmentLimits = { count: messageFileLimit };
+export const mailLimits = { count: route.maxPerEmail, totalBytes: route.maxEmailBytes };
+
 export const attachmentSizeLabel = `${route.maxBytes / (1024 * 1024)} MiB`;
 
 /** Validate the size before uploading this file.

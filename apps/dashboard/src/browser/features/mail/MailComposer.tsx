@@ -1,11 +1,23 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { ActionGroup, Button, ErrorNotice, Input, Modal, Textarea } from "@homelab/ui";
+import type { MiraAttachment } from "@homelab/contracts/mira";
+import {
+    ActionGroup,
+    Button,
+    ErrorNotice,
+    Input,
+    MarkdownField,
+    Modal,
+} from "@homelab/ui";
 import { MailCheck, PenLine, Reply } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { AttachmentPicker } from "../mira/AttachmentPicker";
+import { FileLibraryPicker } from "../mira/FileLibraryPicker";
 import { MailReview } from "../mira/MailReview";
+import { mailLimits } from "../mira/uploadChatAttachment";
 import { useOperation } from "../operations/useOperation";
+import { emailMarkdown } from "./emailMarkdown";
 import type { Letter } from "./MailThread";
 
 type Request = ToolContracts["mira_mail_prepare"]["input"];
@@ -19,7 +31,7 @@ function recipient(raw: string) {
     return /<([^<>]+)>$/.exec(raw.trim())?.[1] ?? raw;
 }
 
-/** Collect plain text for review. A reply always binds to the actual provider message.
+/** Compose Markdown and select files for review. A reply always binds to the actual provider message.
  * @returns An editor, then the same immutable review used for agent deliveries.
  */
 export function MailComposer({
@@ -31,7 +43,7 @@ export function MailComposer({
     readonly reply?: Letter;
     readonly onClose: () => void;
 }) {
-    const [id] = useState(() => crypto.randomUUID());
+    const [id, setId] = useState(() => crypto.randomUUID());
     const [to, setTo] = useState(() => {
         if (!reply) return "";
         return (reply.replyTo.length > 0 ? reply.replyTo : [reply.from])
@@ -43,23 +55,75 @@ export function MailComposer({
     const [subject, setSubject] = useState(reply?.subject || "");
     const [text, setText] = useState("");
     const [copies, setCopies] = useState(false);
+    const [files, setFiles] = useState<MiraAttachment[]>([]);
+    const [uploading, setUploading] = useState(false);
+    const [library, setLibrary] = useState(false);
     const prepare = useOperation((input: Request, signal) =>
         api.mira.mail.prepare.mutate(input, { signal })
     );
-    if (prepare.isSuccess) return <MailReview draft={prepare.data} onClose={onClose} />;
+    if (prepare.isSuccess)
+        return (
+            <MailReview
+                draft={prepare.data}
+                onClose={onClose}
+                onEdit={() => {
+                    setId(crypto.randomUUID());
+                    prepare.reset();
+                }}
+            />
+        );
+    if (library)
+        return (
+            <FileLibraryPicker
+                attached={files}
+                limits={mailLimits}
+                returnTo={reply ? "reply" : "message"}
+                onAttach={(next) => setFiles((current) => [...current, next])}
+                onClose={() => setLibrary(false)}
+            />
+        );
+    const ready =
+        !prepare.isPending &&
+        !uploading &&
+        !!to.trim() &&
+        (reply || !!subject.trim()) &&
+        !!text.trim() &&
+        text.length <= 48_000;
     return (
         <Modal
+            size="lg"
             title={reply ? "Reply" : "New message"}
             description={inboxId}
             icon={reply ? Reply : PenLine}
             onClose={onClose}
             dismissible={!prepare.isPending}
+            footer={
+                <ActionGroup>
+                    <Button
+                        variant="secondary"
+                        disabled={prepare.isPending}
+                        onClick={onClose}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        form={id}
+                        icon={MailCheck}
+                        busy={prepare.isPending}
+                        disabled={!ready}
+                    >
+                        Review
+                    </Button>
+                </ActionGroup>
+            }
         >
             <form
+                id={id}
                 className="space-y-4 text-sm"
                 onSubmit={(e) => {
                     e.preventDefault();
-                    if (!prepare.isPending)
+                    if (ready)
                         prepare.mutate({
                             id,
                             inboxId,
@@ -69,7 +133,9 @@ export function MailComposer({
                                 cc: addresses(cc),
                                 bcc: addresses(bcc),
                                 subject,
-                                text,
+                                text: emailMarkdown(text),
+                                markdown: true,
+                                attachmentIds: files.map((file) => file.id),
                             },
                         });
                 }}
@@ -130,39 +196,27 @@ export function MailComposer({
                             onChange={(e) => setSubject(e.target.value)}
                         />
                     </label>
-                    <label htmlFor={id + "-Message"} className="grid gap-1.5">
-                        Message
-                        <Textarea
-                            id={id + "-Message"}
+                    <AttachmentPicker
+                        value={files}
+                        onChange={setFiles}
+                        disabled={prepare.isPending}
+                        onBusyChange={setUploading}
+                        onBrowse={() => setLibrary(true)}
+                        limits={mailLimits}
+                    >
+                        <MarkdownField
+                            label="Message"
                             required
-                            data-autofocus={reply ? true : undefined}
+                            focusOnOpen={!!reply}
                             maxLength={48_000}
-                            rows={7}
                             value={text}
-                            onChange={(e) => setText(e.target.value)}
+                            onChange={setText}
+                            externalImages="ask"
+                            disabled={prepare.isPending}
                         />
-                    </label>
+                    </AttachmentPicker>
                 </fieldset>
                 {prepare.error && <ErrorNotice error={prepare.error} />}
-                <ActionGroup>
-                    <Button
-                        variant="secondary"
-                        disabled={prepare.isPending}
-                        onClick={onClose}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        type="submit"
-                        icon={MailCheck}
-                        busy={prepare.isPending}
-                        disabled={
-                            !to.trim() || (!reply && !subject.trim()) || !text.trim()
-                        }
-                    >
-                        Review
-                    </Button>
-                </ActionGroup>
             </form>
         </Modal>
     );
