@@ -148,8 +148,14 @@ As the application role, run `homelab-db <component> inspect` on the restored
 revision, then `adopt` on the disposable copy and inspect again. The dashboard
 check exercises vector distance with the connected role. An administrator can
 mask missing permissions. Compare known rows, linked progress,
-counters and the next generated task number. Check a referenced upload against
-its backup. Keep the original backup until the operator accepts the result.
+counters and the next generated task number. Pair the logical dump with the
+Main filesystem snapshot. Record the timestamps of both. For ready,
+undeleted, unpurged attachments compare IDs, byte counts and SHA-256 against
+regular files directly under `/var/lib/homelab-mira/files`. Exclude
+`.thumbnails`. It reuses the same IDs and can contain empty markers after
+a failed preview. Investigate missing, changed and extra files before
+reconnecting clients. Keep the original backup until the operator accepts
+the result.
 
 Before starting 2.0 on a restored copy, check for surviving update tasks
 from before [#261](https://github.com/rajohan/homelab/pull/261). Their
@@ -172,6 +178,34 @@ and restore. The fingerprint treats only the two known spellings of
 `mira_conversations_depth` as equal. A different bound or an unvalidated
 constraint still fails. Investigate any mismatch before starting workers.
 Never update the recorded fingerprint to make a restore pass.
+
+#### Restoring a revision 25 dashboard archive
+
+The [December restore exercise](2.0.md#selective-pbs-recovery-14-december)
+found a case where the release needed to reach revision 27 rejected
+the restored schema. Prefer a verified backup at revision 27 or later
+when the recovery point allows. The following applies only to a separate,
+disposable PostgreSQL 19 copy at revision 25. Never run it on a live database.
+
+1. Inspect the copy with the 1.18.1 tool. If it accepts the schema,
+   use the normal 1.18.1 upgrade to 27. Skip the repair below.
+2. If inspection reports a schema mismatch, keep the original dump.
+   In a transaction as the application role, set the local search path
+   to public. Run the [2.0 fingerprint query](../backend/sql/schema-fingerprint.sql)
+   and compare its digest to the dashboard row in
+   `homelab_meta.schema_revision`. Stop unless the version is 25,
+   the digest matches exactly and the validated constraint on
+   `public.mira_conversations` has the exact flattened definition
+   recognized by that query.
+3. Only for this match, restore the original expression from the
+   [dashboard baseline](../backend/sql/baseline/dashboard.sql) in that
+   transaction. Replace `mira_conversations_depth` with the same name
+   and `CHECK (depth BETWEEN 0 AND 3 AND (depth = 0) = (parent_run_id IS NULL))`.
+   PostgreSQL must validate the replacement. Roll back on any error.
+4. Commit the repair on the copy. Require a successful 1.18.1
+   `dashboard inspect`, then `dashboard adopt` and another inspection
+   at 27. Repeat with the 2.0 tool to reach 30. Compare data and grants
+   as above. Discard the copy and investigate any unexpected result.
 
 ### Extension versions
 
