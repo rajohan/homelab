@@ -69,6 +69,7 @@ export const miraWork = {
         read: query("mira_skills_read"),
     },
     integrations: query("mira_integrations"),
+    checkConnections: mutation("mira_integrations_check"),
     controls: {
         list: query("mira_controls_list"),
         setEnabled: mutation("mira_controls_set"),

@@ -40,6 +40,54 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), Error> {
     Ok(())
 }
 
+/// Exercise the actual readers without queuing a job or replacing a snapshot.
+/// None means unconfigured. An empty measurement is distinct from a failed read.
+pub(crate) async fn check_connection(kind: &'static str) -> Result<Option<bool>, Error> {
+    let Some(source) = Endpoint::optional(kind)? else {
+        return Ok(None);
+    };
+    let populated = match kind {
+        "METRICS" => {
+            let rows = crate::ops::metrics::instant(
+                &source,
+                "count(last_over_time(node_boot_time_seconds[3m]))",
+                true,
+                None,
+            )
+            .await?;
+            match rows.as_slice() {
+                [] => false,
+                [row]
+                    if crate::ops::metrics::fresh(
+                        chrono::Utc::now().timestamp() as f64,
+                        row.value.0,
+                    ) =>
+                {
+                    row.value
+                        .1
+                        .parse::<u64>()
+                        .map_err(|_| crate::ops::http::failed())?
+                        > 0
+                }
+                _ => return Err(crate::ops::http::failed()),
+            }
+        }
+        "LOGS" => crate::ops::logs::check_connection(&source).await?,
+        "ALERTMANAGER" => {
+            super::monitoring::check_alerts(&source).await?;
+            true
+        }
+        "RULES" => super::monitoring::rules(&source).await?["rules"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty()),
+        "PBS" => super::backups::catalog(&source).await?["snapshots"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty()),
+        _ => return Err(Error::bad("Unknown connection.")),
+    };
+    Ok(Some(populated))
+}
+
 pub(super) async fn store(
     pool: &PgPool,
     claim: &Claim,

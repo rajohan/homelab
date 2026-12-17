@@ -1,6 +1,7 @@
 pub(super) mod backups;
 pub(super) mod claims;
 mod collectors;
+pub(crate) use collectors::check_connection;
 mod health;
 mod infrastructure;
 mod monitoring;

@@ -559,6 +559,23 @@ export type ArrayOf_Integration = {
     ready: boolean;
     title: string;
 }[];
+export type ArrayOf_ResultRow = {
+    checkedAt: string | null;
+    detail: string;
+    requestId: string | null;
+    state: "passed" | "limited" | "failed" | "paused" | "missing" | "pending";
+    target:
+        | "dashboard"
+        | "models"
+        | "github"
+        | "code"
+        | "mail"
+        | "metrics"
+        | "logs"
+        | "alerts"
+        | "rules"
+        | "backups";
+}[];
 export type Finish = {
     state: "finishing_after_reply";
 };
@@ -1757,6 +1774,10 @@ export interface ToolContracts {
         input: Empty;
         output: ArrayOf_Integration;
     };
+    mira_integrations_check: {
+        input: Request5;
+        output: ArrayOf_ResultRow;
+    };
     mira_live_assistance_finish: {
         input: Empty;
         output: Finish;
@@ -1898,7 +1919,7 @@ export interface ToolContracts {
         output: Detail1;
     };
     mira_request_user_input: {
-        input: Request5;
+        input: Request6;
         output: Asked;
     };
     mira_runs_cancel: {
@@ -1934,7 +1955,7 @@ export interface ToolContracts {
         output: RuntimeStatus;
     };
     mira_service_restart_propose: {
-        input: Request6;
+        input: Request7;
         output: Awaiting;
     };
     mira_skills_list: {
@@ -2060,7 +2081,7 @@ export interface ToolContracts {
         unpagedOutput: Output;
     };
     ops_infrastructure_capacity: {
-        input: Request7;
+        input: Request8;
         output: Forecast1 | Projected;
         unpagedOutput: Forecast1;
     };
@@ -2070,7 +2091,7 @@ export interface ToolContracts {
         unpagedOutput: ResourceHistory;
     };
     ops_infrastructure_impact: {
-        input: Request8;
+        input: Request9;
         output: Impact | Projected;
         unpagedOutput: Impact;
     };
@@ -6419,6 +6440,39 @@ export interface Resolve1 {
     reason: string;
     reviewed: boolean;
 }
+export interface Request5 {
+    requestId?: string | null;
+    /**
+     * @minItems 1
+     * @maxItems 10
+     */
+    targets: [
+        (
+            | "dashboard"
+            | "models"
+            | "github"
+            | "code"
+            | "mail"
+            | "metrics"
+            | "logs"
+            | "alerts"
+            | "rules"
+            | "backups"
+        ),
+        ...(
+            | "dashboard"
+            | "models"
+            | "github"
+            | "code"
+            | "mail"
+            | "metrics"
+            | "logs"
+            | "alerts"
+            | "rules"
+            | "backups"
+        )[],
+    ];
+}
 export interface Approve2 {
     contentHash: string;
     id: string;
@@ -7006,7 +7060,7 @@ export interface Detail1 {
     title: string;
     version: number;
 }
-export interface Request5 {
+export interface Request6 {
     /**
      * @minItems 1
      * @maxItems 3
@@ -7373,7 +7427,7 @@ export interface RuntimeStatus {
     ready: boolean;
     version: string | null;
 }
-export interface Request6 {
+export interface Request7 {
     revision: string;
     target: string;
 }
@@ -8079,7 +8133,7 @@ export interface Output {
     stepSeconds: number;
     [k: string]: unknown;
 }
-export interface Request7 {
+export interface Request8 {
     group: "pools" | "filesystems" | "databases" | "dumps";
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
@@ -8139,7 +8193,7 @@ export interface OpsInfrastructureHistoryInput {
         path?: string[];
     };
 }
-export interface Request8 {
+export interface Request9 {
     id: string;
     kind: "host" | "application" | "restart";
     /**

@@ -66,6 +66,7 @@ enum BodyFormat {
 
 pub(super) fn schema(name: &str) -> Option<Value> {
     Some(match name {
+        "mira_integrations_check" => crate::mira::integrations::check_schema(),
         "mira_integrations" => crate::mira::integrations::output_schema(),
         "mira_mail_unread" => serialized_schema::<mail::inbox::client::Unread>(),
         "mira_mail_browse" => serialized_schema::<mail::inbox::client::Mailbox>(),

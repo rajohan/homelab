@@ -12,11 +12,11 @@ struct Migration {
     sql: &'static str,
 }
 
-// Revision 27 is the last shipped 1.x schema. Revisions 28–40 were development only.
+// Revision 27 is the last shipped 1.x schema. Revisions 28–41 were development only.
 const MIGRATIONS: &[Migration] = &[Migration {
     component: "dashboard",
-    revision: 41,
-    sql: include_str!("../../sql/migrations/dashboard/0041-from-1.18.sql"),
+    revision: 42,
+    sql: include_str!("../../sql/migrations/dashboard/0042-from-1.18.sql"),
 }];
 
 #[derive(Deserialize)]
