@@ -1,7 +1,7 @@
 import { checkScheduleConfiguration } from "@homelab/contracts/generated/httpValidators";
 import { cronExpressionMaxLength } from "@homelab/contracts/generated/tools";
 import type { ScheduleConfiguration } from "@homelab/contracts/operations";
-import type { FieldDefinition, FormValues } from "@homelab/ui";
+import { type FieldDefinition, type FormValues, TimePicker } from "@homelab/ui";
 
 /**
  * Keep an existing schedule in whole units for the lifetime of its editor.
@@ -29,7 +29,7 @@ export function scheduleFields(
             {
                 name: "time",
                 label: "Time",
-                type: "time",
+                control: TimePicker,
                 initial: current.kind === "daily" ? current.time : "04:00",
             },
         ];
