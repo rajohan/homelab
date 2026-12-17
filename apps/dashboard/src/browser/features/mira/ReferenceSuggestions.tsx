@@ -9,6 +9,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { addDays, format } from "date-fns";
 import {
+    $getRoot,
     $getSelection,
     $isRangeSelection,
     $isTextNode,
@@ -22,6 +23,7 @@ import { createPortal } from "react-dom";
 import { api } from "../../api/client";
 import { AgentPicture } from "./AgentPicture";
 import { type ChatAddressees, ChatAgentsContext } from "./chatAgents";
+import { ChatCommandsContext } from "./chatCommands";
 import { isReferenceProse } from "./editorReferences";
 import { referenceCardPosition } from "./referenceCardPosition";
 import { ReferenceSuggestionList } from "./ReferenceSuggestionList";
@@ -138,11 +140,27 @@ function dateOptions(part: string): Suggestion[] {
 export function ReferenceSuggestions() {
     const [editor] = useLexicalComposerContext();
     const agents = useContext(ChatAgentsContext);
+    const commands = useContext(ChatCommandsContext);
     const trigger = triggerFor(agents !== null);
     const [query, setQuery] = useState<string | null>(null);
     const dismissed = useRef<{ text: string; caret: RangeSelection } | null>(null);
     const findMatch: TriggerFn = (text, instance) => {
-        const match = trigger(text, instance);
+        const selection = $getSelection();
+        const node =
+            $isRangeSelection(selection) && selection.isCollapsed()
+                ? selection.anchor.getNode()
+                : null;
+        const slash =
+            commands.length > 0 &&
+            /^\/[a-z]*$/.test(text) &&
+            $isTextNode(node) &&
+            isReferenceProse(node) &&
+            !node.getFormat() &&
+            node.getParent()?.getType() === "paragraph" &&
+            $getRoot().getTextContent() === text;
+        const match = slash
+            ? { leadOffset: 0, matchingString: text, replaceableString: text }
+            : trigger(text, instance);
         if (
             match &&
             dismissed.current?.text === match.matchingString &&
@@ -180,6 +198,14 @@ export function ReferenceSuggestions() {
         ...(agents && input.startsWith("@") ? agentOptions(input, agents) : []),
         ...dateOptions(input),
     ];
+    if (input.startsWith("/"))
+        items = commands
+            .filter(({ key }) => key.startsWith(input))
+            .map(({ key, label, icon: Icon }) => ({
+                key,
+                title: key + " · " + label,
+                icon: <Icon aria-hidden size={16} />,
+            }));
     if (task && settled === term)
         items = rows
             .filter(
@@ -273,11 +299,13 @@ export function ReferenceSuggestions() {
                           }
                         : {})}
                     onSelectOption={(option, node, close) => {
+                        const run = commands.find(({ key }) => key === option.key)?.run;
                         if (node) {
-                            node.setTextContent(option.key + " ");
+                            node.setTextContent(run ? "" : option.key + " ");
                             node.selectEnd();
                         }
                         close();
+                        if (node && run) queueMicrotask(run);
                     }}
                 />
             )}

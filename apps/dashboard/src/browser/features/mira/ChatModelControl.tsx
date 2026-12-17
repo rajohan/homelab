@@ -1,7 +1,7 @@
 import type { MiraChatSettings, MiraModel } from "@homelab/contracts/mira";
-import { Popover } from "@homelab/ui";
+import { Popover, type PopoverControl } from "@homelab/ui";
 import { Brain, ChevronDown, CircleAlert, Cpu, Zap } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { ownThinking, thinkingName } from "./modelChoices";
 
@@ -9,6 +9,7 @@ import { ownThinking, thinkingName } from "./modelChoices";
  * @returns A model settings trigger that also works as a read-only summary for archived chats.
  */
 export function ChatModelControl({
+    controlRef,
     model,
     modelId,
     settings,
@@ -19,6 +20,7 @@ export function ChatModelControl({
     archived,
     children,
 }: {
+    readonly controlRef?: Ref<PopoverControl>;
     readonly model: MiraModel | undefined;
     readonly modelId: string | null;
     readonly settings: Pick<MiraChatSettings, "effort" | "serviceTier">;
@@ -105,6 +107,7 @@ export function ChatModelControl({
     );
     return (
         <Popover
+            controlRef={controlRef}
             triggerStyle="label"
             layout="feed"
             triggerClassName="min-h-11 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-11 @max-[36rem]/chat-tools:min-w-11 @max-[36rem]/chat-tools:justify-center"

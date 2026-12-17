@@ -3559,6 +3559,10 @@ export interface Send {
     initialSettings?: Settings2 | null;
     requestId: string;
     sourceComputer?: string | null;
+    /**
+     * Start a task in the same transaction as its first operator message.
+     */
+    startGoal?: boolean;
     text: string;
 }
 export interface Settings2 {

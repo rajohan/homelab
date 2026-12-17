@@ -4,7 +4,14 @@ import {
     type MiraWorkspaceRequest,
     type MiraWorkspaceTab,
 } from "@homelab/contracts/mira";
-import { Button, Card, DropdownMenu, ErrorNotice, LoadingState } from "@homelab/ui";
+import {
+    Button,
+    Card,
+    DropdownMenu,
+    ErrorNotice,
+    LoadingState,
+    type PopoverControl,
+} from "@homelab/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -41,6 +48,7 @@ import { AttentionSlot } from "./AttentionSlot";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
 import { ChatChanges } from "./ChatChanges";
+import { chatCommand, chatMessage } from "./chatCommands";
 import { ChatComposer } from "./ChatComposer";
 import { ChatContextMeter } from "./ChatContextMeter";
 import { readChatDisplay, saveChatDisplay } from "./chatDisplay";
@@ -117,6 +125,7 @@ export function ChatPanel({
     const [display, setDisplay] = useState(readChatDisplay);
     const [uploading, setUploading] = useState(false);
     const composerFiles = useRef<AttachmentPickerHandle>(null);
+    const modelControl = useRef<PopoverControl>(null);
     const [selectingFile, setSelectingFile] = useState(false);
     const [dialog, setDialog] = useState<"settings" | "computer">();
     const request = useRef<{ text: string; id: string } | null>(null);
@@ -318,7 +327,7 @@ export function ChatPanel({
                 ...source,
                 conversationId: id,
                 requestId: request.current.id,
-                text,
+                ...chatMessage(text),
                 attachmentIds: attachments.map((file) => file.id),
             },
             { signal }
@@ -360,12 +369,14 @@ export function ChatPanel({
         text,
         uploading,
         sending: send.isPending,
-        blocked: sendBlocked({
-            active,
-            steerable,
-            stopping: run?.cancelRequested ?? false,
-            stopPending: cancel.isPending,
-        }),
+        blocked:
+            (Boolean(chatCommand(text)) && (active || !!run?.taskId)) ||
+            sendBlocked({
+                active,
+                steerable,
+                stopping: run?.cancelRequested ?? false,
+                stopPending: cancel.isPending,
+            }),
     });
     const failures: AttentionItem[] = [];
     if (send.error)
@@ -542,6 +553,7 @@ export function ChatPanel({
                                 drop their words before the row would wrap. */}
                             <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
                                 <ChatModelControl
+                                    controlRef={modelControl}
                                     model={selectedModel}
                                     modelId={modelId}
                                     settings={runSettings}
@@ -731,6 +743,11 @@ export function ChatPanel({
                                 if (run) cancel.mutate(run.id);
                             }}
                             onSend={() => send.mutateAsync(undefined)}
+                            onSettings={() => setDialog("settings")}
+                            onModel={() => modelControl.current?.open()}
+                            onMemory={onMemory}
+                            onAssignments={() => selectTab("assignments")}
+                            taskId={run?.taskId ?? undefined}
                             onBrowse={() => setSelectingFile(true)}
                             suggestion={suggestion}
                             attention={attention}

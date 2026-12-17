@@ -18,6 +18,9 @@ struct Send {
     request_id: Uuid,
     #[schemars(length(min = 1, max = 32000))]
     text: String,
+    /// Start a task in the same transaction as its first operator message.
+    #[serde(default)]
+    start_goal: bool,
     #[serde(default)]
     #[schemars(length(max = crate::attachments::MAX_PER_MESSAGE))]
     attachment_ids: Vec<Uuid>,
@@ -344,6 +347,7 @@ pub(super) async fn send_response(
             conversation_id,
             request_id,
             text,
+            start_goal: false,
             attachment_ids: vec![],
             source_computer: None,
             initial_settings: None,
@@ -463,7 +467,10 @@ async fn queue(
         return Err(Error::bad("Invalid source computer."));
     }
     let key = format!("{owner}:{}", q.request_id);
-    let hash = hash(q.conversation_id, q.request_id, text, files)?;
+    let mut hash = hash(q.conversation_id, q.request_id, text, files)?;
+    if q.start_goal {
+        hash = turns::fingerprint(&("goal", &hash))?;
+    }
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("mira:request:{key}"))
         .execute(&mut **tx)
@@ -520,6 +527,9 @@ async fn queue(
                 ));
             }
         }
+        if q.start_goal {
+            crate::tasks::start_goal(tx, owner, q.conversation_id, text).await?;
+        }
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
         return Ok(json!(Record { id }));
     }
@@ -556,9 +566,17 @@ async fn queue(
         }
     }
     let Some((run, can_steer)) = active else {
+        if q.start_goal {
+            crate::tasks::start_goal(tx, owner, q.conversation_id, text).await?;
+        }
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
         return Ok(json!(Record { id }));
     };
+    if q.start_goal {
+        return Err(Error::conflict(
+            "Finish or stop the current run before starting a goal.",
+        ));
+    }
     if !can_steer {
         return Err(Error::conflict(
             "Wait for the stopped or automatic run to finish before sending.",

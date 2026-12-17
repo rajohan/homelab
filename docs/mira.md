@@ -491,6 +491,17 @@ isolated synthetic preview before production deployment.
   The title travels with the answer, without a second model request. Only a
   completed answer can set it. A different title saved while the answer is
   streaming wins. Renaming a chat back to the placeholder makes it eligible again.
+- Type `/` at the start of a chat draft for commands. `/help` lists
+  available actions. `/model`, `/settings`, `/memory`, `/files` and
+  `/assignments` open the corresponding controls. `/stop` requires a
+  running or queued turn and explicit submission. These actions send
+  no message. An ordinary path like `/srv/workspaces` stays text.
+- Send `/goal` followed by an objective to create one linked task and
+  start work in this chat. The task and the first message commit together.
+  The chat keeps its agent and model. An active turn must finish or stop
+  first. The target button or `/goal` opens the linked task to inspect
+  progress or edit it. A second goal cannot replace it. Completing the
+  task archives its conversation under the existing task rules.
 - Type a web address starting with `https://`, `http://` or `www.` in a
   Markdown field. The link is ready to send without a trailing space.
   Inline code and code blocks keep their literal text.

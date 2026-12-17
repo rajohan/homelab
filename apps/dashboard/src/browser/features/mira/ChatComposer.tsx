@@ -1,10 +1,12 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
 import { IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal, Target } from "lucide-react";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { AttachmentPicker, type AttachmentPickerHandle } from "./AttachmentPicker";
 import { ChatAgentsContext, ChatDraftContext } from "./chatAgents";
+import { ChatCommandDialog } from "./ChatCommandDialog";
+import { chatCommand, chatCommands, ChatCommandsContext } from "./chatCommands";
 import { ChatEmojiPicker } from "./ChatEmojiPicker";
 import { ComposerSurface } from "./ComposerSurface";
 import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
@@ -21,7 +23,12 @@ import type { MiraVoiceConnection } from "./voiceConnection";
 export function ChatComposer({
     voice,
     transcript,
-    onSetup,
+    welcome = false,
+    onSettings,
+    onModel,
+    onMemory,
+    onAssignments,
+    taskId,
     text,
     onText,
     attachments,
@@ -48,7 +55,12 @@ export function ChatComposer({
     readonly files?: Ref<AttachmentPickerHandle>;
     readonly voice?: MiraVoiceConnection;
     readonly transcript?: string;
-    readonly onSetup?: () => void;
+    readonly welcome?: boolean;
+    readonly onSettings: () => void;
+    readonly onModel: () => void;
+    readonly onMemory: () => void;
+    readonly onAssignments: () => void;
+    readonly taskId?: string | undefined;
     readonly text: string;
     readonly onText: (value: string) => void;
     readonly attachments: MiraAttachment[];
@@ -83,6 +95,7 @@ export function ChatComposer({
     readonly attention?: ReactNode;
 }) {
     const field = useRef<MarkdownFieldHandle>(null);
+    const [dialog, setDialog] = useState<"help" | "goal">();
     // Writing in the box only hides a reply's suggestion: the field offers it again once
     // the box is empty. A sent message answers that reply, so its suggestion stays gone,
     // also while the conversation has yet to show the message.
@@ -98,7 +111,33 @@ export function ChatComposer({
         : `Message ${recipient}…`;
     // Cancellation remains part of a terminal run's history, not a composer lock.
     const blocked = sendBlocked({ active, steerable, stopping, stopPending });
-    const canSend = canSendMessage({ text, uploading, sending, blocked });
+    const commands = chatCommands.filter(
+        ({ key }) => key !== "/stop" || (active && !stopping && !stopPending)
+    );
+    const command = chatCommand(text);
+    const local = command && (!command.goal || !!taskId);
+    const canSend = local
+        ? !uploading && !sending && commands.some(({ key }) => key === command.key)
+        : canSendMessage({
+              text,
+              uploading,
+              sending,
+              blocked: blocked || (!!command && active),
+          });
+    const actions = {
+        "/goal": () => setDialog("goal"),
+        "/help": () => setDialog("help"),
+        "/settings": onSettings,
+        "/model": onModel,
+        "/files": onBrowse,
+        "/memory": onMemory,
+        "/assignments": onAssignments,
+        "/stop": () => onStop?.(),
+    };
+    let goalHint = "Starts a linked task. Completing it archives this chat.";
+    if (active) goalHint = "Finish or stop this run before starting a goal.";
+    if (taskId)
+        goalHint = "This chat already has a task. Open it to review or edit the goal.";
     return (
         <div
             data-editor-frame
@@ -106,7 +145,7 @@ export function ChatComposer({
             // above it, so the attention slot shows whole; only a slot taller than that
             // room scrolls.
             className={
-                onSetup
+                welcome
                     ? "w-full"
                     : "chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4 [@media(max-height:28rem)]:py-1"
             }
@@ -114,10 +153,20 @@ export function ChatComposer({
             {/* The slot sits outside the form, so its answers and dialogs never send the
                 message. */}
             <ComposerSurface attention={attention}>
+                {command?.goal && (
+                    <output className="mb-2 block px-2 text-sm text-primary-300">
+                        {goalHint}
+                    </output>
+                )}
                 <form
                     onSubmit={(event) => {
                         event.preventDefault();
                         if (!canSend) return;
+                        if (local) {
+                            if (!command.goal) onText("");
+                            actions[command.key]();
+                            return;
+                        }
                         setAnswered(suggestion?.id);
                         // A message that could not be sent answers nothing, so the
                         // suggestion is offered again once the box is empty.
@@ -148,12 +197,19 @@ export function ChatComposer({
                                     disabled={sending}
                                 />
                                 {voice && <MiraVoice voice={voice} />}
-                                {onSetup && (
+                                {taskId && (
+                                    <IconButton
+                                        icon={Target}
+                                        label="View linked task"
+                                        onClick={actions["/goal"]}
+                                    />
+                                )}
+                                {welcome && (
                                     <IconButton
                                         icon={SlidersHorizontal}
                                         label="Chat settings"
                                         disabled={sending || uploading}
-                                        onClick={onSetup}
+                                        onClick={onSettings}
                                     />
                                 )}
                             </>
@@ -187,27 +243,46 @@ export function ChatComposer({
                             }
                         >
                             <ChatDraftContext value={text}>
-                                <MarkdownField
-                                    label={`Message ${recipient}`}
-                                    chat
-                                    maxLength={MESSAGE_LIMIT}
-                                    ref={field}
-                                    value={text}
-                                    onChange={onText}
-                                    suggestion={offered}
-                                    canSubmitOnEnter={canSend}
-                                    disabled={sending}
-                                    placeholder={
-                                        blocked
-                                            ? "Draft a message for when this run finishes…"
-                                            : placeholder
-                                    }
-                                />
+                                <ChatCommandsContext
+                                    value={commands.map((item) => ({
+                                        ...item,
+                                        run:
+                                            item.key === "/stop" ||
+                                            (item.key === "/goal" && !taskId)
+                                                ? undefined
+                                                : actions[item.key],
+                                    }))}
+                                >
+                                    <MarkdownField
+                                        label={`Message ${recipient}`}
+                                        chat
+                                        maxLength={MESSAGE_LIMIT}
+                                        ref={field}
+                                        value={text}
+                                        onChange={onText}
+                                        suggestion={offered}
+                                        canSubmitOnEnter={canSend}
+                                        disabled={sending}
+                                        placeholder={
+                                            blocked
+                                                ? "Draft a message for when this run finishes…"
+                                                : placeholder
+                                        }
+                                    />
+                                </ChatCommandsContext>
                             </ChatDraftContext>
                         </ChatAgentsContext>
                     </AttachmentPicker>
                 </form>
             </ComposerSurface>
+            {dialog && (
+                <ChatCommandDialog
+                    mode={dialog}
+                    commands={commands}
+                    taskId={taskId}
+                    onClose={() => setDialog(undefined)}
+                />
+            )}
         </div>
     );
 }

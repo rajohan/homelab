@@ -12,6 +12,42 @@ pub(crate) use schema::output_schema;
 pub use schema::schema;
 pub(crate) use write::{lock, prepare_source, try_lock};
 
+/// Link an operator's goal to the open chat. Normal task admission enforces
+/// one task per conversation and keeps its agent and model choices.
+pub(crate) async fn start_goal(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    owner: &str,
+    chat: uuid::Uuid,
+    objective: &str,
+) -> Result<(), Error> {
+    let mut units = 0;
+    let title: String = objective
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= model::MAX_TITLE
+        })
+        .collect();
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let edit = model::Edit {
+        title,
+        description: objective.to_owned(),
+        completion_criteria: "Verify the requested outcome and record the evidence. If blocked, record the decision or action needed.".to_owned(),
+        status: model::Status::InProgress,
+        assignee: model::Assignee::Mira,
+        priority: model::Priority::Normal,
+        labels: vec![model::Label("goal".to_owned())],
+        due_at: None,
+        conversation_id: Some(chat),
+        start_settings: None,
+        auto_start: None,
+        fallback_models: None,
+    };
+    let saved = write::save_in(tx, owner, edit, None, None).await?;
+    crate::event(tx, owner, "task.run_requested", &saved.id.to_string()).await?;
+    Ok(())
+}
+
 /// Run a task operation for an authenticated owner. External callers have narrower write access.
 pub async fn call(
     pool: &PgPool,
