@@ -1,5 +1,5 @@
 import type { MiraAutomation, MiraSchedule } from "@homelab/contracts/mira";
-import { Badge, Button, Notice, QueryStatus, Timestamp } from "@homelab/ui";
+import { Badge, Button, Notice, queryRefresh, QueryStatus, Timestamp } from "@homelab/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CalendarClock, FlaskConical, Waypoints } from "lucide-react";
 import { useState } from "react";
@@ -23,7 +23,8 @@ export function AutomationPreview({
 }) {
     const [anchor] = useState(() => new Date().toISOString());
     const [testing, setTesting] = useState(false);
-    const [probe, setProbe] = useState<Sample>();
+    const [tested, setTested] = useState<{ sample: Sample; first: string | undefined }>();
+    const probe = tested?.sample;
     const request: ForecastInput = {
         schedule,
         ...(saved ? { saved: { id: saved.id, version: saved.version } } : { anchor }),
@@ -36,7 +37,15 @@ export function AutomationPreview({
                 { signal }
             ),
         retry: false,
-        refetchOnWindowFocus: false,
+        ...queryRefresh("normal"),
+        // A wall-clock transition does not need a worker event. Wake near the
+        // next occurrence, with the normal cadence as a clock-skew fallback.
+        refetchInterval: ({ state }) => {
+            const next = state.data?.upcoming[0];
+            const interval = queryRefresh("normal").refetchInterval;
+            const delay = next ? Date.parse(next) - Date.now() : 0;
+            return delay > 0 ? Math.min(interval, Math.max(1000, delay + 250)) : interval;
+        },
         gcTime: 0,
         placeholderData: keepPreviousData,
     });
@@ -45,11 +54,13 @@ export function AutomationPreview({
     const event = schedule.kind === "event";
     const blocked = (result?.blockers.length ?? 0) > 0;
     const outcome =
-        query.isPlaceholderData || query.isFetching ? undefined : result?.outcome;
+        query.isPlaceholderData || (probe?.kind === "clock" && tested?.first !== times[0])
+            ? undefined
+            : result?.outcome;
     const test = (sample: Sample | undefined) => {
         if (sample && JSON.stringify(probe) === JSON.stringify(sample))
             void query.refetch();
-        else setProbe(sample);
+        setTested(sample ? { sample, first: times[0] } : undefined);
     };
     return (
         <section className="@container/preview space-y-3" aria-label="Automation preview">
@@ -70,7 +81,7 @@ export function AutomationPreview({
                     aria-expanded={testing}
                     onClick={() => {
                         setTesting(!testing);
-                        setProbe(undefined);
+                        setTested(undefined);
                     }}
                 >
                     {testing ? "Close test" : "Test trigger"}
