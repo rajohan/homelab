@@ -16,6 +16,8 @@ struct Message {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Inbox {
+    #[schemars(extend("const"="untrusted_mail"))]
+    trust: String,
     inbox_id: String,
     messages: Vec<Message>,
     next_cursor: Option<String>,
@@ -24,6 +26,10 @@ struct Inbox {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MessageDetail {
+    #[schemars(extend("const"="untrusted_mail"))]
+    trust: String,
+    inbox_id: String,
+    read_status: mail::inbox::organize::ReadStatus,
     message_id: String,
     thread_id: String,
     from: String,
@@ -68,11 +74,11 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         mail::inbox::organize::PROPOSE => {
             serialized_schema::<crate::mira::proposals::Awaiting>()
         }
-        mail::inbox::organize::NAME => {
+        mail::inbox::organize::NAME | mail::inbox::organize::MANAGE => {
             serialized_schema::<mail::inbox::organize::Flags>()
         }
         "mira_mail_list" => serialized_schema::<Inbox>(),
-        "mira_mail_read" => serialized_schema::<MessageDetail>(),
+        mail::inbox::READ => serialized_schema::<MessageDetail>(),
         "mira_mail_attachment_import" => serialized_schema::<Imported>(),
         _ => {
             return github::schema(name)

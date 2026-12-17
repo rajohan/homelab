@@ -79,7 +79,10 @@ export function Mail() {
                 )}
             </div>
             {checked && active && control ? (
-                <MailInbox key={control.version} />
+                <MailInbox
+                    key={control.version}
+                    management={controls.data?.find((x) => x.key === "mail:manage")}
+                />
             ) : (
                 checked && (
                     <EmptyState

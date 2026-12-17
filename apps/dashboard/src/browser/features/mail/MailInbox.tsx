@@ -1,4 +1,5 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
+import type { MiraSwitch } from "@homelab/contracts/mira";
 import {
     Button,
     EmptyState,
@@ -33,6 +34,7 @@ import { createPortal } from "react-dom";
 
 import { api, requiresStepUp } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { MailAgentAccess } from "./MailAgentAccess";
 import { MailComposer } from "./MailComposer";
 import { MailHistory } from "./MailHistory";
 import { MailRow, type MailRowData } from "./MailRow";
@@ -53,9 +55,14 @@ const folders = [
     { value: "trash", label: "Trash", icon: Trash2 },
 ] as const;
 /** Browse the bound mailbox with one scroll owner and one active reader or composer.
+ * @param props - The owner's versioned permission for agents to organize incoming mail.
  * @returns A searchable conversation list with message-level actions and delivery receipts.
  */
-export function MailInbox() {
+export function MailInbox({
+    management,
+}: {
+    readonly management: MiraSwitch | undefined;
+}) {
     const [folder, setFolder] = useState<Folder>("inbox");
     const [search, setSearch] = useState("");
     const [term, setTerm] = useState("");
@@ -123,14 +130,27 @@ export function MailInbox() {
             <div className="section-frame @container/mail flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-xl border border-primary-700 bg-surface-panel">
                 <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-primary-700 bg-surface-heading p-3 @min-[28rem]/mail:grid-cols-[9.5rem_minmax(0,1fr)_auto_auto] @min-[28rem]/mail:px-5">
                     <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-primary-200 @min-[28rem]/mail:col-span-2">
-                        <Bot
-                            size={18}
-                            aria-hidden="true"
-                            className="shrink-0 text-accent-300 @max-[19rem]/mail:hidden"
-                        />
-                        <bdi title={mailbox} className="truncate">
-                            {mailbox ?? "Mailbox"}
-                        </bdi>
+                        {mailbox &&
+                        management &&
+                        (first?.canOrganize || management.enabled) ? (
+                            <MailAgentAccess
+                                key={mailbox}
+                                inboxId={mailbox}
+                                control={management}
+                                canOrganize={!!first?.canOrganize && ready}
+                            />
+                        ) : (
+                            <>
+                                <Bot
+                                    size={18}
+                                    aria-hidden="true"
+                                    className="shrink-0 text-accent-300 @max-[19rem]/mail:hidden"
+                                />
+                                <bdi title={mailbox} className="truncate">
+                                    {mailbox ?? "Mailbox"}
+                                </bdi>
+                            </>
+                        )}
                     </div>
                     <div className="flex justify-end gap-1">
                         <IconButton

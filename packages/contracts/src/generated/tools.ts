@@ -1809,6 +1809,10 @@ export interface ToolContracts {
         input: Window;
         output: Inbox;
     };
+    mira_mail_manage: {
+        input: Change2;
+        output: Flags;
+    };
     mira_mail_organize: {
         input: Change2;
         output: Flags;
@@ -4652,6 +4656,7 @@ export interface Wait1 {
 }
 export interface Change {
     enabled: boolean;
+    inboxId?: string | null;
     key: string;
     reason?: string | null;
     until?: string | null;
@@ -6468,6 +6473,7 @@ export interface Inbox {
         timestamp: string;
     }[];
     nextCursor: string | null;
+    trust: "untrusted_mail";
 }
 export interface Change2 {
     action:
@@ -6523,12 +6529,15 @@ export interface MessageDetail {
     content: string;
     format: "untrusted_text" | "untrusted_html_text";
     from: string;
+    inboxId: string;
     messageId: string;
+    readStatus: "already_read" | "marked_read" | "unchanged" | "unconfirmed";
     replyTo: string[];
     subject: string;
     threadId: string;
     to: string[];
     truncated: boolean;
+    trust: "untrusted_mail";
 }
 export interface Outgoing {
     attachmentIds?: string[];

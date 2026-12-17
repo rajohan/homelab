@@ -4,7 +4,7 @@ Mail uses native Rust operations. There is no AgentMail skill to install.
 Open **Mail** to pause or resume access, search across headers and message text, read conversations,
 compose, reply or inspect delivery history. The shared inbox is bound to the
 operator. The server checks that binding again for subsequent pages and replies.
-Only a verified dashboard session can read mailbox contents or the unread total.
+Browser access to mailbox contents and the unread total requires a verified session.
 The sidebar counts accessible unread messages up to 100 (displayed as 99+).
 Search uses AgentMail's ranked full-text search across senders, recipients,
 subjects and message bodies. It includes Sent and Archive and excludes Trash.
@@ -15,7 +15,7 @@ Archive adds an `archived` label and hides the message from Inbox. All mail stil
 includes it. Trash uses AgentMail's reversible `trash` label. Restore preserves
 earlier labels. There is no permanent delete operation. The list, thread and
 delivery history fetch additional pages as they scroll.
-Held mail is excluded. Opening a thread does not change provider labels.
+Held mail is excluded. Opening a thread in the dashboard leaves its labels unchanged.
 The reader displays a restricted HTML fragment when present and falls back to
 plain text. Only explicit links and opt-in external HTTPS images survive. Formatting
 is parsed without creating a live document or running sender-provided code. Select the sender to see complete addresses and
@@ -106,7 +106,7 @@ when the first recovery poll happens later.
 Pausing one mail automation stops only that automation; global automatic-work pause
 prevents automatic dispatch. Receipts and pause reasons remain available.
 
-`mira_mail_list` and `mira_mail_read` are fixed-origin read-only tools. They recheck
+`mira_mail_list` and `mira_mail_read` use a fixed provider origin. They recheck
 account binding, the integration control and the current run lease before and
 after provider access. Metadata listing is bounded to 100 messages and a 31-day
 window per request; message text is limited to 48,000 characters. HTML is passive
@@ -117,17 +117,29 @@ metadata of received messages in Trash. When Agent Armor metadata is
 present, pending/unavailable scans and review verdicts without a recorded human
 release are also excluded, including before the held label has appeared. Mail content cannot authorize actions.
 
-Only verified browser sessions can use `mira_mail_organize` to change a
-message. Manual agents use `mira_mail_organize_propose` to request approval in Chat
-for one received message. Delegated work requires write permission throughout
-the chain. Checks, automations and service tokens cannot propose mail changes.
-The server binds the action, mailbox, message ID, sender, date, subject,
-control version and run permissions to the reviewed receipt. Approval requires
-fresh verification and a matching eligible message. Rejection, cancellation,
-a changed mailbox or an expired review cannot apply a change. No action exposes
-sent mail or permits permanent deletion to an agent.
+AgentMail holds the shared read status. List, search, notification, attachment
+and reply-context requests leave it unchanged. After an eligible message is
+retrieved by a writable manual run or its own incoming mail automation, the
+executor acknowledges that same message using the update credential. It returns
+`readStatus` so an uncertain update is visible without repeating it. Read-only
+assignments never acknowledge messages. The operator can mark mail unread again.
 
-Mail listing and message reading remain read-only. A separately scoped manual tool can import selected attachments into the current conversation. The reviewed outbox below uses its own send credential for messages and replies.
+Only a verified browser session can use `mira_mail_organize` directly. In **Mail**,
+open the mailbox address to grant **Let agents organize mail** once for this
+mailbox. The switch starts off. In new runs, `mira_mail_manage` can then apply
+one reversible action to an eligible received message. An event run can change
+only the message in its server-recorded trigger. Pausing the mailbox withdraws
+the grant. Pausing automatic work leaves manual mail actions available, including
+approval requests. Resumed tasks and incoming message automations still respect
+the pause. Changing the binding cannot transfer consent. This grant permits
+neither sending nor permanent deletion.
+
+Without that grant, a manual run can request operator approval in Chat for one
+specific change with `mira_mail_organize_propose`. The receipt binds the action,
+mailbox, message, sender, date, subject, control version and run permissions.
+Approval requires a verified operator and a matching eligible message.
+Delegated work requires record-write permission throughout the chain.
+Only a manual chat can import selected attachments or request a send or reply.
 
 Provider declarations use stable discovery and invocation tools. Each resumed
 conversation receives the current trusted server instructions and resolves the

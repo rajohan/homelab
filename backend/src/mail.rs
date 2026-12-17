@@ -18,6 +18,10 @@ pub(crate) fn valid_id(value: &str) -> bool {
         && value.bytes().all(|c| c.is_ascii_graphic())
 }
 
+pub(crate) fn reference(inbox: &str, message: &str) -> String {
+    json!({"inboxId":inbox,"messageId":message}).to_string()
+}
+
 pub(crate) fn binding_hash(owner: &str, inbox: &str) -> String {
     sha256(json!([owner, inbox]).to_string().as_bytes())
 }
@@ -90,7 +94,7 @@ pub(crate) async fn record(
     {
         return Ok(false);
     }
-    let reference = json!({"inboxId":inbox,"messageId":message}).to_string();
+    let reference = reference(inbox, message);
     if reference.len() > 1000 {
         return Err(Error::bad("Message reference is too long."));
     }
