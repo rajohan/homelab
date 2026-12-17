@@ -18,6 +18,7 @@ export function MarkdownContextMenu({
     const [anchor, setAnchor] = useState<{
         x: number;
         y: number;
+        pointer: boolean;
         host: HTMLElement;
         linkKey: string | null;
         restoreFocus: () => void;
@@ -63,6 +64,7 @@ export function MarkdownContextMenu({
             setAnchor({
                 linkKey,
                 restoreFocus: () => editor.focus(),
+                pointer: !keyboard,
                 x: keyboard ? rect.left : event.clientX,
                 y: keyboard ? rect.bottom : event.clientY,
                 host:

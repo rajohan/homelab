@@ -92,7 +92,7 @@ function step(id: string, end: DropdownMenuStep, Icon: LucideIcon) {
                 variant: "ghost",
                 size: "sm",
                 className:
-                    "size-8 shrink-0 rounded-md p-0 focus:bg-white/10 focus:text-primary-50",
+                    "size-8 shrink-0 rounded-md p-0 focus-visible:bg-white/10 focus-visible:text-primary-50",
             })}
         >
             <Icon size={16} aria-hidden="true" />
@@ -126,7 +126,12 @@ export function DropdownMenu({
     /** Which edge of the trigger the menu lines up with. */
     readonly align?: "start" | "end";
     readonly disabled?: boolean;
-    readonly point?: { x: number; y: number; restoreFocus: () => void };
+    readonly point?: {
+        x: number;
+        y: number;
+        pointer?: boolean;
+        restoreFocus: () => void;
+    };
     readonly closeOnWindowBlur?: boolean;
 }) {
     const ownTrigger = useRef<HTMLButtonElement>(null);
@@ -135,7 +140,8 @@ export function DropdownMenu({
         trigger,
         point || align === "start" ? "bottom start" : "bottom end",
         "menu",
-        closeOnWindowBlur
+        closeOnWindowBlur,
+        point?.pointer
     );
     const { close } = popup;
     useLayoutEffect(() => {
@@ -179,8 +185,9 @@ export function DropdownMenu({
             variant: "ghost",
             size: "sm",
             className: cn(
-                "flex w-full justify-start rounded-md text-left font-medium whitespace-normal focus:bg-white/10 focus:text-primary-50",
-                action.danger && "text-red-300 focus:bg-red-950/50 focus:text-red-100"
+                "flex w-full justify-start rounded-md text-left font-medium whitespace-normal focus-visible:bg-white/10 focus-visible:text-primary-50",
+                action.danger &&
+                    "text-red-300 focus-visible:bg-red-950/50 focus-visible:text-red-100"
             ),
         });
         if (action.renderLink) {

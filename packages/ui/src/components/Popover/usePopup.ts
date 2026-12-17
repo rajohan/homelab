@@ -1,5 +1,6 @@
 import {
     type KeyboardEvent,
+    type MouseEvent,
     type RefObject,
     useId,
     useLayoutEffect,
@@ -16,18 +17,21 @@ const entries =
  * @param anchor - Preferred alignment before viewport collision checks.
  * @param mode - Menu or single selection for roving focus, form for initial input focus.
  * @param closeOnBlur - Dismiss when focus leaves the desktop webview.
+ * @param pointerAnchor - A context menu opened at the pointer by a hidden trigger.
  * @returns Trigger and panel attributes, visibility and an explicit close operation.
  */
 export function usePopup(
     trigger: RefObject<HTMLButtonElement | null>,
     anchor: Placement,
     mode?: "menu" | "listbox" | "form",
-    closeOnBlur = false
+    closeOnBlur = false,
+    pointerAnchor = false
 ) {
     const id = useId();
     const panel = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
     const reverse = useRef(false);
+    const pointer = useRef(false);
     const search = useRef({ text: "", time: 0 });
     const choices = mode === "menu" || mode === "listbox";
     function close() {
@@ -55,8 +59,12 @@ export function usePopup(
                 node.querySelector<HTMLElement>(
                     "input:enabled,textarea:enabled,button:enabled"
                 );
+        // Focus the panel on a pointer open. Browsers can apply :focus-visible
+        // to a programmatically focused first item even after a mouse click.
+        const pointing = choices && pointer.current;
+        if (pointing) node.focus({ preventScroll: true });
         if (initial) {
-            initial.focus({ preventScroll: true });
+            if (!pointing) initial.focus({ preventScroll: true });
             // Keep adjacent options in view without moving the surrounding form.
             if (mode === "listbox" && initial.offsetParent === node)
                 node.scrollTop =
@@ -95,9 +103,13 @@ export function usePopup(
         const items = [...event.currentTarget.querySelectorAll<HTMLElement>(entries)];
         if (items.length === 0) return;
         const active = document.activeElement;
-        const current = active instanceof HTMLElement ? items.indexOf(active) : -1;
+        const focused = active instanceof HTMLElement ? items.indexOf(active) : -1;
+        const current =
+            active === event.currentTarget && mode === "listbox"
+                ? items.findIndex((item) => item.getAttribute("aria-selected") === "true")
+                : focused;
         const moves: Record<string, number> = {
-            ArrowUp: current - 1 + items.length,
+            ArrowUp: current < 0 ? items.length - 1 : current - 1 + items.length,
             ArrowDown: current + 1,
             Home: 0,
             End: items.length - 1,
@@ -109,7 +121,8 @@ export function usePopup(
             items[next % items.length]?.focus();
         } else if (event.key === " " || event.key === "Enter") {
             event.preventDefault();
-            if (!event.repeat) items[current]?.click();
+            if (current < 0) items[0]?.focus();
+            else if (!event.repeat) items[current]?.click();
         } else if (event.key.length === 1) {
             const now = performance.now();
             const prefix = now - search.current.time < 500 ? search.current.text : "";
@@ -138,6 +151,13 @@ export function usePopup(
             "aria-expanded": open,
             "aria-controls": id,
             "data-open": open || undefined,
+            onClickCapture: (event: MouseEvent<HTMLButtonElement>) => {
+                pointer.current =
+                    pointerAnchor ||
+                    event.detail > 0 ||
+                    (event.nativeEvent instanceof PointerEvent &&
+                        !!event.nativeEvent.pointerType);
+            },
             onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
                 if (choices && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                     event.preventDefault();
@@ -151,6 +171,7 @@ export function usePopup(
             popover: "auto" as const,
             id,
             "data-ui": "popup",
+            tabIndex: choices ? -1 : undefined,
             onToggle: () => setOpen(panel.current?.matches(":popover-open") ?? false),
             onKeyDown: navigate,
         },

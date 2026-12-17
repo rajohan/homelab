@@ -167,7 +167,7 @@ export function Select<T extends string>({
                             data-selected={option.value === value || undefined}
                             disabled={option.disabled}
                             aria-disabled={option.disabled}
-                            className="group flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left text-primary-200 select-none hover:bg-white/8 hover:text-primary-50 focus:bg-white/10 focus:text-primary-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50 data-selected:bg-accent-950 data-selected:font-semibold data-selected:text-accent-200 sm:min-h-9"
+                            className="group flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left text-primary-200 select-none hover:bg-white/8 hover:text-primary-50 focus:outline-none focus-visible:bg-white/10 focus-visible:text-primary-50 focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50 data-selected:bg-accent-950 data-selected:font-semibold data-selected:text-accent-200 sm:min-h-9"
                         >
                             <Check
                                 size={14}
