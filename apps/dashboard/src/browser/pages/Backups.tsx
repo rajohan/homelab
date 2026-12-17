@@ -1,7 +1,7 @@
 import { Button, PageHeader, SectionContent } from "@homelab/ui";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Archive, ListChecks } from "lucide-react";
-import { useState } from "react";
+import { Activity, useState } from "react";
 import * as v from "valibot";
 
 import { BackupDetails } from "../features/backups/BackupDetails";
@@ -57,12 +57,16 @@ export function Backups() {
                 icon={Archive}
                 title="Backups"
             />
-            <SectionContent label="Backup inventory">
-                <div hidden={recovery}>
+            <Activity mode={recovery ? "hidden" : "visible"}>
+                <SectionContent label="Backup inventory">
                     <BackupsPanel source={source} onSelect={select} />
-                </div>
-                {recovery && <RecoveryPanel targets={source.targets} onSelect={select} />}
-            </SectionContent>
+                </SectionContent>
+            </Activity>
+            {recovery && (
+                <SectionContent label="Recovery readiness">
+                    <RecoveryPanel targets={source.targets} onSelect={select} />
+                </SectionContent>
+            )}
             {(backup || group) && (
                 <BackupDetails
                     key={backup ?? group}
