@@ -1,11 +1,15 @@
 # Mira AgentMail integration
 
 Mail uses native Rust operations. There is no AgentMail skill to install.
-Open **Mail** to pause or resume access, search by subject, sender or recipient, read conversations,
+Open **Mail** to pause or resume access, search across headers and message text, read conversations,
 compose, reply or inspect delivery history. The shared inbox is bound to the
 operator. The server checks that binding again for subsequent pages and replies.
-Only a verified dashboard session can use `mira_mail_browse` and `mira_mail_thread`.
-Mail groups the latest matching messages by conversation. The list menu affects
+Only a verified dashboard session can read mailbox contents or the unread total.
+The sidebar counts accessible unread messages up to 100 (displayed as 99+).
+Search uses AgentMail's ranked full-text search across senders, recipients,
+subjects and message bodies. It includes Sent and Archive and excludes Trash.
+Clear the query to return to the selected folder.
+Mail shows the first matching result per conversation. The list menu affects
 that message only. Open the conversation for the other messages, newest first.
 Archive adds an `archived` label and hides the message from Inbox. All mail still
 includes it. Trash uses AgentMail's reversible `trash` label. Restore preserves

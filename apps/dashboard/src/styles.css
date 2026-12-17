@@ -172,7 +172,8 @@ button[data-inspected] {
     color: var(--color-accent-300);
 }
 .action-row:has(> :first-child[data-inspected]),
-[data-index] button[data-inspected]:not(.action-row > *),
+.mail-row:has(> button[aria-current]),
+[data-index] button[data-inspected]:not(.action-row > *, .mail-row > *),
 .overview-feed [data-inspected] {
     background: color-mix(in srgb, var(--color-accent-400) 12%, transparent);
     box-shadow: inset 3px 0 0 var(--color-accent-400);

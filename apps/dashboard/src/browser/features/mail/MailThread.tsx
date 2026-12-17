@@ -8,7 +8,6 @@ import {
     Notice,
     QueryStatus,
     ScrollList,
-    Timestamp,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Mail, Paperclip, Reply } from "lucide-react";
@@ -18,6 +17,7 @@ import { api, requiresStepUp } from "../../api/client";
 import { MailActions, type MailControls } from "./MailActions";
 import { MailComposer } from "./MailComposer";
 import type { MailRowData } from "./MailRow";
+import { MailStamp } from "./MailStamp";
 
 export type Letter = ToolContracts["mira_mail_thread"]["output"]["messages"][number];
 
@@ -94,37 +94,29 @@ export function MailThread({
                         "next"
                     )}
                     renderItem={(m) => (
-                        <Card className="space-y-3 text-sm wrap-anywhere">
-                            <header className="space-y-1 border-b border-primary-700 pb-3">
-                                <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0 space-y-1">
-                                        <bdi className="block font-semibold">
-                                            {m.from}
-                                        </bdi>
-                                        <Timestamp
-                                            className="text-xs text-primary-400"
-                                            value={m.timestamp}
-                                        />
-                                    </div>
-                                    {controls && (
-                                        <MailActions message={m} controls={controls} />
+                        <Card className="@container/mail-item space-y-3 text-sm wrap-anywhere">
+                            <header className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 border-b border-primary-700 pb-3">
+                                <MailStamp message={m} />
+                                {controls && (
+                                    <MailActions message={m} controls={controls} />
+                                )}
+                                <div className="col-span-full space-y-1 text-xs leading-relaxed text-primary-300 empty:hidden">
+                                    {m.to.length > 0 && (
+                                        <p>
+                                            To <bdi>{m.to.join(", ")}</bdi>
+                                        </p>
+                                    )}
+                                    {m.cc.length > 0 && (
+                                        <p>
+                                            Cc <bdi>{m.cc.join(", ")}</bdi>
+                                        </p>
+                                    )}
+                                    {m.replyTo.length > 0 && (
+                                        <p>
+                                            Reply to <bdi>{m.replyTo.join(", ")}</bdi>
+                                        </p>
                                     )}
                                 </div>
-                                {m.to.length > 0 && (
-                                    <p className="text-primary-300">
-                                        To <bdi>{m.to.join(", ")}</bdi>
-                                    </p>
-                                )}
-                                {m.cc.length > 0 && (
-                                    <p className="text-primary-300">
-                                        Cc <bdi>{m.cc.join(", ")}</bdi>
-                                    </p>
-                                )}
-                                {m.replyTo.length > 0 && (
-                                    <p className="text-primary-300">
-                                        Reply to <bdi>{m.replyTo.join(", ")}</bdi>
-                                    </p>
-                                )}
                             </header>
                             {m.htmlSource && (
                                 <Notice tone="neutral">
