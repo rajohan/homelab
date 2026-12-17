@@ -93,9 +93,12 @@ pub(super) async fn call(pool: &PgPool, op: &str, input: Value) -> Result<Value,
     };
     let row=sqlx::query("SELECT CASE WHEN key='backups.catalog' THEN value-'snapshots' ELSE value END AS inventory,captured_at<now()-$2*interval '1 second' AS stale FROM operation_snapshots WHERE key=$1")
         .bind(key).bind(seconds as f64).fetch_optional(pool).await?;
-    let (inventory, stale) = match row {
+    let (mut inventory, stale) = match row {
         Some(r) => (r.try_get("inventory")?, r.try_get("stale")?),
         None => (Value::Null, true),
     };
+    if key == "backups.catalog" && configured && !stale {
+        super::runtime::backups::control::offer(pool, &mut inventory).await?;
+    }
     Ok(json!({"configured":configured,"inventory":inventory,"stale":stale}))
 }

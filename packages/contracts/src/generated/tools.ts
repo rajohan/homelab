@@ -1943,6 +1943,10 @@ export interface ToolContracts {
         output: Snapshot3 | Projected;
         unpagedOutput: Snapshot3;
     };
+    ops_backups_request: {
+        input: OpsBackupsRequestInput;
+        output: RecordId;
+    };
     ops_backups_snapshots: {
         input: OpsBackupsSnapshotsInput;
         output: SnapshotPage | Projected;
@@ -7271,6 +7275,14 @@ export interface Snapshot2 {
     inventory: {
         capturedAt: string;
         groups: {
+            /**
+             * Available only for a current local group and a verified operator.
+             */
+            controls?: {
+                backup: boolean;
+                busy: boolean;
+                [k: string]: unknown;
+            } | null;
             datastore: string;
             id: string;
             latestAt: string;
@@ -7318,6 +7330,17 @@ export interface Snapshot3 {
     } | null;
     stale: boolean;
     [k: string]: unknown;
+}
+export interface OpsBackupsRequestInput {
+    requestId: string;
+    selection: {
+        /**
+         * Creation time of the selected snapshot, or of the latest observed copy when creating a backup.
+         */
+        createdAt: string;
+        groupId: string;
+        operation: "backup" | "backupProtected" | "verify" | "protect" | "unprotect";
+    };
 }
 export interface OpsBackupsSnapshotsInput {
     cursor?: {

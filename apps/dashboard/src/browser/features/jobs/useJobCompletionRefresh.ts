@@ -2,6 +2,7 @@ import type { JobSummary } from "@homelab/contracts/operations";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
+import { backupCatalogQuery } from "../backups/backupCatalogQuery";
 import { configurationQuery } from "../configuration/configurationQuery";
 import { dependencyQueryKey } from "../releases/useSourceDependencies";
 
@@ -14,6 +15,11 @@ function synchronizeUpdateCache(
 ): Set<string> {
     if (!runs) return seen;
     const completed = runs.filter((run) => run.finishedAt !== null && !seen.has(run.id));
+    if (completed.some((run) => run.action === "backups.control")) {
+        void client.invalidateQueries({ queryKey: ["operations", "backups"] });
+        void client.invalidateQueries({ queryKey: backupCatalogQuery.queryKey });
+        void client.invalidateQueries({ queryKey: ["operations", "snapshots"] });
+    }
     if (completed.some((run) => run.action === "homelab.dependencies"))
         void client.invalidateQueries({ queryKey: dependencyQueryKey });
     if (completed.some((run) => run.action.startsWith("updates.")))
@@ -24,7 +30,7 @@ function synchronizeUpdateCache(
 }
 
 /**
- * Refresh observations when an update completes, independently of the open route.
+ * Refresh observations when an update or backup job completes, independently of the open route.
  * @param runs - The operator's bounded activity response; each completion refreshes once.
  */
 export function useJobCompletionRefresh(runs: ObservedRuns | undefined): void {

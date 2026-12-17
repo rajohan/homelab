@@ -22,9 +22,7 @@ const HOST_UNITS: [(&str, &str, &str); 3] = [
     ("sentinel", "sentinel-backup", "sentinel-host"),
     ("pbs", "pbs-recovery", "pbs-config"),
 ];
-#[path = "backup/targets.rs"]
-mod targets;
-use targets::PBS_BACKUPS;
+use crate::backup::targets::PBS_BACKUPS;
 
 const STATE: &str = "/var/lib/homelab-monitoring/host-health-state.json";
 const TEXTFILE: &str = "/var/lib/node_exporter/textfile_collector/host-health.prom";

@@ -244,6 +244,7 @@ pub(super) async fn call(
                     finished_at=CASE WHEN state='queued' THEN now() END,
                     message=CASE WHEN state='running' THEN message END
                  WHERE id=$1 AND state IN ('queued','running') AND NOT cancel_requested
+                   AND (action <> 'backups.control' OR state='queued')
                  RETURNING state='cancelled'",
             )
             .bind(id)
@@ -257,6 +258,10 @@ pub(super) async fn call(
                 };
                 audit(&mut tx, actor, event, &id.to_string()).await?;
                 super::runtime::claims::notify(&mut tx, id).await?;
+            } else if sqlx::query_scalar::<_,bool>(
+                "SELECT EXISTS(SELECT FROM job_runs WHERE id=$1 AND action='backups.control' AND state='running')"
+            ).bind(id).fetch_one(&mut *tx).await? {
+                return Err(Error::conflict("Proxmox is already handling this backup. Wait for the final status."));
             }
             tx.commit().await?;
             Ok(crate::ops::responses::ok())

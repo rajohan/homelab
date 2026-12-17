@@ -17,6 +17,7 @@ pub(super) async fn call(
         "apt-inventory"
             | "apt-plan"
             | "apt-install"
+            | "backup-control"
             | "docker-install"
             | "native-install"
             | "maintenance-state"

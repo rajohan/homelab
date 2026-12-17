@@ -2068,6 +2068,18 @@ pub(super) const FILES: &[Entry] = &[
         },
     },
     Entry {
+        path: "/etc/sudoers.d/homelab-backup-control",
+        mode: 0o440,
+        group: "root",
+        hosts: &["pbs", "pve", "sentinel"],
+        body: include_bytes!(
+            "../../files/pbs+pve+sentinel/etc/sudoers.d/homelab-backup-control"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/sbin/visudo", "-cf", "{}"],
+        },
+    },
+    Entry {
         path: "/etc/sudoers.d/homelab-updater",
         mode: 0o440,
         group: "root",

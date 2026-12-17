@@ -93,6 +93,16 @@ pub(in crate::ops) struct BackupGroup {
     /// Complete catalog totals, independent of the snapshot detail cursor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::ops) summary: Option<SnapshotSummary>,
+    /// Available only for a current local group and a verified operator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::ops) controls: Option<BackupControls>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::ops) struct BackupControls {
+    backup: bool,
+    busy: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

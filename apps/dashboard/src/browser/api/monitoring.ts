@@ -8,6 +8,7 @@ export const monitoring = {
     },
     backups: {
         catalog: query("ops_backups_catalog"),
+        request: mutation("ops_backups_request"),
         snapshots: query("ops_backups_snapshots"),
         inventory: query("ops_backups_inventory"),
     },

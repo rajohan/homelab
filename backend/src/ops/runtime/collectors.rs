@@ -47,7 +47,12 @@ pub(super) async fn store(
     data: Value,
 ) -> Result<(), Error> {
     let mut tx = claim.transaction(pool).await?;
-    sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES($1,$2,now()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,captured_at=excluded.captured_at")
+    // Scheduled PBS reads can overlap a manual operation. A slow older read
+    // must never replace the catalog fetched after the operation.
+    sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES($1,$2,now())
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value,captured_at=excluded.captured_at
+        WHERE excluded.key <> 'backups.catalog' OR operation_snapshots.value->>'capturedAt' IS NULL
+        OR operation_snapshots.value->>'capturedAt' <= excluded.value->>'capturedAt'")
         .bind(key).bind(data).execute(&mut *tx).await?;
     let kind = match key {
         "backups" | "backups.catalog" => "backups.observed",

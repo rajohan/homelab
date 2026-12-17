@@ -1,4 +1,5 @@
 //! Backup and recovery jobs of the Proxmox host, the backup server, Sentinel and Nextcloud.
+pub(crate) mod control;
 #[cfg(unix)]
 mod nextcloud;
 #[cfg(unix)]
@@ -7,6 +8,7 @@ mod pbs;
 mod pve;
 #[cfg(unix)]
 mod receive;
+pub(crate) mod targets;
 #[cfg(unix)]
 mod tools;
 #[cfg(unix)]
