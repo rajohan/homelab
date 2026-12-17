@@ -106,6 +106,7 @@ export function Select<T extends string>({
                           })
                         : inputStyles,
                     "group flex items-center justify-between gap-3 text-left",
+                    labelled && !compact && "max-[20rem]:gap-1 max-[20rem]:px-2",
                     className
                 )}
             >
@@ -120,6 +121,11 @@ export function Select<T extends string>({
                     id={selectedId}
                     className={cn(
                         "min-w-0 flex-1",
+                        labelled &&
+                            !compact &&
+                            (chosen?.disabled
+                                ? "text-sm max-[20rem]:tracking-tight"
+                                : "max-[20rem]:text-sm"),
                         labelled && !compact
                             ? "wrap-anywhere whitespace-normal"
                             : "truncate"

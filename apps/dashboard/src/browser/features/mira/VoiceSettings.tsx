@@ -30,7 +30,10 @@ export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }
                             : [
                                   {
                                       value: state.model,
-                                      label: `${state.model} (unavailable)`,
+                                      label: catalog.data?.configured
+                                          ? `${state.model} (unavailable)`
+                                          : state.model,
+                                      disabled: true,
                                   },
                               ]),
                     ]}

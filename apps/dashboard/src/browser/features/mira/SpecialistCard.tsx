@@ -1,5 +1,5 @@
 import type { MiraAgent, MiraFlow } from "@homelab/contracts/mira";
-import { Badge, buttonStyles, DropdownMenu } from "@homelab/ui";
+import { Badge, BreakableName, buttonStyles, DropdownMenu } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import {
     CodeXml,
@@ -54,16 +54,18 @@ export function SpecialistCard({
                     <span className="min-w-0 flex-1 self-center">
                         <span className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
                             <span className="text-sm font-semibold wrap-anywhere text-primary-50 group-hover/edit:text-link-hover">
-                                {agent.name}
+                                <BreakableName>{agent.name}</BreakableName>
                             </span>
                             {agent.title && (
                                 <Badge className="@max-[19rem]/profile:hidden">
-                                    {agent.title}
+                                    <span className="min-w-0">
+                                        <BreakableName>{agent.title}</BreakableName>
+                                    </span>
                                 </Badge>
                             )}
                         </span>
                         <span className="mt-1 hidden text-xs leading-5 wrap-anywhere text-primary-300 @min-[21rem]/profile:block">
-                            {agent.role}
+                            <BreakableName>{agent.role}</BreakableName>
                         </span>
                     </span>
                     <Pencil
@@ -120,17 +122,19 @@ export function SpecialistCard({
             </div>
             {agent.title && (
                 <Badge className="self-start @min-[19rem]/profile:hidden">
-                    {agent.title}
+                    <span className="min-w-0">
+                        <BreakableName>{agent.title}</BreakableName>
+                    </span>
                 </Badge>
             )}
             <p className="text-sm leading-5 wrap-anywhere text-primary-300 @min-[21rem]/profile:hidden">
-                {agent.role}
+                <BreakableName>{agent.role}</BreakableName>
             </p>
             <div className="flex flex-wrap items-start gap-x-4 gap-y-1.5 border-t border-white/8 pt-2.5 text-xs leading-5 wrap-anywhere text-primary-300 [&_svg]:mt-0.5 [&_svg]:shrink-0 [&>span]:inline-flex [&>span]:min-w-0 [&>span]:items-start [&>span]:gap-1.5">
                 <span>
                     <Cpu size={15} aria-hidden="true" />
                     <span>
-                        {model}
+                        <BreakableName>{model}</BreakableName>
                         {agent.effort && " · " + thinkingName(agent.effort)}
                     </span>
                 </span>
@@ -157,7 +161,9 @@ export function SpecialistCard({
                         <GitFork size={15} aria-hidden="true" />
                         <span>
                             <span className="sr-only">Default flow </span>
-                            {flow?.name ?? "Flow unavailable"}
+                            <BreakableName>
+                                {flow?.name ?? "Flow unavailable"}
+                            </BreakableName>
                         </span>
                     </span>
                 )}

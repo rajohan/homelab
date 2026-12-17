@@ -111,7 +111,11 @@ export function JobHistory({
             )}
             {rows.length === 0 && (
                 <div className={embedded ? undefined : "p-4 sm:p-5"}>
-                    <QueryStatus query={query} label="Loading jobs…" />
+                    <QueryStatus
+                        query={query}
+                        label="Loading jobs…"
+                        source={active ? "Work queue" : "Job history"}
+                    />
                     {query.isSuccess && (
                         <EmptyState
                             icon={active ? ListTodo : History}

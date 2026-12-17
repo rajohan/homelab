@@ -1,5 +1,21 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { TableSort } from "@homelab/contracts/tableSort";
+import { formatDateTimeParts } from "@homelab/ui";
+
+function localDay(value: string | Date) {
+    return formatDateTimeParts(
+        typeof value === "string" ? value + "T12:00:00" : value
+    )[0];
+}
+
+/** Display the local calendar days in either a saved view or an active date filter.
+ * @param from - First day as a local Date or a stored ISO calendar day.
+ * @param until - Last day in the same range, inclusive.
+ * @returns Two day-first dates with a break opportunity between them.
+ */
+export function dateRangeLabel(from: string | Date, until: string | Date) {
+    return localDay(from) + " –\u00A0" + localDay(until);
+}
 
 type Contract = ToolContracts["ops_workspace_views"];
 export type SavedView = Contract["unpagedOutput"]["views"][number];
@@ -164,7 +180,7 @@ export function viewLabel(view: ViewSettings) {
     const parts = [
         view.search && "“" + view.search + "”",
         ...values,
-        from && until && from + " – " + until,
+        from && until && dateRangeLabel(from, until),
         view.sort &&
             caption(view.sort.id) + (view.sort.direction === "ascending" ? " ↑" : " ↓"),
     ].filter(Boolean);

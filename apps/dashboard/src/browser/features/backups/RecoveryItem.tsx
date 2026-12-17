@@ -62,11 +62,11 @@ export function RecoveryItem({
     ] as const;
     return (
         <details className="group/recovery @container/recovery min-w-0 self-start overflow-clip rounded-xl border border-primary-700 bg-surface-card text-sm wrap-anywhere">
-            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 p-3 transition-colors hover:bg-primary-800 focus-visible:outline-offset-[-3px]">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 p-3 transition-colors hover:bg-primary-800 focus-visible:outline-offset-[-3px] @max-[16rem]/recovery:grid @max-[16rem]/recovery:grid-cols-[auto_minmax(0,1fr)_auto] @max-[16rem]/recovery:items-start @max-[16rem]/recovery:gap-y-1.5">
                 <Icon
                     aria-hidden="true"
                     size={17}
-                    className="shrink-0 text-primary-400"
+                    className="shrink-0 text-primary-400 @max-[16rem]/recovery:mt-0.5"
                 />
                 <span className="min-w-0 flex-1">
                     <span className="block font-medium text-primary-100">
@@ -104,13 +104,13 @@ export function RecoveryItem({
                         </span>
                     </>
                 )}
-                <span className="flex max-w-[45%] justify-end @min-[36rem]/recovery:w-36">
+                <span className="flex max-w-[45%] justify-end @max-[16rem]/recovery:col-start-2 @max-[16rem]/recovery:row-start-2 @max-[16rem]/recovery:max-w-full @max-[16rem]/recovery:justify-start @min-[36rem]/recovery:w-36">
                     <Badge tone={priority.tone}>{priority.label}</Badge>
                 </span>
                 <ChevronDown
                     aria-hidden="true"
                     size={15}
-                    className="shrink-0 text-primary-400 transition-transform group-open/recovery:rotate-180"
+                    className="shrink-0 text-primary-400 transition-transform group-open/recovery:rotate-180 @max-[16rem]/recovery:mt-0.5"
                 />
             </summary>
             <div className="grid min-w-0 gap-3 border-t border-primary-700 p-3 @min-[46rem]/recovery:grid-cols-2 @min-[46rem]/recovery:gap-x-8 @min-[46rem]/recovery:p-4">

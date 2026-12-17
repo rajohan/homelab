@@ -89,6 +89,7 @@ export function AutomationSample({
                 fullWidth
                 className="min-w-0 flex-[1_1_6rem]"
                 icon={FlaskConical}
+                size="field"
                 variant="secondary"
                 busy={busy}
                 onClick={execute}
