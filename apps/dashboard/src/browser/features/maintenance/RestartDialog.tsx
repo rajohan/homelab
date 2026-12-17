@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { ResourceImpact } from "./ResourceImpact";
 import { type RestartPlan, restartTargetName } from "./restartNavigation";
 
 /**
@@ -56,6 +57,12 @@ export function RestartDialog({
                     ? "Active work drains first. Proxmox verifies the target and checks recovery independently."
                     : "The job verifies recovery before reporting success."}
             </p>
+            {current && (
+                <ResourceImpact
+                    target={{ kind: "restart", id: plan.target, revision: plan.revision }}
+                    readOnly
+                />
+            )}
         </ConfirmDialog>
     );
 }

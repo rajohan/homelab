@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { nonEmpty } from "../../api/nonEmpty";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { RestartImpact } from "./RestartImpact";
 import { restartGroups, type restartWorkload } from "./restartNavigation";
 
 /** Confirm the exact observed services eligible for a fleet restart.
@@ -85,6 +86,7 @@ export function RestartBatchDialog({
                                     <p className="mt-1 leading-relaxed wrap-anywhere text-primary-400">
                                         {plan.impact}
                                     </p>
+                                    {current && <RestartImpact plan={plan} readOnly />}
                                 </li>
                             ))}
                         </ul>

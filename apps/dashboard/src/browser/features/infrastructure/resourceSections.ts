@@ -11,5 +11,6 @@ export function resourceSections(prefix: string) {
             value: prefix + "-availability",
             visible: true,
         },
+        impact: { label: "Dependencies", value: prefix + "-impact", visible: true },
     };
 }

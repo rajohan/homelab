@@ -14,6 +14,7 @@ import {
 import { Gauge, History, Server } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { ResourceImpact } from "../maintenance/ResourceImpact";
 import { resourceLabel } from "../operations/resourceLabel";
 import { AskMira } from "../operator/AskMira";
 import { ApplicationDetails } from "./ApplicationDetails";
@@ -126,6 +127,10 @@ export function HostDetails({
                     >
                         <AvailabilityReadings kind="host" id={host.id} />
                     </DetailSection>
+                    <ResourceImpact
+                        target={{ kind: "host", id: host.id }}
+                        anchor={scoped.sections.impact.value}
+                    />
                     <HostResources
                         scoped={scoped}
                         host={host}

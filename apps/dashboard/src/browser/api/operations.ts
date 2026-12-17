@@ -8,6 +8,7 @@ export const operations = {
         recurring: query("ops_alerts_recurring"),
     },
     maintenance: {
+        impact: query("ops_infrastructure_impact"),
         controllerStatus: query("ops_maintenance_controllerStatus"),
         batchStatus: query("ops_maintenance_batchStatus"),
         plans: query("ops_maintenance_plans"),
