@@ -45,13 +45,13 @@ export function ChangesSince({
     }, [key, asOf, query.isError]);
     if (disconnected && rows.length === 0 && !recent.data?.notifications.length)
         return null;
-    const title = known ? "Since your last visit" : "Last 24 hours";
+    const title = known ? "Since last visit" : "Last 24 hours";
     return (
         <>
             <SectionPanel
                 className="overview-changes"
                 icon={notifications ? BellRing : History}
-                title={notifications ? "Recent notifications" : title}
+                title={notifications ? "Notifications" : title}
                 actions={
                     <div className="flex items-center gap-1">
                         <IconButton

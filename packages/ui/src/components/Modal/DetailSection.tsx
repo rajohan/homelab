@@ -30,11 +30,11 @@ export function DetailSection({
     const generatedId = useId();
     const id = anchor ?? generatedId;
     const heading = (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <h3
                 id={id}
                 tabIndex={anchor ? -1 : undefined}
-                className="flex scroll-mt-4 items-center gap-2 text-base font-semibold tracking-tight"
+                className="me-auto flex scroll-mt-4 items-center gap-2 text-base font-semibold tracking-tight"
             >
                 <HeadingLabel icon={icon} className="gap-2">
                     {title}

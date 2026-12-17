@@ -204,7 +204,7 @@ export function BrowserNavigation({
                     </div>
                 )}
             </div>
-            <div className="flex min-w-0 items-center gap-0.5 border-t border-primary-700 bg-surface-panel p-1.5 @max-[29rem]/navigation:[&>button]:size-7 @max-[29rem]/navigation:[&>button]:min-h-8 @max-[29rem]/navigation:[&>button_svg]:size-4">
+            <div className="flex min-w-0 items-center gap-1 border-t border-primary-700 bg-surface-panel p-1.5 @max-[29rem]/navigation:[&>button]:size-7 @max-[29rem]/navigation:[&>button]:min-h-8 @max-[29rem]/navigation:[&>button_svg]:size-4">
                 <IconButton
                     icon={ArrowLeft}
                     label="Go back"
