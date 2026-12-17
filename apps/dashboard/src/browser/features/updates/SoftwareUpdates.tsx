@@ -6,7 +6,6 @@ import {
     listContinuation,
     queryRefresh,
     QueryStatus,
-    SearchInput,
     Select,
     SortedList,
     sortedListQuery,
@@ -17,9 +16,19 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { softwarePage } from "../../api/tablePages";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { UpdateAction } from "./UpdateAction";
 import { UpdateStatus } from "./UpdateStatus";
 import { updateVersion } from "./updateVersion";
+
+const fields = [
+    { value: "name", label: "Software" },
+    { value: "kind", label: "Type" },
+    { value: "installed", label: "Installed" },
+    { value: "available", label: "Available" },
+    { value: "status", label: "Status" },
+];
 
 /** Server-side package filter, applied to the complete source before paging. */
 export type PackageFilter = NonNullable<OpsUpdatesListInput["state"]>;
@@ -76,7 +85,30 @@ export function SoftwareUpdates({
         <div className="space-y-4">
             <FilterBar
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: "software",
+                            order: {
+                                sort,
+                                options: fields,
+                                onChange: setSort,
+                                onReset: () => setSort(null),
+                            },
+                            choices: {
+                                status: choice(
+                                    state,
+                                    [
+                                        "attention",
+                                        "available",
+                                        "security",
+                                        "unknown",
+                                        "held",
+                                        "all",
+                                    ],
+                                    setState
+                                ),
+                            },
+                        }}
                         label="Search software"
                         clearLabel="Clear software search"
                         placeholder="Search software…"
@@ -120,13 +152,7 @@ export function SoftwareUpdates({
                     sort={sort}
                     onSortChange={setSort}
                     getKey={(item) => item.id}
-                    fields={[
-                        { value: "name", label: "Software" },
-                        { value: "kind", label: "Type" },
-                        { value: "installed", label: "Installed" },
-                        { value: "available", label: "Available" },
-                        { value: "status", label: "Status" },
-                    ]}
+                    fields={fields}
                     renderItem={(item) => (
                         <VersionEntry
                             name={item.name}

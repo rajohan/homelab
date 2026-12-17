@@ -9,7 +9,6 @@ import {
     readFailed,
     RetryNotice,
     ScrollList,
-    SearchInput,
     Select,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +18,8 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { InventoryFilters } from "../operations/InventoryFilters";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { RestartBatchDialog } from "./RestartBatchDialog";
 import { RestartDialog } from "./RestartDialog";
 import { RestartHostGroup } from "./RestartHostGroup";
@@ -139,10 +140,34 @@ export function MaintenancePanel() {
                         />
                         <div className="@container/restarts">
                             <div className="grid gap-2 @min-[19rem]/restarts:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[52rem]/restarts:grid-cols-[minmax(0,1fr)_12rem_12rem]">
-                                <SearchInput
+                                <ViewSearch
+                                    views={{
+                                        section: "restarts",
+                                        choices: {
+                                            requirement: choice(
+                                                requirement,
+                                                [
+                                                    "attention",
+                                                    "all",
+                                                    "required",
+                                                    "managed",
+                                                    "manual",
+                                                    "reboots",
+                                                    "unknown",
+                                                    "not-required",
+                                                ],
+                                                setRequirement
+                                            ),
+                                            location: choice(
+                                                location,
+                                                ["all", "dashboard", "external"],
+                                                setLocation
+                                            ),
+                                        },
+                                    }}
                                     className="@min-[19rem]/restarts:col-span-2 @min-[52rem]/restarts:col-span-1"
                                     label="Search restart targets"
-                                    placeholder="Search hosts or services…"
+                                    placeholder="Host or service…"
                                     value={search}
                                     maxLength={160}
                                     onChange={setSearch}

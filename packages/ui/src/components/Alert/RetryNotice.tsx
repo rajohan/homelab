@@ -36,7 +36,7 @@ export function RetryNotice(props: RetryProps) {
             const doc = button.ownerDocument;
             if (doc.activeElement !== button) return;
             const region = button.closest<HTMLElement>(
-                'section[tabindex="0"],[data-ui="overlay-body"][tabindex="0"],[role="log"][tabindex="0"]'
+                '[data-ui="popup"]:popover-open,section[tabindex="0"],[data-ui="overlay-body"][tabindex="0"],[role="log"][tabindex="0"]'
             );
             if (region)
                 queueMicrotask(() => {

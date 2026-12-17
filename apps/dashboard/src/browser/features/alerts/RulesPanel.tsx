@@ -5,7 +5,6 @@ import {
     InventoryToolbar,
     QueryStatus,
     ScrollList,
-    SearchInput,
     SortControl,
     Timestamp,
     useInventorySort,
@@ -16,6 +15,8 @@ import { useState } from "react";
 
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { useExpired } from "../operations/useExpired";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { monitoringRules } from "./incidentQueries";
 import { incidentTitle } from "./incidentTitle";
 import { RuleStatus } from "./RuleStatus";
@@ -123,9 +124,20 @@ export function RulesPanel() {
                 }
                 order={<SortControl label="monitoring rules" {...control} />}
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: "rules",
+                            order: control,
+                            choices: {
+                                status: choice(
+                                    chosen,
+                                    filters.map(([value]) => value),
+                                    setFilter
+                                ),
+                            },
+                        }}
                         label="Search monitoring rules"
-                        placeholder="Find a rule or group…"
+                        placeholder="Rule or group…"
                         clearLabel="Clear rule search"
                         value={search}
                         onChange={setSearch}

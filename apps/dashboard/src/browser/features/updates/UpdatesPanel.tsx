@@ -33,6 +33,8 @@ import { restartLocation } from "../maintenance/restartLocation";
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { InventoryRow } from "../operations/InventoryRow";
 import { ObservationBadge } from "../operations/ObservationBadge";
+import { choice } from "../operator/savedViews";
+import { ViewButton } from "../operator/ViewButton";
 import { SourceInventory, type SourceSelection } from "./SourceInventory";
 import { UpdateBatchAction } from "./UpdateBatchAction";
 import {
@@ -135,6 +137,19 @@ export function UpdatesPanel() {
     return (
         <>
             <InventoryToolbar
+                primary={
+                    <ViewButton
+                        section="updates"
+                        order={control}
+                        choices={{
+                            scope: choice(
+                                filter,
+                                ["all", "updates", "security", "incomplete"],
+                                setFilter
+                            ),
+                        }}
+                    />
+                }
                 title="Update sources"
                 icon={PackageCheck}
                 badge={

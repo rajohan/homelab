@@ -212,6 +212,15 @@ ALTER TABLE public.dashboard_notifications ALTER COLUMN publication_order ADD GE
     CACHE 1
 );
 
+CREATE TABLE public.dashboard_saved_views (
+    owner text NOT NULL,
+    section text NOT NULL,
+    revision uuid NOT NULL,
+    views jsonb NOT NULL,
+    CONSTRAINT dashboard_saved_views_pkey PRIMARY KEY (owner, section),
+    CONSTRAINT dashboard_saved_views_limit CHECK (jsonb_typeof(views) = 'array' AND jsonb_array_length(views) <= 16 AND octet_length(views::text) <= 32768)
+);
+
 CREATE TABLE public.homelab_domain_events (
     id uuid NOT NULL,
     owner text NOT NULL,

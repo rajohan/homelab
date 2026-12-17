@@ -7,7 +7,6 @@ import {
     queryRefresh,
     QueryStatus,
     ScrollList,
-    SearchInput,
     SortControl,
     Toast,
     type ToastMessage,
@@ -20,6 +19,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { InventoryRow } from "../operations/InventoryRow";
+import { ViewSearch } from "../operator/ViewSearch";
 import { jobIcon } from "./jobIcon";
 import { jobStateLabels } from "./jobPresentation";
 import { ScheduleActions } from "./ScheduleActions";
@@ -83,7 +83,8 @@ export function SchedulesPanel() {
                 badge={stale && <Badge tone="warning">Stale</Badge>}
                 order={<SortControl label="Job schedules" {...control} />}
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{ section: "schedules", order: control }}
                         label="Search schedules"
                         placeholder="Find a schedule…"
                         value={search}

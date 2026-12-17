@@ -2306,10 +2306,19 @@ export interface ToolContracts {
         output: History3 | Projected;
         unpagedOutput: History3;
     };
+    ops_workspace_saveViews: {
+        input: Save4;
+        output: SavedViews;
+    };
     ops_workspace_search: {
         input: OpsWorkspaceSearchInput;
         output: ArrayOf_Match | Projected;
         unpagedOutput: ArrayOf_Match;
+    };
+    ops_workspace_views: {
+        input: Target;
+        output: SavedViews1 | Projected;
+        unpagedOutput: SavedViews1;
     };
     system_status: {
         input: Empty;
@@ -9510,6 +9519,65 @@ export interface History3 {
         title: string;
     }[];
 }
+export interface Save4 {
+    revision?: string | null;
+    section:
+        | "changes"
+        | "hosts"
+        | "pools"
+        | "drives"
+        | "applications"
+        | "checks"
+        | "incidents"
+        | "resolved"
+        | "rules"
+        | "backups"
+        | "schedules"
+        | "jobs"
+        | "queue"
+        | "agentRuns"
+        | "automationRuns"
+        | "automations"
+        | "profiles"
+        | "updates"
+        | "software"
+        | "configuration"
+        | "restarts"
+        | "dependencies"
+        | "tasks"
+        | "reports"
+        | "files"
+        | "logs"
+        | "mail";
+    views: View[];
+}
+export interface View {
+    filters: {
+        [k: string]: string;
+    };
+    name: string;
+    search: string;
+    sort?: Sort2 | null;
+}
+export interface Sort2 {
+    direction: "ascending" | "descending";
+    id: string;
+}
+export interface SavedViews {
+    revision: string | null;
+    views: {
+        filters: {
+            [k: string]: string;
+        };
+        name: string;
+        search: string;
+        sort: {
+            direction: "ascending" | "descending";
+            id: string;
+        } | null;
+    }[];
+    [k: string]: unknown;
+}
 export interface OpsWorkspaceSearchInput {
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
@@ -9522,6 +9590,61 @@ export interface OpsWorkspaceSearchInput {
         path?: string[];
     };
     term: string;
+}
+export interface Target {
+    /**
+     * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
+     */
+    resultPage?: {
+        offset?: number;
+        /**
+         * @maxItems 12
+         */
+        path?: string[];
+    };
+    section:
+        | "changes"
+        | "hosts"
+        | "pools"
+        | "drives"
+        | "applications"
+        | "checks"
+        | "incidents"
+        | "resolved"
+        | "rules"
+        | "backups"
+        | "schedules"
+        | "jobs"
+        | "queue"
+        | "agentRuns"
+        | "automationRuns"
+        | "automations"
+        | "profiles"
+        | "updates"
+        | "software"
+        | "configuration"
+        | "restarts"
+        | "dependencies"
+        | "tasks"
+        | "reports"
+        | "files"
+        | "logs"
+        | "mail";
+}
+export interface SavedViews1 {
+    revision: string | null;
+    views: {
+        filters: {
+            [k: string]: string;
+        };
+        name: string;
+        search: string;
+        sort: {
+            direction: "ascending" | "descending";
+            id: string;
+        } | null;
+    }[];
+    [k: string]: unknown;
 }
 export interface Result1 {
     name: "Homelab";

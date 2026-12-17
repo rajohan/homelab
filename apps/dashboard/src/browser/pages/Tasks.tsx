@@ -1,5 +1,5 @@
 import { type MiraTask } from "@homelab/contracts/mira";
-import { Button, FilterBar, PageHeader, SearchInput, Select } from "@homelab/ui";
+import { Button, FilterBar, PageHeader, Select } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ListTodo, Plus, Users } from "lucide-react";
@@ -11,6 +11,8 @@ import { TaskBoard } from "../features/mira/TaskBoard";
 import { taskByNumber, taskLocation } from "../features/mira/taskByNumber";
 import { TaskEditor } from "../features/mira/TaskEditor";
 import { useTaskColumn } from "../features/mira/useTaskColumn";
+import { choice } from "../features/operator/savedViews";
+import { ViewSearch } from "../features/operator/ViewSearch";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /**
@@ -54,9 +56,19 @@ export function Tasks() {
             />
             <FilterBar
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: "tasks",
+                            choices: {
+                                assignee: choice(
+                                    assignee,
+                                    ["all", "mira", "operator"],
+                                    setAssignee
+                                ),
+                            },
+                        }}
                         label="Search tasks"
-                        placeholder="Search #, text or label…"
+                        placeholder="ID, text or label…"
                         value={search}
                         onChange={setSearch}
                         maxLength={160}

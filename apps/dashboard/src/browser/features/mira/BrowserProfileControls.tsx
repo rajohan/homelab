@@ -10,7 +10,6 @@ import {
     InventoryToolbar,
     QueryStatus,
     ScrollList,
-    SearchInput,
     Select,
     SortControl,
     Timestamp,
@@ -22,6 +21,8 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { BrowserProfileDelete } from "./BrowserProfileDelete";
 
 function blockReason(profile: MiraBrowserProfile | undefined, failed: boolean) {
@@ -96,9 +97,20 @@ export function BrowserProfileControls() {
                     />
                 }
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: "profiles",
+                            order: control,
+                            choices: {
+                                access: choice(
+                                    filter,
+                                    ["all", "busy", "home", "public"],
+                                    setFilter
+                                ),
+                            },
+                        }}
                         label="Search browser profiles"
-                        placeholder="Website or profile"
+                        placeholder="Site or profile"
                         value={search}
                         onChange={setSearch}
                     />

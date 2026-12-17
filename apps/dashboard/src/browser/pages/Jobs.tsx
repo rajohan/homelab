@@ -13,6 +13,7 @@ import { AutomationLink } from "../features/mira/AutomationLink";
 import { CodeHistory } from "../features/mira/CodeHistory";
 import { MiraRunDetails } from "../features/mira/MiraRunDetails";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
+import { choice } from "../features/operator/savedViews";
 import { useInspectorRoute } from "../layout/useInspectorSelection";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
@@ -41,6 +42,15 @@ export function Jobs() {
             replace: true,
         });
     }
+    function setHistory(view: NonNullable<typeof history> | "recent") {
+        void navigate({
+            to: "/jobs",
+            search: view === "recent" ? {} : { history: view },
+            hash: "history",
+            hashScrollIntoView: false,
+            resetScroll: false,
+        });
+    }
     const historyFilter = (
         <Select
             label="Job history filter"
@@ -64,15 +74,7 @@ export function Jobs() {
                 },
                 { value: "code", label: "Code runs and PRs" },
             ]}
-            onChange={(view) =>
-                void navigate({
-                    to: "/jobs",
-                    search: view === "recent" ? {} : { history: view },
-                    hash: "history",
-                    hashScrollIntoView: false,
-                    resetScroll: false,
-                })
-            }
+            onChange={setHistory}
         />
     );
     return (
@@ -115,6 +117,18 @@ export function Jobs() {
                                 <JobHistory
                                     filter={historyFilter}
                                     view={history ?? "recent"}
+                                    saved={{
+                                        scope: choice(
+                                            history ?? "recent",
+                                            [
+                                                "recent",
+                                                "failures24h",
+                                                "failures",
+                                                "warnings",
+                                            ],
+                                            setHistory
+                                        ),
+                                    }}
                                 />
                             ),
                     },
