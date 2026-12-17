@@ -1,7 +1,8 @@
 import type { MiraSwitch } from "@homelab/contracts/mira";
-import { Badge, ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
+import { Badge, ErrorNotice, LoadingState, Notice } from "@homelab/ui";
 import { Globe } from "lucide-react";
 
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { BrowserProfileControls } from "./BrowserProfileControls";
 import { MiraControlButton } from "./MiraControlButton";
 import { pauseDetails, useEnableControl } from "./useEnableControl";
@@ -23,31 +24,36 @@ export function MiraBrowserControl({
 
     const pause = pauseDetails(control);
     return (
-        <SectionPanel
-            title="Server browser"
-            icon={Globe}
-            description="Sessions close when a task ends. Saved sign-ins stay in these profiles, separate from your browser."
-            badge={
-                control && (
-                    <Badge tone={control.enabled ? "positive" : "neutral"}>
-                        {control.enabled ? "Enabled" : "Paused"}
-                    </Badge>
-                )
-            }
-            actions={
-                control && (
-                    <MiraControlButton
-                        title="Browser"
-                        control={control}
-                        enable={enable}
-                    />
-                )
-            }
-        >
-            {loading && <LoadingState label="Loading browser control…" />}
-            {enable.error && <ErrorNotice error={enable.error} />}
-            {pause && <p className="text-sm text-primary-400">{pause}</p>}
+        <>
+            <InventoryToolbar
+                title="Server browser"
+                icon={Globe}
+                badge={
+                    control && (
+                        <Badge tone={control.enabled ? "positive" : "neutral"}>
+                            {control.enabled ? "Enabled" : "Paused"}
+                        </Badge>
+                    )
+                }
+                primary={
+                    control && (
+                        <MiraControlButton
+                            title="Browser"
+                            control={control}
+                            enable={enable}
+                        />
+                    )
+                }
+            >
+                <p className="text-sm text-primary-400 @min-[24rem]/inventory-tools:ps-8">
+                    Task sessions close automatically. Saved sign-ins stay on the server,
+                    separate from your browser.
+                </p>
+                {loading && <LoadingState label="Loading browser control…" />}
+                {enable.error && <ErrorNotice error={enable.error} />}
+                {pause && <Notice tone="neutral">{pause}</Notice>}
+            </InventoryToolbar>
             <BrowserProfileControls />
-        </SectionPanel>
+        </>
     );
 }

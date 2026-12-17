@@ -28,7 +28,7 @@ export function InventoryRow({
     readonly accessory?: ReactNode;
     readonly reserveAction?: "button" | "icon" | undefined;
     readonly time: string | null;
-    readonly timeLabel: string;
+    readonly timeLabel: ReactNode;
     readonly description?: ReactNode;
     readonly children?: ReactNode;
 }) {

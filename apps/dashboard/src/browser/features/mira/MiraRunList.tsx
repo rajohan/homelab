@@ -11,8 +11,9 @@ import { AgentPicture } from "./AgentPicture";
 import { AgentRunStatus } from "./AgentRunStatus";
 import { useAgents } from "./useAgents";
 
-function runSource(run: MiraRunSummary) {
+function runSource(run: MiraRunSummary, automationsOnly: boolean) {
     if (run.automationName && run.automationName !== run.title) return run.automationName;
+    if (automationsOnly) return null;
     if (run.automationId) return "Automation";
     return run.taskId ? "Task" : "Chat";
 }
@@ -24,11 +25,13 @@ function runSource(run: MiraRunSummary) {
 export function MiraRunList({
     rows,
     embedded = false,
+    automationsOnly = false,
     stale = false,
     continuation,
 }: {
     readonly rows: readonly MiraRunSummary[];
     readonly embedded?: boolean;
+    readonly automationsOnly?: boolean;
     readonly stale?: boolean;
     readonly continuation: InfiniteScrollContinuation;
 }) {
@@ -46,6 +49,7 @@ export function MiraRunList({
                 continuation={continuation}
                 renderItem={(run) => {
                     const picture = namedAgent(run.agent, profiles.data);
+                    const source = !embedded && runSource(run, automationsOnly);
                     return (
                         <InventoryRow
                             id={"agent-run-" + run.id}
@@ -76,7 +80,7 @@ export function MiraRunList({
                                     {run.agent}
                                 </span>
                             )}
-                            {!embedded && <span>{runSource(run)}</span>}
+                            {source && <span>{source}</span>}
                             <WorkDuration run={run} stale={stale} />
                         </InventoryRow>
                     );

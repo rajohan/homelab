@@ -29,7 +29,7 @@ export function MiraControlButton({
                 icon={control.enabled ? Pause : Play}
                 variant="secondary"
                 size="sm"
-                className="@max-[26rem]/catalog-row:size-11 @max-[26rem]/catalog-row:px-0 @max-[19rem]/page-header:size-11 @max-[19rem]/page-header:px-0"
+                className="@max-[20rem]/inventory-tools:size-11 @max-[20rem]/inventory-tools:px-0 @max-[19rem]/page-header:size-11 @max-[19rem]/page-header:px-0 @max-[15rem]/catalog-row:size-11 @max-[15rem]/catalog-row:px-0"
                 aria-label={label}
                 title={label}
                 busy={enable.isPending && enable.variables?.key === control.key}
@@ -38,7 +38,7 @@ export function MiraControlButton({
                     control.enabled ? setPaused(control) : enable.mutate(control)
                 }
             >
-                <span className="@max-[26rem]/catalog-row:hidden @max-[19rem]/page-header:hidden">
+                <span className="@max-[20rem]/inventory-tools:hidden @max-[19rem]/page-header:hidden @max-[15rem]/catalog-row:hidden">
                     {action}
                 </span>
             </Button>

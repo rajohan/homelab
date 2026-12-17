@@ -33,22 +33,18 @@ export function MiraRunHistory({
     readonly onClear?: () => void;
 }) {
     const [view, setView] = useState<"history" | "active">("history");
-    const emptyHistory =
-        view === "active" ? "No active agent runs." : "No agent runs yet.";
-    const empty = onClear ? "No automation runs yet." : emptyHistory;
+    const kind = onClear ? "automation" : "agent";
+    const empty = view === "active" ? `No active ${kind} runs.` : `No ${kind} runs yet.`;
     const [sort, setSort] = useState<TableSort | null>(null);
     const [search, setSearch] = useState("");
     const filter = useDeferredValue(search).trim();
     const opened = useRef<typeof automation>(undefined);
     const clear = useRef<HTMLButtonElement>(null);
-    const { query, rows, continuation } = useAgentRuns(
-        onClear ? "automations" : view,
-        sort,
-        {
-            search: filter,
-            ...(automation ? { automationId: automation.id } : {}),
-        }
-    );
+    const { query, rows, continuation } = useAgentRuns(view, sort, {
+        search: filter,
+        ...(onClear && { automationsOnly: true }),
+        ...(automation ? { automationId: automation.id } : {}),
+    });
     // The schedule shortcut crosses sections. Bring the selected filter into
     // view, including when a previous visit left history scrolled far down.
     useLayoutEffect(() => {
@@ -65,22 +61,20 @@ export function MiraRunHistory({
                 icon={onClear ? History : Bot}
                 title={onClear ? "Run history" : "Agent runs"}
                 filter={
-                    !onClear && (
-                        <Select
-                            label="Agent run filter"
-                            value={view}
-                            options={[
-                                { value: "history", label: "All runs" },
-                                { value: "active", label: "Active runs" },
-                            ]}
-                            onChange={setView}
-                        />
-                    )
+                    <Select
+                        label={onClear ? "Automation run filter" : "Agent run filter"}
+                        value={view}
+                        options={[
+                            { value: "history", label: "All runs" },
+                            { value: "active", label: "Active runs" },
+                        ]}
+                        onChange={setView}
+                    />
                 }
                 search={
                     <SearchInput
                         label={onClear ? "Search automation runs" : "Search agent runs"}
-                        placeholder="Search runs or status"
+                        placeholder="Run or status"
                         maxLength={160}
                         value={search}
                         onChange={setSearch}
@@ -88,7 +82,7 @@ export function MiraRunHistory({
                 }
                 order={
                     <SortControl
-                        label="Agent runs"
+                        label={onClear ? "automation runs" : "Agent runs"}
                         sort={sort}
                         options={agentRunFields}
                         onChange={setSort}
@@ -120,6 +114,7 @@ export function MiraRunHistory({
             </div>
             {rows.length > 0 && (
                 <MiraRunList
+                    automationsOnly={!!onClear}
                     rows={rows}
                     stale={query.isRefetchError}
                     continuation={continuation}

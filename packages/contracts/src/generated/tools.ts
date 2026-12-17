@@ -1297,7 +1297,7 @@ export interface ToolContracts {
     };
     mira_automations_list: {
         input: List;
-        output: Page2;
+        output: Schedules;
     };
     mira_automations_presets: {
         input: Empty;
@@ -1401,11 +1401,11 @@ export interface ToolContracts {
     };
     mira_code_executions: {
         input: Before;
-        output: Page3;
+        output: Page2;
     };
     mira_code_history: {
         input: Query;
-        output: Page4;
+        output: Page3;
     };
     mira_code_inspect: {
         input: Versioned;
@@ -1425,7 +1425,7 @@ export interface ToolContracts {
     };
     mira_code_jobs_list: {
         input: Filter1;
-        output: Page5;
+        output: Page4;
     };
     mira_code_jobs_read: {
         input: Record;
@@ -1437,7 +1437,7 @@ export interface ToolContracts {
     };
     mira_code_list: {
         input: Filter1;
-        output: Page6;
+        output: Page5;
     };
     mira_code_read: {
         input: Record;
@@ -1509,7 +1509,7 @@ export interface ToolContracts {
     };
     mira_conversations_list: {
         input: List1;
-        output: Page7;
+        output: Page6;
     };
     mira_conversations_mark_read: {
         input: MarkRead;
@@ -1557,7 +1557,7 @@ export interface ToolContracts {
     };
     mira_files_changes: {
         input: Chat;
-        output: Page8;
+        output: Page7;
     };
     mira_files_list: {
         input: Filter2;
@@ -1617,7 +1617,7 @@ export interface ToolContracts {
     };
     mira_github_publications: {
         input: Before;
-        output: Page6;
+        output: Page5;
     };
     mira_github_pull_request: {
         input: Pull;
@@ -1628,7 +1628,7 @@ export interface ToolContracts {
         output: ResultData2;
     };
     mira_github_work: {
-        input: Page9;
+        input: Page8;
         output: ResultData3;
     };
     mira_history_read: {
@@ -1701,11 +1701,11 @@ export interface ToolContracts {
     };
     mira_mail_deliveries: {
         input: Before;
-        output: Page10;
+        output: Page9;
     };
     mira_mail_drafts_list: {
         input: Filter1;
-        output: Page10;
+        output: Page9;
     };
     mira_mail_list: {
         input: Window;
@@ -1761,7 +1761,7 @@ export interface ToolContracts {
     };
     mira_memory_list: {
         input: List2;
-        output: Page11;
+        output: Page10;
     };
     mira_memory_restore: {
         input: Versioned;
@@ -1784,8 +1784,8 @@ export interface ToolContracts {
         output: Action1;
     };
     mira_proposals_actions: {
-        input: Page12;
-        output: Page13;
+        input: Page11;
+        output: Page12;
     };
     mira_proposals_answer: {
         input: Answer;
@@ -1813,7 +1813,7 @@ export interface ToolContracts {
     };
     mira_reports_list: {
         input: List3;
-        output: Page14;
+        output: Page13;
     };
     mira_reports_read: {
         input: Record;
@@ -1829,7 +1829,7 @@ export interface ToolContracts {
     };
     mira_runs_list: {
         input: List4;
-        output: Page15;
+        output: Page14;
     };
     mira_runs_read: {
         input: Read1;
@@ -2007,8 +2007,8 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page16 | Projected;
-        unpagedOutput: Page16;
+        output: Page15 | Projected;
+        unpagedOutput: Page15;
     };
     ops_logs_sources: {
         input: OpsReleasesOverviewInput;
@@ -2215,11 +2215,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page17;
+        output: Page16;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page18;
+        output: Page17;
     };
     tasks_read: {
         input: Lookup;
@@ -3427,10 +3427,50 @@ export interface Settings {
     useMemory?: boolean | null;
 }
 export interface List {
-    before?: string | null;
+    cursor?: Cursor | null;
+    /**
+     * Inspect one current definition even when it has moved past the loaded pages.
+     */
+    id?: string | null;
+    /**
+     * Search the name, instructions, trigger and (with agent access) assigned specialist.
+     */
+    search?: string;
+    /**
+     * next (earliest enabled occurrence first), title or trigger.
+     */
+    sort?: Sort | null;
+    /**
+     * Timed and event schedules include paused definitions. Omit for all.
+     */
+    view?: ("timed" | "events" | "paused") | null;
 }
-export interface Page2 {
-    nextCursor: string | null;
+export interface Cursor {
+    id: string;
+    sort: Sort;
+    value: number | string | boolean | null;
+}
+export interface Sort {
+    direction: "ascending" | "descending";
+    id: string;
+}
+export interface Schedules {
+    /**
+     * Whole collection before filters, only on the first page of a list without an ID.
+     */
+    counts?: {
+        all: number;
+        events: number;
+        paused: number;
+    } | null;
+    nextCursor: {
+        id: string;
+        sort: {
+            direction: "ascending" | "descending";
+            id: string;
+        };
+        value: number | string | boolean | null;
+    } | null;
     rows: {
         budgetSeconds: number;
         delivery: "reports" | "changes" | "silent";
@@ -4109,7 +4149,7 @@ export interface Fixed1 {
 export interface Before {
     before?: string | null;
 }
-export interface Page3 {
+export interface Page2 {
     nextCursor: string | null;
     rows: {
         cleanup: "not_needed" | "pending" | "confirmed";
@@ -4135,14 +4175,14 @@ export interface Page3 {
     }[];
 }
 export interface Query {
-    before?: Cursor | null;
+    before?: Cursor1 | null;
 }
-export interface Cursor {
+export interface Cursor1 {
     createdAt: string;
     id: string;
     kind: string;
 }
-export interface Page4 {
+export interface Page3 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -4251,7 +4291,7 @@ export interface Filter1 {
     before?: string | null;
     conversationId?: string | null;
 }
-export interface Page5 {
+export interface Page4 {
     nextCursor: string | null;
     rows: {
         cancelRequested: boolean;
@@ -4311,7 +4351,7 @@ export interface Input3 {
     name: string;
     sha256: string;
 }
-export interface Page6 {
+export interface Page5 {
     nextCursor: string | null;
     rows: {
         branch: string | null;
@@ -4585,7 +4625,7 @@ export interface List1 {
      */
     agent?: string | null;
     archived?: boolean;
-    before?: Cursor1 | null;
+    before?: Cursor2 | null;
     /**
      * Only the threads of this channel.
      */
@@ -4600,11 +4640,11 @@ export interface List1 {
      */
     unread?: boolean;
 }
-export interface Cursor1 {
+export interface Cursor2 {
     id: string;
     updatedAt: string;
 }
-export interface Page7 {
+export interface Page6 {
     nextCursor: {
         id: string;
         updatedAt: string;
@@ -5188,14 +5228,14 @@ export interface Created1 {
     message: "Created in this conversation.";
 }
 export interface Chat {
-    before?: Cursor2 | null;
+    before?: Cursor3 | null;
     id: string;
 }
-export interface Cursor2 {
+export interface Cursor3 {
     createdAt: string;
     id: string;
 }
-export interface Page8 {
+export interface Page7 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -5371,7 +5411,7 @@ export interface Step1 {
     preferOther: boolean;
 }
 export interface History {
-    before?: Cursor3 | null;
+    before?: Cursor4 | null;
     target:
         | {
               id: string;
@@ -5382,7 +5422,7 @@ export interface History {
               kind: "task";
           };
 }
-export interface Cursor3 {
+export interface Cursor4 {
     createdAt: string;
     id: string;
     kind: string;
@@ -5711,7 +5751,7 @@ export interface ResultData2 {
     observedAt: string;
     trust: "untrusted_repository_content";
 }
-export interface Page9 {
+export interface Page8 {
     page?: number;
 }
 export interface ResultData3 {
@@ -6055,7 +6095,7 @@ export interface Mailbox {
     }[];
     nextCursor: string | null;
 }
-export interface Page10 {
+export interface Page9 {
     nextCursor: string | null;
     rows: {
         content: {
@@ -6353,7 +6393,7 @@ export interface List2 {
     deleted?: boolean;
     search?: string;
 }
-export interface Page11 {
+export interface Page10 {
     nextCursor: string | null;
     rows: {
         content: string;
@@ -6423,16 +6463,16 @@ export interface Action {
     id: string;
     kind: "code" | "job" | "mail";
 }
-export interface Page12 {
-    before?: Cursor4 | null;
+export interface Page11 {
+    before?: Cursor5 | null;
     id?: string | null;
 }
-export interface Cursor4 {
+export interface Cursor5 {
     createdAt: string;
     id: string;
     kind: "code" | "job" | "mail";
 }
-export interface Page13 {
+export interface Page12 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -6485,7 +6525,7 @@ export interface List3 {
     source?: ("manual" | "chat" | "automation") | null;
     until?: string | null;
 }
-export interface Page14 {
+export interface Page13 {
     nextCursor: string | null;
     rows: {
         archivedAt: string | null;
@@ -6561,20 +6601,20 @@ export interface List4 {
      * Only runs started by an automation, including one-off manual invocations.
      */
     automationsOnly?: boolean;
-    cursor?: Cursor5 | null;
+    cursor?: Cursor6 | null;
     search?: string;
-    sort?: Sort | null;
+    sort?: Sort1 | null;
 }
-export interface Cursor5 {
+export interface Cursor6 {
     id: string;
-    sort: Sort;
+    sort: Sort1;
     value: number | string | boolean | null;
 }
-export interface Sort {
+export interface Sort1 {
     direction: "ascending" | "descending";
     id: string;
 }
-export interface Page15 {
+export interface Page14 {
     nextCursor: {
         id: string;
         sort: {
@@ -7245,7 +7285,7 @@ export interface Applications {
 }
 export interface Input5 {
     container: string;
-    cursor?: Cursor6 | null;
+    cursor?: Cursor7 | null;
     host: string;
     range?: "15m" | "1h" | "6h" | "24h" | "7d";
     /**
@@ -7260,7 +7300,7 @@ export interface Input5 {
     };
     search?: string;
 }
-export interface Cursor6 {
+export interface Cursor7 {
     before: string;
     since: string;
 }
@@ -7921,7 +7961,7 @@ export interface OpsJobsRunInput {
     requestId: string;
 }
 export interface Input6 {
-    cursor?: Cursor7 | null;
+    cursor?: Cursor8 | null;
     field?: Field | null;
     hosts?: string[];
     levels?: ("fatal" | "error" | "warn" | "info" | "unknown")[];
@@ -7939,7 +7979,7 @@ export interface Input6 {
     search?: string;
     services?: string[];
 }
-export interface Cursor7 {
+export interface Cursor8 {
     before: string;
     since: string;
 }
@@ -7954,7 +7994,7 @@ export interface Field {
         | "sqlstate";
     value: string;
 }
-export interface Page16 {
+export interface Page15 {
     entries: {
         fields: {
             [k: string]: string;
@@ -8918,7 +8958,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page17 {
+export interface Page16 {
     nextCursor:
         | (
               | string
@@ -8971,7 +9011,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page18 {
+export interface Page17 {
     nextCursor: string | null;
     /**
      * @maxItems 30

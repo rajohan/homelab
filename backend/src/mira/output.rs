@@ -62,7 +62,7 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
             serialized_schema::<StartedRun>()
         }
         "mira_automations_presets" => serialized_schema::<Presets>(),
-        "mira_automations_list" => serialized_schema::<Page<automations::Automation>>(),
+        "mira_automations_list" => serialized_schema::<automations::Schedules>(),
         "mira_source_prepare" => crate::tasks::output_schema("tasks.create"),
         "mira_source_offer" => serialized_schema::<Option<source::Offer>>(),
         "mira_source_accept" => serialized_schema::<StartedRun>(),
