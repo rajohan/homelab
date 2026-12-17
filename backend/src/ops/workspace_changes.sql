@@ -18,8 +18,10 @@ WITH changes AS NOT MATERIALIZED (
       FROM job_runs j
       WHERE j.state IN ('succeeded','failed','timed_out','cancelled')
         AND (j.state<>'succeeded' OR j.requested_by<>'system:scheduler'
-            OR j.action NOT LIKE 'maintenance.inspect.%' AND j.action NOT IN ('infrastructure.metrics','backups.status','monitoring.alerts',
-               'monitoring.rules','backups.catalog','applications.discover','system.retention','updates.automatic','updates.check','updates.releases'))
+            OR j.results @? '$[*].warnings[*]'
+          OR (j.action NOT LIKE 'maintenance.inspect.%' AND j.action NOT LIKE 'updates.restart.%'
+             AND j.action NOT IN ('infrastructure.metrics','backups.status','monitoring.alerts',
+               'monitoring.rules','backups.catalog','applications.discover','system.retention','updates.automatic','updates.check','updates.releases')))
     UNION ALL
     SELECT r.finished_at,'agent',r.id,coalesce(t.title,a.title,c.title),
            coalesce(g.name,CASE WHEN r.settings->>'agent' IS NOT NULL THEN 'Former specialist'

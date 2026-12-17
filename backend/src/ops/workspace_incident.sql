@@ -13,21 +13,17 @@ WITH selected AS (
  FROM selected s JOIN mira_tasks t ON t.owner=$1 AND t.deleted_at IS NULL
  WHERE t.created_at>=s.started_at AND strpos(t.description,s.id::text)>0
  ORDER BY t.created_at DESC,t.id DESC LIMIT 6
-), latest AS MATERIALIZED (
- SELECT r.id,r.state AS outcome,r.created_at AS at,c.title,r.user_message_id
+), agents AS (
+ SELECT r.id,r.state AS outcome,r.created_at AS at,c.title
  FROM selected s JOIN mira_runs r ON r.owner=$1 AND r.created_at>=s.started_at
  JOIN mira_conversations c ON c.owner=r.owner AND c.id=r.conversation_id
+ JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=c.id
  WHERE c.archived_at IS NULL AND c.deleted_at IS NULL
- ORDER BY r.created_at DESC,r.id DESC LIMIT 400
-), agents AS (
- SELECT r.id,r.outcome,r.at,r.title FROM latest r
- JOIN mira_messages m ON m.id=r.user_message_id
- CROSS JOIN selected s
- WHERE strpos(m.content,s.id::text)>0 OR EXISTS(
+   AND (strpos(m.content,s.id::text)>0 OR EXISTS(
      SELECT FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id
      WHERE d.run_id=r.id AND e.owner=$1 AND e.kind IN ('incident_opened','incident_resolved')
-       AND e.reference=s.id::text)
- ORDER BY r.at DESC,r.id DESC LIMIT 8
+       AND e.reference=s.id::text))
+ ORDER BY r.created_at DESC,r.id DESC LIMIT 8
 ), changes AS (
  SELECT j.id,j.label AS title,j.state AS outcome,j.finished_at AS at
  FROM selected s
