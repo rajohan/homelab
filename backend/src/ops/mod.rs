@@ -40,6 +40,7 @@ pub(crate) mod schedules;
 mod snapshots;
 mod updates;
 pub(crate) use updates::signals::update_signals;
+mod views;
 mod worker;
 mod workspace;
 pub(crate) use runtime::backups::control::{
@@ -86,6 +87,18 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "alerts:read",
         Access::Read,
         "List repeated incidents by rule, host and service over the last 30 days.",
+    ),
+    (
+        "ops_workspace_views",
+        "workspace:views",
+        Access::Read,
+        "Read the signed-in operator's saved filters for one list.",
+    ),
+    (
+        "ops_workspace_saveViews",
+        "workspace:views",
+        Access::Write,
+        "Save this operator's named filters using the last seen revision.",
     ),
     (
         "ops_workspace_search",
@@ -510,7 +523,11 @@ pub(crate) fn human_control(op: &str) -> bool {
     releases::human_control(op)
         || matches!(
             op,
-            "ops_workspace_search" | "ops_workspace_changes" | "ops_workspace_incident"
+            "ops_workspace_search"
+                | "ops_workspace_changes"
+                | "ops_workspace_incident"
+                | "ops_workspace_views"
+                | "ops_workspace_saveViews"
         )
         || op == "ops_backups_request"
         || restart_control(op)
@@ -539,6 +556,8 @@ pub fn catalog() -> Vec<Tool> {
     TOOLS.iter().map(|(name, _, access, description)| {
         let mut schema = match *name {
             "ops_applications_inventory" | "ops_worker_overview" | "ops_releases_deployment_overview" | "ops_releases_overview" => object(json!({}),&[]),
+            "ops_workspace_views"=>views::schema(false),
+            "ops_workspace_saveViews"=>views::schema(true),
             "ops_workspace_search"=>workspace::schema(),
             "ops_workspace_changes"=>json!(schemars::schema_for!(workspace::Changes)),
             "ops_workspace_incident"=>json!(schemars::schema_for!(workspace::Occurrence)),
@@ -593,6 +612,8 @@ async fn execute(
         op if releases::human_control(op) => {
             releases::control(pool, &actor, op, input).await
         }
+        "ops_workspace_views" => views::read(pool, owner, input).await,
+        "ops_workspace_saveViews" => views::save(pool, owner, input).await,
         "ops_workspace_search" => workspace::search(pool, owner, input).await,
         "ops_workspace_changes" => workspace::changes(pool, owner, input).await,
         "ops_workspace_incident" => workspace::history(pool, owner, input).await,

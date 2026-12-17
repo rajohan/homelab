@@ -6,7 +6,6 @@ import {
     EmptyState,
     InventoryToolbar,
     OpenArrow,
-    SearchInput,
     SortControl,
     useInventorySort,
     utilization,
@@ -16,6 +15,8 @@ import { useState } from "react";
 
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { resourceLabel } from "../operations/resourceLabel";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { HostCapacity } from "./HostCapacity";
 import { ResourceEntry } from "./ResourceEntry";
 import { ResourceStatus } from "./ResourceStatus";
@@ -101,11 +102,22 @@ export function HostInventory({
                 title="Hosts and guests"
                 icon={Server}
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: "hosts",
+                            order: control,
+                            choices: {
+                                scope: choice(
+                                    scope,
+                                    ["all", "vm", "physical", "container"],
+                                    setScope
+                                ),
+                            },
+                        }}
                         label="Search hosts and guests"
                         value={search}
                         onChange={setSearch}
-                        placeholder="Name, node or ID…"
+                        placeholder="Name, node, ID"
                     />
                 }
                 order={<SortControl label="hosts within each group" {...control} />}

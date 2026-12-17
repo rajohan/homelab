@@ -1,5 +1,5 @@
 import { Search, X } from "lucide-react";
-import { type KeyboardEventHandler, useRef } from "react";
+import { type KeyboardEventHandler, type ReactNode, useRef } from "react";
 
 import { cn } from "../../lib/classNames";
 import { IconButton } from "../Button/IconButton";
@@ -7,6 +7,7 @@ import { Input } from "../Input/Input";
 
 interface SearchInputProps {
     readonly className?: string;
+    readonly endAction?: ReactNode;
     readonly clearLabel?: string;
     readonly disabled?: boolean;
     readonly label: string;
@@ -24,6 +25,7 @@ interface SearchInputProps {
  */
 export function SearchInput({
     className,
+    endAction,
     initialFocus,
     clearLabel = "Clear search",
     disabled,
@@ -36,11 +38,20 @@ export function SearchInput({
 }: SearchInputProps) {
     const input = useRef<HTMLInputElement>(null);
     return (
-        <div className={cn("relative min-w-0", className)}>
+        <div
+            className={cn(
+                "relative min-w-0",
+                endAction && "@container/search",
+                className
+            )}
+        >
             <Search
                 aria-hidden="true"
                 size={18}
-                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-primary-400"
+                className={cn(
+                    "pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-primary-400",
+                    endAction && "@max-[13rem]/search:hidden"
+                )}
             />
             <Input
                 ref={input}
@@ -49,7 +60,9 @@ export function SearchInput({
                 aria-label={label}
                 className={cn(
                     "pl-10 [&::-webkit-search-cancel-button]:appearance-none",
-                    value ? "pr-12" : "pr-3"
+                    value ? "pr-12" : "pr-3",
+                    endAction && "@max-[13rem]/search:pl-3",
+                    endAction && (value ? "pr-24" : "pr-12")
                 )}
                 disabled={disabled}
                 maxLength={maxLength}
@@ -68,7 +81,10 @@ export function SearchInput({
             />
             {value.length > 0 && (
                 <IconButton
-                    className="absolute top-1/2 right-0 -translate-y-1/2 rounded-xl border-[6px] border-transparent bg-clip-padding text-primary-400 focus-visible:ring-inset"
+                    className={cn(
+                        "absolute top-1/2 -translate-y-1/2 rounded-xl border-[6px] border-transparent bg-clip-padding text-primary-400 focus-visible:ring-inset",
+                        endAction ? "right-11" : "right-0"
+                    )}
                     disabled={disabled}
                     icon={X}
                     label={clearLabel}
@@ -77,6 +93,11 @@ export function SearchInput({
                         input.current?.focus();
                     }}
                 />
+            )}
+            {endAction && (
+                <div className="absolute top-1/2 right-0 flex -translate-y-1/2">
+                    {endAction}
+                </div>
             )}
         </div>
     );

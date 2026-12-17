@@ -251,6 +251,10 @@ export function FileLibrary({
                 >
                     <FileLibraryRail
                         scope={scope}
+                        category={category}
+                        onCategory={changeCategory}
+                        layout={view}
+                        onLayout={changeView}
                         onScope={changeScope}
                         search={search}
                         onSearch={(value) => {

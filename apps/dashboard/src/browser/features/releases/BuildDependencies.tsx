@@ -17,7 +17,6 @@ import {
     QueryStatus,
     RefreshButton,
     ScrollList,
-    SearchInput,
     SortControl,
     useInventorySort,
     VersionEntry,
@@ -41,6 +40,8 @@ import { useWorkChoices } from "../mira/useWorkChoices";
 import { WorkSettings } from "../mira/WorkSettings";
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { useOperation } from "../operations/useOperation";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { SourcePreparationResult } from "./SourcePreparationResult";
 import { useSourceDependencies } from "./useSourceDependencies";
 
@@ -212,9 +213,20 @@ export function BuildDependencies() {
                                 },
                             ]}
                         />
-                        <SearchInput
+                        <ViewSearch
+                            views={{
+                                section: "dependencies",
+                                order: control,
+                                choices: {
+                                    state: choice(
+                                        filter,
+                                        ["all", "available", "current", "unverified"],
+                                        setFilter
+                                    ),
+                                },
+                            }}
                             label="Search dependencies"
-                            placeholder="Name or version…"
+                            placeholder="Name or version"
                             value={search}
                             onChange={setSearch}
                         />

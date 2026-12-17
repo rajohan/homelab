@@ -5,7 +5,6 @@ import {
     listContinuation,
     queryRefresh,
     QueryStatus,
-    SearchInput,
     SortControl,
     sortedListQuery,
 } from "@homelab/ui";
@@ -17,6 +16,8 @@ import { api } from "../../api/client";
 import { jobPage } from "../../api/tablePages";
 import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import type { ViewOptions } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { jobFields } from "./jobPresentation";
 import { JobRunList } from "./JobRunList";
 
@@ -40,14 +41,22 @@ export function JobHistory({
     view = "recent",
     filter,
     embedded = false,
+    saved,
 }: {
     readonly action?: string;
     readonly view?: keyof typeof emptyMessages;
     readonly filter?: ReactNode;
     readonly embedded?: boolean;
+    readonly saved?: ViewOptions["choices"];
 }) {
     const [selected, setSelected] = useInspectorSelection<string>();
     const [sort, setSort] = useState<TableSort | null>(null);
+    const order = {
+        sort,
+        options: jobFields,
+        onChange: setSort,
+        onReset: () => setSort(null),
+    };
     const [search, setSearch] = useState("");
     const [needle, setNeedle] = useState("");
     // Avoid sending a retained-history search for every intermediate keystroke.
@@ -80,7 +89,16 @@ export function JobHistory({
                     icon={active ? ListTodo : History}
                     filter={filter}
                     search={
-                        <SearchInput
+                        <ViewSearch
+                            views={{
+                                section: active ? "queue" : "jobs",
+                                applySearch(value) {
+                                    setSearch(value);
+                                    setNeedle(value.trim());
+                                },
+                                order,
+                                ...(saved && { choices: saved }),
+                            }}
                             label={active ? "Search work queue" : "Search job history"}
                             placeholder="Find a job…"
                             maxLength={120}
@@ -88,15 +106,7 @@ export function JobHistory({
                             onChange={setSearch}
                         />
                     }
-                    order={
-                        <SortControl
-                            label="Job runs"
-                            options={jobFields}
-                            sort={sort}
-                            onChange={setSort}
-                            onReset={() => setSort(null)}
-                        />
-                    }
+                    order={<SortControl label="Job runs" {...order} />}
                 />
             )}
             {rows.length === 0 && (

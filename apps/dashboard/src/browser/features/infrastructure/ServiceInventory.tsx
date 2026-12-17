@@ -3,7 +3,6 @@ import {
     EmptyState,
     InventoryToolbar,
     ScrollList,
-    SearchInput,
     Select,
     SortControl,
     useInventorySort,
@@ -19,6 +18,8 @@ import { useState } from "react";
 
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { resourceLabel } from "../operations/resourceLabel";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { ProbeReadings } from "./ProbeReadings";
 import { ResourceEntry } from "./ResourceEntry";
 import { ResourceStatus } from "./ResourceStatus";
@@ -74,6 +75,20 @@ export function ServiceInventory({
             (row) => state(row) === "unhealthy" || state(row) === "stopped"
         ),
     };
+    const probes = [
+        {
+            label: "Duration",
+            value: (row: ServiceMetric) => row.probe?.durationSeconds,
+        },
+        {
+            label: "HTTP status",
+            value: (row: ServiceMetric) => row.probe?.httpStatus,
+        },
+        {
+            label: "Certificate expiry",
+            value: (row: ServiceMetric) => row.probe?.certificateExpiresAt,
+        },
+    ];
     const { ordered, control } = useInventorySort(scopes[scope], [
         {
             label: "Status",
@@ -81,23 +96,14 @@ export function ServiceInventory({
         },
         { label: "Check", value: (row) => row.name },
         { label: "Host / component", value: (row) => row.host },
-        ...(includeProbes && !stale
-            ? [
-                  {
-                      label: "Duration",
-                      value: (row: ServiceMetric) => row.probe?.durationSeconds,
-                  },
-                  {
-                      label: "HTTP status",
-                      value: (row: ServiceMetric) => row.probe?.httpStatus,
-                  },
-                  {
-                      label: "Certificate expiry",
-                      value: (row: ServiceMetric) => row.probe?.certificateExpiresAt,
-                  },
-              ]
-            : []),
+        ...(includeProbes && !stale ? probes : []),
     ]);
+    // Check the requested order against the target type, even when the
+    // current filter hides the columns for end-to-end probes.
+    const common = control.options.filter(
+        (option) => !probes.some((probe) => probe.label === option.value)
+    );
+    const withProbes = [...common, ...probes.map(({ label }) => ({ value: label }))];
     const inactive = {
         all: "Not up",
         probe: "Failed",
@@ -133,10 +139,32 @@ export function ServiceInventory({
                     />
                 }
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: "checks",
+                            order: {
+                                ...control,
+                                options: ({ kind: target }) =>
+                                    !stale && (target === "probe" || target === "all")
+                                        ? withProbes
+                                        : common,
+                            },
+                            choices: {
+                                kind: choice(
+                                    kind,
+                                    ["all", "probe", "service", "exporter"],
+                                    setKind
+                                ),
+                                state: choice(
+                                    scope,
+                                    ["all", "healthy", "inactive", "unknown"],
+                                    setScope
+                                ),
+                            },
+                        }}
                         label="Search service checks"
                         placeholder={
-                            includeProbes ? "Check, host or HTTP…" : "Check or host…"
+                            includeProbes ? "Check, host, HTTP" : "Check or host…"
                         }
                         value={search}
                         onChange={setSearch}

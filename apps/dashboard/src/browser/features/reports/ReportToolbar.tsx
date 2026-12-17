@@ -1,8 +1,8 @@
 import {
     Button,
     DatePicker,
+    dayKey,
     formatDateTimeParts,
-    SearchInput,
     Select,
     Switch,
 } from "@homelab/ui";
@@ -15,8 +15,10 @@ import {
     X,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import * as v from "valibot";
 
 import { outcomeOptions, reportOutcomes } from "../mira/reportOutcomes";
+import { ViewSearch } from "../operator/ViewSearch";
 import {
     defaultFilters,
     type ReportFilters,
@@ -40,6 +42,39 @@ const sources = Object.entries(reportSources).map(([value, label]) => ({
 const issues = outcomeOptions.filter(({ value }) =>
     ["failed", "interrupted", "needs_attention"].includes(value)
 );
+
+const bookmark = v.strictObject({
+    view: v.picklist(views.map(([key]) => key)),
+    kind: v.picklist(["all", ...types.map((item) => item.value)] as const),
+    source: v.picklist(["all", ...sources.map((item) => item.value)] as const),
+    outcome: v.picklist(["all", ...outcomeOptions.map((item) => item.value)] as const),
+    from: v.optional(v.pipe(v.string(), v.isoDate())),
+    until: v.optional(v.pipe(v.string(), v.isoDate())),
+});
+
+function restoreFilters(
+    fields: Record<string, string>,
+    search: string
+): ReportFilters | undefined {
+    const result = v.safeParse(bookmark, fields);
+    if (!result.success) return;
+    const { from, until, ...filters } = result.output;
+    if (
+        filters.view === "issues" &&
+        (filters.source === "manual" ||
+            (filters.outcome !== "all" &&
+                !issues.some((item) => item.value === filters.outcome)))
+    )
+        return;
+    if (!from && !until) return { ...filters, search };
+    if (!from || !until || until < from) return;
+    const range = {
+        from: new Date(from + "T12:00:00"),
+        until: new Date(until + "T12:00:00"),
+    };
+    if (dayKey(range.from) !== from || dayKey(range.until) !== until) return;
+    return { ...filters, search, range };
+}
 
 function lastWeek() {
     const until = new Date();
@@ -114,7 +149,26 @@ export function ReportToolbar({
                 </fieldset>
                 <div className="flex min-w-0 items-center justify-end gap-2">
                     <div className="min-w-0 flex-1 @min-[44rem]/reports:max-w-72">
-                        <SearchInput
+                        <ViewSearch
+                            views={{
+                                section: "reports",
+                                criteria: {
+                                    value: {
+                                        view,
+                                        kind,
+                                        source,
+                                        outcome,
+                                        ...(range && {
+                                            from: dayKey(range.from),
+                                            until: dayKey(range.until),
+                                        }),
+                                    },
+                                    prepare: (fields, term) => {
+                                        const next = restoreFilters(fields, term);
+                                        return next ? () => onChange(next) : undefined;
+                                    },
+                                },
+                            }}
                             label="Search reports"
                             placeholder="Search reports…"
                             value={search}

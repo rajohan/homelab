@@ -5,13 +5,14 @@ import {
     EmptyState,
     InventoryToolbar,
     QueryStatus,
-    SearchInput,
     Select,
     SortControl,
 } from "@homelab/ui";
 import { Bot, History, X } from "lucide-react";
 import { useDeferredValue, useLayoutEffect, useRef, useState } from "react";
 
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { AgentUsageButton } from "./AgentUsageButton";
 import { MiraRunList } from "./MiraRunList";
 import { useAgentRuns } from "./useAgentRuns";
@@ -37,6 +38,12 @@ export function MiraRunHistory({
     const kind = onClear ? "automation" : "agent";
     const empty = view === "active" ? `No active ${kind} runs.` : `No ${kind} runs yet.`;
     const [sort, setSort] = useState<TableSort | null>(null);
+    const order = {
+        sort,
+        options: agentRunFields,
+        onChange: setSort,
+        onReset: () => setSort(null),
+    };
     const [search, setSearch] = useState("");
     const filter = useDeferredValue(search).trim();
     const opened = useRef<typeof automation>(undefined);
@@ -74,7 +81,14 @@ export function MiraRunHistory({
                     />
                 }
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: onClear ? "automationRuns" : "agentRuns",
+                            order,
+                            choices: {
+                                scope: choice(view, ["history", "active"], setView),
+                            },
+                        }}
                         label={onClear ? "Search automation runs" : "Search agent runs"}
                         placeholder="Run or status"
                         maxLength={160}
@@ -85,10 +99,7 @@ export function MiraRunHistory({
                 order={
                     <SortControl
                         label={onClear ? "automation runs" : "Agent runs"}
-                        sort={sort}
-                        options={agentRunFields}
-                        onChange={setSort}
-                        onReset={() => setSort(null)}
+                        {...order}
                     />
                 }
             >

@@ -1,5 +1,9 @@
-import type { MiraAgent, MiraFileCounts } from "@homelab/contracts/mira";
-import { SearchInput, Select } from "@homelab/ui";
+import type {
+    MiraAgent,
+    MiraFileCategory,
+    MiraFileCounts,
+} from "@homelab/contracts/mira";
+import { Select } from "@homelab/ui";
 import {
     FileCode,
     Files,
@@ -13,9 +17,18 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import type { PicturedAgent } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
-import { type FileScope, fileSources, scopeCount, scopeTitle } from "./libraryFile";
+import type { FileLibraryView } from "./FileLibraryViewSwitch";
+import {
+    fileCategories,
+    type FileScope,
+    fileSources,
+    scopeCount,
+    scopeTitle,
+} from "./libraryFile";
 
 interface Entry {
     readonly scope: FileScope;
@@ -34,6 +47,10 @@ interface Entry {
 export function FileLibraryRail({
     scope,
     onScope,
+    category,
+    onCategory,
+    layout,
+    onLayout,
     search,
     onSearch,
     counts,
@@ -41,6 +58,10 @@ export function FileLibraryRail({
     children,
 }: {
     readonly scope: FileScope;
+    readonly category: MiraFileCategory | "all";
+    readonly onCategory: (category: MiraFileCategory | "all") => void;
+    readonly layout: FileLibraryView;
+    readonly onLayout: (layout: FileLibraryView) => void;
     readonly onScope: (scope: FileScope) => void;
     readonly search: string;
     readonly onSearch: (search: string) => void;
@@ -93,7 +114,28 @@ export function FileLibraryRail({
     const entries = groups.flatMap((group) => group.entries);
     return (
         <div className="flex min-w-0 flex-col gap-3">
-            <SearchInput
+            <ViewSearch
+                views={{
+                    section: "files",
+                    choices: {
+                        source: choice(
+                            scope,
+                            [
+                                ...entries.map((row) => row.scope),
+                                ...(profiles ?? []).map(
+                                    (item) => `agent:${item.id}` as const
+                                ),
+                            ],
+                            onScope
+                        ),
+                        category: choice(
+                            category,
+                            fileCategories.map((item) => item.value),
+                            onCategory
+                        ),
+                        layout: choice(layout, ["list", "grid", "masonry"], onLayout),
+                    },
+                }}
                 label="Search library"
                 placeholder="Search library"
                 value={search}

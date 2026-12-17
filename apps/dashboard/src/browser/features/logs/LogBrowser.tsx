@@ -5,22 +5,25 @@ import {
     readFailed,
     RetryNotice,
     ScrollList,
-    SearchInput,
     Switch,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ScrollText, X } from "lucide-react";
 import { useDeferredValue, useRef, useState } from "react";
+import * as v from "valibot";
 
 import { api } from "../../api/client";
+import { ViewSearch } from "../operator/ViewSearch";
 import { LogBackToTop } from "./LogBackToTop";
 import { LogFilters } from "./LogFilters";
 import { logIdentifierLabels } from "./logIdentifierLabels";
 import { LogLine } from "./LogLine";
-import type { LogLocation } from "./logLocation";
+import { type LogLocation, logLocation } from "./logLocation";
 import { logQueryInput } from "./logQueryInput";
 import { logSources } from "./logSources";
 import { useLogFeed } from "./useLogFeed";
+
+const bookmark = v.strictObject(logLocation.entries);
 
 function feedStatus(live: boolean, reading: boolean, newRecords: boolean) {
     if (!live) return ["Paused", "bg-primary-500"] as const;
@@ -41,6 +44,10 @@ export function LogBrowser({
     readonly onChange: (change: Partial<LogLocation>) => void;
 }) {
     const [search, setSearch] = useState("");
+    const savedFilters: Record<string, string> = {};
+    for (const [key, value] of Object.entries(location)) {
+        if (value !== undefined) savedFilters[key] = value;
+    }
     const viewport = useRef<HTMLElement>(null);
     const input = logQueryInput(location, useDeferredValue(search));
     const sources = useQuery(logSources);
@@ -82,11 +89,37 @@ export function LogBrowser({
     return (
         <div className="@container/logs flex min-h-80 flex-1 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-card">
             <div className="flex flex-wrap items-center gap-2 border-b border-primary-700 p-3">
-                <SearchInput
+                <ViewSearch
+                    views={{
+                        section: "logs",
+                        criteria: {
+                            value: savedFilters,
+                            prepare: (fields, text) => {
+                                const parsed = v.safeParse(bookmark, fields);
+                                if (
+                                    !parsed.success ||
+                                    !!parsed.output.field !== !!parsed.output.value
+                                )
+                                    return;
+                                return () => {
+                                    setSearch(text);
+                                    onChange({
+                                        host: undefined,
+                                        service: undefined,
+                                        range: undefined,
+                                        severity: undefined,
+                                        field: undefined,
+                                        value: undefined,
+                                        ...parsed.output,
+                                    });
+                                };
+                            },
+                        },
+                    }}
                     className="min-w-full flex-1 @min-[52rem]/logs:min-w-56"
                     label="Search logs"
                     clearLabel="Clear log search"
-                    placeholder="Search redacted logs…"
+                    placeholder="Search logs…"
                     maxLength={160}
                     value={search}
                     onChange={setSearch}
