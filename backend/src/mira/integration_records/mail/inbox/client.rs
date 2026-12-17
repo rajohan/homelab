@@ -345,6 +345,54 @@ async fn thread(p: &Provider, q: ThreadQuery) -> Result<ThreadPage, Error> {
         next_cursor: page.next_page_token,
     })
 }
+/// Read at most one envelope from each folder. Recheck the binding before
+/// every request. Never open a message or update read state during a test.
+pub(in crate::mira) async fn check_connection(
+    pool: &PgPool,
+    owner: &str,
+) -> Result<(bool, bool, bool), Error> {
+    let p = for_operator(owner)?;
+    let version = p.access(&mut *pool.acquire().await?).await?;
+    async fn readable(p: &Provider, trash: bool) -> Result<(), Error> {
+        let mut params = vec![
+            ("limit", "1"),
+            ("labels", if trash { "trash" } else { "received" }),
+        ];
+        if trash {
+            params.push(("include_trash", "true"));
+        }
+        let page: Messages = p
+            .get(&["messages"], &params, false)
+            .await?
+            .ok_or_else(http::failed)?;
+        if page.messages.len() > 1 || !page_ok(&None, &page.next_page_token) {
+            return Err(http::failed());
+        }
+        for message in page.messages {
+            message.validate(p)?;
+            if message.has("trash") != trash || (!trash && !message.has("received")) {
+                return Err(http::failed());
+            }
+        }
+        Ok(())
+    }
+    readable(&p, false).await?;
+    if p.access(&mut *pool.acquire().await?).await? != version {
+        return Err(paused());
+    }
+    let trash = readable(&p, true).await.is_ok();
+    let send = {
+        let mut db = pool.acquire().await?;
+        if p.access(&mut db).await? != version {
+            return Err(paused());
+        }
+        integrations::send_permission(&mut db, owner, "agentmail", &p.hash).await?
+            == Some(version)
+    };
+    verify_session().await?;
+    Ok((trash, p.can_organize(), send))
+}
+
 pub(in crate::mira) async fn read(
     pool: &PgPool,
     owner: &str,

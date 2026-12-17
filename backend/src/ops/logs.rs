@@ -375,6 +375,13 @@ fn selector(input: &Input) -> Result<String, Error> {
     Ok(query)
 }
 
+/// Check the configured reader without disclosing any labels or log contents.
+pub(super) async fn check_connection(endpoint: &http::Endpoint) -> Result<bool, Error> {
+    let end = Utc::now().timestamp_millis() * 1_000_000;
+    let rows = fetch(endpoint, r#"{host=~".+"}"#, end - 300_000_000_000, end, 1).await?;
+    Ok(!rows.is_empty())
+}
+
 pub(super) async fn query(input: Value) -> Result<Value, Error> {
     let input: Input = serde_json::from_value(input)?;
     let query = selector(&input)?;

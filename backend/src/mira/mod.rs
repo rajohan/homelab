@@ -552,6 +552,7 @@ pub async fn call(
         name if name.starts_with("mira_improvements_") => {
             improvements::call(pool, owner, name, input).await
         }
+        "mira_integrations_check" => integrations::check(pool, owner, input).await,
         "mira_integrations" => integrations::list(pool, owner, input).await,
         "mira_proposals_decide" => proposals::decide(pool, owner, input).await,
         "mira_code_jobs_save" | "mira_code_jobs_approve" => {

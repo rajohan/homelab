@@ -54,8 +54,8 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 **Before installation or upgrade**, inspect each database with the tool
 from its current release and back up both databases. The 2.0 tool supports
-identity revision 1 and dashboard revisions 27 and 41. Homelab 1.18.0 and
-1.18.1 use revision 27. A fresh dashboard starts at 41. Maintenance windows
+identity revision 1 and dashboard revisions 27 and 42. Homelab 1.18.0 and
+1.18.1 use revision 27. A fresh dashboard starts at 42. Maintenance windows
 use the existing calendar with a nullable scope and a partial index for timed
 interruptions. Saved views use one bounded record per operator and list.
 
@@ -65,7 +65,7 @@ and social verification block the upgrade. Review any uncertain outcomes with
 the provider. Save any local drafts or delivery details you still need.
 
 Drain browser sessions and pause writes. For the dashboard, the
-[upgrade from 1.18](../backend/sql/migrations/dashboard/0041-from-1.18.sql)
+[upgrade from 1.18](../backend/sql/migrations/dashboard/0042-from-1.18.sql)
 runs once in a transaction. It retires the conversation model cache, task run
 review table, `reviewed_run_id` and `followup_resolution`. It replaces four
 exact system notices about the former review process. Conversation and run
@@ -82,8 +82,8 @@ If removing these grants leaves an automation account without access, the
 upgrade disables it and revokes its credentials. Accounts with other grants
 keep them and retain their credentials.
 
-Run `inspect` as the respective application roles. Require dashboard 41
-and identity 1 before starting services. Revisions 28–40 were development
+Run `inspect` as the respective application roles. Require dashboard 42
+and identity 1 before starting services. Revisions 28–41 were development
 snapshots. Two preview builds used 38 with different job indexes. Recreate
 disposable previews from the current baseline. Keep a backup of any data
 you need and never relabel a schema by hand.
@@ -233,7 +233,7 @@ PostgreSQL 19 restore. Never run it on a live database.
 4. Commit the repair on the copy. Require a successful 1.18.1
    `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
    again at 27. Compare data and grants as above. For rollback to 1.18.1
-   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 41.
+   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 42.
    Discard the copy and investigate any unexpected result.
 
 ### Extension versions
@@ -247,10 +247,36 @@ database host runs `homelab-host database-extensions` each time PostgreSQL start
 it updates the extension in every database that has it and leaves a current one
 alone.
 
+## Integration checks
+
+In **Settings → Connections → Integration checks**, select one connection
+or **Check all**. Verify your session when prompted. The checks are available
+only to the signed-in operator. Results describe the last check, become stale
+after five minutes and leave the panel when you close it.
+
+| Connection          | Evidence                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Mira access         | A current executor binding, a valid API credential and the live grants to read hosts, jobs, incidents, backups and updates.        |
+| Models              | The latest provider inspections from the executor. No model call or quota test.                                                    |
+| GitHub              | The executor verifies Mira, its repository role, the main reference and a pull request list read. Only the executor has the token. |
+| Code host           | A recent heartbeat matching the approved configuration on Main. No guest starts.                                                   |
+| AgentMail           | An inbox listing and a Trash listing, limited to one envelope each. Sending and label changes are checked for configuration only.  |
+| Metrics and logs    | A recent host sample and a bounded read of at most one host log record.                                                            |
+| Incidents and rules | The same Alertmanager and rule readers as the scheduled collectors. An empty incident list is valid.                               |
+| PBS                 | The audit reader visits each configured datastore and namespace. No backup, verification or protection action runs.                |
+
+**Limited** means some expected evidence was missing. Check the explanation
+before changing any permissions. An intentionally narrow API account can have
+this status. A successful read leaves write access and disaster recovery untested.
+Paused integrations stay paused. The dashboard accepts only fixed check names
+and sends no provider response bodies, token data or log messages to the browser.
+GitHub uses the short-lived read queue. A repository check has no PR target,
+stores only its success flag and expires under the existing cleanup policy.
+
 ## Saved views
 
-Use the bookmark on a list or in its search field to save its search, filters and
-sort order. Each account can keep up to 16 per list. A view applies to the
+Use the bookmark on a list or in its search field to save its search,
+filters and sort order. Each account can keep up to 16 per list. A view applies to the
 current source or automation. Reports keep the selected calendar dates.
 Log and change history ranges move with the clock. Saving a view stores its criteria, including
 literal search text, in the dashboard database and its backups. Keep secrets

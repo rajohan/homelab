@@ -1,6 +1,6 @@
 //! The operator's Git view. Read the existing job artifacts, workspace
-//! receipts and PR records in place. Only a confirmed message or task in
-//! this owner's scope may supply a source or a GitHub inspection request.
+//! receipts and PR records in place. Only an owned chat or task can request
+//! a specific PR. The account check in Settings can receive only a verdict.
 use super::*;
 use crate::{attachments, mcp::serialized_schema};
 use chrono::{DateTime, Utc};
@@ -8,7 +8,7 @@ use serde::Serialize;
 use sqlx::{PgConnection, types::Json};
 mod inspect;
 
-pub(super) use inspect::expire;
+pub(super) use inspect::{expire, repository_check};
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<History>(
         "mira_git_history",
