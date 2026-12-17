@@ -405,6 +405,39 @@ Install the native host executable and run `sudo /usr/local/libexec/homelab-host
 
 For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
 
+## UPS shutdown order
+
+Restore the private NUT monitor configurations on PVE and Sentinel and
+the server users on Sentinel separately. The recovery plan checks only
+that these paths exist. Never put the credential files in Git.
+
+On PVE, use the [Debian 13 build of NUT 2.8.5](../deploy/nut/README.md).
+The 2.8.1 client can stay alive but fall off the server's login list
+after 60 seconds of inactivity. Version 2.8.5 polls while waiting.
+Pair `SHUTDOWNEXIT no` in `/etc/nut/upsmon.conf` with the guarded
+[`nut-monitor.service` drop-in](../backend/host/files/pve/etc/systemd/system/nut-monitor.service.d/20-pve-guests.conf).
+The client stays logged in after requesting shutdown. The unit starts
+before `pve-guests.service` so systemd stops it after the guests.
+With packaged notify mode the monitor signals STOPPING early, then
+waits for a signal itself. Use exec mode on PVE only. This changes
+readiness to successful execution. Verify the actual login separately.
+Leave the PVE server, driver and scheduler examples to the packages.
+The custom notification command and UPS power flag belong on Sentinel.
+
+Apply only on stable mains with Sentinel healthy. Reload systemd and
+restart the PVE monitor to pick up the new executable and unit type.
+Check `Type=exec`, `NotifyAccess=none`, the loaded order, inactive
+local server, online UPS and both monitor connections on Sentinel.
+On failure restore the previous packages, unit and private configuration
+together and repeat the connection checks. Defer any physical test.
+
+Sentinel's [HOSTSYNC](https://networkupstools.org/historic/v2.8.5/docs/man/upsmon.conf.html)
+limits the wait for secondary logout to 300 seconds. A lost connection,
+a failed guest stop or a slow shutdown can still leave guests running.
+Check guest stop results and the time of actual output loss separately.
+Preserve the [APC driver patch](../deploy/nut/README.md). A forced
+shutdown on mains cannot establish automatic recovery after power loss.
+
 ## APT network readiness
 
 On DB, Main, Mesh, Monitor, NAS and Nextcloud, the spare adapter can
