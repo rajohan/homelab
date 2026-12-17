@@ -37,7 +37,10 @@ export function TimeSeriesChart({
     compact = false,
     fill = false,
     capacityKey,
+    scale,
 }: {
+    /** A common value axis for charts that compare the same metric across resources. */
+    readonly scale?: ReturnType<typeof chartValueAxis>;
     /** Use the remaining height of a column, with room for the axes on small screens. */
     readonly fill?: boolean;
     readonly compact?: boolean;
@@ -55,7 +58,8 @@ export function TimeSeriesChart({
     const last = rows.at(-1)?.time ?? first;
     const fixed = compact ? "h-48" : "h-64";
     const height = fill ? "min-h-44 flex-1" : fixed;
-    const { ticks, minimum, maximum } = chartValueAxis(series, unit, capacityKey);
+    const { ticks, minimum, maximum } =
+        scale ?? chartValueAxis(series, unit, capacityKey);
     const index = time === undefined ? -1 : rows.findIndex((row) => row.time === time);
     const active = rows[index];
     const inspecting = active !== undefined;

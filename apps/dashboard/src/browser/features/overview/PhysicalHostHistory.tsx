@@ -1,67 +1,73 @@
-import type { InfrastructureHost } from "@homelab/contracts/infrastructure";
+import type {
+    HistoryRange,
+    InfrastructureHistory,
+    InfrastructureHost,
+} from "@homelab/contracts/infrastructure";
 import {
+    type chartValueAxis,
     ErrorNotice,
+    formatMetric,
     LoadingState,
     SectionIcon,
-    Select,
     TimeSeriesChart,
 } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { ChartLine } from "lucide-react";
-import { useState } from "react";
 
-import { hostHistoryOptions } from "../infrastructure/hostHistoryOptions";
 import { resourceLabel } from "../operations/resourceLabel";
 
-/** Plot six hours of observed compute activity for one physical host at a time.
- * @returns A bounded historical chart with an explicit host selector and source state.
+/** Show the same window and axis for every host, keeping missing samples as gaps.
+ * @param props - A single machine and its independent history result.
+ * @returns A chart with the highest observed CPU reading, or the error for this host.
  */
 export function PhysicalHostHistory({
-    hosts,
+    host,
+    query,
+    range,
+    scale,
 }: {
-    readonly hosts: readonly InfrastructureHost[];
+    readonly host: InfrastructureHost;
+    readonly query: UseQueryResult<InfrastructureHistory>;
+    readonly range: HistoryRange;
+    readonly scale: ReturnType<typeof chartValueAxis>;
 }) {
-    const [choice, setChoice] = useState("");
-    const host = hosts.find((item) => item.id === choice) ?? hosts[0];
-    const history = useQuery({
-        ...hostHistoryOptions(host?.id ?? "", "6h", null, null),
-        enabled: Boolean(host),
-    });
-    if (!host) return null;
+    const series = query.data?.cpu ?? [];
+    let peak = -Infinity;
+    for (const { points } of series) {
+        for (const point of points) {
+            if (point.value !== null && Number.isFinite(point.value))
+                peak = Math.max(peak, point.value);
+        }
+    }
+    const name = resourceLabel(host.name);
     return (
-        <section aria-label="CPU history" className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex items-start gap-3">
-                    <SectionIcon icon={ChartLine} className="h-7" />
-                    <div>
-                        <h3 className="text-base leading-7 font-semibold tracking-tight">
-                            CPU history
-                        </h3>
-                        <p className="text-xs text-primary-400">Last 6 hours</p>
-                    </div>
-                </div>
-                {hosts.length > 1 && (
-                    <div className="max-w-36 min-w-0 flex-1 basis-24">
-                        <Select
-                            label="Chart host"
-                            value={host.id}
-                            options={hosts.map((item) => ({
-                                value: item.id,
-                                label: resourceLabel(item.name),
-                            }))}
-                            onChange={setChoice}
-                        />
-                    </div>
+        <section
+            aria-label={`${name} CPU history`}
+            className="flex min-w-0 flex-col gap-2"
+        >
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+                    <SectionIcon icon={ChartLine} />
+                    CPU history
+                </h3>
+                {Number.isFinite(peak) && (
+                    <span className="text-xs text-primary-400">
+                        Peak{" "}
+                        <strong className="font-medium text-primary-200 tabular-nums">
+                            {formatMetric(peak, "percent")}
+                        </strong>
+                    </span>
                 )}
             </div>
-            {history.isPending && <LoadingState label="Loading CPU history…" />}
-            {history.isError && <ErrorNotice error={history.error} />}
-            {history.data && (
+            {query.isPending && <LoadingState label={`Loading ${name} CPU history…`} />}
+            {query.isError && <ErrorNotice error={query.error} />}
+            {query.data && (
                 <TimeSeriesChart
                     fill
                     compact
-                    label={`${resourceLabel(host.name)} CPU over the last six hours`}
-                    series={history.data.cpu}
+                    label={`${name} CPU over the last ${range}`}
+                    series={series}
+                    scale={scale}
                     unit="percent"
                 />
             )}

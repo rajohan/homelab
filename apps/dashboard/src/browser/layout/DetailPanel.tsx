@@ -1,10 +1,9 @@
 import { Inspector, InspectorPage, LoadingState, RetryNotice } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 
-import { type Detail, detailLocation } from "./detailLink";
+import type { Detail } from "./detailLink";
+import { DetailPageLink } from "./DetailPageLink";
 
 /** Load only when an inspection starts and keep filters in the panel's page shortcut.
  * @param props - Initial selection and the action to return one level.
@@ -27,29 +26,7 @@ export function DetailPanel({
 
     const View = views.data?.LinkedDetail;
     return (
-        <InspectorPage
-            value={
-                <Link
-                    {...detailLocation(detail)}
-                    onClick={(event) => {
-                        if (
-                            !event.ctrlKey &&
-                            !event.metaKey &&
-                            !event.shiftKey &&
-                            !event.altKey &&
-                            event.button === 0
-                        )
-                            onClose();
-                    }}
-                    hashScrollIntoView={false}
-                    title="Open full page"
-                    aria-label="Open full page"
-                    className="grid size-11 shrink-0 place-items-center rounded-lg text-primary-300 transition-colors hover:bg-primary-800 hover:text-primary-50 focus-visible:outline-2 focus-visible:outline-accent-300 motion-reduce:transition-none"
-                >
-                    <ArrowUpRight size={20} aria-hidden="true" />
-                </Link>
-            }
-        >
+        <InspectorPage value={<DetailPageLink destination={detail} onClose={onClose} />}>
             {View ? (
                 <View
                     onFilter={(change) => {

@@ -99,9 +99,23 @@ export function ResourceReadings({
                         {disk && (
                             <CapacityReading
                                 label={
-                                    disk.mount
-                                        ? `System disk (${disk.mount})`
-                                        : "System disk"
+                                    disk.mount ? (
+                                        <>
+                                            System disk
+                                            <span
+                                                className={
+                                                    disk.mount === "/"
+                                                        ? "@max-[18rem]/readings:sr-only"
+                                                        : undefined
+                                                }
+                                            >
+                                                {" "}
+                                                ({disk.mount})
+                                            </span>
+                                        </>
+                                    ) : (
+                                        "System disk"
+                                    )
                                 }
                                 value={formatMetric(disk.used, "bytes")}
                                 capacity={

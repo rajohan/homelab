@@ -12,7 +12,7 @@ export function CapacityReading({
     percent,
     tone,
 }: {
-    readonly label: string;
+    readonly label: ReactNode;
     readonly value: string;
     readonly capacity?: ReactNode;
     readonly percent: number | null;
