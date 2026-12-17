@@ -2,8 +2,9 @@ import type {
     FilesystemMetric,
     InfrastructureHost,
 } from "@homelab/contracts/infrastructure";
-import { OpenArrow, SectionIcon } from "@homelab/ui";
+import { formatMetric, OpenArrow, SectionIcon } from "@homelab/ui";
 import { Cpu, Server } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { resourceLabel } from "../operations/resourceLabel";
 import { HostReadings } from "./HostReadings";
@@ -17,20 +18,19 @@ export function HostShelf({
     filesystems,
     stale,
     onSelect,
+    history,
 }: {
     readonly filesystems: readonly FilesystemMetric[];
     readonly hosts: readonly InfrastructureHost[];
     readonly stale: boolean;
+    readonly history: (host: InfrastructureHost, index: number) => ReactNode;
     readonly onSelect: (host: InfrastructureHost) => void;
 }) {
     return (
-        <ul
-            aria-label="Physical host readings"
-            className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] items-start gap-x-6 gap-y-4"
-        >
-            {hosts.map((host) => (
-                <li key={host.id} className="min-w-0">
-                    <div className="@container/host flex items-start gap-3">
+        <ul aria-label="Physical host readings" className="physical-hosts">
+            {hosts.map((host, index) => (
+                <li key={host.id}>
+                    <div className="@container/host flex min-w-0 items-start gap-2.5">
                         <SectionIcon
                             icon={host.kind === "node" ? Server : Cpu}
                             className="h-7"
@@ -46,21 +46,34 @@ export function HostShelf({
                                 {resourceLabel(host.name)}
                                 <OpenArrow className="text-primary-400 group-hover:text-accent-300 group-focus-visible:text-accent-300" />
                             </button>
-                            <p className="text-xs text-primary-400">
-                                {host.kind === "node" ? "Proxmox node" : "Physical host"}
+                            <p className="flex flex-wrap gap-x-1.5 text-xs leading-5 text-primary-400">
+                                <span>
+                                    {host.kind === "node"
+                                        ? "Proxmox node"
+                                        : "Physical host"}
+                                </span>
+                                {!stale && host.uptime !== null && (
+                                    <span className="whitespace-nowrap">
+                                        <span aria-hidden="true" className="me-1.5">
+                                            ·
+                                        </span>
+                                        Up {formatMetric(host.uptime, "seconds")}
+                                    </span>
+                                )}
                             </p>
                         </div>
-                        <div className="flex h-11 shrink-0 items-center">
+                        <div className="flex min-h-7 shrink-0 items-center">
                             <ResourceStatus state={stale ? "unknown" : host.state} />
                         </div>
                     </div>
-                    <div className="mt-3">
+                    <div className="min-w-0">
                         <HostReadings
                             host={host}
                             filesystems={filesystems}
                             stale={stale}
                         />
                     </div>
+                    {history(host, index)}
                 </li>
             ))}
         </ul>

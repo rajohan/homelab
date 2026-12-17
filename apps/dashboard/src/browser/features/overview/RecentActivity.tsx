@@ -34,35 +34,43 @@ export function RecentActivity({
             {query.isSuccess && rows.length === 0 && (
                 <EmptyState message="No recent notifications." />
             )}
-            <EventTimeline
-                presentation="feed"
-                events={rows.map((n) => {
-                    const target = notificationTarget(n, detailLink);
-                    const { title, label, detail } = describeNotification(n);
-                    return {
-                        id: n.id,
-                        time: n.createdAt,
-                        tone: notificationTones[n.severity],
-                        badge: label && (
-                            <Badge tone={notificationTones[n.severity]}>{label}</Badge>
-                        ),
-                        detail,
-                        title: target ? (
-                            <Link
-                                title={n.title}
-                                className="arrow-link -my-1 inline-block max-w-full rounded-sm py-1 text-pretty text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
-                                {...target}
-                                hashScrollIntoView={false}
-                            >
-                                {title}
-                                <OpenArrow />
-                            </Link>
-                        ) : (
-                            title
-                        ),
-                    };
-                })}
-            />
+            {rows.length > 0 && (
+                <div>
+                    <div className="overview-feed overflow-y-auto ps-2">
+                        <EventTimeline
+                            presentation="feed"
+                            events={rows.map((n) => {
+                                const target = notificationTarget(n, detailLink);
+                                const { title, label, detail } = describeNotification(n);
+                                return {
+                                    id: n.id,
+                                    time: n.createdAt,
+                                    tone: notificationTones[n.severity],
+                                    badge: label && (
+                                        <Badge tone={notificationTones[n.severity]}>
+                                            {label}
+                                        </Badge>
+                                    ),
+                                    detail,
+                                    title: target ? (
+                                        <Link
+                                            title={n.title}
+                                            className="arrow-link -my-1 inline-block max-w-full rounded-sm py-1 text-pretty text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                                            {...target}
+                                            hashScrollIntoView={false}
+                                        >
+                                            {title}
+                                            <OpenArrow />
+                                        </Link>
+                                    ) : (
+                                        title
+                                    ),
+                                };
+                            })}
+                        />
+                    </div>
+                </div>
+            )}
         </>
     );
 }

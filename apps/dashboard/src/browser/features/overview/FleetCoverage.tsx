@@ -1,11 +1,12 @@
 import { Inspector, LoadingState } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Boxes } from "lucide-react";
+import { Activity, Boxes, Server } from "lucide-react";
 import { type KeyboardEvent, lazy, Suspense, useId, useState } from "react";
 
-import { useDetailLink } from "../../layout/detailLink";
+import { opensHere, useDetailLink } from "../../layout/detailLink";
+import { DetailPageLink } from "../../layout/DetailPageLink";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
-import { inventorySearch } from "../operations/inventoryLocation";
+import { inventorySearch, type InventorySection } from "../operations/inventoryLocation";
 import { resourceLabel } from "../operations/resourceLabel";
 import type { OverviewReadings } from "./useOverviewReadings";
 
@@ -101,15 +102,16 @@ function move(event: KeyboardEvent<HTMLAnchorElement>) {
  */
 export function FleetCoverage({ readings: r }: { readonly readings: OverviewReadings }) {
     const detailLink = useDetailLink();
-    const [directory, showDirectory] = useInspectorSelection<true>();
+    const [directory, showDirectory] = useInspectorSelection<InventorySection>();
     const hint = useId();
     const [pointed, setPointed] = useState<{ hash: string; id: string }>();
     const clear = () => setPointed(undefined);
     const groups = [
-        { label: "Hosts & guests", hash: "hosts", rows: r.hosts },
-        { label: "Applications", hash: "applications", rows: r.apps },
-        { label: "Service checks", hash: "services", rows: r.probes },
+        { label: "Hosts & guests", hash: "hosts", icon: Server, rows: r.hosts },
+        { label: "Applications", hash: "applications", icon: Boxes, rows: r.apps },
+        { label: "Service checks", hash: "services", icon: Activity, rows: r.probes },
     ] as const;
+    const active = groups.find((group) => group.hash === directory);
     return (
         <>
             <span id={hint} className="sr-only">
@@ -140,19 +142,12 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                                 onKeyDown={move}
                                 aria-describedby={rows.length > 0 ? hint : undefined}
                                 className="fleet-name"
+                                aria-expanded={directory === hash}
                                 onClick={(event) => {
-                                    if (
-                                        hash !== "applications" ||
-                                        event.button !== 0 ||
-                                        event.metaKey ||
-                                        event.shiftKey ||
-                                        event.ctrlKey ||
-                                        event.altKey
-                                    )
-                                        return;
+                                    if (!opensHere(event)) return;
                                     event.preventDefault();
                                     clear();
-                                    showDirectory(true);
+                                    showDirectory(directory === hash ? undefined : hash);
                                 }}
                             >
                                 {label}
@@ -215,7 +210,14 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                                                         }
                                                         className={`fleet-arc ${colors[state]}`}
                                                         onKeyDown={move}
-                                                        onFocus={identify}
+                                                        onFocus={(event) => {
+                                                            if (
+                                                                event.currentTarget.matches(
+                                                                    ":focus-visible"
+                                                                )
+                                                            )
+                                                                identify();
+                                                        }}
                                                         onBlur={clear}
                                                         onMouseEnter={identify}
                                                         onMouseLeave={clear}
@@ -260,27 +262,22 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                     );
                 })}
             </div>
-            {directory && (
+            {active && (
                 <Inspector
-                    title="Monitored applications"
+                    key={active.hash}
+                    title={active.label}
                     returnTo="overview"
-                    icon={Boxes}
+                    icon={active.icon}
                     onClose={() => showDirectory(undefined)}
                     navigation={
-                        <Link
-                            to="/infrastructure"
-                            hash="applications"
-                            hashScrollIntoView={false}
-                            aria-label="Open full page"
-                            title="Open full page"
-                            className="grid size-11 shrink-0 place-items-center rounded-lg text-primary-300 transition-colors hover:bg-primary-800 hover:text-primary-50 focus-visible:outline-2 focus-visible:outline-accent-300"
-                        >
-                            <ArrowUpRight size={20} aria-hidden="true" />
-                        </Link>
+                        <DetailPageLink
+                            destination={active.hash}
+                            onClose={() => showDirectory(undefined)}
+                        />
                     }
                 >
-                    <Suspense fallback={<LoadingState label="Loading applications…" />}>
-                        <MonitoredDirectory readings={r} />
+                    <Suspense fallback={<LoadingState label="Loading inventory…" />}>
+                        <MonitoredDirectory readings={r} section={active.hash} />
                     </Suspense>
                 </Inspector>
             )}

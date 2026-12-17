@@ -1,11 +1,24 @@
-import type { InfrastructureHost } from "@homelab/contracts/infrastructure";
-import { EmptyState, ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
+import {
+    type HistoryRange,
+    historyRanges,
+    type InfrastructureHost,
+} from "@homelab/contracts/infrastructure";
+import {
+    EmptyState,
+    ErrorNotice,
+    LoadingState,
+    SectionPanel,
+    TimeRangeSelect,
+} from "@homelab/ui";
+import { useQueries } from "@tanstack/react-query";
 import { Server } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import { hostHistoryOptions } from "../infrastructure/hostHistoryOptions";
 import { HostShelf } from "../infrastructure/HostShelf";
 import { ObservationBadge } from "../operations/ObservationBadge";
+import { compareCpu } from "./compareCpu";
 import { PhysicalHostHistory } from "./PhysicalHostHistory";
 import type { OverviewReadings } from "./useOverviewReadings";
 
@@ -27,11 +40,32 @@ export function InfrastructureHealth({
     const hosts =
         inventory?.hosts.filter((host) => host.kind === "node" || host.kind === "host") ??
         [];
+    const [range, setRange] = useState<HistoryRange>("6h");
+    const histories = useQueries({
+        queries: configured
+            ? hosts.map(({ id }) => hostHistoryOptions(id, range, null, null))
+            : [],
+    });
+    const plots = compareCpu(
+        histories.map((result) => result.data),
+        range
+    );
     const [selected, setSelected] = useInspectorSelection<InfrastructureHost>();
     return (
         <SectionPanel
             icon={Server}
             title="Physical hosts"
+            actions={
+                histories.length > 0 && (
+                    <div className="flex @max-[18rem]/section-header:[&>button>svg:first-child]:hidden">
+                        <TimeRangeSelect
+                            ranges={historyRanges}
+                            value={range}
+                            onChange={setRange}
+                        />
+                    </div>
+                )
+            }
             badge={
                 !query.isPending && (
                     <ObservationBadge
@@ -46,29 +80,27 @@ export function InfrastructureHealth({
             {query.isPending && <LoadingState label="Loading infrastructure…" />}
             {query.isError && <ErrorNotice error={query.error} />}
             {hosts.length > 0 && (
-                <div
-                    className={
-                        configured
-                            ? "overview-split:grid-cols-[1fr_1px_1fr] overview-split:gap-x-3 grid min-w-0 gap-y-4"
-                            : "min-w-0"
-                    }
-                >
-                    <HostShelf
-                        filesystems={inventory?.filesystems ?? []}
-                        hosts={hosts}
-                        stale={stale}
-                        onSelect={setSelected}
-                    />
-                    {configured && (
-                        <>
-                            <div
-                                aria-hidden="true"
-                                className="overview-split:h-auto h-px bg-primary-700"
-                            />
-                            <PhysicalHostHistory hosts={hosts} />
-                        </>
-                    )}
-                </div>
+                <HostShelf
+                    filesystems={inventory?.filesystems ?? []}
+                    hosts={hosts}
+                    stale={stale}
+                    onSelect={setSelected}
+                    history={(host, index) => {
+                        const result = histories[index];
+                        const plot = plots[index];
+                        return (
+                            result &&
+                            plot && (
+                                <PhysicalHostHistory
+                                    host={host}
+                                    range={range}
+                                    plot={plot}
+                                    query={result}
+                                />
+                            )
+                        );
+                    }}
+                />
             )}
             {selected && (
                 <Suspense fallback={<LoadingState label="Loading host details…" />}>

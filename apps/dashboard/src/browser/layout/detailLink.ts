@@ -2,7 +2,10 @@ import { linkOptions } from "@tanstack/react-router";
 import { createContext, type MouseEvent, useContext } from "react";
 
 import type { LogLocation } from "../features/logs/logLocation";
-import type { inventorySearch } from "../features/operations/inventoryLocation";
+import type {
+    inventorySearch,
+    InventorySection,
+} from "../features/operations/inventoryLocation";
 
 export type Detail =
     | {
@@ -23,7 +26,7 @@ export type Detail =
     | { kind: "failures"; view: "failures" | "failures24h" }
     | {
           kind: "inventory";
-          section: "hosts" | "services" | "applications";
+          section: InventorySection;
           search: ReturnType<typeof inventorySearch>;
       };
 
@@ -114,6 +117,21 @@ export function detailLocation(detail: Detail) {
     }
 }
 
+/** Keep modified clicks, handled events and new-tab actions in the browser.
+ * @param event - Link activation from the dashboard or an SVG meter.
+ * @returns Whether the caller may update an inspector in the current tab.
+ */
+export function opensHere(event: MouseEvent<HTMLAnchorElement>) {
+    return (
+        !event.defaultPrevented &&
+        event.button === 0 &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.altKey
+    );
+}
+
 /** Offer in-place inspection while preserving browser link actions and standalone pages.
  * @returns Link props for an ordinary click, keyboard activation or modified click.
  */
@@ -123,16 +141,7 @@ export function useDetailLink() {
         ...detailLocation(detail),
         hashScrollIntoView: false,
         onClick(event: MouseEvent<HTMLAnchorElement>) {
-            if (
-                !open ||
-                event.defaultPrevented ||
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.altKey ||
-                event.shiftKey
-            )
-                return;
+            if (!open || !opensHere(event)) return;
             event.preventDefault();
             open(detail);
         },

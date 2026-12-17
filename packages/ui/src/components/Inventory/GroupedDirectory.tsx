@@ -14,6 +14,7 @@ export function GroupedDirectory<T>({
     items,
     group,
     groupLabel,
+    groupOrder,
     getKey,
     name,
     detail,
@@ -22,6 +23,8 @@ export function GroupedDirectory<T>({
 }: {
     readonly items: readonly T[];
     readonly group: (item: T) => string;
+    /** Show a known grouping (for example health severity) before remaining alphabetical groups. */
+    readonly groupOrder?: readonly string[];
     readonly groupLabel: (key: string) => string;
     readonly getKey: (item: T) => string;
     readonly name: (item: T) => string;
@@ -30,8 +33,12 @@ export function GroupedDirectory<T>({
     readonly onSelect: (item: T) => void;
 }) {
     const prefix = useId();
-    const groups = [...Map.groupBy(items, group)].toSorted(([a], [b]) =>
-        a.localeCompare(b)
+    const order = (key: string) => {
+        const rank = groupOrder?.indexOf(key) ?? -1;
+        return rank < 0 ? (groupOrder?.length ?? 0) : rank;
+    };
+    const groups = [...Map.groupBy(items, group)].toSorted(
+        ([a], [b]) => order(a) - order(b) || a.localeCompare(b)
     );
     return (
         <div className="@container/directory divide-y divide-primary-700">

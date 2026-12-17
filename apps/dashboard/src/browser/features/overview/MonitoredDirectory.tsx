@@ -1,59 +1,122 @@
-import type { ApplicationMetric } from "@homelab/contracts/infrastructure";
-import { EmptyState, LoadingState, Notice } from "@homelab/ui";
+import { EmptyState, GroupedDirectory, LoadingState, Notice } from "@homelab/ui";
+import { useNavigate } from "@tanstack/react-router";
+import { useContext } from "react";
 
-import { useInspectorSelection } from "../../layout/useInspectorSelection";
-import { ApplicationDetails } from "../infrastructure/ApplicationDetails";
+import { type Detail, detailLocation, OpenDetail } from "../../layout/detailLink";
 import { MonitoredApplicationDirectory } from "../infrastructure/MonitoredApplicationDirectory";
+import { resourceStateLabels } from "../infrastructure/resourceStateLabels";
+import { ResourceStatus } from "../infrastructure/ResourceStatus";
+import { inventorySearch, type InventorySection } from "../operations/inventoryLocation";
+import { resourceLabel } from "../operations/resourceLabel";
 import type { OverviewReadings } from "./useOverviewReadings";
 
-/** Browse all observed applications by their reported project and inspect a real application in place.
- * @returns Project groups with source freshness and application details.
+const hostGroups = {
+    node: "Physical hosts",
+    host: "Physical hosts",
+    vm: "Virtual machines",
+    container: "Containers",
+};
+
+/** Browse the observations counted by one Overview meter, with a nested detail per entry.
+ * @param props - The selected meter and the same inventory snapshot as Overview.
+ * @returns A grouped directory or an explicit loading, stale or empty state.
  */
 export function MonitoredDirectory({
-    readings: r,
+    readings: { infra },
+    section,
 }: {
     readonly readings: OverviewReadings;
+    readonly section: InventorySection;
 }) {
-    const [selected, setSelected] = useInspectorSelection<ApplicationMetric>();
-    const all = r.infra.inventory?.applications ?? [];
-    const loading = r.infra.query.isPending;
+    const { inventory, query, stale } = infra;
+    const open = useContext(OpenDetail);
+    const navigate = useNavigate();
+    function inspect({ id }: { id: string }) {
+        const detail: Detail = {
+            kind: "inventory",
+            section,
+            search: inventorySearch(section, id),
+        };
+        if (open) open(detail);
+        else void navigate(detailLocation(detail));
+    }
+    if (query.isPending) return <LoadingState label="Loading inventory…" />;
+    if (!inventory)
+        return <EmptyState message="No infrastructure observation is available." />;
+    const checks = inventory.services.filter((check) => check.kind === "probe");
+    const hosts = inventory.hosts;
+    const apps = inventory.applications;
     return (
         <div className="min-w-0 space-y-3">
-            {!loading && !r.inventory && (
-                <Notice tone="warning">Current application health unavailable.</Notice>
+            {stale && (
+                <Notice tone="warning">Showing the last available inventory.</Notice>
             )}
-            {loading && <LoadingState label="Loading applications…" />}
-            {all.length > 0 && (
-                <MonitoredApplicationDirectory
-                    applications={all}
-                    stale={r.infra.stale}
-                    onSelect={setSelected}
-                />
-            )}
-            {!loading && all.length === 0 && (
-                <EmptyState
-                    message={
-                        r.inventory
-                            ? "No applications reported."
-                            : "No application data available."
-                    }
-                />
-            )}
-            {selected && (
-                <ApplicationDetails
-                    key={selected.id}
-                    application={selected}
-                    applications={all}
-                    capturedAt={r.infra.inventory?.capturedAt}
-                    cores={
-                        r.infra.inventory?.hosts.find(
-                            (host) => host.host === selected.host
-                        )?.cores ?? null
-                    }
-                    stale={r.infra.stale}
-                    onClose={() => setSelected(undefined)}
-                />
-            )}
+            {section === "applications" &&
+                (apps.length > 0 ? (
+                    <MonitoredApplicationDirectory
+                        applications={apps}
+                        stale={stale}
+                        onSelect={inspect}
+                    />
+                ) : (
+                    <EmptyState message="No applications reported." />
+                ))}
+            {section === "hosts" &&
+                (hosts.length > 0 ? (
+                    <GroupedDirectory
+                        items={hosts}
+                        group={(host) => hostGroups[host.kind]}
+                        groupOrder={["Physical hosts", "Virtual machines", "Containers"]}
+                        groupLabel={resourceLabel}
+                        getKey={(host) => host.id}
+                        name={(host) => resourceLabel(host.name)}
+                        detail={(host) =>
+                            [resourceLabel(host.node), host.guestId]
+                                .filter(
+                                    (part) => part && part !== resourceLabel(host.name)
+                                )
+                                .join(" · ") ||
+                            resourceStateLabels[stale ? "unknown" : host.state]
+                        }
+                        status={(host) => (
+                            <ResourceStatus
+                                marker
+                                state={stale ? "unknown" : host.state}
+                            />
+                        )}
+                        onSelect={inspect}
+                    />
+                ) : (
+                    <EmptyState message="No hosts or guests reported." />
+                ))}
+            {section === "services" &&
+                (checks.length > 0 ? (
+                    <GroupedDirectory
+                        items={checks}
+                        group={(check) =>
+                            resourceStateLabels[stale ? "unknown" : check.state]
+                        }
+                        groupOrder={[
+                            resourceStateLabels.unhealthy,
+                            resourceStateLabels.unknown,
+                            resourceStateLabels.stopped,
+                            resourceStateLabels.healthy,
+                        ]}
+                        groupLabel={resourceLabel}
+                        getKey={(check) => check.id}
+                        name={(check) => resourceLabel(check.name)}
+                        detail={(check) => resourceLabel(check.host)}
+                        status={(check) => (
+                            <ResourceStatus
+                                marker
+                                state={stale ? "unknown" : check.state}
+                            />
+                        )}
+                        onSelect={inspect}
+                    />
+                ) : (
+                    <EmptyState message="No service checks reported." />
+                ))}
         </div>
     );
 }

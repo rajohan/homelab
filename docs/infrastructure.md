@@ -112,8 +112,14 @@ Live reads retain their successful baseline in memory; restarted dashboard proce
 and workers seed it from the saved snapshot. No historical measurements are copied
 forward and polling still performs no database writes.
 Without configured monitoring, the API can still read the saved worker snapshot.
-Opening a host or application
-queries only that resource's historical measurements, polled once per minute.
+The three Overview meters open directories in place. A segment opens its
+resource. Use the arrow keys to move between segments and Escape to return to
+the meter. Physical hosts share both chart axes, ending at the most recent history
+capture. Missing intervals stay blank. A host without samples has its own
+empty state even if a different host is reporting. Overview
+requests one history per physical host every minute. The host inspector reuses
+the same query for a matching range and device selection. Opening an application
+requests its own history every minute.
 Focus and reconnect also refresh the view. Supported windows are 1 hour, 6 hours, 24 hours and 7 days. History stays in
 the monitoring system, not a second dashboard time-series database.
 
