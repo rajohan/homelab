@@ -863,6 +863,16 @@ export type Nullable_Incident = {
     state: "active" | "resolved" | "suppressed";
     [k: string]: unknown;
 } | null;
+export type ArrayOf_Repeat = {
+    first: string;
+    host: string | null;
+    id: string;
+    latest: string;
+    name: string;
+    occurrences: number;
+    service: string | null;
+    state: string;
+}[];
 export type Nullable_InfrastructureSummary = {
     capturedAt: string;
     firingAlerts: number | null;
@@ -1935,13 +1945,18 @@ export interface ToolContracts {
         output: Nullable_Incident | Projected;
         unpagedOutput: Nullable_Incident;
     };
+    ops_alerts_recurring: {
+        input: OpsAlertsRecurringInput;
+        output: ArrayOf_Repeat | Projected;
+        unpagedOutput: ArrayOf_Repeat;
+    };
     ops_alerts_rules: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Snapshot1 | Projected;
         unpagedOutput: Snapshot1;
     };
     ops_applications_inventory: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Applications | Projected;
         unpagedOutput: Applications;
     };
@@ -1955,12 +1970,12 @@ export interface ToolContracts {
         output: RecordId;
     };
     ops_backups_catalog: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Snapshot2 | Projected;
         unpagedOutput: Snapshot2;
     };
     ops_backups_inventory: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Snapshot3 | Projected;
         unpagedOutput: Snapshot3;
     };
@@ -1994,7 +2009,7 @@ export interface ToolContracts {
         unpagedOutput: ResourceHistory;
     };
     ops_infrastructure_inventory: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Infrastructure | Projected;
         unpagedOutput: Infrastructure;
     };
@@ -2004,12 +2019,12 @@ export interface ToolContracts {
         unpagedOutput: PowerHistory;
     };
     ops_infrastructure_summary: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Nullable_InfrastructureSummary | Projected;
         unpagedOutput: Nullable_InfrastructureSummary;
     };
     ops_jobs_activity: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Activity | Projected;
         unpagedOutput: Activity;
     };
@@ -2037,7 +2052,7 @@ export interface ToolContracts {
         unpagedOutput: Page15;
     };
     ops_logs_sources: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Sources | Projected;
         unpagedOutput: Sources;
     };
@@ -2052,7 +2067,7 @@ export interface ToolContracts {
         unpagedOutput: Nullable_ControllerStatus;
     };
     ops_maintenance_plans: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: ArrayOf_Plan | Projected;
         unpagedOutput: ArrayOf_Plan;
     };
@@ -2087,7 +2102,7 @@ export interface ToolContracts {
         unpagedOutput: Nullable_RestartBatch;
     };
     ops_releases_dependencies: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Dependencies | Projected;
         unpagedOutput: Dependencies;
     };
@@ -2096,7 +2111,7 @@ export interface ToolContracts {
         output: RecordId;
     };
     ops_releases_deployment_overview: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Deployments | Projected;
         unpagedOutput: Deployments;
     };
@@ -2117,12 +2132,12 @@ export interface ToolContracts {
         output: RecordId;
     };
     ops_releases_overview: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Releases | Projected;
         unpagedOutput: Releases;
     };
     ops_schedules_list: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: ArrayOf_JobSchedule | Projected;
         unpagedOutput: ArrayOf_JobSchedule;
     };
@@ -2153,7 +2168,7 @@ export interface ToolContracts {
         output: RecordId;
     };
     ops_updates_configuration: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: ArrayOf_HostConfiguration | Projected;
         unpagedOutput: ArrayOf_HostConfiguration;
     };
@@ -2162,7 +2177,7 @@ export interface ToolContracts {
         output: RecordId;
     };
     ops_updates_inventory: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: ArrayOf_UpdateSource | Projected;
         unpagedOutput: ArrayOf_UpdateSource;
     };
@@ -2177,7 +2192,7 @@ export interface ToolContracts {
         unpagedOutput: UpdatePlan;
     };
     ops_updates_policies: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: ArrayOf_Policy | Projected;
         unpagedOutput: ArrayOf_Policy;
     };
@@ -2207,13 +2222,23 @@ export interface ToolContracts {
         unpagedOutput: SourceCapture;
     };
     ops_worker_overview: {
-        input: OpsReleasesOverviewInput;
+        input: OpsAlertsRecurringInput;
         output: Workers | Projected;
         unpagedOutput: Workers;
     };
     ops_worker_setPaused: {
         input: OpsWorkerSetPausedInput;
         output: OkReceipt;
+    };
+    ops_workspace_changes: {
+        input: Changes;
+        output: Timeline2 | Projected;
+        unpagedOutput: Timeline2;
+    };
+    ops_workspace_incident: {
+        input: Occurrence;
+        output: History2 | Projected;
+        unpagedOutput: History2;
     };
     ops_workspace_search: {
         input: OpsWorkspaceSearchInput;
@@ -7241,7 +7266,7 @@ export interface OpsAlertsOccurrenceInput {
         path?: string[];
     };
 }
-export interface OpsReleasesOverviewInput {
+export interface OpsAlertsRecurringInput {
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
      */
@@ -8918,6 +8943,85 @@ export interface Workers {
 export interface OpsWorkerSetPausedInput {
     paused: boolean;
     version: number;
+}
+export interface Changes {
+    before?: Before1 | null;
+    filter: "all" | "jobs" | "agents" | "settings" | "automated" | "incidents" | "issues";
+    limit?: number | null;
+    /**
+     * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
+     */
+    resultPage?: {
+        offset?: number;
+        /**
+         * @maxItems 12
+         */
+        path?: string[];
+    };
+    search?: string | null;
+    since: string;
+}
+export interface Before1 {
+    at: string;
+    id: string;
+    kind: string;
+}
+export interface Timeline2 {
+    asOf: string;
+    changes: {
+        actor: string;
+        at: string;
+        automatic: boolean;
+        id: string;
+        kind: string;
+        outcome: string;
+        reason: string;
+        title: string;
+    }[];
+    next: {
+        at: string;
+        id: string;
+        kind: string;
+    } | null;
+    since: string;
+}
+export interface Occurrence {
+    id: string;
+    /**
+     * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
+     */
+    resultPage?: {
+        offset?: number;
+        /**
+         * @maxItems 12
+         */
+        path?: string[];
+    };
+}
+export interface History2 {
+    agents: {
+        at: string;
+        id: string;
+        outcome: string;
+        title: string;
+    }[];
+    earlier: {
+        at: string;
+        id: string;
+        outcome: string;
+    }[];
+    jobs: {
+        at: string;
+        id: string;
+        outcome: string;
+        title: string;
+    }[];
+    tasks: {
+        at: string;
+        number: number;
+        outcome: string;
+        title: string;
+    }[];
 }
 export interface OpsWorkspaceSearchInput {
     /**
