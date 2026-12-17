@@ -1,0 +1,154 @@
+import type { MiraAutomation, MiraSchedule } from "@homelab/contracts/mira";
+import { Badge, Button, Notice, QueryStatus, Timestamp } from "@homelab/ui";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { CalendarClock, FlaskConical, Waypoints } from "lucide-react";
+import { useState } from "react";
+
+import { api } from "../../api/client";
+import { AutomationSample } from "./AutomationSample";
+import { automationEvents } from "./automationSchedule";
+
+type ForecastInput = Parameters<typeof api.mira.automations.preview.query>[0];
+export type Sample = NonNullable<ForecastInput["sample"]>;
+
+/** Show upcoming Oslo occurrences and test a synthetic event against the scheduler.
+ * @param props - Unsaved schedule or a current saved definition. No prompt or attachment is sent.
+ * @returns A read-only forecast and opt-in simulator, separate from Run now. */
+export function AutomationPreview({
+    schedule,
+    saved,
+}: {
+    readonly schedule: MiraSchedule;
+    readonly saved?: MiraAutomation | undefined;
+}) {
+    const [anchor] = useState(() => new Date().toISOString());
+    const [testing, setTesting] = useState(false);
+    const [probe, setProbe] = useState<Sample>();
+    const request: ForecastInput = {
+        schedule,
+        ...(saved ? { saved: { id: saved.id, version: saved.version } } : { anchor }),
+    };
+    const query = useQuery({
+        queryKey: ["operations", "mira", "preview", request, probe],
+        queryFn: ({ signal }) =>
+            api.mira.automations.preview.query(
+                { ...request, ...(probe ? { sample: probe } : {}) },
+                { signal }
+            ),
+        retry: false,
+        refetchOnWindowFocus: false,
+        gcTime: 0,
+        placeholderData: keepPreviousData,
+    });
+    const result = query.isError ? undefined : query.data;
+    const times = result?.upcoming ?? [];
+    const event = schedule.kind === "event";
+    const blocked = (result?.blockers.length ?? 0) > 0;
+    const outcome =
+        query.isPlaceholderData || query.isFetching ? undefined : result?.outcome;
+    const test = (sample: Sample | undefined) => {
+        if (sample && JSON.stringify(probe) === JSON.stringify(sample))
+            void query.refetch();
+        else setProbe(sample);
+    };
+    return (
+        <section className="@container/preview space-y-3" aria-label="Automation preview">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                    <CalendarClock
+                        size={16}
+                        aria-hidden="true"
+                        className="shrink-0 text-accent-300"
+                    />
+                    {event ? "Event preview" : "Upcoming times"}
+                </div>
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!testing && (!result || (!event && times.length === 0))}
+                    icon={FlaskConical}
+                    aria-expanded={testing}
+                    onClick={() => {
+                        setTesting(!testing);
+                        setProbe(undefined);
+                    }}
+                >
+                    {testing ? "Close test" : "Test trigger"}
+                </Button>
+            </div>
+            <QueryStatus query={query} label="Checking this trigger…" />
+            {result && (
+                <>
+                    {event && (
+                        <p className="text-sm text-primary-300">
+                            {automationEvents[schedule.event].sample}
+                        </p>
+                    )}
+                    {times.length > 0 && (
+                        <ol className="grid min-w-0 gap-1.5 @min-[27rem]/preview:grid-cols-3">
+                            {times.map((time, i) => (
+                                <li
+                                    key={time}
+                                    className="flex items-center gap-2 rounded-lg bg-primary-800/60 p-2 text-xs tabular-nums"
+                                >
+                                    <span className="grid size-5 shrink-0 place-content-center rounded-full bg-accent-400/10 font-semibold text-accent-300">
+                                        {i + 1}
+                                    </span>
+                                    <Timestamp value={time} />
+                                </li>
+                            ))}
+                        </ol>
+                    )}
+                    {!event && times.length === 0 && (
+                        <p className="text-sm text-primary-400">No future occurrence.</p>
+                    )}
+                    {times.length > 0 &&
+                        Intl.DateTimeFormat().resolvedOptions().timeZone !==
+                            "Europe/Oslo" && (
+                            <p className="text-xs text-primary-400">
+                                Times shown in{" "}
+                                {Intl.DateTimeFormat().resolvedOptions().timeZone}. Daily
+                                and cron schedules follow Oslo time.
+                            </p>
+                        )}
+                    {blocked && (
+                        <Notice tone="warning">{result.blockers.join(" ")}</Notice>
+                    )}
+                </>
+            )}
+            {testing && (
+                <div className="min-w-0 space-y-3 rounded-xl border border-primary-700 p-3">
+                    <div className="flex items-center gap-2 text-xs text-primary-300">
+                        <Waypoints
+                            size={15}
+                            aria-hidden="true"
+                            className="shrink-0 text-accent-300"
+                        />
+                        Simulation only. No run, delivery or model call.
+                    </div>
+                    {result && (
+                        <AutomationSample
+                            schedule={schedule}
+                            times={times}
+                            onTest={test}
+                            busy={query.isFetching}
+                        />
+                    )}
+                    {outcome && (
+                        <output className="flex flex-wrap items-start gap-2 text-sm wrap-anywhere">
+                            <Badge tone={outcome.matched ? "positive" : "neutral"}>
+                                {outcome.matched ? "Match" : "No match"}
+                            </Badge>
+                            <span className="min-w-0 flex-1 basis-40">
+                                {outcome.reason}{" "}
+                                {outcome.matched &&
+                                    blocked &&
+                                    "Execution is currently blocked."}
+                            </span>
+                        </output>
+                    )}
+                </div>
+            )}
+        </section>
+    );
+}

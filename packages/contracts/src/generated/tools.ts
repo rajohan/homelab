@@ -1330,6 +1330,10 @@ export interface ToolContracts {
         input: Empty;
         output: Presets;
     };
+    mira_automations_preview: {
+        input: Preview;
+        output: Forecast;
+    };
     mira_automations_run: {
         input: Run;
         output: StartedRun;
@@ -3605,6 +3609,64 @@ export interface Schedules {
 }
 export interface Presets {
     created: number;
+}
+export interface Preview {
+    /**
+     * An unsaved interval has no database anchor. Keep its first preview
+     * fixed while trying different simulated instants.
+     */
+    anchor?: string | null;
+    sample?:
+        | (
+              | {
+                    at: string;
+                    kind: "clock";
+                }
+              | {
+                    event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
+                    kind: "event";
+                }
+          )
+        | null;
+    saved?: Versioned1 | null;
+    schedule:
+        | (
+              | {
+                    intervalSeconds: number;
+                    kind: "interval";
+                }
+              | {
+                    kind: "daily";
+                    time: string;
+                }
+              | {
+                    expression: string;
+                    kind: "cron";
+                }
+          )
+        | (
+              | {
+                    at: string;
+                    kind: "once";
+                }
+              | {
+                    event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
+                    kind: "event";
+                }
+          );
+}
+export interface Versioned1 {
+    id: string;
+    version: number;
+}
+export interface Forecast {
+    blockers: string[];
+    outcome: {
+        eligibleAt: string | null;
+        matched: boolean;
+        reason: string;
+    } | null;
+    upcoming: string[];
 }
 export interface Run {
     id: string;

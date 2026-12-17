@@ -378,6 +378,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
     !matches!(
         op,
         "mira_automations_list"
+            | "mira_automations_preview"
             | "mira_integrations"
             | "mira_improvements_grant"
             | "mira_improvements_resolve"

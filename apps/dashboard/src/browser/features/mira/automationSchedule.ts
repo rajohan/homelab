@@ -11,15 +11,31 @@ import {
     SquareCheck,
 } from "lucide-react";
 
-const events = {
-    agentmail: { label: "AgentMail message", icon: Mail },
-    task_due: { label: "Task due", icon: Clock },
-    task_changed: { label: "Task created or changed", icon: SquareCheck },
-    chat_idle: { label: "Conversation gone quiet", icon: MessageCircle },
+export const automationEvents = {
+    agentmail: {
+        label: "AgentMail message",
+        icon: Mail,
+        sample: "A new message arrives in the connected inbox.",
+    },
+    task_due: {
+        label: "Task due",
+        icon: Clock,
+        sample: "An open task reaches its current due time.",
+    },
+    task_changed: {
+        label: "Task created or changed",
+        icon: SquareCheck,
+        sample: "After five seconds, the latest operator change to an idle task is assessed.",
+    },
+    chat_idle: {
+        label: "Conversation gone quiet",
+        icon: MessageCircle,
+        sample: "An idle conversation shares its history and memory, with at least three new user messages and 15 minutes of quiet.",
+    },
 };
 
 function trigger(schedule: MiraSchedule) {
-    if (schedule.kind === "event") return events[schedule.event];
+    if (schedule.kind === "event") return automationEvents[schedule.event];
     if (schedule.kind === "once")
         return { label: "Once · " + formatDateTime(schedule.at), icon: CalendarCheck };
     return {

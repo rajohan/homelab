@@ -280,7 +280,7 @@ pub(in crate::mira) async fn current_task_event(
 
 /// Whether mail tools would accept a read for this owner now: the same receiver and
 /// account conditions as the read permission, as the executor last reported them.
-const MAIL_CURRENT: &str = concat!("SELECT EXISTS(SELECT 1 FROM mira_switches s
+pub(super) const MAIL_CURRENT: &str = concat!("SELECT EXISTS(SELECT 1 FROM mira_switches s
     JOIN mira_integration_receivers h ON h.key='agentmail' AND h.binding_hash=s.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), "
     JOIN mira_runtime_status r ON r.id=1
     WHERE s.owner=$1 AND s.key='integration:agentmail' AND s.enabled

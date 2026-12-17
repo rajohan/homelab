@@ -14,7 +14,9 @@ pub(in crate::mira) use continuations::request_continuation;
 pub(super) mod controls;
 pub(in crate::mira) mod events;
 mod list;
+mod preview;
 pub(super) use list::Schedules;
+pub(super) use preview::Forecast;
 mod schedule;
 use super::{
     turns::{Turn, Tx},
@@ -88,6 +90,10 @@ struct Update {
 }
 
 pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<preview::Preview>(
+        "mira_automations_preview",
+        "Preview occurrences and evaluate a synthetic trigger without enqueuing work.",
+    ),
     Operation::new::<list::List>(
         "mira_automations_list",
         "Search the owner's automations and model choices. Ordered by next run unless sorted by title or trigger.",
@@ -321,6 +327,7 @@ pub(super) async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     match op {
+        "mira_automations_preview" => preview::forecast(pool, owner, input).await,
         "mira_automations_list" => {
             list::list(pool, owner, serde_json::from_value(input)?).await
         }
