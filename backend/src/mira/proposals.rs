@@ -1,4 +1,5 @@
 use super::integration_records::mail::inbox::organize;
+use super::operations::backup;
 use super::*;
 use sqlx::{Postgres, Row, Transaction};
 
@@ -34,8 +35,21 @@ pub(super) fn valid_hash(value: &str) -> bool {
 )]
 pub(super) enum Review {
     QueueRestart,
-    OrganizeMail { action: String },
-    Unavailable { reason: String },
+    QueueBackup {
+        action: String,
+        group: String,
+        datastore: String,
+        created_at: String,
+        basis: bool,
+        removes_protection: bool,
+        impact: String,
+    },
+    OrganizeMail {
+        action: String,
+    },
+    Unavailable {
+        reason: String,
+    },
 }
 
 pub(super) fn review(tool: &str, payload: &Value, hash: &str) -> Option<Review> {
@@ -43,6 +57,11 @@ pub(super) fn review(tool: &str, payload: &Value, hash: &str) -> Option<Review> 
         "mira_request_user_input" => return None,
         operations::PROPOSE if operations::valid_restart(payload, hash) => {
             Review::QueueRestart
+        }
+        backup::BACKUP => {
+            backup::review(payload, hash).unwrap_or_else(|_| Review::Unavailable {
+                reason: "This backup operation needs a fresh review.".into(),
+            })
         }
         organize::PROPOSE => organize::review(payload, hash).map_or_else(
             |_| Review::Unavailable {
@@ -208,10 +227,11 @@ pub(super) async fn expire(pool: &PgPool) -> Result<(), Error> {
             RETURNING tool,run_id
          )
          SELECT r.owner,r.id,e.tool FROM expired e JOIN mira_runs r ON r.id=e.run_id
-         WHERE e.tool IN ($1,$2) AND r.task_id IS NOT NULL",
+         WHERE e.tool IN ($1,$2,$3) AND r.task_id IS NOT NULL",
     )
     .bind(operations::PROPOSE)
     .bind(organize::PROPOSE)
+    .bind(backup::BACKUP)
     .fetch_all(&mut *tx)
     .await?;
     for (owner, run, tool) in expired {
@@ -219,6 +239,8 @@ pub(super) async fn expire(pool: &PgPool) -> Result<(), Error> {
             &mut tx, &owner, run, "system:review",
             if tool == organize::PROPOSE {
                 "The mail change expired without approval."
+            } else if tool==backup::BACKUP {
+             "The PBS request expired without approval. No operation was queued."
             } else {
                 "The service restart request expired without approval. No restart was queued."
             },
@@ -275,7 +297,7 @@ pub(super) async fn decide(
     if prior == state {
         let previous = match (decision.approve, tool.as_str()) {
             (false, _) => DecisionResult::Rejected,
-            (true, operations::PROPOSE) => {
+            (true, operations::PROPOSE | backup::BACKUP) => {
                 // A retry must return the original decision even while its job
                 // is being tracked or after the worker has verified the result.
                 let mut saved = payload.ok_or_else(changed)?;
@@ -304,23 +326,40 @@ pub(super) async fn decide(
             "The operator rejected this change.".to_owned(),
         )
     } else {
-        if matches!(tool.as_str(), operations::PROPOSE | organize::PROPOSE)
-            && !receipt.try_get::<bool, _>("allowed")?
+        if matches!(
+            tool.as_str(),
+            operations::PROPOSE | organize::PROPOSE | backup::BACKUP
+        ) && !receipt.try_get::<bool, _>("allowed")?
         {
             return Err(Error::conflict(
                 "The original run or task no longer permits this operation.",
             ));
         }
         match review(&tool, &payload, &hash) {
-            Some(Review::QueueRestart) => {
-                let (job_id, controller) = operations::queue_restart(
-                    &mut tx,
-                    owner,
-                    decision.id,
-                    &payload,
-                    &hash,
-                )
-                .await?;
+            Some(Review::QueueRestart | Review::QueueBackup { .. }) => {
+                let (job_id, controller) = if tool == backup::BACKUP {
+                    (
+                        backup::queue(
+                            &mut tx,
+                            owner,
+                            decision.id,
+                            receipt.try_get("run_id")?,
+                            &payload,
+                            &hash,
+                        )
+                        .await?,
+                        false,
+                    )
+                } else {
+                    operations::queue_restart(
+                        &mut tx,
+                        owner,
+                        decision.id,
+                        &payload,
+                        &hash,
+                    )
+                    .await?
+                };
                 let result = DecisionResult::Queued(MaintenanceReceipt {
                     job_id,
                     channel: if controller {
@@ -332,10 +371,15 @@ pub(super) async fn decide(
                 let mut queued = json!(result);
                 queued["follow"] = json!({"ids":[job_id],"controller":controller});
                 retained = Some(queued);
+                let operation = if tool == backup::BACKUP {
+                    "PBS operation"
+                } else {
+                    "service restart"
+                };
                 (
                     result,
                     format!(
-                        "The operator queued this service restart. Maintenance receipt {job_id}."
+                        "The operator queued this {operation}. Worker receipt {job_id}."
                     ),
                 )
             }
@@ -381,13 +425,18 @@ pub(super) async fn decide(
         )
         .await?;
     }
-    if !decision.approve && tool == operations::PROPOSE {
+    if !decision.approve && matches!(tool.as_str(), operations::PROPOSE | backup::BACKUP)
+    {
         follow::task_progress(
             &mut tx,
             owner,
             receipt.try_get("run_id")?,
             "system:review",
-            "The operator declined the service restart. No restart was queued.",
+            if tool == backup::BACKUP {
+                "The operator declined the PBS operation. No job was queued."
+            } else {
+                "The operator declined the service restart. No restart was queued."
+            },
         )
         .await?;
     }

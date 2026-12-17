@@ -37,6 +37,8 @@ export function ChatCommandOutput({
             : (progress ?? (row.state === "running" ? null : row.message));
     const command = row.command;
     const receipt = row.maintenanceReceipt;
+    const jobLabel =
+        row.tool === "mira_backup_propose" ? "View backup job" : "View restart";
     const status =
         row.jobStatus || row.state !== "succeeded" || !command ? stateLabel : undefined;
     const [showResult, setShowResult] = useState(false);
@@ -79,7 +81,7 @@ export function ChatCommandOutput({
             variant="secondary"
             onClick={() => setShowResult(true)}
         >
-            {row.codeJobId ? "View code run" : "View restart"}
+            {row.codeJobId ? "View code run" : jobLabel}
         </Button>
     );
     const result = (

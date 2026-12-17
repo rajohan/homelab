@@ -66,6 +66,17 @@ fn outcome(rows: &[Value], expired: bool) -> (JobStatus, &'static str) {
             "A follow-up restart needs attention. Review Restarts before closing this task.",
         );
     }
+    // The dedicated backup worker only succeeds after a fresh PBS catalog
+    // confirms the exact selected operation. This never proves restorability.
+    if let [result] = rows
+        && result["action"] == "backups.control"
+        && result["state"] == "succeeded"
+    {
+        return (
+            JobStatus::Verified,
+            "The worker confirmed the requested backup operation in PBS. This was not a restore test.",
+        );
+    }
     let mut health = true;
     for row in rows {
         if row["state"] == "verified" {
@@ -149,7 +160,7 @@ pub(super) async fn settle(pool: &PgPool) -> Result<(), Error> {
                 .await?
                 .is_some_and(|m| m.allows("ops_jobs_detail"))
         } else {
-            // Only an explicitly operator-approved service restart has no automation account.
+            // Only an explicitly operator-approved operation has no automation account.
             row.try_get::<bool, _>("approved")?
         };
         let (status, message) = if allowed {

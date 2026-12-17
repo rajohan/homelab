@@ -1,5 +1,12 @@
 import type { MiraProposal } from "@homelab/contracts/mira";
-import { ActionGroup, Button, ErrorNotice } from "@homelab/ui";
+import {
+    ActionGroup,
+    Button,
+    DetailFacts,
+    ErrorNotice,
+    Notice,
+    Timestamp,
+} from "@homelab/ui";
 import { Check, CircleX } from "lucide-react";
 
 import { api } from "../../api/client";
@@ -57,9 +64,11 @@ export function ProposalReview({
         onClose();
     };
     const mail = decision?.kind === "organize_mail" ? decision : null;
-    const canApprove = decision?.kind === "queue_restart" || mail;
+    const backup = decision?.kind === "queue_backup" ? decision : null;
+    const canApprove = decision?.kind === "queue_restart" || mail || backup;
     let description = "Ask for a new request in Chat.";
-    if (mail) description = mail.action;
+    if (backup) description = backup.action;
+    else if (mail) description = mail.action;
     else if (canApprove)
         description =
             "Queue this service restart and follow its result in Worker activity.";
@@ -73,26 +82,49 @@ export function ProposalReview({
         <section aria-label="Review proposed change">
             <div className="space-y-4">
                 <p className="text-sm text-primary-300">{description}</p>
-                {proposal.message && (
+                {!backup && proposal.message && (
                     <p className="text-sm text-primary-400">{proposal.message}</p>
                 )}
-                <dl className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
-                    {fields.map(([key, value]) => (
-                        <div key={key} className="space-y-1 p-3">
-                            <dt className="text-xs font-medium text-primary-400">
-                                {labels[key] ?? key}
-                            </dt>
-                            <dd className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100">
-                                <bdi>{displayValue(value)}</bdi>
-                            </dd>
-                        </div>
-                    ))}
-                </dl>
+                {backup ? (
+                    <>
+                        <DetailFacts
+                            layout="row"
+                            items={[
+                                { label: "Datastore", value: backup.datastore },
+                                { label: "Group", value: backup.group },
+                                {
+                                    label: backup.basis ? "Latest copy" : "Snapshot",
+                                    value: <Timestamp value={backup.createdAt} />,
+                                },
+                            ]}
+                        />
+                        {backup.removesProtection ? (
+                            <Notice tone="warning">{backup.impact}</Notice>
+                        ) : (
+                            <p className="text-sm text-primary-300">{backup.impact}</p>
+                        )}
+                    </>
+                ) : (
+                    fields.length > 0 && (
+                        <dl className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
+                            {fields.map(([key, value]) => (
+                                <div key={key} className="space-y-1 p-3">
+                                    <dt className="text-xs font-medium text-primary-400">
+                                        {labels[key] ?? key}
+                                    </dt>
+                                    <dd className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100">
+                                        <bdi>{displayValue(value)}</bdi>
+                                    </dd>
+                                </div>
+                            ))}
+                        </dl>
+                    )
+                )}
                 {decide.error && <ErrorNotice error={decide.error} />}
                 <ActionGroup>
                     <Button
                         icon={CircleX}
-                        variant="danger"
+                        variant={backup?.removesProtection ? "secondary" : "danger"}
                         busy={decide.isPending && decide.variables === false}
                         disabled={decide.isPending}
                         onClick={() => void submit(false).catch(() => {})}
@@ -102,11 +134,12 @@ export function ProposalReview({
                     {canApprove && (
                         <Button
                             icon={Check}
+                            variant={backup?.removesProtection ? "danger" : "primary"}
                             busy={decide.isPending && decide.variables === true}
                             disabled={decide.isPending}
                             onClick={() => void submit(true).catch(() => {})}
                         >
-                            {mail?.action ?? "Queue restart"}
+                            {backup?.action ?? mail?.action ?? "Queue restart"}
                         </Button>
                     )}
                 </ActionGroup>

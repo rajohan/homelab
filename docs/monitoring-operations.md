@@ -74,7 +74,9 @@ worker SSH keys or a PBS write credential.
 2. Set `HOMELAB_DASHBOARD_PBS_CONTROLS=true` on the worker only after the
    hosts are ready. A connected worker advertises the action. The browser
    requires current catalog data, confirmation and recent security verification.
-   Neither automation credentials nor delegated runs can request these jobs.
+   Only the verified operator can queue these jobs. A Chat proposal from
+   Mira or an authorized specialist uses this same queue and verification.
+   See [PBS requests in Chat](mira-operations.md#pbs-requests-in-chat).
 3. For a rollout check, use an agreed test guest, follow the job in Worker
    activity and compare the exact new timestamp, verification result and lock
    against PBS. Remove protection only on a disposable copy. The next cleanup

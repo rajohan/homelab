@@ -201,6 +201,10 @@ export type Fallbacks3 = string[];
  * @maxItems 1
  */
 export type Fallbacks4 = string[];
+export type Awaiting = {
+    requestId: string;
+    state: "awaiting_approval";
+};
 export type Input = (
     | {
           action: "click";
@@ -550,10 +554,6 @@ export type ArrayOf_Integration = {
 export type Finish = {
     state: "finishing_after_reply";
 };
-export type Awaiting = {
-    requestId: string;
-    state: "awaiting_approval";
-};
 export type Action1 =
     | {
           draft: {
@@ -726,6 +726,16 @@ export type ArrayOf_Pending = {
         | (
               | {
                     kind: "queue_restart";
+                }
+              | {
+                    action: string;
+                    basis: boolean;
+                    createdAt: string;
+                    datastore: string;
+                    group: string;
+                    impact: string;
+                    kind: "queue_backup";
+                    removesProtection: boolean;
                 }
               | {
                     action: string;
@@ -1317,6 +1327,10 @@ export interface ToolContracts {
     mira_automations_update: {
         input: Update1;
         output: Record1;
+    };
+    mira_backup_propose: {
+        input: BackupSelection;
+        output: Awaiting;
     };
     mira_browser_download: {
         input: Download1;
@@ -1950,6 +1964,11 @@ export interface ToolContracts {
         output: Snapshot3 | Projected;
         unpagedOutput: Snapshot3;
     };
+    ops_backups_preview: {
+        input: OpsBackupsPreviewInput;
+        output: BackupPreview | Projected;
+        unpagedOutput: BackupPreview;
+    };
     ops_backups_request: {
         input: OpsBackupsRequestInput;
         output: RecordId;
@@ -2252,7 +2271,7 @@ export interface Access {
 export interface Create {
     /**
      * @minItems 1
-     * @maxItems 48
+     * @maxItems 49
      */
     capabilities: [
         (
@@ -2285,6 +2304,7 @@ export interface Create {
             | "alerts:read"
             | "alerts:refresh"
             | "backups:read"
+            | "backups:propose"
             | "backups:refresh"
             | "applications:read"
             | "applications:logs"
@@ -2335,6 +2355,7 @@ export interface Create {
             | "alerts:read"
             | "alerts:refresh"
             | "backups:read"
+            | "backups:propose"
             | "backups:refresh"
             | "applications:read"
             | "applications:logs"
@@ -2414,6 +2435,7 @@ export interface Accounts {
         | "alerts:read"
         | "alerts:refresh"
         | "backups:read"
+        | "backups:propose"
         | "backups:refresh"
         | "applications:read"
         | "applications:logs"
@@ -2448,7 +2470,7 @@ export interface Accounts {
 export interface Permissions {
     /**
      * @minItems 1
-     * @maxItems 48
+     * @maxItems 49
      */
     capabilities: [
         (
@@ -2481,6 +2503,7 @@ export interface Permissions {
             | "alerts:read"
             | "alerts:refresh"
             | "backups:read"
+            | "backups:propose"
             | "backups:refresh"
             | "applications:read"
             | "applications:logs"
@@ -2531,6 +2554,7 @@ export interface Permissions {
             | "alerts:read"
             | "alerts:refresh"
             | "backups:read"
+            | "backups:propose"
             | "backups:refresh"
             | "applications:read"
             | "applications:logs"
@@ -3623,6 +3647,14 @@ export interface Settings1 {
     serviceTier: string | null;
     useHistory?: boolean | null;
     useMemory?: boolean | null;
+}
+export interface BackupSelection {
+    /**
+     * Creation time of the selected snapshot, or of the latest observed copy when creating a backup.
+     */
+    createdAt: string;
+    groupId: string;
+    operation: "backup" | "backupProtected" | "verify" | "protect" | "unprotect";
 }
 export interface Download1 {
     name: string;
@@ -7409,6 +7441,41 @@ export interface Snapshot3 {
     } | null;
     stale: boolean;
     [k: string]: unknown;
+}
+export interface OpsBackupsPreviewInput {
+    /**
+     * Creation time of the selected snapshot, or of the latest observed copy when creating a backup.
+     */
+    createdAt: string;
+    groupId: string;
+    operation: "backup" | "backupProtected" | "verify" | "protect" | "unprotect";
+    /**
+     * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
+     */
+    resultPage?: {
+        offset?: number;
+        /**
+         * @maxItems 12
+         */
+        path?: string[];
+    };
+}
+export interface BackupPreview {
+    capturedAt: string;
+    plan: {
+        action: string;
+        datastore: string;
+        group: string;
+        impact: string;
+        selection: {
+            /**
+             * Creation time of the selected snapshot, or of the latest observed copy when creating a backup.
+             */
+            createdAt: string;
+            groupId: string;
+            operation: "backup" | "backupProtected" | "verify" | "protect" | "unprotect";
+        };
+    };
 }
 export interface OpsBackupsRequestInput {
     requestId: string;

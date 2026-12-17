@@ -86,31 +86,16 @@ pub(super) async fn propose(
     if !who.refresh_for(pool, PROPOSE).await?.allows(PROPOSE) {
         return Err(unavailable());
     }
-    let mut tx = pool.begin().await?;
-    proposals::reserve(&mut tx, who).await?;
     let observed = plan["capturedAt"].as_str().ok_or_else(|| {
         Error::conflict("Refresh the service status before proposing this restart.")
     })?;
-    let prior = sqlx::query_scalar::<_, Uuid>(include_str!("restart_blocker.sql"))
-        .bind(who.owner())
-        .bind(who.chat())
-        .bind(PROPOSE)
-        .bind(turns::fingerprint(&reviewed)?)
-        .bind(who.id())
-        .bind(observed)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if let Some(id) = prior {
-        return Err(Error::conflict(&format!(
-            "This exact service restart already has a decision or pending request ({id})."
-        )));
-    }
-    proposals::publish(
-        tx,
+    super::offer(
+        pool,
         who,
         receipt,
         PROPOSE,
         &reviewed,
+        observed,
         "Waiting for the operator to confirm this service restart.",
     )
     .await

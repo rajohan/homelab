@@ -28,7 +28,7 @@ pub(in crate::mira) async fn request_continuation(
                     WHERE j.owner=r.owner AND j.conversation_id=r.conversation_id AND j.task_id=r.task_id)
                 OR (previous.id IS NULL AND (
                     EXISTS (SELECT FROM mira_tool_receipts t WHERE t.run_id=r.id AND
-                        (t.proposal ? 'follow' OR (t.tool IN ('mira_service_restart_propose','mira_mail_organize_propose') AND t.state='awaiting_approval')))
+                        (t.proposal ? 'follow' OR (t.tool IN ('mira_service_restart_propose','mira_backup_propose','mira_mail_organize_propose') AND t.state='awaiting_approval')))
                     OR EXISTS (SELECT FROM mira_progress p WHERE p.task_id=r.task_id AND p.actor='system:jobs:'||r.id::text)
                 )))))
         ON CONFLICT (id) DO NOTHING")

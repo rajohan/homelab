@@ -1,4 +1,4 @@
-//! The browser selects catalog metadata, never a command or host. Only a
+//! The operator confirms catalog metadata, never a command or host. Only a
 //! currently connected, explicitly enabled worker offers this integration.
 use super::{
     catalog,
@@ -17,9 +17,10 @@ use crate::{
     },
 };
 use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -29,9 +30,9 @@ const CHANGED: &str = "The selected backup changed or is no longer available. Re
 const UNCONFIRMED: &str = "The backup operation could not be confirmed. Check the Proxmox task and snapshot before trying again.";
 const BUSY: &str = "Another backup operation is in progress.";
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Selection {
+pub(crate) struct Selection {
     group_id: String,
     created_at: String,
     operation: Operation,
@@ -44,15 +45,29 @@ struct Request {
     selection: Selection,
 }
 
-pub(in crate::ops) fn schema() -> Value {
-    let selection = object(
+impl JsonSchema for Selection {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "BackupSelection".into()
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::Schema::try_from(selection_schema())
+            .expect("fixed backup selection schema")
+    }
+}
+
+pub(in crate::ops) fn selection_schema() -> Value {
+    object(
         json!({
             "groupId":{"type":"string","pattern":"^[a-f0-9]{64}$"},
             "createdAt":{"type":"string","format":"date-time","description":"Creation time of the selected snapshot, or of the latest observed copy when creating a backup."},
             "operation":{"enum":["backup","backupProtected","verify","protect","unprotect"]}
         }),
         &["groupId", "createdAt", "operation"],
-    );
+    )
+}
+
+pub(in crate::ops) fn schema() -> Value {
+    let selection = selection_schema();
     object(
         json!({"requestId":{"type":"string","format":"uuid"},"selection":selection}),
         &["requestId", "selection"],
@@ -315,11 +330,140 @@ fn label(selection: &Selection, name: &str) -> String {
     format!("{verb} {name} · {}", selection.created_at)
 }
 
+#[derive(Deserialize, Serialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct BackupPlan {
+    pub selection: Selection,
+    pub group: String,
+    pub datastore: String,
+    pub action: String,
+    pub impact: String,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct BackupPreview {
+    pub plan: BackupPlan,
+    pub captured_at: String,
+}
+
+impl BackupPlan {
+    pub(crate) fn at(&self) -> &str {
+        &self.selection.created_at
+    }
+    pub(crate) fn removes_protection(&self) -> bool {
+        self.selection.operation == Operation::Unprotect
+    }
+    pub(crate) fn creates(&self) -> bool {
+        self.selection.operation.creates()
+    }
+}
+
+fn describe(selection: Selection, target: &Control) -> BackupPlan {
+    let (action, impact) = match selection.operation {
+        Operation::Backup => (
+            "Back up now",
+            "Create one new snapshot. Scheduled backups and retention stay unchanged.",
+        ),
+        Operation::BackupProtected => (
+            "Create protected backup",
+            "Create one new snapshot and keep it through automatic cleanup until unprotected.",
+        ),
+        Operation::Verify => (
+            "Verify snapshot",
+            "PBS reads this copy to verify its contents. Other jobs may slow down. This is not a restore test.",
+        ),
+        Operation::Protect => (
+            "Protect snapshot",
+            "Automatic cleanup will keep this copy until its protection is removed.",
+        ),
+        Operation::Unprotect => (
+            "Remove protection",
+            "The next automatic cleanup can permanently delete this copy under the retention policy.",
+        ),
+    };
+    let mut impact = impact.to_owned();
+    if selection.operation.creates() && target.group == "vm/109" {
+        impact.push_str(
+            " Nextcloud enters maintenance mode while its database is prepared.",
+        );
+    }
+    BackupPlan {
+        selection,
+        action: action.into(),
+        impact,
+        group: target.group.clone(),
+        datastore: "pve-backups".into(),
+    }
+}
+
+// Recompute this inside the queue transaction too. A preview is never a lease.
+async fn resolve(
+    db: &mut sqlx::PgConnection,
+    selection: &Selection,
+) -> Result<(Control, String), Error> {
+    if !crate::ops::updates::is_hex_64(&selection.group_id)
+        || selection.created_at.len() > 32
+    {
+        return Err(Error::bad("Invalid backup selection."));
+    }
+    let source = endpoint().ok_or_else(|| Error::precondition(UNAVAILABLE))?;
+    let (present, busy) = availability(db).await?;
+    if !present {
+        return Err(Error::precondition(UNAVAILABLE));
+    }
+    if busy {
+        return Err(Error::conflict(BUSY));
+    }
+    let data:Value=sqlx::query_scalar("SELECT value FROM operation_snapshots WHERE key='backups.catalog' AND captured_at > clock_timestamp()-interval '15 minutes'")
+ .fetch_optional(&mut *db).await?.ok_or_else(||Error::conflict(CHANGED))?;
+    let target = selection
+        .target(&source, &data)
+        .ok_or_else(|| Error::conflict(CHANGED))?;
+    let captured = serde_json::from_value(data["capturedAt"].clone())?;
+    Ok((target, captured))
+}
+
+pub(in crate::ops) async fn preview(pool: &PgPool, input: Value) -> Result<Value, Error> {
+    let selection = serde_json::from_value(input)?;
+    let (target, captured_at) = resolve(&mut *pool.acquire().await?, &selection).await?;
+    Ok(json!(BackupPreview {
+        plan: describe(selection, &target),
+        captured_at
+    }))
+}
+
 pub(in crate::ops) async fn request(
     pool: &PgPool,
     actor: &str,
     input: Value,
 ) -> Result<Value, Error> {
+    let Request {
+        request_id,
+        selection,
+    } = serde_json::from_value(input)?;
+    let mut tx = pool.begin().await?;
+    let id = enqueue(&mut tx, actor, request_id, &selection, None).await?;
+    tx.commit().await?;
+    Ok(responses::id(id))
+}
+
+pub(crate) async fn approved(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    id: Uuid,
+    plan: &BackupPlan,
+) -> Result<Uuid, Error> {
+    enqueue(tx, &crate::actor(owner), id, &plan.selection, Some(plan)).await
+}
+
+async fn enqueue(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    request_id: Uuid,
+    selection: &Selection,
+    plan: Option<&BackupPlan>,
+) -> Result<Uuid, Error> {
     if crate::is_external()
         || !crate::has_grant("jobs:run")
         || !crate::has_grant("backups:manage")
@@ -328,51 +472,27 @@ pub(in crate::ops) async fn request(
             "Backup changes require a verified operator.",
         ));
     }
-    let Request {
-        request_id,
-        selection,
-    } = serde_json::from_value(input)?;
-    if !crate::ops::updates::is_hex_64(&selection.group_id)
-        || selection.created_at.len() > 32
-    {
-        return Err(Error::bad("Invalid backup selection."));
-    }
     let key = format!("{actor}:backup:{request_id}");
-    let mut tx = pool.begin().await?;
-    lock_queue(&mut tx).await?;
+    lock_queue(tx).await?;
     if let Some((id, old)) = sqlx::query_as::<_, (Uuid, Value)>(
         "SELECT id,payload FROM job_runs WHERE idempotency_key=$1",
     )
     .bind(&key)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
     {
-        if old != json!(selection) {
+        if plan.is_some() || old != json!(selection) {
             return Err(Error::conflict(
                 "This request ID belongs to another backup selection.",
             ));
         }
-        return Ok(responses::id(id));
+        return Ok(id);
     }
-    let source = endpoint().ok_or_else(|| Error::precondition(UNAVAILABLE))?;
-    let (present, busy) = availability(&mut tx).await?;
-    if !present {
-        return Err(Error::precondition(UNAVAILABLE));
+    let (target, _) = resolve(tx, selection).await?;
+    if plan.is_some_and(|prior| describe(selection.clone(), &target) != *prior) {
+        return Err(Error::conflict(CHANGED));
     }
-    if busy {
-        return Err(Error::conflict(BUSY));
-    }
-    let data: Option<Value> = sqlx::query_scalar(
-        "SELECT value FROM operation_snapshots
-         WHERE key='backups.catalog' AND captured_at > clock_timestamp()-interval '15 minutes'",
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let target = data
-        .as_ref()
-        .and_then(|v| selection.target(&source, v))
-        .ok_or_else(|| Error::conflict(CHANGED))?;
-    let (mut definition, raw) = registry::definition(&mut tx, JOB).await?;
+    let (mut definition, raw) = registry::definition(tx, JOB).await?;
     if definition.retry_safe
         || definition.attempt_limit != 1
         || definition.capability != "backups:manage"
@@ -381,18 +501,17 @@ pub(in crate::ops) async fn request(
     }
     definition.resource_keys = route(&target)?.keys;
     let id = registry::enqueue_integration(
-        &mut tx,
+        tx,
         &definition,
         &raw,
         actor,
         &key,
-        &selection,
-        &label(&selection, &target.group),
+        selection,
+        &label(selection, &target.group),
     )
     .await?;
-    audit(&mut tx, actor, "backups.requested", &id.to_string()).await?;
-    tx.commit().await?;
-    Ok(responses::id(id))
+    audit(tx, actor, "backups.requested", &id.to_string()).await?;
+    Ok(id)
 }
 
 fn progress(operation: Operation) -> (&'static str, &'static str) {

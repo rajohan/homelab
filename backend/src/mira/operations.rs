@@ -1,4 +1,5 @@
 //! Host administration is bound to the owner and the destinations mounted in the Mira executor.
+pub(super) mod backup;
 mod registered;
 mod restart;
 use super::{Operation, authority::RunPrincipal};
@@ -91,7 +92,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         PUBLISH => serialized_schema::<Collection>(),
         "mira_homelab_targets" => serialized_schema::<Vec<HostSummary>>(),
         "mira_homelab_inspect" | DIAGNOSE => serialized_schema::<InspectionResult>(),
-        PROPOSE => serialized_schema::<super::proposals::Awaiting>(),
+        PROPOSE | backup::BACKUP => serialized_schema::<super::proposals::Awaiting>(),
         _ => return None,
     })
 }
@@ -101,6 +102,10 @@ struct Publish {
     source: String,
 }
 pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<crate::ops::BackupSelection>(
+        backup::BACKUP,
+        "Propose one PBS operation in Chat for the operator to confirm. Use groupId and createdAt from ops_backups_snapshots. For backup or backupProtected use the latest copy. Verify, protect or unprotect affects just that snapshot. Unprotect permits later automatic deletion. A request is not approval. Follow the worker result.",
+    ),
     Operation::operator::<restart::Request>(
         PROPOSE,
         "Request operator approval to restart one service from ops_maintenance_plans. Use its exact target and revision. Approval queues the existing maintenance recipe.",
@@ -270,6 +275,37 @@ async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, b
     }
     Ok((String::from_utf8_lossy(&kept).into_owned(), cut))
 }
+/// Refuse a duplicate until both a newer operator instruction and a fresh observation exist.
+async fn offer(
+    pool: &PgPool,
+    who: &RunPrincipal,
+    receipt: Uuid,
+    tool: &str,
+    reviewed: &impl Serialize,
+    observed: &str,
+    message: &str,
+) -> Result<Value, Error> {
+    use super::proposals;
+    let mut tx = pool.begin().await?;
+    proposals::reserve(&mut tx, who).await?;
+    let prior =
+        sqlx::query_scalar::<_, Uuid>(include_str!("operations/restart_blocker.sql"))
+            .bind(who.owner())
+            .bind(who.chat())
+            .bind(tool)
+            .bind(crate::mira::turns::fingerprint(reviewed)?)
+            .bind(who.id())
+            .bind(observed)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some(id) = prior {
+        return Err(Error::conflict(&format!(
+            "This exact operation already has a decision or pending request ({id})."
+        )));
+    }
+    proposals::publish(tx, who, receipt, tool, reviewed, message).await
+}
+
 pub(super) async fn epoch(
     pool: &PgPool,
     who: &RunPrincipal,
@@ -297,6 +333,9 @@ pub(super) async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     let bound = epoch(pool, who, receipt, op).await?;
+    if op == backup::BACKUP {
+        return backup::propose(pool, who, receipt, input, bound).await;
+    }
     if op == PROPOSE {
         return restart::propose(pool, who, receipt, input, bound).await;
     }
