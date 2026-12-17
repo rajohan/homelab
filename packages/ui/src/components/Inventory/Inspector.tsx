@@ -52,6 +52,44 @@ function rememberPosition(trigger: HTMLElement) {
     };
 }
 
+// Keep the record aligned with the list until the document scrolls past its
+// heading. Measure the actual toolbar, including wrapped controls and tabs.
+function alignInspector(host: HTMLElement) {
+    const page = host.previousElementSibling;
+    const header = page?.querySelector('[data-ui="page-header"]');
+    if (!header) return;
+    const toolbar = header.nextElementSibling?.matches('[data-ui="filter-bar"]')
+        ? header.nextElementSibling
+        : (header.nextElementSibling?.querySelector(
+              ':scope > [data-ui="section-links"]'
+          ) ?? header);
+
+    const align = () => {
+        let content = toolbar.nextElementSibling;
+        // Inactive sections retain their nodes and have no layout box.
+        while (content && content.getClientRects().length === 0)
+            content = content.nextElementSibling;
+        const inset = content
+            ? Math.max(
+                  0,
+                  content.getBoundingClientRect().top - host.getBoundingClientRect().top
+              )
+            : 0;
+        host.style.setProperty("--inspector-inset", inset + "px");
+    };
+    const observer = new ResizeObserver(align);
+    observer.observe(host, { box: "border-box" });
+    observer.observe(header);
+    if (toolbar !== header) observer.observe(toolbar);
+    globalThis.addEventListener("scroll", align, { passive: true });
+    align();
+    return () => {
+        observer.disconnect();
+        globalThis.removeEventListener("scroll", align);
+        host.style.removeProperty("--inspector-inset");
+    };
+}
+
 /** Present details beside the caller, using the full available width in a compact layout.
  * @param props - Header, content and return action for one selected record.
  * @returns A named region with its own scrolling area, independent of the original list.
@@ -172,6 +210,9 @@ export function Inspector({
                 trigger.focus({ preventScroll: !triggerId });
         };
     }, [host, parent, triggerId]);
+    useLayoutEffect(() => {
+        return host && !parent && !editor && !expanded ? alignInspector(host) : undefined;
+    }, [host, parent, editor, expanded]);
     useLayoutEffect(() => {
         const node = section.current;
         if (!node || !expanded) return;
