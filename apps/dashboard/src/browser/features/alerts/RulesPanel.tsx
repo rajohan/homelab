@@ -1,52 +1,61 @@
 import {
-    DetailEntry,
-    DetailFacts,
+    BreakableName,
     EmptyState,
-    FilterBar,
-    queryRefresh,
+    formatMetric,
     QueryStatus,
     ScrollList,
     SearchInput,
-    SectionPanel,
-    Select,
     SortControl,
     Timestamp,
     useInventorySort,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Activity } from "lucide-react";
+import { Activity, BellRing, CircleAlert, Timer } from "lucide-react";
 import { useState } from "react";
 
-import { api } from "../../api/client";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { ObservationBadge } from "../operations/ObservationBadge";
+import { useExpired } from "../operations/useExpired";
+import { monitoringRules } from "./incidentQueries";
 import { incidentTitle } from "./incidentTitle";
 import { RuleStatus } from "./RuleStatus";
 
-/**
- * List all loaded alerting rules independently of active incident delivery and personal receipts.
- * @returns Searchable rules with live state, grouping and evaluation timestamps.
+const filters = [
+    ["all", "All rules", Activity],
+    ["attention", "Needs attention", CircleAlert],
+    ["firing", "Firing", BellRing],
+    ["pending", "Pending", Timer],
+] as const;
+
+/** Search and filter the complete monitoring inventory independently of incident delivery.
+ * @returns Current rule health, evaluation cadence and alert delay for each matching rule.
  */
 export function RulesPanel() {
     const [search, setSearch] = useState("");
-    const [filter, setFilter] = useState("all");
-    const query = useQuery({
-        queryKey: ["operations", "rules"],
-        queryFn: ({ signal }) => api.alerts.rules.query(undefined, { signal }),
-        ...queryRefresh("normal"),
-        retry: false,
-    });
+    const [chosen, setFilter] = useState<(typeof filters)[number][0]>("all");
+    const query = useQuery(monitoringRules);
     const data = query.data;
-    const stale = !data?.configured || query.isError || (data?.stale ?? true);
+    const inventory = data?.inventory;
+    const expired = useExpired(
+        Math.min(Date.parse(inventory?.capturedAt ?? ""), query.dataUpdatedAt) + 180_000
+    );
+    const stale =
+        !data?.configured || query.isError || data.stale || expired || !inventory;
+    const rules = inventory?.rules ?? [];
+    const filter = stale ? "all" : chosen;
+    const matches = (rule: (typeof rules)[number], key: typeof filter) => {
+        if (key === "all") return true;
+        if (key === "attention")
+            return stale || rule.health !== "healthy" || rule.state !== "inactive";
+        return !stale && rule.health === "healthy" && rule.state === key;
+    };
     const needle = search.trim().toLowerCase();
-    const rows = (data?.inventory?.rules ?? []).filter(
+    const rows = rules.filter(
         (rule) =>
+            matches(rule, filter) &&
             `${rule.name} ${incidentTitle(rule.name)} ${rule.group}`
                 .toLowerCase()
-                .includes(needle) &&
-            (filter === "all" ||
-                stale ||
-                rule.health !== "healthy" ||
-                rule.state !== "inactive")
+                .includes(needle)
     );
     const { ordered, control } = useInventorySort(rows, [
         { label: "Rule", value: (row) => row.name },
@@ -56,25 +65,63 @@ export function RulesPanel() {
             value: (row) => (stale ? null : `${row.health} ${row.state}`),
         },
         { label: "Evaluation interval", value: (row) => row.intervalSeconds },
+        { label: "Alert delay", value: (row) => row.durationSeconds },
         { label: "Last evaluated", value: (row) => row.lastEvaluationAt },
     ]);
     return (
-        <SectionPanel
-            title="Monitoring rules"
-            icon={Activity}
-            badge={
-                data && (
-                    <ObservationBadge
-                        configured={data?.configured ?? true}
-                        available={Boolean(data?.inventory)}
-                        stale={stale}
-                    />
-                )
-            }
-            order={<SortControl label="monitoring rules" {...control} />}
-        >
-            <QueryStatus query={query} label="Loading monitoring rules…" />
-            <FilterBar
+        <div className="incident-workspace">
+            {inventory && (
+                <fieldset
+                    className="incident-counts rule-counts"
+                    aria-label="Rule status"
+                >
+                    {filters.map(([key, label, Icon]) => {
+                        const tone =
+                            key === "firing" ? "text-rose-400" : "text-amber-300";
+                        const unknown = stale && key !== "all";
+                        const amount = rules.filter((rule) => matches(rule, key)).length;
+                        return (
+                            <button
+                                type="button"
+                                key={key}
+                                aria-pressed={filter === key}
+                                disabled={
+                                    unknown ||
+                                    (!amount && key !== "all" && key !== filter)
+                                }
+                                onClick={() => setFilter(key === filter ? "all" : key)}
+                            >
+                                <span>
+                                    <Icon aria-hidden="true" size={15} />
+                                    {label}
+                                </span>
+                                <strong
+                                    className={
+                                        amount && !unknown && key !== "all"
+                                            ? tone
+                                            : undefined
+                                    }
+                                >
+                                    {unknown ? "—" : amount}
+                                </strong>
+                            </button>
+                        );
+                    })}
+                </fieldset>
+            )}
+            <InventoryToolbar
+                icon={Activity}
+                title="Rules"
+                badge={
+                    data && (
+                        <ObservationBadge
+                            configured={data.configured}
+                            available={Boolean(inventory)}
+                            stale={stale}
+                        />
+                    )
+                }
+                order={<SortControl label="monitoring rules" {...control} />}
                 search={
                     <SearchInput
                         label="Search monitoring rules"
@@ -84,63 +131,68 @@ export function RulesPanel() {
                         onChange={setSearch}
                     />
                 }
-            >
-                <Select
-                    label="Rule status"
-                    value={filter}
-                    onChange={setFilter}
-                    options={[
-                        { value: "all", label: "All rules" },
-                        { value: "attention", label: "Needs attention" },
-                    ]}
-                />
-            </FilterBar>
+            />
             {rows.length > 0 ? (
                 <ScrollList
-                    label="Monitoring rule evaluations"
+                    label="Monitoring rules"
+                    framed
+                    className="rounded-none border-0 bg-transparent"
                     rows={ordered}
                     getKey={(row) => row.id}
-                    className="@container/entries"
-                    framed
-                    itemClassName="p-3 sm:px-4"
                     renderItem={(row) => (
-                        <DetailEntry
-                            wideName
-                            name={row.name}
-                            description={row.group}
-                            accessory={<RuleStatus rule={row} stale={stale} />}
-                        >
-                            <DetailFacts
-                                items={[
-                                    {
-                                        label: "Evaluates every",
-                                        value: `${row.intervalSeconds} seconds`,
-                                    },
-                                    {
-                                        label: "Last evaluated",
-                                        value: row.lastEvaluationAt ? (
-                                            <Timestamp value={row.lastEvaluationAt} />
-                                        ) : (
-                                            "Not reported"
-                                        ),
-                                    },
-                                ]}
+                        <div className="incident-line rule-line">
+                            <Activity
+                                size={18}
+                                aria-hidden="true"
+                                className="text-primary-400"
                             />
-                        </DetailEntry>
+                            <div className="incident-name">
+                                <span className="font-medium" title={row.name}>
+                                    <BreakableName>
+                                        {incidentTitle(row.name)}
+                                    </BreakableName>
+                                </span>
+                                <span className="text-xs wrap-anywhere text-primary-400">
+                                    {row.group}
+                                </span>
+                            </div>
+                            <div className="incident-when">
+                                <span>Last evaluated</span>
+                                {row.lastEvaluationAt ? (
+                                    <Timestamp value={row.lastEvaluationAt} />
+                                ) : (
+                                    "Not reported"
+                                )}
+                            </div>
+                            <div className="rule-cadence">
+                                <span>
+                                    Every {formatMetric(row.intervalSeconds, "seconds")}
+                                </span>
+                                <span>
+                                    Delay {formatMetric(row.durationSeconds, "seconds")}
+                                </span>
+                            </div>
+                            <span className="incident-state">
+                                <RuleStatus rule={row} stale={stale} />
+                            </span>
+                        </div>
                     )}
                 />
             ) : (
-                !query.isPending &&
-                !query.isError && (
-                    <EmptyState
-                        message={
-                            needle || filter !== "all"
-                                ? "No matching monitoring rules."
-                                : "No monitoring rule inventory is available."
-                        }
-                    />
-                )
+                <div className="p-4 sm:p-5">
+                    <QueryStatus query={query} label="Loading monitoring rules…" />
+                    {query.isSuccess && (
+                        <EmptyState
+                            icon={Activity}
+                            message={
+                                needle || filter !== "all"
+                                    ? "No matching monitoring rules."
+                                    : "No monitoring rule inventory is available."
+                            }
+                        />
+                    )}
+                </div>
             )}
-        </SectionPanel>
+        </div>
     );
 }

@@ -7061,6 +7061,10 @@ export interface Shown {
     requested: "browser" | "assignments" | "git";
 }
 export interface OpsAlertsListInput {
+    /**
+     * Include hourly openings and resolutions for the last 24 hours on the first page.
+     */
+    activity?: boolean;
     cursor?: {
         id: string;
         sort: {
@@ -7080,6 +7084,14 @@ export interface OpsAlertsListInput {
          */
         path?: string[];
     };
+    /**
+     * Narrow the current feed. Counts remain global.
+     */
+    scope?: "active" | "suppressed";
+    /**
+     * Find a rule, host or service across retained occurrences.
+     */
+    search?: string;
     sort?: {
         direction: "ascending" | "descending";
         id: "name" | "host" | "state" | "time" | "priority";
@@ -7087,6 +7099,17 @@ export interface OpsAlertsListInput {
     state?: "current" | "resolved";
 }
 export interface Alerts {
+    /**
+     * Global hourly counts over the preceding day, when requested on page one.
+     */
+    activity:
+        | {
+              opened: number;
+              resolved: number;
+              start: string;
+              [k: string]: unknown;
+          }[]
+        | null;
     capturedAt: string | null;
     configured: boolean;
     counts: {

@@ -274,7 +274,7 @@
     }
 }
 @container backups (width < 20rem) {
-    .backup-tools {
+    .inventory-tools {
         padding-inline: 0.75rem;
     }
     .backup-counter {
@@ -344,7 +344,7 @@
 
 @media (height < 24rem) {
     @container backups (width >= 32rem) {
-        .backup-tools,
+        .inventory-tools,
         .backup-observation {
             padding-block: 0.25rem;
         }

@@ -3,13 +3,13 @@ import {
     EmptyState,
     ScrollList,
     SearchInput,
-    SectionHeader,
     SortControl,
     useInventorySort,
 } from "@homelab/ui";
 import { Archive, Layers, X } from "lucide-react";
 import { useState } from "react";
 
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { BackupMeter } from "./BackupMeter";
 import { BackupRow } from "./BackupRow";
 import {
@@ -72,33 +72,27 @@ export function BackupsPanel({
                 ))}
             </div>
             {(source.targets.length > 0 || filter || query) && (
-                <div className="backup-tools @container/backup-tools space-y-3 border-y border-primary-700 px-4 py-3 sm:px-5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-3 [reading-flow:flex-visual] @max-[14rem]/backup-tools:gap-x-1">
-                        <div className="min-w-0 flex-1">
-                            <SectionHeader
-                                icon={Layers}
-                                title="Targets"
-                                badge={
-                                    <span
-                                        aria-live="polite"
-                                        className="text-xs text-primary-400 tabular-nums"
-                                    >
-                                        {rows.length}
-                                    </span>
-                                }
-                            />
-                        </div>
+                <InventoryToolbar
+                    icon={Layers}
+                    title="Targets"
+                    badge={
+                        <span
+                            aria-live="polite"
+                            className="text-xs text-primary-400 tabular-nums"
+                        >
+                            {rows.length}
+                        </span>
+                    }
+                    search={
                         <SearchInput
                             label="Search backup targets"
                             value={search}
                             onChange={setSearch}
                             placeholder="Search targets…"
-                            className="order-last w-full @min-[28rem]/backup-tools:order-0 @min-[28rem]/backup-tools:w-48 @min-[40rem]/backup-tools:w-60"
                         />
-                        <div className="flex w-23 @min-[35rem]/backup-tools:w-48">
-                            <SortControl label="backup targets" {...control} />
-                        </div>
-                    </div>
+                    }
+                    order={<SortControl label="backup targets" {...control} />}
+                >
                     {filter && (
                         <Button
                             variant="secondary"
@@ -110,7 +104,7 @@ export function BackupsPanel({
                             <X size={14} aria-hidden="true" />
                         </Button>
                     )}
-                </div>
+                </InventoryToolbar>
             )}
             {rows.length > 0 ? (
                 <ScrollList
