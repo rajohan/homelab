@@ -6,6 +6,7 @@ import {
 import {
     EmptyState,
     ErrorNotice,
+    Inspector,
     LoadingState,
     SectionPanel,
     TimeRangeSelect,
@@ -18,6 +19,7 @@ import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { hostHistoryOptions } from "../infrastructure/hostHistoryOptions";
 import { HostShelf } from "../infrastructure/HostShelf";
 import { ObservationBadge } from "../operations/ObservationBadge";
+import { resourceLabel } from "../operations/resourceLabel";
 import { compareCpu } from "./compareCpu";
 import { PhysicalHostHistory } from "./PhysicalHostHistory";
 import type { OverviewReadings } from "./useOverviewReadings";
@@ -51,6 +53,7 @@ export function InfrastructureHealth({
         range
     );
     const [selected, setSelected] = useInspectorSelection<InfrastructureHost>();
+    const close = () => setSelected(undefined);
     return (
         <SectionPanel
             icon={Server}
@@ -103,13 +106,23 @@ export function InfrastructureHealth({
                 />
             )}
             {selected && (
-                <Suspense fallback={<LoadingState label="Loading host details…" />}>
+                <Suspense
+                    fallback={
+                        <Inspector
+                            title={resourceLabel(selected.name)}
+                            icon={Server}
+                            onClose={close}
+                        >
+                            <LoadingState label="Loading host details…" />
+                        </Inspector>
+                    }
+                >
                     <HostDetails
                         selected={selected}
                         key={selected.id}
                         stale={stale}
                         inventory={inventory}
-                        onClose={() => setSelected(undefined)}
+                        onClose={close}
                     />
                 </Suspense>
             )}

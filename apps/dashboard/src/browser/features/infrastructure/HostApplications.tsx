@@ -74,7 +74,7 @@ export function HostApplications({
                             type="button"
                             aria-label={`Inspect ${resourceLabel(row.name)}`}
                             onClick={() => onSelect(row)}
-                            className="arrow-link min-h-8 max-w-full rounded text-left text-pretty wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                            className="record-link min-h-8"
                         >
                             {resourceLabel(row.name)}
                             <OpenArrow />

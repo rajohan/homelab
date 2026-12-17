@@ -1,5 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import { resourceLabel } from "../operations/resourceLabel";
+
 export type Subject = {
     kind:
         | "incident"
@@ -72,7 +74,7 @@ export function contextualRequest(subject: Subject, action: keyof typeof request
         "```json\n" + JSON.stringify(Object.fromEntries(reference), null, 2) + "\n```",
     ].join("\n\n");
     return {
-        title: ("Investigate " + subject.kind + " · " + name)
+        title: ("Investigate " + subject.kind + " · " + resourceLabel(name))
             .slice(0, 160)
             .toWellFormed(),
         description,

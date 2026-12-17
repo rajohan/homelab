@@ -43,17 +43,18 @@ export type BackupFilter =
     | "protected";
 
 function identify(group: BackupGroup, names: Map<string, string>) {
-    const [kind, id] = group.name.split("/");
+    const [kind, id, extra] = group.name.split("/");
+    const location = [group.datastore, group.namespace].filter(Boolean).join(" · ");
+    if (!id || extra !== undefined || (kind !== "host" && kind !== "vm" && kind !== "ct"))
+        return { title: group.name, detail: location, icon: Archive };
+    if (kind === "host")
+        return { title: resourceLabel(id), detail: "Host · " + location, icon: Server };
     const name = group.summary?.taskId && names.get(group.name);
-    const type = kind === "vm" ? "VM" : "Container";
-    const guest = type + " " + id;
-    const host = kind === "host";
-    const detail = host ? "Host" : name && guest;
-    const icon = kind === "vm" ? Monitor : Container;
+    const guest = (kind === "vm" ? "VM " : "Container ") + id;
     return {
-        title: host ? resourceLabel(id ?? group.name) : name || guest,
-        detail: [detail, group.datastore, group.namespace].filter(Boolean).join(" · "),
-        icon: host ? Server : icon,
+        title: name || guest,
+        detail: name ? guest + " · " + location : location,
+        icon: kind === "vm" ? Monitor : Container,
     };
 }
 

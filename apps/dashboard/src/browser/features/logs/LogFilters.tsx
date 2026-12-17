@@ -2,6 +2,7 @@ import type { LogSource } from "@homelab/contracts/logs";
 import { Select } from "@homelab/ui";
 import { Clock3, Gauge, Layers, Server } from "lucide-react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { type LogLocation, logRanges, logSeverities } from "./logLocation";
 
 // Two per row where the toolbar is narrow, their own width beside the search otherwise.
@@ -12,6 +13,13 @@ const severityLabels = {
     warnings: "Warnings and errors",
     errors: "Errors",
 };
+
+// A link can refer to a source outside the current sampling window.
+function sourceOptions(values: readonly string[], selected?: string) {
+    const choices = new Set(values);
+    if (selected) choices.add(selected);
+    return Array.from(choices, (value) => ({ value, label: resourceLabel(value) }));
+}
 
 /**
  * Choose which hosts, services, levels and time range the Logs page reads.
@@ -26,14 +34,11 @@ export function LogFilters({
     readonly sources: readonly LogSource[];
     readonly onChange: (change: Partial<LogLocation>) => void;
 }) {
-    const hosts = [...new Set(sources.map((source) => source.host))];
-    const services = [
-        ...new Set(
-            sources
-                .filter((source) => !location.host || source.host === location.host)
-                .map((source) => source.service)
-        ),
-    ].toSorted((left, right) => left.localeCompare(right));
+    const hosts = sources.map((source) => source.host);
+    const services = sources
+        .filter((source) => !location.host || source.host === location.host)
+        .map((source) => source.service)
+        .toSorted((left, right) => left.localeCompare(right));
     return (
         <fieldset
             className="grid w-full min-w-0 grid-cols-2 gap-2 @min-[36rem]/logs:flex @min-[36rem]/logs:w-auto @min-[36rem]/logs:flex-wrap @min-[36rem]/logs:items-center"
@@ -50,10 +55,7 @@ export function LogFilters({
                 }
                 options={[
                     { value: "", label: "All hosts" },
-                    ...hosts.map((host) => ({ value: host, label: host })),
-                    ...(location.host && !hosts.includes(location.host)
-                        ? [{ value: location.host, label: location.host }]
-                        : []),
+                    ...sourceOptions(hosts, location.host),
                 ]}
             />
             <Select
@@ -65,10 +67,7 @@ export function LogFilters({
                 onChange={(service) => onChange({ service: service || undefined })}
                 options={[
                     { value: "", label: "All services" },
-                    ...services.map((service) => ({ value: service, label: service })),
-                    ...(location.service && !services.includes(location.service)
-                        ? [{ value: location.service, label: location.service }]
-                        : []),
+                    ...sourceOptions(services, location.service),
                 ]}
             />
             <Select

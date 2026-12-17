@@ -1,6 +1,7 @@
 import type { CollectedLogEntry } from "@homelab/contracts/logs";
 import { formatDateTimeParts } from "@homelab/ui";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { logIdentifierKeys, logIdentifierLabels } from "./logIdentifierLabels";
 import type { logIdentifiers } from "./logLocation";
 
@@ -53,13 +54,13 @@ export function LogLine({
                 </span>
                 <button
                     type="button"
-                    title={`Show only ${entry.service} on ${entry.host}`}
+                    title={`Show only ${resourceLabel(entry.service)} on ${resourceLabel(entry.host)}`}
                     onClick={() => onSource(entry.host, entry.service)}
                     className="min-w-0 cursor-pointer truncate rounded text-left text-primary-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                 >
-                    <span className="text-primary-400">{entry.host}</span>
+                    <span className="text-primary-400">{resourceLabel(entry.host)}</span>
                     <span className="text-primary-500"> / </span>
-                    {entry.service}
+                    {resourceLabel(entry.service)}
                 </button>
             </div>
             <div className="min-w-0">

@@ -62,7 +62,7 @@ export function JobActivityItem({
                     className={`h-5 shrink-0 self-start ${color}`}
                 />
                 <span className="min-w-0 flex-1">
-                    <span className="flow-root text-sm font-semibold wrap-anywhere">
+                    <span className="flow-root text-sm font-semibold text-pretty wrap-anywhere">
                         <span className="float-end ms-2 flex max-w-1/2">
                             <JobStatus run={run} stale={unavailable} />
                         </span>
