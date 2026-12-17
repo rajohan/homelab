@@ -7,7 +7,7 @@ SELECT
         AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
         AND c.deleted_at IS NULL AND c.archived_at IS NULL
         AND ((t.state IN ('approved','succeeded') AND t.proposal ? 'follow')
-            OR (t.tool IN ('mira_service_restart_propose','mira_mail_organize_propose') AND t.state='awaiting_approval'
+            OR (t.tool IN ('mira_service_restart_propose','mira_backup_propose','mira_mail_organize_propose') AND t.state='awaiting_approval'
                 AND t.created_at>clock_timestamp()-interval '24 hours'))) AS job,
     EXISTS (
         SELECT FROM mira_tasks t

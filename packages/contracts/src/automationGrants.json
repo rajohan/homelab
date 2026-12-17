@@ -144,6 +144,11 @@
         "label": "Read backup status",
         "description": "Read backup completion and verification status, without backup data or restore access."
     },
+    "backups:propose": {
+        "group": "Backups",
+        "label": "Propose PBS operations in chat",
+        "description": "With Read backup status, request one backup, verification or protection change for operator review. Cannot queue jobs or approve changes."
+    },
     "backups:refresh": {
         "group": "Backups",
         "label": "Refresh backup status",

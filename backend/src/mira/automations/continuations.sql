@@ -77,7 +77,7 @@ WHERE e.actor='mira:executor' AND ((e.action='run.check_pending' AND r.state='co
                 AND a.created_at>=r.started_at AND (r.task_change_id IS NULL OR a.id>r.task_change_id))))
     -- A pending approval or job already has an owner. Resume once all have settled.
     AND NOT EXISTS (SELECT FROM mira_tool_receipts pending WHERE pending.run_id=r.id AND
-        (pending.proposal ? 'follow' OR (pending.tool IN ('mira_service_restart_propose','mira_mail_organize_propose') AND pending.state='awaiting_approval')))
+        (pending.proposal ? 'follow' OR (pending.tool IN ('mira_service_restart_propose','mira_backup_propose','mira_mail_organize_propose') AND pending.state='awaiting_approval')))
     AND ($2::uuid IS NULL OR e.id=$2)
     AND e.created_at<=$1::timestamptz
     AND (e.action='run.check_pending' OR e.created_at >= $1::timestamptz-interval '24 hours')

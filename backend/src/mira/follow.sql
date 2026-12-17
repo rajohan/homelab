@@ -28,7 +28,7 @@ CROSS JOIN LATERAL (
         AND control.key='maintenance.proxmox.run:'||pending.id::text AND control.value->>'actor'=pending.actor
 ) evidence
 WHERE t.proposal IS NOT NULL AND t.proposal ? 'follow'
-  AND (t.state='succeeded' OR (t.state='approved' AND t.tool='mira_service_restart_propose'))
+  AND (t.state='succeeded' OR (t.state='approved' AND t.tool IN ('mira_service_restart_propose','mira_backup_propose')))
   AND r.manual AND r.automation_id IS NULL AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
   AND c.archived_at IS NULL AND c.deleted_at IS NULL
   AND (evidence.busy IS NOT TRUE OR clock_timestamp() >= t.finished_at + interval '24 hours')

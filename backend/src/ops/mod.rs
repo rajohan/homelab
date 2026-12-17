@@ -38,6 +38,10 @@ mod snapshots;
 mod updates;
 mod worker;
 mod workspace;
+pub(crate) use runtime::backups::control::{
+    BackupPlan, BackupPreview, Selection as BackupSelection,
+    approved as queue_reviewed_backup,
+};
 
 pub(crate) use inbox::{Publication, publish_notification};
 
@@ -350,6 +354,12 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "Read the collected monitoring rules.",
     ),
     (
+        "ops_backups_preview",
+        "backups:read",
+        Access::Read,
+        "Check one exact PBS selection against the current catalog and worker. No job is submitted.",
+    ),
+    (
         "ops_backups_request",
         "backups:manage",
         Access::StepUp,
@@ -490,6 +500,7 @@ pub fn catalog() -> Vec<Tool> {
             "ops_applications_logs" => applications::logs::schema(),
             "ops_logs_sources" | "ops_logs_query" => logs::schema(name),
             "ops_applications_request" => applications::control::schema(),
+            "ops_backups_preview" => runtime::backups::control::selection_schema(),
             "ops_backups_request" => runtime::backups::control::schema(),
             op if releases::human_control(op)=>releases::schema(op),
             op if restart_control(op) => maintenance::admission::schema(op),
@@ -548,6 +559,7 @@ async fn execute(
             empty(&input)?;
             logs::sources().await
         }
+        "ops_backups_preview" => runtime::backups::control::preview(pool, input).await,
         "ops_backups_request" => {
             runtime::backups::control::request(pool, &actor, input).await
         }

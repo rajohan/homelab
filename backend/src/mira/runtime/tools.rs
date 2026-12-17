@@ -130,6 +130,7 @@ fn policy(op: &str) -> Policy {
         operations::PUBLISH => Policy::Remote,
         "mira_request_user_input"
         | operations::PROPOSE
+        | operations::backup::BACKUP
         | crate::mira::integration_records::mail::inbox::organize::PROPOSE => {
             Policy::Transaction
         }

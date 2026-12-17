@@ -3,7 +3,7 @@
 WITH receipts AS NOT MATERIALIZED (
     SELECT r.conversation_id,t.id,t.run_id,t.tool,t.state,t.message,t.created_at,t.finished_at,
         t.file_change->>'path' AS file_path,t.command_record-ARRAY['stdout','stderr','log','sources'] AS command,
-        CASE WHEN t.tool='mira_service_restart_propose' AND t.state='approved' AND t.proposal->>'state'='queued'
+        CASE WHEN t.tool IN ('mira_service_restart_propose','mira_backup_propose') AND t.state='approved' AND t.proposal->>'state'='queued'
             THEN jsonb_build_object('channel',t.proposal->'channel','jobId',t.proposal->'jobId') END AS maintenance_receipt,
         CASE WHEN t.proposal ? 'follow' THEN
             CASE WHEN NOT r.cancel_requested AND r.approval_revoked_at IS NULL AND c.archived_at IS NULL

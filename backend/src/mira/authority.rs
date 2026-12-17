@@ -2,6 +2,50 @@ use crate::{Error, access::Machine};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+// Proposals can outlive a run. Resolve the same delegation chain when a
+// person accepts one and when the live executor asks to create it.
+macro_rules! authority_limits {
+ () => { concat!(delegation_chain!(),",
+            ceiling AS (
+                SELECT c.owner,c.parent_run_id,c.settings,0 AS level,
+                    c.deleted_at IS NULL AND c.archived_at IS NULL AS standing FROM mira_runs r
+                JOIN mira_conversations c ON c.id=r.ceiling_conversation_id AND c.owner=r.owner WHERE r.id=$1
+                UNION ALL
+                SELECT pc.owner,pc.parent_run_id,pc.settings,ceiling.level+1,
+                    pc.deleted_at IS NULL AND pc.archived_at IS NULL FROM ceiling
+                JOIN mira_runs p ON p.id=ceiling.parent_run_id AND p.owner=ceiling.owner
+                JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+                WHERE ceiling.level<3),
+            limits AS (SELECT owner,parent_run_id,settings FROM chain
+                UNION ALL SELECT owner,parent_run_id,settings FROM ceiling)
+") };
+}
+macro_rules! standing_limits {
+ () => { "EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NULL) AND NOT EXISTS(SELECT 1 FROM chain WHERE NOT chain.standing)
+            AND (r.ceiling_conversation_id IS NULL OR (EXISTS(SELECT 1 FROM ceiling WHERE ceiling.parent_run_id IS NOT NULL)
+                AND NOT EXISTS(SELECT 1 FROM ceiling WHERE NOT ceiling.standing)))" };
+}
+macro_rules! changes_allowed {
+ () => { "NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_change))" };
+}
+pub(in crate::mira) async fn still_authorized(
+    db: &mut sqlx::PgConnection,
+    id: Uuid,
+) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar(concat!(
+        authority_limits!(),
+        "SELECT EXISTS(SELECT FROM mira_runs r WHERE r.id=$1 AND ",
+        standing_limits!(),
+        " AND ",
+        changes_allowed!(),
+        ")"
+    ))
+    .bind(id)
+    .fetch_one(db)
+    .await?)
+}
+
 /// Constructed by the local executor from its own live lease, never from HTTP headers or a model.
 #[derive(Clone)]
 pub(crate) struct RunPrincipal {
@@ -138,6 +182,13 @@ impl RunPrincipal {
                 });
         }
         match operation {
+            super::operations::backup::BACKUP => {
+                self.manual
+                    && self
+                        .dashboard
+                        .as_ref()
+                        .is_some_and(super::operations::backup::permitted)
+            }
             super::operations::PROPOSE => {
                 self.manual
                     && self.dashboard.as_ref().is_some_and(|m| {
@@ -238,6 +289,11 @@ impl RunPrincipal {
         (self.manual && self.allows("ops_jobs_detail"))
             .then_some((account.id, account.credential))
     }
+    pub(super) fn backup_origin(&self) -> Option<(Uuid, Uuid, String)> {
+        let account = self.dashboard.as_ref()?;
+        self.allows(super::operations::backup::BACKUP)
+            .then(|| (account.id, account.credential, account.subject.clone()))
+    }
     pub(super) fn endpoint(&self) -> Result<&homelab_mcp_client::Dashboard, Error> {
         self.endpoint
             .as_ref()
@@ -287,6 +343,7 @@ impl RunPrincipal {
                 operation,
                 super::operations::PUBLISH
                     | super::operations::PROPOSE
+                    | super::operations::backup::BACKUP
                     | "mira_runs_list"
             );
         self.refresh(pool, dashboard).await
@@ -324,20 +381,7 @@ impl RunPrincipal {
         // operator's still working, so revoking the top ends every level at once. A run
         // that continues from an assignment's answer is bounded by that assignment's
         // conversations as well, and ends when any of them is archived or deleted.
-        let row=sqlx::query(concat!(delegation_chain!(),",
-            ceiling AS (
-                SELECT c.owner,c.parent_run_id,c.settings,0 AS level,
-                    c.deleted_at IS NULL AND c.archived_at IS NULL AS standing FROM mira_runs r
-                JOIN mira_conversations c ON c.id=r.ceiling_conversation_id AND c.owner=r.owner WHERE r.id=$1
-                UNION ALL
-                SELECT pc.owner,pc.parent_run_id,pc.settings,ceiling.level+1,
-                    pc.deleted_at IS NULL AND pc.archived_at IS NULL FROM ceiling
-                JOIN mira_runs p ON p.id=ceiling.parent_run_id AND p.owner=ceiling.owner
-                JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
-                WHERE ceiling.level<3),
-            limits AS (SELECT owner,parent_run_id,settings FROM chain
-                UNION ALL SELECT owner,parent_run_id,settings FROM ceiling)
-            SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
+        let row=sqlx::query(concat!(authority_limits!(),"            SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
             (SELECT s.version FROM mira_switches s JOIN mira_switches m ON m.owner=s.owner
                 AND m.key='integration:agentmail' AND m.enabled AND m.binding_hash=s.binding_hash
                 WHERE s.owner=r.owner AND s.key=$3 AND s.enabled AND s.changed_at<=r.created_at) AS mail_management,
@@ -356,8 +400,7 @@ impl RunPrincipal {
                 AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.settings->>'useHistory'='false')) AS history,
             (c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AS delegated,
             r.ceiling_conversation_id IS NOT NULL AS bounded,
-            ((c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
-                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_change))) AS working,
+            ((c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AND ",changes_allowed!(),") AS working,
             (c.parent_run_id IS NOT NULL AND r.ceiling_conversation_id IS NULL AND NOT EXISTS(
                 SELECT FROM chain c WHERE c.parent_run_id IS NOT NULL AND NOT ",assigned_editor!(),")) AS coding,
             (r.task_resumed OR r.task_auto_started) AS scheduled,
@@ -370,9 +413,7 @@ impl RunPrincipal {
                     AND wake.mira_reminder_run_id=r.id AND wake.mira_reminder_until>clock_timestamp()))
             AND NOT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
             AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
-            AND EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NULL) AND NOT EXISTS(SELECT 1 FROM chain WHERE NOT chain.standing)
-            AND (r.ceiling_conversation_id IS NULL OR (EXISTS(SELECT 1 FROM ceiling WHERE ceiling.parent_run_id IS NOT NULL)
-                AND NOT EXISTS(SELECT 1 FROM ceiling WHERE NOT ceiling.standing)))
+            AND ",standing_limits!(),"
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))"))
@@ -465,7 +506,8 @@ impl RunPrincipal {
 fn delegated_change(op: &str) -> bool {
     matches!(
         op,
-        super::integration_records::mail::inbox::organize::PROPOSE
+        super::operations::backup::BACKUP
+            | super::integration_records::mail::inbox::organize::PROPOSE
             | super::integration_records::mail::inbox::organize::MANAGE
             | "tasks.create"
             | "tasks.update"

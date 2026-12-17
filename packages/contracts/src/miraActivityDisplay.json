@@ -80,6 +80,7 @@
         "mira_homelab_diagnose": "Run host diagnostic",
         "mira_homelab_command": "Run host command",
         "mira_homelab_resume": "Resume host command",
+        "mira_backup_propose": "Propose PBS operation",
         "mira_service_restart_propose": "Propose service restart",
         "mira_request_user_input": "Ask a question",
         "mira_code_workspace_open": "Open workspace on Main",
