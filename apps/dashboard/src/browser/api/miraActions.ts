@@ -22,6 +22,10 @@ export const miraActions = {
         cancel: mutation("mira_publications_cancel"),
     },
     mail: {
+        browse: query("mira_mail_browse"),
+        thread: query("mira_mail_thread"),
+        prepare: mutation("mira_mail_prepare"),
+        deliveries: query("mira_mail_drafts_list"),
         approve: mutation("mira_mail_approve"),
         cancel: mutation("mira_mail_cancel"),
     },

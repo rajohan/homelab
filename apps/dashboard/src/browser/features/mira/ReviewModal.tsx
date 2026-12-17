@@ -18,13 +18,14 @@ export function ReviewModal({
     current,
     onClose,
     children,
-}: ReviewControls & {
+}: Omit<ReviewControls, "current"> & {
+    readonly current?: ReviewControls["current"] | undefined;
     readonly title: string;
     readonly inline?: boolean;
     readonly busy: boolean;
     readonly children: ReactNode;
 }) {
-    const body = current.error ? <RetryNotice query={current} /> : children;
+    const body = current?.error ? <RetryNotice query={current} /> : children;
     const options = { title, onClose, dismissible: !busy };
     return inline ? (
         <Inspector {...options}>{body}</Inspector>

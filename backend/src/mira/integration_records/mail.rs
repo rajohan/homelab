@@ -19,6 +19,14 @@ struct Save {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Compose {
+    id: Uuid,
+    inbox_id: String,
+    reply_message_id: Option<String>,
+    content: Draft,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Approve {
     id: Uuid,
     version: i32,
@@ -29,6 +37,10 @@ struct Approve {
 }
 
 pub(in crate::mira) const OPS: &[Operation] = &[
+    Operation::operator::<Compose>(
+        "mira_mail_prepare",
+        "Prepare a message or a reply in the current mailbox for explicit operator review.",
+    ),
     Operation::operator::<Save>(
         "mira_mail_save",
         "Save the selected recipients, text and attachments as a local email draft.",
@@ -71,6 +83,9 @@ async fn save(
             && same_binding
             && !check_link
             && previous.reply == reply
+            && reply
+                .as_ref()
+                .is_none_or(|r| previous.reply.as_ref() == Some(r))
             && previous.fields == q.content.fields
             && previous.file_ids() == q.content.attachment_ids
         {
@@ -199,6 +214,45 @@ pub(in crate::mira) async fn call(
     let hash = integrations::owner_hash(owner, "agentmail")?.ok_or_else(|| {
         Error::precondition("AgentMail is not configured for this account.")
     })?;
+    if op == "mira_mail_prepare" {
+        if crate::is_external() {
+            return Err(Error::forbidden(
+                "Open Mail in the dashboard to compose a message.",
+            ));
+        }
+        let mut q: Compose = serde_json::from_value(input)?;
+        let p = inbox::client::for_operator(owner)?;
+        if p.inbox != q.inbox_id {
+            return Err(Error::conflict("The mailbox changed. Reopen Mail."));
+        }
+        let version = p.access(&mut *pool.acquire().await?).await?;
+        let reply = if let Some(id) = &q.reply_message_id {
+            let (subject, reply) = inbox::reply_context(&p, id).await?;
+            q.content.fields.subject = subject;
+            Some(reply)
+        } else {
+            None
+        };
+        inbox::client::verify_session().await?;
+        let mut tx = pool.begin().await?;
+        if p.access(&mut tx).await? != version {
+            return Err(Error::forbidden("Mail access changed."));
+        }
+        let id = save(
+            &mut tx,
+            owner,
+            hash,
+            Save {
+                id: q.id,
+                version: 0,
+                conversation_id: None,
+                content: q.content,
+            },
+            reply,
+        )
+        .await?;
+        return finish(tx, owner, id).await;
+    }
     let mut tx = pool.begin().await?;
     let id = match op {
         "mira_mail_save" => {
@@ -209,6 +263,9 @@ pub(in crate::mira) async fn call(
         }
         _ => return Err(Error::missing("Unknown mail action.")),
     };
+    finish(tx, owner, id).await
+}
+async fn finish(mut tx: turns::Tx<'_>, owner: &str, id: Uuid) -> Result<Value, Error> {
     let result = Collection::for_tool("mira_mail_drafts_list")
         .expect("mail collection")
         .one(&mut *tx, owner, id)

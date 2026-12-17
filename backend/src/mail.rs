@@ -10,7 +10,9 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 pub(crate) fn valid_id(value: &str) -> bool {
-    (1..=320).contains(&value.len()) && value.bytes().all(|c| c.is_ascii_graphic())
+    !matches!(value, "." | "..")
+        && (1..=320).contains(&value.len())
+        && value.bytes().all(|c| c.is_ascii_graphic())
 }
 
 pub(crate) fn binding_hash(owner: &str, inbox: &str) -> String {
@@ -152,15 +154,17 @@ impl Armor {
     }
 }
 pub(crate) fn eligible(labels: &[String], armor: Option<&Armor>) -> bool {
-    labels.iter().any(|l| l == "received")
-        && !labels.iter().any(|l| {
-            matches!(
-                l.as_str(),
-                "spam" | "blocked" | "unauthenticated" | "trash" | "agent-armor-held"
-            )
-        })
-        && armor.is_none_or(|a| {
-            a.status == ArmorStatus::Complete
-                && (a.verdict == Some(Verdict::Clear) || a.manual_override.is_some())
-        })
+    labels.iter().any(|l| l == "received") && cleared(labels, armor)
+}
+
+pub(crate) fn cleared(labels: &[String], armor: Option<&Armor>) -> bool {
+    !labels.iter().any(|l| {
+        matches!(
+            l.as_str(),
+            "spam" | "blocked" | "unauthenticated" | "trash" | "agent-armor-held"
+        )
+    }) && armor.is_none_or(|a| {
+        a.status == ArmorStatus::Complete
+            && (a.verdict == Some(Verdict::Clear) || a.manual_override.is_some())
+    })
 }

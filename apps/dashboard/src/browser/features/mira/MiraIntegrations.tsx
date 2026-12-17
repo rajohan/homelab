@@ -13,7 +13,6 @@ import {
     GitPullRequest,
     Globe,
     type LucideIcon,
-    Mail,
     MessagesSquare,
     Plug,
     Send,
@@ -25,7 +24,6 @@ import { MiraControlButton } from "./MiraControlButton";
 import { pauseDetails, useEnableControl } from "./useEnableControl";
 
 const integrationIcons: Partial<Record<string, LucideIcon>> = {
-    "integration:agentmail": Mail,
     "integration:moltbook": MessagesSquare,
     "integration:moltbook-publish": Send,
     "integration:here-now": Globe,
@@ -49,14 +47,17 @@ export function MiraIntegrations({
         refetchInterval: 15_000,
     });
     const enable = useEnableControl();
+    const integrations = status.data?.filter(
+        (item) => item.key !== "integration:agentmail"
+    );
     return (
         <SectionPanel icon={Plug} title="Integrations">
             <QueryStatus query={status} label="Loading integrations…" />
-            {status.isSuccess && status.data.length === 0 && (
+            {status.isSuccess && integrations?.length === 0 && (
                 <EmptyState message="No integrations available." />
             )}
             <ul className="divide-y divide-primary-700/70 empty:hidden">
-                {status.data?.map((integration) => {
+                {integrations?.map((integration) => {
                     const control = controls?.find(
                         (entry) => entry.key === integration.key
                     );

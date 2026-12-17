@@ -18,7 +18,6 @@ const MAX_FILE: usize = 2 * 1024 * 1024;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const IDS: &[&str] = &[
     "task-tracking",
-    "agentmail",
     "github",
     "here-now",
     "moltbook",

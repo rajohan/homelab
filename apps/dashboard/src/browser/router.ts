@@ -39,6 +39,7 @@ const Infrastructure = lazyRouteComponent(
 );
 const Jobs = lazyRouteComponent(() => import("./pages/Jobs"), "Jobs");
 const Logs = lazyRouteComponent(() => import("./pages/Logs"), "Logs");
+const Mail = lazyRouteComponent(() => import("./pages/Mail"), "Mail");
 const Mira = lazyRouteComponent(() => import("./pages/Mira"), "Mira");
 const MiraAutomations = lazyRouteComponent(
     () => import("./pages/MiraAutomations"),
@@ -109,6 +110,11 @@ export function createDashboardRouter() {
                     ...(typeof raw.agent === "string" ? { agent: raw.agent } : {}),
                 }),
                 component: Mira,
+            }),
+            createRoute({
+                getParentRoute: () => root,
+                path: "/mail",
+                component: Mail,
             }),
             createRoute({
                 getParentRoute: () => root,
