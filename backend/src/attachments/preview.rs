@@ -1,8 +1,13 @@
 use super::LIMIT;
 use crate::{Error, mira::TextPage};
+use hayro::hayro_interpret::kurbo::Affine;
+use lopdf::{
+    DEFAULT_MAX_DECOMPRESSED_SIZE, Document, Object, ObjectId, content::Content,
+};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     io::{Read, Write},
     sync::LazyLock,
 };
@@ -35,7 +40,7 @@ pub(crate) fn extract() -> Result<(), Box<dyn std::error::Error>> {
     if bytes.len() > LIMIT {
         return Err("Document exceeds input limit.".into());
     }
-    let doc = lopdf::Document::load_mem_with_options(
+    let doc = Document::load_mem_with_options(
         &bytes,
         lopdf::LoadOptions::with_max_decompressed_size(32 * 1024 * 1024),
     )
@@ -49,12 +54,10 @@ pub(crate) fn extract() -> Result<(), Box<dyn std::error::Error>> {
         truncated: pages.len() > 100,
     };
     let mut remaining = 256_000;
-    for number in pages.keys().take(100) {
-        let page = format!(
-            "\n[Page {number}]\n{}",
-            doc.extract_text(&[*number])
-                .map_err(|_| "Invalid page contents.")?
-        );
+    for (number, id) in pages.into_iter().take(100) {
+        let mut page = format!("\n[Page {number}]\n");
+        append_page(&doc, id, &mut page, remaining)
+            .map_err(|_| "Invalid page contents.")?;
         let (part, shortened) = TextPage::prefix(&page, remaining);
         result.text.push_str(part);
         remaining -= part.encode_utf16().count();
@@ -65,6 +68,107 @@ pub(crate) fn extract() -> Result<(), Box<dyn std::error::Error>> {
     }
     serde_json::to_writer(std::io::stdout().lock(), &result)?;
     std::io::stdout().flush()?;
+    Ok(())
+}
+
+// lopdf decodes the fonts, but its plain text helper joins lines positioned
+// with Td, TD and Tm. Compare successive runs in text space so a rotated
+// page, a change of font or a horizontal move need not split a word.
+fn append_page(
+    doc: &Document,
+    id: ObjectId,
+    text: &mut String,
+    remaining: usize,
+) -> lopdf::Result<()> {
+    let mut fonts = BTreeMap::new();
+    for (name, font) in doc.get_page_fonts(id)? {
+        fonts.insert(
+            name,
+            font.get_font_encoding_with_limit(doc, DEFAULT_MAX_DECOMPRESSED_SIZE)?,
+        );
+    }
+    let content = doc.get_page_content_with_limit(id, DEFAULT_MAX_DECOMPRESSED_SIZE)?;
+    let mut font = None;
+    let mut size = 0.0;
+    let mut leading = 0.0;
+    let mut line = Affine::IDENTITY;
+    let mut previous: Option<(Affine, f64)> = None;
+    let mut gap = false;
+    // Three UTF-8 bytes per UTF-16 unit suffice before the exact prefix cut.
+    let limit = remaining * 3;
+    for op in Content::decode_iter(&content) {
+        let op = op?;
+        let args = op.operands.as_slice();
+        match (op.operator.as_str(), args) {
+            ("BT", _) => line = Affine::IDENTITY,
+            ("Tf", [name, points]) => {
+                font = fonts.get(name.as_name()?);
+                size = points.as_float_f64()?.abs();
+            }
+            ("TL", [value]) => leading = value.as_float_f64()?,
+            ("Tm", [a, b, c, d, x, y]) => {
+                line = Affine::new([
+                    a.as_float_f64()?,
+                    b.as_float_f64()?,
+                    c.as_float_f64()?,
+                    d.as_float_f64()?,
+                    x.as_float_f64()?,
+                    y.as_float_f64()?,
+                ]);
+            }
+            ("Td" | "TD", [x, y]) => {
+                let dy = y.as_float_f64()?;
+                line *= Affine::translate((x.as_float_f64()?, dy));
+                if op.operator == "TD" {
+                    leading = -dy;
+                }
+            }
+            ("ET" | "T*" | "'" | "\"", _) => {
+                line *= Affine::translate((0.0, -leading));
+                previous = None;
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+            }
+            _ => {}
+        }
+        if text.len() > limit {
+            break;
+        }
+        let Some(encoding) = font else { continue };
+        let fragments = match (op.operator.as_str(), args) {
+            ("Tj" | "'" | "\"", [.., value]) => std::slice::from_ref(value),
+            ("TJ", [Object::Array(items)]) => items,
+            _ => continue,
+        };
+        for item in fragments {
+            match item {
+                Object::String(bytes, _) if !bytes.is_empty() => {
+                    if let Some((last, points)) = previous
+                        && (last.inverse() * line).translation().y.abs() > points * 0.5
+                        && !text.ends_with('\n')
+                    {
+                        text.push('\n');
+                    }
+                    if gap && !text.ends_with(char::is_whitespace) {
+                        text.push(' ');
+                    }
+                    gap = false;
+                    encoding.write_to_string(bytes, text)?;
+                    previous = Some((line, size));
+                }
+                // A negative TJ adjustment advances the pen in thousandths of an em.
+                offset if offset.as_float_f64().is_ok_and(|n| n < -100.0) => gap = true,
+                _ => {}
+            }
+            if text.len() > limit {
+                return Ok(());
+            }
+        }
+        // Keep lopdf's word boundary between separate arrays, without adding
+        // a trailing space before an explicit or positioned line break.
+        gap |= op.operator == "TJ";
+    }
     Ok(())
 }
 
