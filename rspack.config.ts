@@ -5,7 +5,7 @@ import { type Configuration, rspack, type Stats } from "@rspack/core";
 
 // The Rust build supplies only these compiler inputs on stdin.
 interface Inputs {
-    target: "auth" | "dashboard" | "logout" | "desktop";
+    target: "auth" | "dashboard" | "logout" | "desktop" | "preview";
     output: string;
     entry: Record<string, string | string[]>;
     parameters: Record<string, string>;
@@ -16,6 +16,7 @@ const { target, output, entry, parameters } = JSON.parse(
 const dashboard = target === "dashboard";
 const logout = target === "logout";
 const desktop = target === "desktop";
+const preview = target === "preview";
 const page = dashboard || target === "auth";
 const filename = "assets/[name]-[contenthash:16]";
 function files(): Configuration["output"] {
@@ -27,7 +28,7 @@ function files(): Configuration["output"] {
             cssFilename: filename + ".css",
             cssChunkFilename: filename + ".css",
         };
-    if (desktop)
+    if (desktop || preview)
         return {
             filename: "[name].js",
             cssFilename: parameters.css ?? "[name].css",
@@ -39,7 +40,6 @@ function files(): Configuration["output"] {
         library: { type: "commonjs2" },
     };
 }
-const chunks: Configuration["optimization"] = page ? {} : { splitChunks: false };
 const compiler = rspack({
     context: import.meta.dirname,
     mode: "production",
@@ -64,6 +64,15 @@ const compiler = rspack({
         : false,
     module: {
         rules: [
+            // These two entry points only re-export components. Keep side effects in
+            // the components that use them, including the editor's language modules.
+            {
+                include: [
+                    path.resolve("packages/ui/src/index.ts"),
+                    path.resolve("packages/ui/src/features/identity/index.ts"),
+                ],
+                sideEffects: false,
+            },
             {
                 test: /\.tsx?$/,
                 exclude: /node_modules/,
@@ -96,19 +105,49 @@ const compiler = rspack({
         ],
     },
     output: { path: output, ...files() },
-    optimization: dashboard
-        ? {
-              minimizer: [
-                  new rspack.SwcJsMinimizerRspackPlugin({
-                      minimizerOptions: {
-                          mangle: { keep_fnames: true, keep_classnames: true },
-                          compress: { keep_fnames: true, keep_classnames: true },
-                      },
-                  }),
-                  new rspack.LightningCssMinimizerRspackPlugin(),
-              ],
-          }
-        : chunks,
+    // Rspack measures uncompressed bytes. Dashboard starts with the shell,
+    // Overview and the shared runtime. WebView hosts embed a single script.
+    performance: {
+        hints: "error",
+        ...(dashboard && {
+            maxAssetSize: 900 * 1024,
+            maxEntrypointSize: 1700 * 1024,
+        }),
+        ...(desktop && { maxAssetSize: 360 * 1024 }),
+        // The loopback gallery bundles all selected examples and both apps' styles.
+        ...(preview && {
+            maxAssetSize: 5 * 1024 ** 2,
+            maxEntrypointSize: 5 * 1024 ** 2,
+        }),
+    },
+    optimization: {
+        // Only the HTML entry points can load additional initial scripts.
+        splitChunks: page ? { chunks: "all" } : false,
+        minimizer: [
+            new rspack.SwcJsMinimizerRspackPlugin(
+                dashboard
+                    ? {
+                          minimizerOptions: {
+                              mangle: { keep_fnames: true, keep_classnames: true },
+                              compress: { keep_fnames: true, keep_classnames: true },
+                          },
+                      }
+                    : undefined
+            ),
+            new rspack.LightningCssMinimizerRspackPlugin({
+                // Match Tailwind 4's browser support for logical properties and colors.
+                minimizerOptions: {
+                    targets: [
+                        "chrome >= 111",
+                        "edge >= 111",
+                        "safari >= 16.4",
+                        "ios_saf >= 16.4",
+                        "firefox >= 128",
+                    ],
+                },
+            }),
+        ],
+    },
     externals: logout ? [/^react(?:-dom)?(?:\/|$)/] : [],
     plugins: page
         ? [
@@ -125,8 +164,15 @@ try {
         compiler.run((error, result) => (error ? reject(error) : resolve(result)));
     });
     if (!stats) throw new Error("Missing Rspack compilation result.");
-    if (stats.hasErrors())
-        throw new Error(stats.toString({ all: false, errors: true, errorDetails: true }));
+    if (stats.hasErrors() || stats.hasWarnings())
+        throw new Error(
+            stats.toString({
+                all: false,
+                errors: true,
+                warnings: true,
+                errorDetails: true,
+            })
+        );
 } finally {
     await new Promise<void>((resolve, reject) =>
         compiler.close((error) => (error ? reject(error) : resolve()))

@@ -35,7 +35,7 @@ trailingComma = "es5"
 useTabs = false
 
 [fmt.sortTailwindcss]
-functions = ["clsx", "cn", "twMerge"]
+functions = ["cn", "twMerge"]
 stylesheet = "packages/ui/src/styles/index.css"
 config = "tailwind.config.ts"
 
