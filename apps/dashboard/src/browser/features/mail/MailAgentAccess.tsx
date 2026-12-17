@@ -39,7 +39,7 @@ export function MailAgentAccess({
             anchor="bottom start"
             triggerStyle="label"
             triggerClassName="min-w-0 justify-start gap-2 -mx-1 px-1 text-sm"
-            panelClassName="w-[min(23rem,calc(100vw-1rem))]"
+            panelClassName="w-[min(20rem,calc(100vw-3.75rem))]"
             label={"Agent permissions for " + inboxId}
             trigger={
                 <>
@@ -61,18 +61,17 @@ export function MailAgentAccess({
                 <bdi className="block text-sm font-medium wrap-anywhere">{inboxId}</bdi>
                 <Switch
                     label="Let agents organize mail"
-                    description="Allow labels, Archive, Trash and Restore without individual approvals. Mail automations can change only the triggering message."
                     checked={accepted ? update.variables : control.enabled}
                     disabled={
                         update.isPending || accepted || (!canOrganize && !control.enabled)
                     }
                     onChange={(enabled) => update.mutate(enabled)}
                 />
-                <p className="text-xs leading-5 text-primary-400">
-                    {canOrganize
-                        ? "Read status is shared. Agents with write access mark mail as read even when this is off. This never grants sending or permanent deletion."
-                        : "Mail actions are unavailable."}
-                </p>
+                {!canOrganize && (
+                    <p className="text-xs leading-5 text-primary-400">
+                        Mail actions are unavailable.
+                    </p>
+                )}
                 {update.error && <ErrorNotice error={update.error} />}
             </div>
         </Popover>

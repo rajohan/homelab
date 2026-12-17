@@ -6,9 +6,7 @@ import {
     EmptyState,
     ErrorNotice,
     gridStart,
-    InfiniteScrollTrigger,
     Inspector,
-    listContinuation,
     PageHeader,
     QueryStatus,
     startOfMonth,
@@ -114,14 +112,9 @@ export function Calendar() {
                             resetScroll: false,
                         })
                     }
-                    pending={query.isPending || (query.hasNextPage && !query.isError)}
-                    failed={query.isError}
+                    query={query}
                 />
             </div>
-            <InfiniteScrollTrigger
-                itemCount={query.data?.pages.length ?? 0}
-                {...listContinuation(query, "Loading more events…")}
-            />
             {eventId && !event && !creating && (
                 <Inspector
                     editor

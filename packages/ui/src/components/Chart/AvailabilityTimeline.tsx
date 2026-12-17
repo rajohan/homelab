@@ -216,7 +216,9 @@ export function AvailabilityTimeline({
                         >
                             {uptime}
                         </strong>
-                        <span className="text-sm text-primary-300">uptime</span>
+                        <span className="text-sm text-primary-300">
+                            uptime<span className="sr-only"> · {history.measure}</span>
+                        </span>
                     </p>
                     <span
                         title={"Last minute check · " + timeLabel(end, true)}
@@ -415,64 +417,60 @@ export function AvailabilityTimeline({
                                 </div>
                             ))}
                         </dl>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-primary-300">
-                            {(window.size === 1
-                                ? [states.up, states.down, states.missed, states.unknown]
-                                : Object.values(states)
-                            ).map((state) => (
-                                <span
-                                    key={state.label}
-                                    className="inline-flex items-center gap-1.5"
-                                >
+                        <div className="grid min-w-0 items-center @max-[30rem]/timeline:min-h-9">
+                            <div
+                                className={
+                                    "col-start-1 row-start-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-primary-300 " +
+                                    (inspecting ? "invisible" : "")
+                                }
+                            >
+                                {(window.size === 1
+                                    ? [
+                                          states.up,
+                                          states.down,
+                                          states.missed,
+                                          states.unknown,
+                                      ]
+                                    : Object.values(states)
+                                ).map((state) => (
                                     <span
-                                        aria-hidden="true"
-                                        className={
-                                            "w-1.5 rounded-sm " +
-                                            state.mark +
-                                            " max-h-2.5"
-                                        }
-                                    />
-                                    {stateName(state)}
-                                </span>
-                            ))}
-                        </div>
-                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 leading-relaxed">
-                            <div className="grid min-w-0 flex-1 basis-52">
-                                <span
-                                    className={
-                                        "col-start-1 row-start-1 wrap-anywhere text-primary-400 " +
-                                        (inspecting ? "invisible" : "")
-                                    }
-                                >
-                                    Up when · {history.measure}
-                                </span>
-                                {inspecting && (
-                                    <span
-                                        id={detailsId}
-                                        className="col-start-1 row-start-1 self-center text-primary-200 tabular-nums"
+                                        key={state.label}
+                                        className="inline-flex items-center gap-1.5"
                                     >
-                                        {interval} · {details}
+                                        <span
+                                            aria-hidden="true"
+                                            className={
+                                                "w-1.5 rounded-sm " +
+                                                state.mark +
+                                                " max-h-2.5"
+                                            }
+                                        />
+                                        {stateName(state)}
                                     </span>
-                                )}
+                                ))}
                             </div>
-                            {breakdown === "latest" && downInterval && (
-                                <button
-                                    type="button"
-                                    className="min-h-7 rounded text-left text-accent-300 hover:text-link-hover"
-                                    onClick={() => inspectInterval(lastDown)}
-                                >
-                                    {downInterval.state === states.missed
-                                        ? "Latest gap"
-                                        : "Latest downtime"}{" "}
-                                    ·{" "}
-                                    {latestDowntimeLabel(
-                                        downInterval,
-                                        recentMinutes,
-                                        end
-                                    )}
-                                </button>
-                            )}
+                            <span
+                                id={detailsId}
+                                className={
+                                    "col-start-1 row-start-1 leading-normal text-primary-200 tabular-nums " +
+                                    (inspecting ? "" : "invisible")
+                                }
+                            >
+                                {interval} · {details}
+                            </span>
                         </div>
+                        {breakdown === "latest" && downInterval && (
+                            <button
+                                type="button"
+                                className="min-h-7 rounded text-left text-accent-300 hover:text-link-hover"
+                                onClick={() => inspectInterval(lastDown)}
+                            >
+                                {downInterval.state === states.missed
+                                    ? "Latest gap"
+                                    : "Latest downtime"}{" "}
+                                · {latestDowntimeLabel(downInterval, recentMinutes, end)}
+                            </button>
+                        )}
                         {history.monitorUnavailable && (
                             <Notice tone="warning">
                                 Monitoring unavailable. Showing archived data.

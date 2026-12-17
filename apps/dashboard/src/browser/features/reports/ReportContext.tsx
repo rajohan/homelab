@@ -1,25 +1,29 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { OpenArrow, Timestamp } from "@homelab/ui";
+import { buttonStyles, OpenArrow, Timestamp } from "@homelab/ui";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { Archive, Bot, ListTodo } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Archive, Bot, ListTodo, MessageSquare } from "lucide-react";
 
 import { api } from "../../api/client";
 import { RelatedLink } from "../../layout/RelatedLink";
 import { reportKind, reportSources } from "./reportLibrary";
 
 const related =
-    "inline-flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-lg border border-primary-700 bg-surface-card px-3 text-xs font-medium text-primary-200 hover:bg-primary-800 hover:text-primary-50 focus-visible:outline-2 focus-visible:outline-accent-300";
+    "inline-flex min-h-11 min-w-0 items-center sm:min-h-10 justify-center @max-[20rem]/inspector:grow gap-2 rounded-lg border border-primary-700 bg-surface-card px-3 text-xs font-medium text-primary-200 hover:bg-primary-800 hover:text-primary-50 focus-visible:outline-2 focus-visible:outline-accent-300";
 
 /** Preserve the report while inspecting its run or the current, authorized task.
- * @param props - Saved snapshot and its optional origin links.
+ * @param props - Saved snapshot and whether its linked chat has a pending request.
  * @returns Publication metadata and the available related records.
  */
 export function ReportContext({
     report,
+    pending,
 }: {
+    readonly pending: boolean;
     readonly report: ToolContracts["mira_reports_read"]["output"];
 }) {
     const id = report.taskId;
+    const review = pending && report.conversationId;
     const task = useQuery({
         queryKey: ["operations", "mira", "task", id, "detail"],
         queryFn: id
@@ -42,8 +46,8 @@ export function ReportContext({
                     <Timestamp className="ms-auto" value={report.archivedAt} />
                 </div>
             )}
-            {(report.runId || id) && (
-                <div className="flex flex-wrap items-center gap-2">
+            {(report.runId || id || review) && (
+                <div className="flex flex-wrap items-stretch gap-2">
                     {report.runId && (
                         <RelatedLink
                             className={related}
@@ -70,6 +74,29 @@ export function ReportContext({
                                 {task.isPending ? "Checking task…" : "Task unavailable"}
                             </span>
                         ))}
+                    {review && (
+                        <Link
+                            to="/mira/$conversationId"
+                            params={{ conversationId: review }}
+                            className={buttonStyles({
+                                className:
+                                    "max-w-full whitespace-normal @max-[26rem]/inspector:grow",
+                            })}
+                        >
+                            <MessageSquare
+                                size={16}
+                                className="shrink-0"
+                                aria-hidden="true"
+                            />
+                            <span>
+                                Review request
+                                <span className="@max-[26rem]/inspector:sr-only">
+                                    {" "}
+                                    in linked chat
+                                </span>
+                            </span>
+                        </Link>
+                    )}
                 </div>
             )}
         </div>

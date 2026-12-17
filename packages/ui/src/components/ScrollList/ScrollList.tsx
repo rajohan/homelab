@@ -124,11 +124,19 @@ export function ScrollList<T>({
                     )}
                 </Virtualizer>
                 {continuation && (
-                    <InfiniteScrollTrigger
-                        {...(ownViewport ? { rootRef: scrollRef } : {})}
-                        itemCount={rows.length}
-                        {...continuation}
-                    />
+                    <div
+                        className={
+                            continuation.error || continuation.loading
+                                ? "p-3"
+                                : "contents"
+                        }
+                    >
+                        <InfiniteScrollTrigger
+                            {...(ownViewport ? { rootRef: scrollRef } : {})}
+                            itemCount={rows.length}
+                            {...continuation}
+                        />
+                    </div>
                 )}
             </section>
         </div>

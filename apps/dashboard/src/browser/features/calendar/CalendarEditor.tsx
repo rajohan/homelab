@@ -328,14 +328,12 @@ export function CalendarEditor({
                     <div className="grid gap-3 @min-[34rem]/inspector:grid-cols-2">
                         <CalendarReminderField
                             label="Notify me"
-                            description="Sends a dashboard notification."
                             selection={operator}
                             onChange={setOperator}
                             error={operatorError ?? undefined}
                         />
                         <CalendarReminderField
                             label="Wake Mira"
-                            description="Starts a chat when automatic work is enabled."
                             selection={mira}
                             onChange={setMira}
                             error={miraError ?? undefined}
