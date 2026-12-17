@@ -166,21 +166,54 @@ fn apps(s: &Samples, now: f64) -> Vec<Value> {
         .collect()
 }
 fn services(s: &Samples) -> Vec<Value> {
-    let mut out: Vec<_> = s
-        .rows("probe_success")
-        .filter_map(|(l, v)| {
-            let name = label(l, "check")?;
-            let host = label(l, "host")
-                .or_else(|| label(l, "component"))
+    // A failed scrape can remove probe_success entirely. A configured target
+    // still has an up series, even on the very first inventory refresh.
+    let mut probes = indexmap::IndexMap::new();
+    for labels in s.labels("up").chain(s.labels("probe_success")) {
+        if label(labels, "job") == Some("probe")
+            && let Some(name) = label(labels, "check")
+        {
+            probes.entry(name).or_insert(labels);
+        }
+    }
+    let mut out: Vec<_> = probes
+        .into_iter()
+        .map(|(name, labels)| {
+            let host = label(labels, "host")
+                .or_else(|| label(labels, "component"))
                 .unwrap_or("External");
-            let scrape = s.measure("up", &[("check", name)]) == Some(1.0);
-            Some(json!({
+            // All related vectors share the unique configured check label.
+            // Samples::measure rejects duplicate, invalid or expired readings.
+            let selector = [("job", "probe"), ("check", name)];
+            let scrape = match s.measure("up", &selector) {
+                Some(1.0) => Some(true),
+                Some(0.0) => Some(false),
+                _ => None,
+            };
+            let success = s
+                .measure("probe_success", &selector)
+                .filter(|value| scrape == Some(true) && matches!(*value, 0.0 | 1.0));
+            let reading = |metric| success.and_then(|_| s.measure(metric, &selector));
+            let status = reading("probe_http_status_code")
+                .filter(|n| n.fract() == 0.0 && (100.0..=599.0).contains(n))
+                .map(|n| n as u16);
+            let expires = reading("probe_ssl_earliest_cert_expiry")
+                .filter(|n| *n >= 1.0 && *n < 253_402_300_800.0)
+                .and_then(|n| chrono::DateTime::from_timestamp_secs(n as i64))
+                .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            json!({
                 "id": key(&["probe", name]),
-                "host": host,
-                "name": name,
-                "kind": "probe",
-                "state": state(v.filter(|_| scrape), "unhealthy")
-            }))
+                "host":host,
+                "name":name,
+                "kind":"probe",
+                "state":state(success,"unhealthy"),
+                "probe": {
+                    "scrapeOk":scrape,
+                    "durationSeconds":reading("probe_duration_seconds"),
+                    "httpStatus":status,
+                    "certificateExpiresAt":expires,
+                }
+            })
         })
         .collect();
     out.extend(s.rows("up").filter_map(|(l, v)| {

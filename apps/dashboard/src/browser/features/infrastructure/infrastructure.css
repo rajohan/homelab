@@ -393,3 +393,103 @@ section:first-child > .resource-subheading:has(h3) {
         margin-block-start: 0.25rem;
     }
 }
+
+/* Use the same end column for probes with measurements and checks without them. */
+.check-directory .resource-open {
+    grid-template-columns: 1.125rem minmax(0, 1fr) minmax(0, 1.1fr) 7rem;
+}
+.check-directory .resource-state {
+    grid-row: 1;
+    grid-column: 4;
+}
+.check-directory .resource-values {
+    grid-row: 1;
+    grid-column: 3;
+    align-self: center;
+    margin-inline-start: 0;
+}
+.check-directory .resource-open:not(:has(.resource-values)) > span:first-of-type {
+    grid-column: 2 / 4;
+}
+.probe-value {
+    display: inline-flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+.probe-value > svg {
+    flex-shrink: 0;
+}
+.probe-details .probe-value {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.probe-details {
+    container: probe-details / inline-size;
+}
+.probe-details time {
+    justify-content: flex-end;
+    text-align: end;
+}
+.probe-details .probe-value:has(time) {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr);
+}
+@container probe-details (width < 16rem) {
+    .probe-details .probe-value:has(time) {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+    .probe-details time {
+        grid-column: 2;
+        justify-content: start;
+        text-align: start;
+    }
+}
+@container resource (width >= 46rem) {
+    .check-directory .resource-values > span {
+        display: grid;
+        width: 100%;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        column-gap: 0.5rem;
+    }
+    .check-directory [data-probe="duration"] {
+        grid-column: 1;
+    }
+    .check-directory [data-probe="http"] {
+        grid-column: 2;
+        grid-row: 1;
+    }
+    .check-directory [data-probe="certificate"] {
+        grid-column: 3;
+        grid-row: 1;
+    }
+}
+@container resource (width < 46rem) {
+    .check-directory .resource-open {
+        grid-template-columns: 1.125rem minmax(0, 1fr) auto;
+    }
+    .check-directory .resource-state {
+        grid-column: 3;
+    }
+    .check-directory .resource-values {
+        grid-row: auto;
+        grid-column: 2 / -1;
+    }
+    .check-directory .resource-open:not(:has(.resource-values)) > span:first-of-type {
+        grid-column: 2;
+    }
+}
+@container resource (width < 23rem) {
+    .check-directory .resource-values {
+        grid-column: 1 / -1;
+    }
+}
+@container resource (width < 16.5rem) {
+    .check-directory .resource-open {
+        grid-template-columns: 1.125rem minmax(0, 1fr);
+    }
+    .check-directory .resource-state {
+        grid-column: 2;
+        grid-row: 2;
+    }
+}

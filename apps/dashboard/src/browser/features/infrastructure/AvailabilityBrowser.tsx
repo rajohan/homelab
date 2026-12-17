@@ -1,184 +1,121 @@
-import type {
-    AvailabilityKind,
-    InfrastructureInventory,
-} from "@homelab/contracts/infrastructure";
-import { EmptyState, SectionPanel, Select } from "@homelab/ui";
-import { ChartNoAxesCombined } from "lucide-react";
+import type { InfrastructureInventory } from "@homelab/contracts/infrastructure";
+import {
+    type AvailabilityPeriod,
+    availabilityRanges,
+    Button,
+    Card,
+    ChoiceBar,
+    EmptyState,
+    SectionHeader,
+    useMediaQuery,
+} from "@homelab/ui";
+import { ChartNoAxesCombined, Columns2, X } from "lucide-react";
 import { useState } from "react";
 
-import { AvailabilityReadings } from "./AvailabilityReadings";
+import { AvailabilityColumn } from "./AvailabilityColumn";
+import { availabilityResources } from "./availabilityResources";
 
-interface Option {
-    readonly id: string;
-    readonly label: string;
-    readonly group: string;
-}
-
-function resourceGroups(inventory: InfrastructureInventory): readonly {
-    key: string;
-    label: string;
-    kind: AvailabilityKind;
-    options: readonly Option[];
-}[] {
-    const hosts = inventory.hosts.map((row) => ({
-        id: row.id,
-        label: row.name,
-        group: "",
-        guest: row.kind === "vm" || row.kind === "container",
-    }));
-    return [
-        {
-            key: "host",
-            label: "Physical hosts",
-            kind: "host",
-            options: hosts.filter((row) => !row.guest),
-        },
-        {
-            key: "guest",
-            label: "Guests",
-            kind: "host",
-            options: hosts.filter((row) => row.guest),
-        },
-        {
-            key: "app",
-            label: "Applications",
-            kind: "application",
-            options: inventory.applications.map((r) => ({
-                id: r.id,
-                label: r.name,
-                group: r.host + " · " + r.project,
-            })),
-        },
-        ...(["probe", "service", "exporter"] as const).map((kind) => ({
-            key: kind,
-            label: {
-                probe: "End-to-end probes",
-                service: "System services",
-                exporter: "Metrics exporters",
-            }[kind],
-            kind: "service" as const,
-            options: inventory.services
-                .filter((r) => r.kind === kind)
-                .map((r) => ({ id: r.id, label: r.name, group: r.host })),
-        })),
-        {
-            key: "storage",
-            label: "Storage pools",
-            kind: "storage",
-            options: inventory.storage.map((r) => ({
-                id: r.id,
-                label: r.name,
-                group: r.node,
-            })),
-        },
-        {
-            key: "disk",
-            label: "Physical disks",
-            kind: "diskHealth",
-            options: inventory.diskHealth.map((r) => ({
-                id: r.id,
-                label: r.device,
-                group: r.host,
-            })),
-        },
-        {
-            key: "network",
-            label: "Network interfaces",
-            kind: "network",
-            options: inventory.networks.map((r) => ({
-                id: r.id,
-                label: r.device,
-                group: r.host,
-            })),
-        },
-        {
-            key: "filesystem",
-            label: "Filesystems",
-            kind: "filesystem",
-            options: inventory.filesystems.map((r) => ({
-                id: r.id,
-                label: r.mount + " · " + r.device,
-                group: r.host,
-            })),
-        },
-    ];
-}
-
-/** Browse retained availability without issuing a history query for every inventory row.
- * @returns A responsive resource picker and five windows for its selected resource.
+/**
+ * Compare two selected histories over one shared range without polling the entire inventory.
+ * @param props - The current set of resources from which the two histories are selected.
+ * @returns A single-resource analysis or two independently loadable, aligned timelines.
  */
 export function AvailabilityBrowser({
     inventory,
 }: {
     readonly inventory: InfrastructureInventory;
 }) {
-    const [category, setCategory] = useState("host");
-    const [group, setGroup] = useState("");
-    const [id, setId] = useState("");
-    const categories = resourceGroups(inventory).filter(
-        (item) => item.options.length > 0
-    );
-    const selected = categories.find((item) => item.key === category) ?? categories[0];
-    const groups = [...new Set(selected?.options.map((row) => row.group))].toSorted();
-    const activeGroup = groups.includes(group) ? group : groups[0];
-    const options =
-        selected?.options
-            .filter((row) => row.group === activeGroup)
-            .toSorted((a, b) => a.label.localeCompare(b.label)) ?? [];
-    const current = options.find((row) => row.id === id) ?? options[0];
+    const resources = availabilityResources(inventory);
+    const [primary, setPrimary] = useState(resources[0]?.key);
+    const [secondary, setSecondary] = useState<string>();
+    const [period, setPeriod] = useState<AvailabilityPeriod>("day");
+    const comparing = secondary !== undefined;
+    // In a stacked comparison, don't bury the second graph below a long outage log.
+    const narrow = useMediaQuery("(width < 75rem)");
+    const compact = comparing && narrow;
+    const selected = primary ?? resources[0]?.key;
+    const reference = resources.find((item) => item.key === selected);
+    function compare() {
+        if (comparing) {
+            setSecondary(undefined);
+            return;
+        }
+        const peers = resources.filter((item) => item.key !== selected);
+        const other =
+            peers.find((item) => item.category === reference?.category) ?? peers[0];
+        if (other) {
+            setPrimary(selected);
+            setSecondary(other.key);
+        }
+    }
+    function changePrimary(next: string) {
+        if (next === secondary) setSecondary(reference?.key);
+        setPrimary(next);
+    }
     return (
-        <SectionPanel icon={ChartNoAxesCombined} title="Availability">
-            {selected && current ? (
-                <>
-                    <div className="grid min-w-0 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
-                        <Select
-                            label="Resource category"
-                            options={categories.map((item) => ({
-                                value: item.key,
-                                label: item.label,
-                            }))}
-                            value={selected.key}
-                            onChange={(key) => {
-                                setCategory(key);
-                                setGroup("");
-                                setId("");
-                            }}
-                        />
-                        {activeGroup && groups.length > 1 && (
-                            <Select
-                                label="Host or service group"
-                                options={groups.map((name) => ({
-                                    value: name,
-                                    label: name,
-                                }))}
-                                value={activeGroup}
-                                onChange={(value) => {
-                                    setGroup(value);
-                                    setId("");
-                                }}
+        <Card
+            className="@container/availability"
+            header={
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @min-[40rem]/availability:grid-cols-[minmax(0,1fr)_minmax(0,17rem)_auto]">
+                    <SectionHeader icon={ChartNoAxesCombined} title="Availability" />
+                    {selected && (
+                        <div className="order-last col-span-full min-w-0 @min-[40rem]/availability:order-0 @min-[40rem]/availability:col-span-1 [&_button]:px-1">
+                            <ChoiceBar
+                                fullWidth
+                                label="Status history range"
+                                value={period}
+                                options={availabilityRanges}
+                                onChange={setPeriod}
                             />
-                        )}
-                        {options.length > 1 ? (
-                            <Select
-                                label="Monitored resource"
-                                options={options.map((row) => ({
-                                    value: row.id,
-                                    label: row.label,
-                                }))}
-                                value={current.id}
-                                onChange={setId}
-                            />
-                        ) : (
-                            <span className="self-center text-sm font-medium wrap-anywhere">
-                                {current.label}
+                        </div>
+                    )}
+                    {(comparing || (reference && resources.length > 1)) && (
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={comparing ? X : Columns2}
+                            aria-pressed={comparing}
+                            onClick={compare}
+                        >
+                            <span className="@max-[19rem]/availability:sr-only">
+                                {comparing ? "End comparison" : "Compare"}
                             </span>
-                        )}
-                    </div>
-                    <AvailabilityReadings kind={selected.kind} id={current.id} />
-                </>
+                        </Button>
+                    )}
+                </div>
+            }
+        >
+            {selected ? (
+                <div
+                    className={
+                        "grid min-w-0 items-start gap-x-4 gap-y-3 pt-3 " +
+                        (comparing ? "@min-[54rem]/availability:grid-cols-2" : "")
+                    }
+                >
+                    <AvailabilityColumn
+                        items={resources}
+                        selected={selected}
+                        compact={compact}
+                        period={period}
+                        onChange={changePrimary}
+                        label="Resource"
+                    />
+                    {secondary && (
+                        <AvailabilityColumn
+                            items={resources.filter((item) => item.key !== selected)}
+                            selected={secondary}
+                            compact={compact}
+                            period={period}
+                            onChange={setSecondary}
+                            label="Comparison"
+                        />
+                    )}
+                </div>
             ) : (
-                <EmptyState message="No monitored resources have been reported." />
+                <div className="pt-3">
+                    <EmptyState message="No monitored resources have been reported." />
+                </div>
             )}
-        </SectionPanel>
+        </Card>
     );
 }

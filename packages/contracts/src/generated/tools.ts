@@ -7662,6 +7662,13 @@ export interface Infrastructure {
             id: string;
             kind: "exporter" | "probe" | "service";
             name: string;
+            probe?: {
+                certificateExpiresAt: string | null;
+                durationSeconds: number | null;
+                httpStatus: number | null;
+                scrapeOk: boolean | null;
+                [k: string]: unknown;
+            };
             state: "healthy" | "stopped" | "unhealthy" | "unknown";
             [k: string]: unknown;
         }[];
