@@ -29,6 +29,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { draftStartKey } from "../operator/operatorContext";
 import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
@@ -86,21 +87,19 @@ export function ChatWelcome({
     const client = useQueryClient();
     const navigate = useNavigate();
 
-    const [conversationId] = useState(() => {
-        const key = contextHandle
-            ? ["operator-question", contextHandle]
-            : ["mira-new-chat-id"];
-        return client.getQueryData<string>(key) ?? crypto.randomUUID();
+    const [{ key: startKey, conversationId }] = useState(() => {
+        const key = draftStartKey(contextHandle);
+        return {
+            key,
+            conversationId: client.getQueryData<string>(key) ?? crypto.randomUUID(),
+        };
     });
     useLayoutEffect(() => {
-        if (!contextHandle) client.setQueryData(["mira-new-chat-id"], conversationId);
-    }, [client, conversationId, contextHandle]);
+        if (!contextHandle) client.setQueryData(startKey, conversationId);
+    }, [client, conversationId, contextHandle, startKey]);
     function forgetStart() {
-        const key = contextHandle
-            ? ["operator-question", contextHandle]
-            : ["mira-new-chat-id"];
-        if (client.getQueryData(key) === conversationId)
-            client.removeQueries({ queryKey: key, exact: true });
+        if (client.getQueryData(startKey) === conversationId)
+            client.removeQueries({ queryKey: startKey, exact: true });
     }
     const draft = useChatDraft(conversationId);
     const modelControl = useRef<PopoverControl>(null);

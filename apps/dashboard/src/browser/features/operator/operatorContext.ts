@@ -76,6 +76,14 @@ export function contextualRequest(subject: Subject, action: keyof typeof request
     };
 }
 
+/** Tie each first-message pointer to the lifetime of the draft it references.
+ * @param handle - The opaque context in browser history, absent for the shared new chat.
+ * @returns A key inside the session-only draft cache, separate from conversation IDs.
+ */
+export function draftStartKey(handle?: string) {
+    return ["mira-draft", "start", handle ?? null] as const;
+}
+
 /** Keep new context separate from a conversation already being composed.
  * @param client - Current operator's query cache.
  * @param text - Editable first message. Only a random handle enters browser history.
@@ -83,7 +91,7 @@ export function contextualRequest(subject: Subject, action: keyof typeof request
 export function prepareQuestion(client: QueryClient, text: string) {
     const handle = crypto.randomUUID();
     const id = crypto.randomUUID();
-    client.setQueryData(["operator-question", handle], id);
+    client.setQueryData(draftStartKey(handle), id);
     client.setQueryData(["mira-draft", id], { text, attachments: [] });
     return { to: "/mira", search: { new: true, context: handle } } as const;
 }
