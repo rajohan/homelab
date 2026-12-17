@@ -4,7 +4,6 @@ import {
     Fieldset,
     FormField,
     Input,
-    Inspector,
     Notice,
     QueryStatus,
     Select,
@@ -16,9 +15,9 @@ import { useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
-import { EditorActions } from "./EditorActions";
 import { FallbackModel } from "./FallbackModel";
 import { FlowField } from "./FlowField";
+import { MiraEditor } from "./MiraEditor";
 import { compatibleEffort, modelOptions, thinkingOptions } from "./modelChoices";
 import type { WorkChoices } from "./useWorkChoices";
 
@@ -80,77 +79,86 @@ export function AgentForm({
             { signal }
         )
     );
+    const fallbackChanged = fallbackModels[0] !== agent?.fallbackModels?.[0];
     const canSave =
         !changed &&
         !!name.trim() &&
         !!role.trim() &&
         !!instructions.trim() &&
-        !(modelChanged && model && !fresh);
+        !(
+            ((modelChanged && model) || (fallbackChanged && fallbackModels.length > 0)) &&
+            !fresh
+        );
+    const dirty = () =>
+        name !== (agent?.name ?? "") ||
+        role !== (agent?.role ?? "") ||
+        title !== (agent?.title ?? "") ||
+        instructions !== (agent?.instructions ?? "") ||
+        picture.color !== (agent?.color ?? null) ||
+        picture.icon !== (agent?.icon ?? null) ||
+        flowId !== (agent?.flowId ?? "") ||
+        changes !== (agent?.changes ?? false) ||
+        code !== (agent?.code ?? false) ||
+        modelChanged ||
+        fallbackChanged;
     return (
-        <Inspector
-            editor
-            returnTo="agents"
-            title={agent ? "Edit agent" : "New agent"}
+        <MiraEditor
+            kind="agent"
+            editing={!!agent}
+            dirty={dirty}
+            invalid={!canSave}
+            error={save.error}
+            pending={save.isPending}
+            onSave={() => save.mutateAsync(undefined)}
             onClose={onClose}
-            dismissible={!save.isPending}
         >
-            <form
-                className="space-y-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    if (!canSave || save.isPending) return;
-                    void save
-                        .mutateAsync(undefined)
-                        .then(onClose)
-                        .catch(() => {});
-                }}
-            >
-                <AgentPictureField
-                    agent={agent?.id}
-                    name={name}
-                    title={title}
-                    value={picture}
-                    disabled={save.isPending}
-                    onChange={setPicture}
-                />
-                <div className="grid min-w-0 gap-4 @min-[32rem]/inspector:grid-cols-2">
-                    <FormField label="Name">
-                        <Input
-                            value={name}
-                            disabled={save.isPending}
-                            onChange={(event) => setName(event.target.value)}
-                            required
-                            maxLength={32}
-                        />
-                    </FormField>
-                    <FormField label="Title">
-                        <Input
-                            value={title}
-                            disabled={save.isPending}
-                            onChange={(event) => setTitle(event.target.value)}
-                            maxLength={40}
-                        />
-                    </FormField>
-                </div>
-                <FormField label="Role">
+            <AgentPictureField
+                agent={agent?.id}
+                name={name}
+                title={title}
+                value={picture}
+                disabled={save.isPending}
+                onChange={setPicture}
+            />
+            <div className="grid min-w-0 gap-4 @min-[32rem]/inspector:grid-cols-2">
+                <FormField label="Name">
                     <Input
-                        value={role}
+                        value={name}
                         disabled={save.isPending}
-                        onChange={(event) => setRole(event.target.value)}
+                        onChange={(event) => setName(event.target.value)}
                         required
-                        maxLength={200}
+                        maxLength={32}
                     />
                 </FormField>
-                <FormField label="Instructions">
-                    <Textarea
-                        value={instructions}
+                <FormField label="Title">
+                    <Input
+                        value={title}
                         disabled={save.isPending}
-                        onChange={(event) => setInstructions(event.target.value)}
-                        required
-                        rows={5}
-                        maxLength={8000}
+                        onChange={(event) => setTitle(event.target.value)}
+                        maxLength={40}
                     />
                 </FormField>
+            </div>
+            <FormField label="Role">
+                <Input
+                    value={role}
+                    disabled={save.isPending}
+                    onChange={(event) => setRole(event.target.value)}
+                    required
+                    maxLength={200}
+                />
+            </FormField>
+            <FormField label="Instructions">
+                <Textarea
+                    value={instructions}
+                    disabled={save.isPending}
+                    onChange={(event) => setInstructions(event.target.value)}
+                    required
+                    rows={5}
+                    maxLength={8000}
+                />
+            </FormField>
+            <div className="min-w-0 space-y-3 rounded-xl border border-primary-700 bg-surface-card p-3">
                 <QueryStatus query={catalog} label="Loading models…" source="Models" />
                 <div className="grid grid-cols-1 gap-4 @min-[32rem]/inspector:grid-cols-2">
                     <FormField
@@ -211,6 +219,8 @@ export function AgentForm({
                         onChange={setFlowId}
                     />
                 )}
+            </div>
+            <div className="min-w-0 space-y-3 rounded-xl border border-primary-700 bg-surface-card p-3">
                 <Fieldset legend="Delegated access">
                     <div className="space-y-3">
                         <Switch
@@ -229,20 +239,13 @@ export function AgentForm({
                         />
                     </div>
                 </Fieldset>
-                {changed && !save.isPending && (
-                    <Notice tone="warning">
-                        This agent changed elsewhere. Copy any edits you want to keep,
-                        then reopen the agent to see the latest version.
-                    </Notice>
-                )}
-                <EditorActions
-                    label="Save agent"
-                    onClose={onClose}
-                    pending={save.isPending}
-                    disabled={!canSave}
-                    error={save.error}
-                />
-            </form>
-        </Inspector>
+            </div>
+            {changed && !save.isPending && (
+                <Notice tone="warning">
+                    This agent changed elsewhere. Copy any edits you want to keep, then
+                    reopen the agent to see the latest version.
+                </Notice>
+            )}
+        </MiraEditor>
     );
 }

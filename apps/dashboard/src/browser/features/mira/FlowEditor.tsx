@@ -1,19 +1,23 @@
 import type { MiraAgent, MiraFlow } from "@homelab/contracts/mira";
-import { Button, FormField, Input, Inspector, Notice } from "@homelab/ui";
+import { Button, FormField, Input, Notice } from "@homelab/ui";
 import { Plus, ShieldPlus } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { EditorActions } from "./EditorActions";
+import { FlowPath } from "./FlowPath";
 import { FlowStep } from "./FlowStep";
+import { MiraEditor } from "./MiraEditor";
 import { useFlows } from "./useFlows";
 
 type Step = MiraFlow["steps"][number];
 type Draft = { key: number; value: Step };
 
-function start(agents: readonly MiraAgent[]) {
-    const coder = agents.find((a) => a.name === "Coder") ?? agents[0];
+function start(agents: readonly MiraAgent[], lead?: string) {
+    const coder =
+        agents.find((a) => a.id === lead) ??
+        agents.find((a) => a.name === "Coder") ??
+        agents[0];
     const reviewer =
         agents.find((a) => a.name === "Reviewer" && a.id !== coder?.id) ??
         agents.find((a) => a.id !== coder?.id);
@@ -54,16 +58,19 @@ function problem(steps: readonly Step[], agents: readonly MiraAgent[], pinned: b
  */
 export function FlowEditor({
     flow,
+    lead,
     agents,
     onClose,
 }: {
     readonly flow: MiraFlow | undefined;
+    readonly lead?: string | undefined;
     readonly agents: readonly MiraAgent[];
     readonly onClose: () => void;
 }) {
     const [name, setName] = useState(flow?.name ?? "");
+    const [original] = useState(() => flow?.steps ?? start(agents, lead));
     const [rows, setRows] = useState<Draft[]>(() =>
-        (flow?.steps ?? start(agents)).map((value, key) => ({ value, key }))
+        original.map((value, key) => ({ value, key }))
     );
     const next = useRef(rows.length);
     const list = useRef<HTMLOListElement>(null);
@@ -134,100 +141,84 @@ export function FlowEditor({
         focus(key);
     }
     return (
-        <Inspector
-            editor
-            returnTo="flows"
-            title={flow ? "Edit flow" : "New flow"}
+        <MiraEditor
+            kind="flow"
+            editing={!!flow}
+            dirty={() =>
+                name !== (flow?.name ?? "") ||
+                JSON.stringify(steps) !== JSON.stringify(original)
+            }
+            pending={pending}
+            invalid={invalid}
+            error={save.error}
             onClose={onClose}
-            dismissible={!pending}
+            onSave={() => save.mutateAsync(undefined)}
         >
-            <form
-                className="grid min-w-0 grid-cols-1 gap-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    if (!pending && !invalid)
-                        void save
-                            .mutateAsync(undefined)
-                            .then(onClose)
-                            .catch(() => {});
-                }}
-            >
-                <FormField label="Name">
-                    <Input
-                        value={name}
-                        maxLength={64}
-                        required
-                        disabled={pending}
-                        placeholder="e.g. Build and verify"
-                        onChange={(event) => setName(event.target.value)}
-                    />
-                </FormField>
-                <ol
-                    ref={list}
-                    aria-label="Flow steps"
-                    className="grid min-w-0 grid-cols-1"
-                >
-                    {rows.map(({ value, key }, i) => (
-                        <FlowStep
-                            key={key}
-                            index={i}
-                            id={key}
-                            step={value}
-                            count={rows.length}
-                            agents={agents}
-                            disabled={pending}
-                            onChange={(updated) =>
-                                setRows(rows.with(i, { value: updated, key }))
-                            }
-                            onMove={(shift) => {
-                                const order = [...rows];
-                                order.splice(i, 1);
-                                order.splice(i + shift, 0, { value, key });
-                                setRows(order);
-                                focus(key);
-                            }}
-                            onDelete={() => {
-                                setRows(rows.filter((item) => item.key !== key));
-                                focus((rows[i + 1] ?? rows[i - 1])?.key);
-                            }}
-                        />
-                    ))}
-                </ol>
-                <div className="flex flex-wrap gap-2">
-                    <Button
-                        size="sm"
-                        className="grow"
-                        icon={Plus}
-                        variant="secondary"
-                        disabled={pending || rows.length >= 24}
-                        onClick={() => append("work")}
-                    >
-                        Add work
-                    </Button>
-                    <Button
-                        size="sm"
-                        className="grow"
-                        icon={ShieldPlus}
-                        variant="secondary"
-                        disabled={pending || rows.length >= 24 || agents.length < 2}
-                        onClick={() => append("review")}
-                    >
-                        Add review
-                    </Button>
-                </div>
-                {warning && (
-                    <Notice tone="warning" urgent={false}>
-                        {warning}
-                    </Notice>
-                )}
-                <EditorActions
-                    label="Save flow"
-                    pending={pending}
-                    disabled={invalid}
-                    error={save.error}
-                    onClose={onClose}
+            <FormField label="Name">
+                <Input
+                    value={name}
+                    maxLength={64}
+                    required
+                    disabled={pending}
+                    placeholder="e.g. Build and verify"
+                    onChange={(event) => setName(event.target.value)}
                 />
-            </form>
-        </Inspector>
+            </FormField>
+            <FlowPath steps={steps} agents={agents} />
+            <ol ref={list} aria-label="Flow steps" className="grid min-w-0 grid-cols-1">
+                {rows.map(({ value, key }, i) => (
+                    <FlowStep
+                        key={key}
+                        index={i}
+                        id={key}
+                        step={value}
+                        count={rows.length}
+                        agents={agents}
+                        disabled={pending}
+                        onChange={(updated) =>
+                            setRows(rows.with(i, { value: updated, key }))
+                        }
+                        onMove={(shift) => {
+                            const order = [...rows];
+                            order.splice(i, 1);
+                            order.splice(i + shift, 0, { value, key });
+                            setRows(order);
+                            focus(key);
+                        }}
+                        onDelete={() => {
+                            setRows(rows.filter((item) => item.key !== key));
+                            focus((rows[i + 1] ?? rows[i - 1])?.key);
+                        }}
+                    />
+                ))}
+            </ol>
+            <div className="flex flex-wrap gap-2">
+                <Button
+                    size="sm"
+                    className="grow"
+                    icon={Plus}
+                    variant="secondary"
+                    disabled={pending || rows.length >= 24}
+                    onClick={() => append("work")}
+                >
+                    Add work
+                </Button>
+                <Button
+                    size="sm"
+                    className="grow"
+                    icon={ShieldPlus}
+                    variant="secondary"
+                    disabled={pending || rows.length >= 24 || agents.length < 2}
+                    onClick={() => append("review")}
+                >
+                    Add review
+                </Button>
+            </div>
+            {warning && (
+                <Notice tone="warning" urgent={false}>
+                    {warning}
+                </Notice>
+            )}
+        </MiraEditor>
     );
 }

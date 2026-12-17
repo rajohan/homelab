@@ -49,46 +49,36 @@ export function MiraDefaults({
         selected &&
         (selected.supportedReasoningEfforts.length > 0 || !!value.effort);
     return (
-        <div className="grid grid-cols-1 gap-4">
-            <div
-                className={
-                    thinking
-                        ? "grid grid-cols-1 gap-4 sm:grid-cols-2"
-                        : "grid grid-cols-1 gap-4"
-                }
-            >
-                <FormField label="Default model">
+        <div className="grid min-w-0 gap-4 @min-[45rem]/defaults:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
+            <FormField label="Default model">
+                <Select
+                    triggerRef={modelButton}
+                    label="Default model"
+                    value={value.model ?? ""}
+                    disabled={!fresh || disabled}
+                    options={options}
+                    onChange={(next) => {
+                        const entry = models.find((item) => item.model === next);
+                        onChange({
+                            ...value,
+                            model: next || null,
+                            effort: compatibleEffort(entry, value.effort),
+                        });
+                    }}
+                />
+            </FormField>
+            {thinking && (
+                <FormField label="Default thinking">
                     <Select
-                        triggerRef={modelButton}
-                        label="Default model"
-                        value={value.model ?? ""}
+                        returnFocusRef={modelButton}
+                        label="Default thinking level"
+                        value={value.effort ?? ""}
                         disabled={!fresh || disabled}
-                        options={options}
-                        onChange={(next) => {
-                            const entry = models.find((item) => item.model === next);
-                            onChange({
-                                ...value,
-                                model: next || null,
-                                effort: compatibleEffort(entry, value.effort),
-                            });
-                        }}
+                        options={thinkingOptions(selected, value.effort)}
+                        onChange={(next) => onChange({ ...value, effort: next || null })}
                     />
                 </FormField>
-                {thinking && (
-                    <FormField label="Default thinking">
-                        <Select
-                            returnFocusRef={modelButton}
-                            label="Default thinking level"
-                            value={value.effort ?? ""}
-                            disabled={!fresh || disabled}
-                            options={thinkingOptions(selected, value.effort)}
-                            onChange={(next) =>
-                                onChange({ ...value, effort: next || null })
-                            }
-                        />
-                    </FormField>
-                )}
-            </div>
+            )}
             <FallbackModel
                 owner="mira"
                 value={value.fallbackModels}

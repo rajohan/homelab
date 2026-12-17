@@ -1,166 +1,238 @@
-import type { MiraAgent } from "@homelab/contracts/mira";
+import type { MiraAgent, MiraFlow } from "@homelab/contracts/mira";
 import {
-    Badge,
     Button,
+    ChoiceBar,
     ConfirmDialog,
     EmptyState,
-    ErrorNotice,
+    IconButton,
+    Notice,
     QueryStatus,
+    SearchInput,
     SectionPanel,
 } from "@homelab/ui";
-import { Bot, Check, CircleX, Plus, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { Bot, GitFork, Plus, Search } from "lucide-react";
+import { useId, useRef, useState } from "react";
 
 import { api } from "../../api/client";
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useOperation } from "../operations/useOperation";
 import { AgentEditor } from "./AgentEditor";
+import { DefaultModelsPanel } from "./DefaultModelsPanel";
+import { FlowEditor } from "./FlowEditor";
 import { FlowLibrary } from "./FlowLibrary";
-import { type MiraDefaultChoice, MiraDefaults } from "./MiraDefaults";
 import { SpecialistCard } from "./SpecialistCard";
+import { useFlows } from "./useFlows";
 import { useWorkChoices } from "./useWorkChoices";
 
-/** Manage shared defaults and specialist profiles in one place.
- * @returns The shared model choices and editable profiles with their delegation limits.
+type Editor =
+    | { kind: "agent"; agent?: MiraAgent }
+    | { kind: "flow"; flow?: MiraFlow | undefined; lead?: string };
+type Directory = "agents" | "flows";
+
+/** Manage specialists and their ordered flows against the same model and permission information.
+ * @returns A searchable directory with one editor and separate confirmations for destructive actions.
  */
 export function AgentSettings() {
     const choices = useWorkChoices();
-    const { agents, catalog: models, fresh } = choices;
-    const catalog = models.data;
-    const [editing, setEditing] = useState<MiraAgent | "new">();
+    const { agents, models } = choices;
+    const flows = useFlows();
+    const [editor, edit] = useInspectorSelection<Editor>();
     const [removing, setRemoving] = useState<MiraAgent>();
-    const [draft, setDraft] = useState<MiraDefaultChoice>();
-    const chosen = draft ?? {
-        model: catalog?.chosenModel ?? null,
-        effort: catalog?.chosenEffort ?? null,
-        fallbackModels: catalog?.fallbackModels ?? [],
-    };
-    const save = useOperation(
-        async (choice: MiraDefaultChoice, signal) => {
-            await api.mira.defaultModel.mutate(
-                { ...choice, fallbackModels: [...choice.fallbackModels] },
-                { signal }
+    const [search, setSearch] = useState("");
+    const [searching, setSearching] = useState(false);
+    const searchId = useId();
+    const searchBox = useRef<HTMLDivElement>(null);
+    const expanded = searching || search.length > 0;
+    const toggle = () => {
+        if (expanded) setSearch("");
+        else
+            requestAnimationFrame(() =>
+                searchBox.current?.querySelector("input")?.focus()
             );
-            await models.refetch();
-        },
-        () => setDraft(undefined)
-    );
+        setSearching(!expanded);
+    };
+    const [view, setView] = useState<Directory>("agents");
     const remove = useOperation((agent: MiraAgent, signal) =>
         api.mira.agents.delete.mutate(
             { id: agent.id, version: agent.version },
             { signal }
         )
     );
-    const displayModel = (id?: string | null) =>
-        catalog?.models.find((item) => item.model === id)?.displayName ||
-        id ||
-        "Default model";
+    const query = search.trim().toLowerCase();
+    const hint =
+        "Delegated access only. Leads use the permissions of their chat or automation.";
+    const directory = agents.data ?? [];
+    const saved = flows.data ?? [];
+    const model = (id: string | null) =>
+        models.find((m) => m.model === id)?.displayName || id || "Inherits model";
+    const matches = (...values: (string | null | undefined)[]) =>
+        values.some((value) => value?.toLowerCase().includes(query));
+    const people = directory.filter((a) =>
+        matches(a.name, a.title, a.role, a.model, model(a.model))
+    );
+    const matchingIds = new Set(people.map((a) => a.id));
+    const plans = saved.filter(
+        (flow) =>
+            matches(flow.name) || flow.steps.some((step) => matchingIds.has(step.agentId))
+    );
+    const inUse =
+        removing && flows.isSuccess
+            ? saved.filter((flow) =>
+                  flow.steps.some((step) => step.agentId === removing.id)
+              )
+            : [];
+    const close = () => edit(undefined);
+    const open = (agent: MiraAgent) => edit({ kind: "agent", agent });
     return (
         <>
-            <SectionPanel
-                title="Model defaults"
-                icon={SlidersHorizontal}
-                badge={
-                    models.isSuccess &&
-                    !fresh && (
-                        <output>
-                            <Badge tone="warning">Mira offline</Badge>
-                        </output>
-                    )
-                }
-            >
-                <QueryStatus query={models} label="Loading models…" />
-                {catalog && (
-                    <>
-                        <MiraDefaults
-                            value={chosen}
-                            onChange={setDraft}
-                            choices={choices}
-                            disabled={save.isPending}
+            <DefaultModelsPanel choices={choices} />
+            <div className="@container/team min-w-0 space-y-4">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 [reading-flow:flex-visual]">
+                    <IconButton
+                        icon={Search}
+                        className="order-1 aria-expanded:border-accent-400/70 aria-expanded:bg-accent-500/10 aria-expanded:text-accent-300 @min-[38rem]/team:hidden"
+                        variant="secondary"
+                        label={expanded ? "Close search" : "Find a specialist or flow"}
+                        aria-expanded={expanded}
+                        aria-controls={searchId}
+                        onClick={toggle}
+                    />
+                    <div
+                        id={searchId}
+                        ref={searchBox}
+                        className={
+                            "order-last w-full min-w-0 @min-[38rem]/team:w-72 " +
+                            (expanded ? "" : "@max-[38rem]/team:hidden")
+                        }
+                    >
+                        <SearchInput
+                            label="Search specialists and flows"
+                            placeholder="Specialist, model or flow"
+                            maxLength={160}
+                            value={search}
+                            onChange={setSearch}
                         />
-                        {catalog.defaultModel &&
-                            catalog.defaultModel !==
-                                (chosen.model ??
-                                    catalog.models.find((entry) => entry.isDefault)
-                                        ?.model) &&
-                            !draft && (
-                                <p className="text-sm wrap-anywhere text-primary-300">
-                                    Active model · {displayModel(catalog.defaultModel)}
-                                </p>
-                            )}
-                        {save.error && <ErrorNotice error={save.error} />}
-                        {draft && (
-                            <div className="flex flex-wrap justify-end gap-2">
-                                <Button
-                                    icon={CircleX}
-                                    variant="secondary"
-                                    disabled={save.isPending}
-                                    onClick={() => {
-                                        setDraft(undefined);
-                                        save.reset();
-                                    }}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    icon={Check}
-                                    busy={save.isPending}
-                                    disabled={!fresh}
-                                    onClick={() => save.mutate(draft)}
-                                >
-                                    Save defaults
-                                </Button>
-                            </div>
-                        )}
-                    </>
-                )}
-            </SectionPanel>
-            <SectionPanel
-                title="Specialists"
-                icon={Bot}
-                compactActions
-                actions={
-                    <Button size="sm" icon={Plus} onClick={() => setEditing("new")}>
-                        New agent
-                    </Button>
-                }
-            >
-                <QueryStatus query={agents} label="Loading agents…" />
-                {!agents.data?.length && agents.isSuccess && (
-                    <EmptyState message="Mira handles work on her own. Add a specialist to share it." />
-                )}
-                {!!agents.data?.length && (
-                    <>
-                        <p className="text-sm text-primary-300">
-                            These limits apply to delegated work. Lead agents use the
-                            permissions of their chat or automation.
-                        </p>
-                        <ul
-                            aria-label="Specialist profiles"
-                            className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3"
+                    </div>
+                    <p className="hidden min-w-0 flex-1 text-sm leading-5 text-primary-400 @min-[54rem]/team:block">
+                        {hint}
+                    </p>
+                    <div className="min-w-0 flex-1 @min-[54rem]/team:hidden @max-[25rem]/team:[&_svg]:hidden">
+                        <ChoiceBar<Directory>
+                            label="Team directory"
+                            fullWidth
+                            size="field"
+                            value={view}
+                            onChange={setView}
+                            options={[
+                                {
+                                    value: "agents",
+                                    label: "Specialists",
+                                    icon: Bot,
+                                    ...(agents.data && { count: people.length }),
+                                },
+                                {
+                                    value: "flows",
+                                    label: "Flows",
+                                    icon: GitFork,
+                                    ...(flows.data && { count: plans.length }),
+                                },
+                            ]}
+                        />
+                    </div>
+                </div>
+                <div className="grid min-w-0 grid-cols-1 items-start gap-4 @min-[54rem]/team:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+                    <div
+                        className={
+                            view === "agents"
+                                ? "min-w-0"
+                                : "hidden min-w-0 @min-[54rem]/team:block"
+                        }
+                    >
+                        <SectionPanel
+                            title="Specialists"
+                            icon={Bot}
+                            actions={
+                                <span>
+                                    <Button
+                                        aria-label="New agent"
+                                        className="@max-[22rem]/team:size-11 @max-[22rem]/team:p-0"
+                                        size="sm"
+                                        icon={Plus}
+                                        onClick={() => edit({ kind: "agent" })}
+                                    >
+                                        <span className="@max-[22rem]/team:sr-only">
+                                            New agent
+                                        </span>
+                                    </Button>
+                                </span>
+                            }
                         >
-                            {agents.data.map((agent) => (
-                                <SpecialistCard
-                                    key={agent.id}
-                                    agent={agent}
-                                    model={
-                                        agent.model
-                                            ? displayModel(agent.model)
-                                            : "Inherits model"
+                            <QueryStatus query={agents} label="Loading agents…" />
+                            {agents.isSuccess && people.length === 0 && (
+                                <EmptyState
+                                    icon={Bot}
+                                    message={
+                                        directory.length === 0
+                                            ? "Mira handles work on her own. Add a specialist to share it."
+                                            : "No matching specialists."
                                     }
-                                    onEdit={() => setEditing(agent)}
-                                    onDelete={() => setRemoving(agent)}
                                 />
-                            ))}
-                        </ul>
-                    </>
-                )}
-            </SectionPanel>
-            <FlowLibrary agents={agents.data} />
-            {editing && (
-                <AgentEditor
-                    choices={choices}
-                    agent={editing === "new" ? undefined : editing}
-                    onClose={() => setEditing(undefined)}
+                            )}
+                            {people.length > 0 && (
+                                <>
+                                    <p className="text-xs leading-5 text-primary-400 @min-[54rem]/team:hidden">
+                                        {hint}
+                                    </p>
+                                    <ul
+                                        aria-label="Specialist profiles"
+                                        className="grid min-w-0 grid-cols-1 gap-3 @min-[79rem]/team:grid-cols-2"
+                                    >
+                                        {people.map((agent) => (
+                                            <SpecialistCard
+                                                key={agent.id}
+                                                agent={agent}
+                                                model={model(agent.model)}
+                                                flow={saved.find(
+                                                    (flow) => flow.id === agent.flowId
+                                                )}
+                                                onEdit={() => open(agent)}
+                                                onDelete={() => setRemoving(agent)}
+                                                onCreateFlow={() =>
+                                                    edit({ kind: "flow", lead: agent.id })
+                                                }
+                                            />
+                                        ))}
+                                    </ul>
+                                </>
+                            )}
+                        </SectionPanel>
+                    </div>
+                    <div
+                        className={
+                            view === "flows"
+                                ? "min-w-0"
+                                : "hidden min-w-0 @min-[54rem]/team:block"
+                        }
+                    >
+                        <FlowLibrary
+                            query={flows}
+                            agents={agents.data}
+                            flows={plans}
+                            onEdit={(flow) => edit({ kind: "flow", flow })}
+                            onAgent={open}
+                        />
+                    </div>
+                </div>
+            </div>
+            {editor?.kind === "agent" && (
+                <AgentEditor choices={choices} agent={editor.agent} onClose={close} />
+            )}
+            {editor?.kind === "flow" && (
+                <FlowEditor
+                    agents={directory}
+                    flow={editor.flow}
+                    lead={editor.lead}
+                    onClose={close}
                 />
             )}
             {removing && (
@@ -168,12 +240,25 @@ export function AgentSettings() {
                     title="Delete agent"
                     description={`Delete ${removing.name}? This removes the agent from all channels and deletes their reactions. Mira takes over their conversations. Messages stay.`}
                     confirmLabel="Delete agent"
+                    confirmDisabled={inUse.length > 0}
                     onClose={() => setRemoving(undefined)}
                     onConfirm={async () => {
                         await remove.mutateAsync(removing);
                         setRemoving(undefined);
                     }}
-                />
+                >
+                    {inUse.length > 0 && (
+                        <Notice tone="warning">
+                            Remove {removing.name} from{" "}
+                            {inUse.length === 1 ? "this flow" : "these flows"} first.
+                            <ul className="mt-2 list-inside list-disc text-sm wrap-anywhere">
+                                {inUse.map((flow) => (
+                                    <li key={flow.id}>{flow.name}</li>
+                                ))}
+                            </ul>
+                        </Notice>
+                    )}
+                </ConfirmDialog>
             )}
         </>
     );

@@ -45,7 +45,8 @@ export function FlowStep({
     const person = agents.find((a) => a.id === step.agentId);
     const rights = [];
     if (!review && person?.code) rights.push("Code");
-    if (!review && person?.changes) rights.push("Records");
+    if (!review && person?.changes) rights.push("Tasks, events and reports");
+    const access = person ? rights.join(" · ") || "Read only" : "Unavailable";
     const choices = agents.map((agent) => ({
         value: agent.id,
         label: <AgentLabel agent={agent}>{agent.name}</AgentLabel>,
@@ -60,16 +61,20 @@ export function FlowStep({
             {n < count && (
                 <span
                     aria-hidden="true"
-                    className="absolute bottom-0 left-6 h-5 w-px bg-primary-600"
+                    className="absolute bottom-0 left-6.75 h-5 w-px bg-primary-600"
                 />
             )}
             <div className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-white/10 bg-surface-card p-3">
-                <div className="flex flex-wrap items-center justify-between gap-x-2">
-                    <span className="inline-flex items-center gap-2 text-sm font-medium text-primary-100">
-                        <span className="grid size-6 place-items-center rounded-full bg-white/8 text-xs tabular-nums">
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-start gap-2 text-sm font-medium text-primary-100">
+                        <span
+                            className={`grid size-7 shrink-0 place-items-center rounded-lg text-xs font-semibold tabular-nums ${review ? "bg-accent-400/15 text-accent-300" : "bg-white/8 text-primary-200"}`}
+                        >
                             {n}
                         </span>
-                        {rights.join(" · ") || "Read only"}
+                        <span className="min-w-0 self-center text-xs leading-5 wrap-anywhere text-primary-300 @max-[26rem]/inspector:sr-only">
+                            {access}
+                        </span>
                     </span>
                     <div className="-my-1 flex items-center gap-1">
                         <IconButton
@@ -127,6 +132,12 @@ export function FlowStep({
                         }
                     />
                 </div>
+                <span
+                    aria-hidden="true"
+                    className="text-xs text-primary-400 @min-[26rem]/inspector:hidden"
+                >
+                    {access}
+                </span>
                 {review && (
                     <Switch
                         label="Prefer another provider"
