@@ -229,10 +229,10 @@ export function Reports() {
                                         to="/reports/$reportId"
                                         resetScroll={false}
                                         params={{ reportId: report.id }}
-                                        className="arrow-link inline-block max-w-full rounded text-base leading-snug font-semibold tracking-tight text-pretty wrap-anywhere text-primary-50 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300"
+                                        className="title-link inline-block leading-snug"
                                     >
                                         <BreakableName>{report.title}</BreakableName>
-                                        <OpenArrow className="text-accent-300" />
+                                        <OpenArrow />
                                     </Link>
                                 ),
                                 badge: report.outcome && (

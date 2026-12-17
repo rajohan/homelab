@@ -1,6 +1,7 @@
 import type { MiraSkillSummary } from "@homelab/contracts/miraSkills";
 import {
     Badge,
+    BreakableName,
     CatalogRow,
     EmptyState,
     ErrorNotice,
@@ -16,6 +17,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { MiraControlButton } from "./MiraControlButton";
 import { SkillDetails } from "./SkillDetails";
+import { SKILL_ICONS } from "./skillIcons";
 import { pauseDetails, useEnableControl } from "./useEnableControl";
 
 /**
@@ -52,30 +54,34 @@ export function MiraSkills() {
                             enable.error && <ErrorNotice error={enable.error} />
                         }
                         key={skill.id}
-                        icon={BookOpen}
-                        meta={`v${skill.version}`}
+                        icon={SKILL_ICONS[skill.id]}
                         title={
                             <button
                                 type="button"
                                 aria-label={`View ${skill.title} skill`}
-                                className="arrow-link inline-block min-h-8 max-w-full rounded text-left text-pretty wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                                className="title-link -my-1 block py-1"
                                 onClick={() => setSelected(skill)}
                             >
-                                {skill.title}
+                                <BreakableName>{skill.title}</BreakableName>
                                 <OpenArrow />
                             </button>
                         }
                         description={skill.description}
-                        status={
-                            query.isError ? (
-                                <Badge tone="warning">Stale</Badge>
-                            ) : (
-                                <Badge
-                                    tone={skill.control.enabled ? "positive" : "neutral"}
-                                >
-                                    {skill.control.enabled ? "Enabled" : "Paused"}
-                                </Badge>
-                            )
+                        meta={
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
+                                v{skill.version}
+                                {query.isError ? (
+                                    <Badge tone="warning">Stale</Badge>
+                                ) : (
+                                    <Badge
+                                        tone={
+                                            skill.control.enabled ? "positive" : "neutral"
+                                        }
+                                    >
+                                        {skill.control.enabled ? "Enabled" : "Paused"}
+                                    </Badge>
+                                )}
+                            </span>
                         }
                         menu={
                             (skill.control.enabled ||

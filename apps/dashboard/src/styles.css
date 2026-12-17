@@ -48,6 +48,15 @@
     }
 }
 
+/* Record titles open details through either a link or a button. */
+@utility title-link {
+    @apply arrow-link max-w-full rounded text-left text-base font-semibold tracking-tight text-pretty wrap-anywhere text-primary-50 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-300;
+
+    & > [data-ui="open-arrow"] {
+        @apply text-accent-300;
+    }
+}
+
 @custom-variant overview-split {
     @container overview (min-width: 49rem) {
         @slot;
