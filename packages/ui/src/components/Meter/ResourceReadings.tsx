@@ -64,8 +64,9 @@ export function ResourceReadings({
                     <dl
                         aria-label={`${name} resource readings`}
                         className={cn(
-                            "grid gap-x-3 gap-y-1 @min-[24rem]/readings:gap-x-5",
-                            disk ? "grid-cols-3" : "grid-cols-2",
+                            "grid grid-cols-2 gap-x-3 gap-y-1 @min-[24rem]/readings:gap-x-5",
+                            disk &&
+                                "@min-[14rem]/readings:grid-cols-3 @max-[14rem]/readings:[&>:last-child]:col-span-full @max-[14rem]/readings:[&>:last-child]:mt-2",
                             cpuNote &&
                                 "@min-[44rem]/readings:grid-cols-[minmax(0,1.65fr)_repeat(2,minmax(0,1fr))]"
                         )}
