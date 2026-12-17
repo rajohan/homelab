@@ -52,6 +52,18 @@ starts the Rust identity service and the dashboard. Pass `auth`, `dashboard`,
 `mira` or `worker` to select services. Configuration is described in
 [identity operations](docs/identity-operations.md).
 
+## Component preview
+
+For a local component preview, run `bun run preview` and open the printed
+loopback URL. Choose a component, a single state or **All states**, and a
+viewport size. Turn off **Fit** to inspect full-size pixels. **Reset**
+remounts the selected example. Stop the preview with Ctrl+C.
+
+Add named JSX examples to [examples.tsx](xtask/preview/examples.tsx) and
+restart the command. Import the real component and pass synthetic props.
+Keep one-off examples local. The preview has no API or database and is
+separate from the deployed bundles. Use `bun run dev` for live interactions.
+
 ## Check and build
 
 ```sh
