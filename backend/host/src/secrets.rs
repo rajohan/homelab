@@ -296,12 +296,51 @@ struct Output {
     gid: u32,
 }
 
+fn runtime_name(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-');
+    !name.is_empty() && name.chars().all(plain) && !name.starts_with('.')
+}
+
+// Inventory only. Never contact Doppler, open a runtime secret, or return
+// the names of missing outputs. Presence does not establish validity.
+pub(crate) fn runtime_present() -> Option<bool> {
+    let cfg = manifest().ok()?;
+    let files = cfg.document.get("files")?.entries()?;
+    if files.is_empty() {
+        return None;
+    }
+    for (name, item) in files {
+        if !runtime_name(name) {
+            return None;
+        }
+        let mode = match item.get("mode")?.text()? {
+            "0600" => 0o600,
+            "0640" => 0o640,
+            _ => return None,
+        };
+        let group = local::gid(item.get("group")?.text()?)?;
+        let meta = match fs::symlink_metadata(Path::new(RUN).join(name)) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Some(false),
+            Err(_) => return None,
+        };
+        if !meta.is_file()
+            || meta.len() == 0
+            || meta.uid() != 0
+            || meta.gid() != group
+            || meta.mode() & 0o7777 != mode
+        {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 fn render(cfg: &Manifest, values: &BTreeMap<String, String>) -> Outcome<Vec<Output>> {
     let files = cfg.document.get("files").ok_or(MISSING)?;
     let mut result = Vec::new();
     for (name, item) in files.entries().ok_or(MISTYPED)? {
-        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-');
-        if name.is_empty() || !name.chars().all(plain) || name.starts_with('.') {
+        if !runtime_name(name) {
             return Err(Fault("Unsafe runtime filename"));
         }
         let fields = item.entries().ok_or(MISTYPED)?;

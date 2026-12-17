@@ -427,6 +427,8 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         "toolVersion": env!("CARGO_PKG_VERSION"),
         "catalog": super::catalog(&host),
         "managedFiles": entries().count(),
+        "externalInputsPresent": bootstrap::missing(super::plan::external_paths(&host)).ok().map(|missing|missing.is_empty()),
+        "runtimeSecretsPresent": crate::secrets::runtime_present(),
         "applied": apply,
         "applyPending": Path::new(UNFINISHED).try_exists()?,
         "changed": changed,

@@ -32,6 +32,7 @@ pub(crate) mod projection;
 mod registry;
 mod responses;
 pub(crate) use responses::{backup_row_schema, host_row_schema, output_schema};
+mod recovery;
 pub(crate) mod releases;
 pub(crate) mod runtime;
 pub(crate) mod schedules;
@@ -392,6 +393,12 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "Confirm one backup, verification or snapshot protection change for a current PBS group.",
     ),
     (
+        "ops_backups_recovery",
+        "backups:read",
+        Access::Read,
+        "Read recovery readiness per monitored PBS target. Host mapping needs infrastructure:read, configuration and secret presence need updates:read. Restore evidence is historical.",
+    ),
+    (
         "ops_backups_inventory",
         "backups:read",
         Access::Read,
@@ -595,6 +602,7 @@ async fn execute(
             empty(&input)?;
             logs::sources().await
         }
+        "ops_backups_recovery" => recovery::read(pool, input).await,
         "ops_backups_preview" => runtime::backups::control::preview(pool, input).await,
         "ops_backups_request" => {
             runtime::backups::control::request(pool, &actor, input).await

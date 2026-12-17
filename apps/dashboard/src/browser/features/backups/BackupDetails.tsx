@@ -8,6 +8,7 @@ import {
     QueryStatus,
     Timestamp,
 } from "@homelab/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Archive, Clock3, DatabaseBackup } from "lucide-react";
 import { useState } from "react";
 
@@ -16,6 +17,8 @@ import { AskMira } from "../operator/AskMira";
 import { BackupActionDialog } from "./BackupActionDialog";
 import { BackupStatus } from "./BackupStatus";
 import type { BackupTarget } from "./backupTargets";
+import { recoveryQuery } from "./recovery";
+import { RecoveryItem } from "./RecoveryItem";
 import { SnapshotDetails } from "./SnapshotDetails";
 import type { BackupsSource } from "./useBackups";
 
@@ -35,6 +38,13 @@ export function BackupDetails({
     const { jobs, catalog } = source;
     const task = row?.task;
     const group = row?.group;
+    const taskId = group?.summary?.taskId ?? task?.id;
+    const recovery = useQuery({ ...recoveryQuery, enabled: Boolean(taskId) });
+    const record =
+        !recovery.isError &&
+        recovery.data?.find(
+            (item) => item.taskId === taskId && (!group || group.id === item.groupId)
+        );
     const [creating, setCreating] = useState<{ id: string; at: string }>();
     const ready = Boolean(
         group?.controls?.backup &&
@@ -142,6 +152,7 @@ export function BackupDetails({
                     source="Snapshot catalog"
                 />
                 {!task && start}
+                {record && <RecoveryItem row={record} embedded />}
                 {creating && group && creating.id === group.id && (
                     <BackupActionDialog
                         title={row.title}

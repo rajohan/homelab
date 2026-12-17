@@ -127,6 +127,7 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "ops_alerts_occurrence" => shape::<Option<monitoring::Incident>>(),
         "ops_alerts_rules" => shape::<Snapshot<monitoring::RuleInventory>>(),
         "ops_alerts_list" => shape::<monitoring::Alerts>(),
+        "ops_backups_recovery" => shape::<Vec<super::recovery::Readiness>>(),
         "ops_backups_catalog" => shape::<Snapshot<monitoring::Catalog>>(),
         "ops_backups_snapshots" => shape::<monitoring::SnapshotPage>(),
         "ops_backups_inventory" => shape::<Snapshot<monitoring::Protection>>(),
