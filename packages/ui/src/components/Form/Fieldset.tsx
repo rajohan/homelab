@@ -1,4 +1,3 @@
-import { Fieldset as HeadlessFieldset, Legend } from "@headlessui/react";
 import { type ReactNode, useId } from "react";
 
 import { cn } from "../../lib/classNames";
@@ -35,15 +34,15 @@ export function Fieldset({
         .filter(Boolean)
         .join(" ");
     return (
-        <HeadlessFieldset
+        <fieldset
             disabled={disabled}
             aria-describedby={describedBy || undefined}
             aria-invalid={error !== undefined || undefined}
             className={cn("min-w-0 border-0 p-0", className)}
         >
-            <Legend className={hideLegend ? "sr-only" : fieldLabelStyles}>
+            <legend className={hideLegend ? "sr-only" : fieldLabelStyles}>
                 {legend}
-            </Legend>
+            </legend>
             <div className="min-w-0 space-y-3">
                 {description && (
                     <p id={descriptionId} className="text-sm leading-6 text-primary-400">
@@ -59,6 +58,6 @@ export function Fieldset({
                     </p>
                 )}
             </div>
-        </HeadlessFieldset>
+        </fieldset>
     );
 }

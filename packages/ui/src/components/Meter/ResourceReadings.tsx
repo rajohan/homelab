@@ -27,7 +27,7 @@ export function ResourceReadings({
     readonly capacity: number | null;
     readonly disk?: { used: number | null; size: number | null; mount: string | null };
     readonly runtime?:
-        | readonly { label: string; value: string; detail?: string }[]
+        | readonly { label: string; value: string; detail?: ReactNode }[]
         | undefined;
     readonly cpuNote?: ReactNode;
 }) {

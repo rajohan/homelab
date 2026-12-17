@@ -1,12 +1,5 @@
-import {
-    Checkbox,
-    Description,
-    Field,
-    Label,
-    Switch as HeadlessSwitch,
-} from "@headlessui/react";
 import { Minus } from "lucide-react";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useId } from "react";
 
 import { cn } from "../../lib/classNames";
 import { FormFieldInvalidContext } from "../../lib/formFieldContext";
@@ -40,30 +33,15 @@ export function Switch({
     readonly name?: string;
     readonly onChange: (checked: boolean) => void;
 }) {
+    const id = useId();
     const inheritedInvalid = useContext(FormFieldInvalidContext);
     const resolvedInvalid = (invalid ?? inheritedInvalid) || error !== undefined;
-    const controlProps = {
-        checked,
-        onChange,
-        ...(name === undefined ? {} : { name }),
-        ...(disabled === undefined ? {} : { disabled }),
-        "aria-invalid": resolvedInvalid,
-        className: cn(
-            "group relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-primary-500 bg-primary-700 shadow-sm transition-colors",
-            "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2.5",
-            "data-hover:not-data-disabled:border-primary-300 data-hover:not-data-disabled:bg-primary-600",
-            "data-checked:border-accent-300 data-checked:bg-accent-500 data-hover:data-checked:not-data-disabled:bg-accent-400",
-            indeterminate && "border-accent-400 bg-accent-900",
-            "data-focus:ring-2 data-focus:ring-accent-300 data-focus:ring-offset-2 data-focus:ring-offset-primary-950 data-focus:outline-none",
-            "data-disabled:cursor-not-allowed data-disabled:opacity-55 motion-reduce:transition-none",
-            resolvedInvalid && "border-red-500 ring-1 ring-red-400"
-        ),
-    };
     const thumb = (
         <span
             aria-hidden="true"
             className={cn(
-                "flex size-4 translate-x-1 items-center justify-center rounded-full bg-white shadow transition-transform group-data-checked:translate-x-6 motion-reduce:transition-none",
+                "flex size-4 translate-x-1 items-center justify-center rounded-full bg-white shadow transition-transform motion-reduce:transition-none",
+                checked && !indeterminate && "translate-x-6",
                 indeterminate && "translate-x-3.5"
             )}
         >
@@ -73,40 +51,70 @@ export function Switch({
         </span>
     );
     return (
-        <Field
+        <div
             className={cn(
                 "flex w-full max-w-full min-w-0 items-start justify-between gap-3",
                 className
             )}
-            {...(disabled === undefined ? {} : { disabled })}
         >
             <div className={cn("min-w-0 flex-1", hideLabel && "sr-only")}>
-                <Label className="block cursor-pointer text-sm font-medium wrap-break-word text-primary-200 data-disabled:cursor-not-allowed data-disabled:opacity-60">
+                <label
+                    htmlFor={id}
+                    className="block cursor-pointer text-sm font-medium wrap-break-word text-primary-200 data-disabled:cursor-not-allowed data-disabled:opacity-60"
+                >
                     {label}
-                </Label>
+                </label>
                 {description !== undefined && (
-                    <Description className="mt-0.5 text-xs leading-5 wrap-break-word text-primary-400 data-disabled:opacity-60">
+                    <div
+                        id={id + "-hint"}
+                        className="mt-0.5 text-xs leading-5 wrap-break-word text-primary-400 data-disabled:opacity-60"
+                    >
                         {description}
-                    </Description>
+                    </div>
                 )}
                 {error !== undefined && (
-                    <Description className="mt-1 text-sm text-red-300">
+                    <div id={id + "-error"} className="mt-1 text-sm text-red-300">
                         {error}
-                    </Description>
+                    </div>
                 )}
             </div>
-            {indeterminate === undefined ? (
-                <HeadlessSwitch {...controlProps}>{thumb}</HeadlessSwitch>
-            ) : (
-                <Checkbox
-                    as="button"
-                    type="button"
-                    {...controlProps}
-                    indeterminate={indeterminate}
+            <span className="relative my-0.5 flex h-6 w-11 shrink-0 items-center">
+                <input
+                    id={id}
+                    name={name}
+                    type="checkbox"
+                    role={indeterminate === undefined ? "switch" : undefined}
+                    checked={checked}
+                    disabled={disabled}
+                    onChange={(e) => onChange(e.currentTarget.checked)}
+                    ref={(input) => {
+                        if (input) input.indeterminate = !!indeterminate;
+                    }}
+                    aria-invalid={resolvedInvalid}
+                    aria-describedby={
+                        [
+                            description !== undefined && id + "-hint",
+                            error !== undefined && id + "-error",
+                        ]
+                            .filter(Boolean)
+                            .join(" ") || undefined
+                    }
+                    className={cn(
+                        "peer absolute inset-x-0 h-11 w-full cursor-pointer opacity-0 disabled:cursor-not-allowed",
+                        "forced-colors:opacity-100"
+                    )}
+                />
+                <span
+                    aria-hidden="true"
+                    className={cn(
+                        "pointer-events-none flex h-6 w-11 items-center rounded-full bg-primary-600 shadow-inner transition-colors peer-checked:bg-accent-600 peer-hover:bg-primary-500 peer-checked:peer-hover:bg-accent-500 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-300 peer-disabled:opacity-50 forced-colors:hidden",
+                        indeterminate && "bg-accent-800",
+                        resolvedInvalid && "ring-1 ring-red-400"
+                    )}
                 >
                     {thumb}
-                </Checkbox>
-            )}
-        </Field>
+                </span>
+            </span>
+        </div>
     );
 }

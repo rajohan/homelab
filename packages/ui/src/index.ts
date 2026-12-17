@@ -1,4 +1,18 @@
+export {
+    addDays,
+    addMonths,
+    isSameDay,
+    gridStart,
+    dayKey,
+    startOfMonth,
+} from "./lib/calendarDate";
+export { useClock } from "./hooks/useClock";
+export { useMediaQuery } from "./hooks/useMediaQuery";
+export { followAnchor } from "./lib/followAnchor";
+export { DialogLayer } from "./components/Modal/DialogLayer";
 export { CompactFilePath } from "./components/Inventory/CompactFilePath";
+export { CalendarDayCount } from "./components/DatePicker/CalendarDayCount";
+export { MonthGrid } from "./components/DatePicker/MonthGrid";
 export { Badge } from "./components/Badge/Badge";
 export { Checkbox } from "./components/Checkbox/Checkbox";
 export { Popover, type PopoverControl } from "./components/Popover/Popover";
@@ -7,6 +21,7 @@ export { TimeSeriesChart } from "./components/Chart/TimeSeriesChart";
 export { formatMetric, utilization, type MetricUnit } from "./lib/formatMetric";
 export { RefreshButton } from "./components/Button/RefreshButton";
 export { Button } from "./components/Button/Button";
+export { RecordActions } from "./components/Button/RecordActions";
 export { ActionGroup } from "./components/Button/ActionGroup";
 export { DetailSection } from "./components/Modal/DetailSection";
 export { DetailFacts } from "./components/Modal/DetailFacts";
@@ -17,6 +32,7 @@ export { ActivityPanel } from "./components/Popover/ActivityPanel";
 export { Card } from "./components/Card/Card";
 export { SectionPanel } from "./components/Card/SectionPanel";
 export { Notice } from "./components/Alert/Notice";
+export { RetryNotice } from "./components/Alert/RetryNotice";
 export { isCancellation } from "./lib/isCancellation";
 export { ErrorNotice } from "./components/Alert/ErrorNotice";
 export { FieldsForm } from "./components/Form/FieldsForm";
@@ -35,6 +51,7 @@ export { HeadingLabel } from "./components/SectionHeader/HeadingLabel";
 export { SectionIcon } from "./components/SectionHeader/SectionIcon";
 
 export { LoadingState } from "./components/Loading/LoadingState";
+export { QueryStatus } from "./components/Loading/QueryStatus";
 export { LoadingDots } from "./components/Loading/LoadingDots";
 export { ErrorState } from "./components/Error/ErrorState";
 export { AppErrorBoundary } from "./components/Error/AppErrorBoundary";
@@ -50,6 +67,8 @@ export {
 export { MarkdownText } from "./components/Markdown/MarkdownText";
 export { Markdown } from "./components/Markdown/Markdown";
 export { SearchInput } from "./components/SearchInput/SearchInput";
+export { FileMarker } from "./components/FileDropZone/FileMarker";
+export { FileFan } from "./components/FileDropZone/FileFan";
 export { FileDropZone } from "./components/FileDropZone/FileDropZone";
 
 export { Form } from "./components/Form/Form";
@@ -60,10 +79,14 @@ export { SuccessNotice } from "./components/Alert/SuccessNotice";
 export { Redirect } from "./components/Redirect/Redirect";
 
 export { DataTable, type DataColumn } from "./components/DataTable/DataTable";
-export type { TableSort } from "./components/DataTable/tableSorting";
 export { HistoryEntry } from "./components/Inventory/HistoryEntry";
+export { SortedList } from "./components/ScrollList/SortedList";
+export type { TableSort } from "@homelab/contracts/tableSort";
+export { VersionEntry } from "./components/Inventory/VersionEntry";
+export { FeedRow } from "./components/Inventory/FeedRow";
+export { OpenArrow } from "./components/Inventory/OpenArrow";
+export { revealListItem } from "./components/Virtualizer/VirtualListStore";
 export { ScrollList } from "./components/ScrollList/ScrollList";
-export { useOverlayScrollbars } from "./hooks/useOverlayScrollbars";
 export { trackVisualViewport } from "./lib/trackVisualViewport";
 export { usesNativeTouchScroll } from "./lib/usesNativeTouchScroll";
 export {
@@ -92,11 +115,6 @@ export {
 } from "./components/DropdownMenu/DropdownMenu";
 export { sortedListQuery, listContinuation } from "./lib/sortedListQuery";
 export { queryRefresh, readFailed } from "./lib/queryRefresh";
-export { useMediaQuery } from "./hooks/useMediaQuery";
-export { useClock } from "./hooks/useClock";
-export { RetryNotice } from "./components/Alert/RetryNotice";
-export { QueryStatus } from "./components/Loading/QueryStatus";
-export { OpenArrow } from "./components/Inventory/OpenArrow";
 export { Toast, type ToastMessage } from "./components/Toast/Toast";
 
 export {
@@ -124,5 +142,5 @@ export { SectionViews } from "./components/SectionHeader/SectionViews";
 export { FilterBar } from "./components/SearchInput/FilterBar";
 export { ChoiceBar } from "./components/Select/ChoiceBar";
 export { EmptyState } from "./components/EmptyState/EmptyState";
-export { Timestamp } from "./components/DataTable/Timestamp";
+export { Timestamp } from "./components/Inventory/Timestamp";
 export { MetricStat } from "./components/SectionHeader/MetricStat";

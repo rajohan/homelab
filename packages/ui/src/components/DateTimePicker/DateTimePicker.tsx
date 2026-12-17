@@ -9,6 +9,7 @@ import type { DateTimePickerValue } from "./dateTimeValue";
  */
 export function DateTimePicker({
     label,
+    hideLabel = false,
     value,
     onChange,
     minimumDate,
@@ -16,6 +17,8 @@ export function DateTimePicker({
     disabled = false,
 }: {
     readonly label: string;
+    /** Keep the group name accessible when the preceding control already labels it. */
+    readonly hideLabel?: boolean;
     readonly value: DateTimePickerValue;
     readonly onChange: (value: DateTimePickerValue) => void;
     readonly minimumDate?: Date;
@@ -25,20 +28,23 @@ export function DateTimePicker({
     return (
         <Fieldset
             legend={label}
+            hideLegend={hideLabel}
             className="@container/date-time"
             disabled={disabled}
             {...(error === undefined ? {} : { error })}
         >
-            <div className="grid min-w-0 grid-cols-1 items-start gap-4 @min-[24rem]/date-time:grid-cols-2">
+            <div className="grid min-w-0 grid-cols-1 items-start gap-2 @min-[18.75rem]/date-time:grid-cols-2">
                 <DatePicker
-                    label="Date (DD.MM.YYYY)"
+                    label={label + " · Date (DD.MM.YYYY)"}
+                    hideLabel
                     value={value.date}
                     {...(minimumDate === undefined ? {} : { minimumDate })}
                     disabled={disabled}
                     onChange={(date) => onChange({ ...value, date })}
                 />
                 <TimePicker
-                    label="Time (24-hour)"
+                    label={label + " · Time (24-hour)"}
+                    hideLabel
                     value={value.time}
                     disabled={disabled}
                     onChange={(time) => onChange({ ...value, time })}

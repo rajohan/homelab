@@ -26,7 +26,7 @@ export function ConfirmDialog({
     title: string;
     description: string;
     onClose: () => void;
-    onConfirm: () => Promise<void>;
+    onConfirm: () => void | Promise<void>;
     confirmLabel?: string;
     variant?: ButtonVariant;
     children?: ReactNode;

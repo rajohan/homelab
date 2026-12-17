@@ -29,11 +29,13 @@ export function DetailEntry({
             )}
         >
             <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <div className="min-w-0 text-sm font-semibold wrap-anywhere">
+                <div className="flex items-start gap-2">
+                    <div className="min-w-0 py-0.5 text-sm font-semibold wrap-anywhere">
                         <BreakableName>{name}</BreakableName>
                     </div>
-                    {accessory}
+                    {accessory && (
+                        <div className="max-w-1/2 min-w-0 shrink-0">{accessory}</div>
+                    )}
                 </div>
                 {description && (
                     <p className="mt-0.5 text-xs leading-relaxed wrap-anywhere text-primary-400">

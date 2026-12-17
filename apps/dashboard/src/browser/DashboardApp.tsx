@@ -1,4 +1,4 @@
-import { AppErrorBoundary, useOverlayScrollbars } from "@homelab/ui";
+import { AppErrorBoundary } from "@homelab/ui";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 
@@ -19,7 +19,6 @@ export function DashboardApp({
     router: ReturnType<typeof createDashboardRouter>;
     queryClient: QueryClient;
 }) {
-    useOverlayScrollbars();
     const verification = globalThis.location.pathname.match(
         /^\/browser-verification\/([a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/u
     )?.[1];

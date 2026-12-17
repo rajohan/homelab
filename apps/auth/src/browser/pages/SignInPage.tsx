@@ -1,7 +1,6 @@
-import { Button, ErrorNotice, LoadingState, SuccessNotice } from "@homelab/ui";
+import { LoadingState, readFailed, RetryNotice, SuccessNotice } from "@homelab/ui";
 import { useIdentitySession, VerificationMethods } from "@homelab/ui/identity";
 import { useQueryClient } from "@tanstack/react-query";
-import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { AccountActions } from "../components/AccountActions";
@@ -147,16 +146,11 @@ export function SignInPage({ client, address }: AuthPageProps) {
             {emailVerified && (
                 <SuccessNotice>Your email has been verified.</SuccessNotice>
             )}
-            {session.isPending && (
+            {session.isPending && !readFailed(session) && (
                 <LoadingState label="Checking your session…" size="sm" />
             )}
-            {session.isError && (
-                <div className="space-y-3">
-                    <ErrorNotice error={session.error} />
-                    <Button icon={RotateCcw} fullWidth onClick={() => void refresh()}>
-                        Try again
-                    </Button>
-                </div>
+            {readFailed(session) && (
+                <RetryNotice query={session} onRetry={() => void refresh()} />
             )}
             {!session.isError && session.data?.authenticated && (
                 <SignedInActions client={client} onRefresh={refresh} />

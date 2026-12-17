@@ -1,5 +1,4 @@
-import { Description, Field, Label } from "@headlessui/react";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useId } from "react";
 
 import {
     FormFieldInvalidContext,
@@ -13,12 +12,14 @@ import { fieldLabelStyles } from "./fieldLabelStyles";
  */
 export function FormField({
     label,
+    controlId,
     children,
     description,
     error,
     disabled,
     className,
 }: {
+    readonly controlId?: string;
     readonly label: ReactNode;
     readonly children: ReactNode;
     readonly description?: ReactNode;
@@ -26,23 +27,40 @@ export function FormField({
     readonly disabled?: boolean;
     readonly className?: string;
 }) {
+    const generated = useId();
+    const id = controlId ?? generated;
+    const describedBy =
+        [description && id + "-hint", error !== undefined && id + "-error"]
+            .filter(Boolean)
+            .join(" ") || undefined;
     const inheritedInvalid = useContext(FormFieldInvalidContext);
     return (
-        <Field {...(disabled === undefined ? {} : { disabled })} className={className}>
-            <Label className={fieldLabelStyles}>{label}</Label>
+        <div className={className}>
+            <label htmlFor={id} className={fieldLabelStyles}>
+                {label}
+            </label>
             <FormFieldInvalidContext value={error !== undefined || inheritedInvalid}>
-                <FormFieldLabelContext value={Boolean(label)}>
+                <FormFieldLabelContext value={{ id, describedBy, disabled }}>
                     {children}
                 </FormFieldLabelContext>
             </FormFieldInvalidContext>
             {description && (
-                <Description className="mt-1.5 text-xs leading-5 text-primary-400">
+                <p
+                    id={id + "-hint"}
+                    className="mt-1.5 text-xs leading-5 text-primary-400"
+                >
                     {description}
-                </Description>
+                </p>
             )}
             {error !== undefined && (
-                <Description className="mt-1.5 text-sm text-red-300">{error}</Description>
+                <p
+                    id={id + "-error"}
+                    role="alert"
+                    className="mt-1.5 text-sm text-red-300"
+                >
+                    {error}
+                </p>
             )}
-        </Field>
+        </div>
     );
 }

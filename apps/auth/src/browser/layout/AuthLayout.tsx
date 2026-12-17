@@ -33,7 +33,7 @@ export function AuthLayout({
             footer={
                 footer === undefined ? (
                     <a
-                        className="-my-3 flex min-h-11 items-center justify-center rounded text-accent-300 underline-offset-4 hover:text-accent-200 hover:underline focus-visible:outline-2 focus-visible:outline-accent-300"
+                        className="-my-3 flex min-h-11 items-center justify-center rounded text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                         href={href}
                     >
                         {label}

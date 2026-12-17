@@ -18,11 +18,11 @@ ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0
 WizardStyle=modern dark hidebevels
-WizardBackColor=#141414
+WizardBackColor=#121213
 WizardImageFile=@MARK@
 WizardSmallImageFile=@MARK@
-WizardImageBackColor=#141414
-WizardSmallImageBackColor=#141414
+WizardImageBackColor=#121213
+WizardSmallImageBackColor=#121213
 SetupIconFile=@ICON@
 UninstallDisplayIcon={#Desktop}
 UninstallDisplayName=Homelab
@@ -92,7 +92,7 @@ var Ink: Cardinal;
 begin
   if HighContrastActive or not IsDarkInstallMode then Exit;
   try
-    Ink := $00F5F5F5;
+    Ink := $00FAFAFA;
     if DwmSetWindowAttribute(Window, 36, Ink, SizeOf(Ink)) <> 0 then Exit;
     Ink := 0;
     DwmSetWindowAttribute(Window, 35, Ink, SizeOf(Ink));

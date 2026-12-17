@@ -55,7 +55,7 @@ export function DetailList<T>({
                     {ordered.map((row) => (
                         <li
                             key={getKey(row)}
-                            className="min-w-0 py-3 first:pt-0 last:pb-0"
+                            className="min-w-0 py-3 first:pt-0 last:pb-0 has-data-inspected:bg-linear-to-r has-data-inspected:from-accent-400/10 has-data-inspected:to-transparent"
                         >
                             {render(row)}
                         </li>

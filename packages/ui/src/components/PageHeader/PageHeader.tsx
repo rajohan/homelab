@@ -22,7 +22,7 @@ export function PageHeader({
     actions?: ReactNode;
 }) {
     return (
-        <header className="@container/page-header mb-3">
+        <header className="@container/page-header mb-4">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <div className="min-w-0">
                     <div
@@ -33,7 +33,7 @@ export function PageHeader({
                     >
                         <h1
                             className={cn(
-                                "min-w-0 text-3xl leading-tight font-semibold tracking-tight sm:text-4xl",
+                                "min-w-0 text-2xl leading-tight font-semibold tracking-[-0.035em] sm:text-[1.875rem]",
                                 icon &&
                                     accessory &&
                                     "-ms-[calc(25px+var(--spacing)*2.5)]",

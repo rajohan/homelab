@@ -7,8 +7,8 @@ import {
     authRotateRecovery,
 } from "@homelab/contracts/generated/httpValidators";
 
+import { Timestamp } from "../../../../components/Inventory/Timestamp";
 import { ConfirmDialog, Notice } from "../../../../index";
-import { formatDateTime } from "../../../../lib/formatDateTime";
 import type { AccountSnapshot } from "../../api/schemas";
 import type { AccountDialogProps, ConfirmationAction } from "../../types";
 import { confirmationCopy } from "../../validation/confirmationCopy";
@@ -80,7 +80,9 @@ export function SecurityChangeDialog({
             )}
             {session && !session.current && (
                 <div className="space-y-1 text-sm wrap-anywhere">
-                    <p>Started {formatDateTime(session.createdAt)}</p>
+                    <p>
+                        Started <Timestamp value={session.createdAt} />
+                    </p>
                     <p className="text-xs text-primary-300">{session.userAgent}</p>
                 </div>
             )}

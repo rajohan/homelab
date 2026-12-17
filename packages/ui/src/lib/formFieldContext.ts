@@ -2,5 +2,8 @@ import { createContext } from "react";
 
 export const FormFieldInvalidContext = createContext(false);
 
-/** A labelled field already contributes its name through Headless UI. */
-export const FormFieldLabelContext = createContext(false);
+/** Associate each native control with its visible label, explanation and error. */
+export const FormFieldLabelContext = createContext<
+    | { id: string; describedBy: string | undefined; disabled: boolean | undefined }
+    | undefined
+>(undefined);

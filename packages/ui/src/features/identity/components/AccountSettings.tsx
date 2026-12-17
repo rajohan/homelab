@@ -1,12 +1,12 @@
-import { RotateCw, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
-    Button,
-    Card,
     ErrorNotice,
     LoadingState,
     PageHeader,
+    readFailed,
+    RetryNotice,
     SectionViews,
 } from "../../../index";
 import type { IdentityClient } from "../api/IdentityClient";
@@ -40,30 +40,28 @@ export function AccountSettings({
 }) {
     const state = useAccountSettings(client),
         { account } = state;
-    if (account.isPending) return <LoadingState label="Loading account settings…" />;
-    if (
-        !account.data ||
-        (account.error instanceof IdentityError && account.error.status === 401)
-    )
+    if (account.isPending && !readFailed(account))
+        return <LoadingState label="Loading account settings…" />;
+    const signInRequired =
+        account.error instanceof IdentityError && account.error.status === 401;
+    if (!account.data || signInRequired)
         return (
-            <Card className="space-y-4">
-                <h1 className="text-2xl font-semibold">Account settings</h1>
-                <ErrorNotice error={account.error} />
-                {account.error instanceof IdentityError &&
-                account.error.status === 401 ? (
-                    <a href={signInPath} className="text-accent-300 underline">
-                        Sign in to continue
-                    </a>
+            <>
+                <PageHeader icon={Settings} title="Settings" />
+                {signInRequired ? (
+                    <div className="space-y-3">
+                        <ErrorNotice error={account.error} />
+                        <a
+                            href={signInPath}
+                            className="inline-flex min-h-11 items-center rounded text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                        >
+                            Sign in to continue
+                        </a>
+                    </div>
                 ) : (
-                    <Button
-                        icon={RotateCw}
-                        busy={account.isFetching}
-                        onClick={() => void account.refetch()}
-                    >
-                        Try again
-                    </Button>
+                    <RetryNotice query={account} />
                 )}
-            </Card>
+            </>
         );
     return (
         <div className="flex min-h-0 w-full flex-1 flex-col">

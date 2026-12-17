@@ -1,8 +1,15 @@
 import { authLogout } from "@homelab/contracts/generated/httpValidators";
-import { ArrowRight, LogOut, RotateCw } from "lucide-react";
+import { ArrowRight, LogOut } from "lucide-react";
 import { useState } from "react";
 
-import { AuthFrame, Button, ErrorNotice, LoadingState } from "../../../index";
+import {
+    AuthFrame,
+    Button,
+    ErrorNotice,
+    LoadingState,
+    readFailed,
+    RetryNotice,
+} from "../../../index";
 import type { IdentityClient } from "../api/IdentityClient";
 import { useAccountSettings } from "../hooks/useAccountSettings";
 import { AccountActionDialog } from "./dialogs/AccountActionDialog";
@@ -46,7 +53,7 @@ export function SecuritySetupSettings({
             </div>
         );
     else if (enrolled) content = null;
-    else if (account.isPending)
+    else if (account.isPending && !readFailed(account))
         content = <LoadingState label="Loading security methods…" />;
     else if (account.data)
         content = (
@@ -55,19 +62,7 @@ export function SecuritySetupSettings({
                 <AuthenticatorAppsPanel data={account.data} onAction={state.setAction} />
             </div>
         );
-    else
-        content = (
-            <div className="space-y-4">
-                <ErrorNotice error={account.error} />
-                <Button
-                    icon={RotateCw}
-                    busy={account.isFetching}
-                    onClick={() => void account.refetch()}
-                >
-                    Try again
-                </Button>
-            </div>
-        );
+    else content = <RetryNotice query={account} />;
     return (
         <AuthFrame
             title="Set up two-step verification"

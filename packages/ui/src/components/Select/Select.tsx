@@ -1,13 +1,5 @@
-import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
 import { Check, ChevronDown, ChevronsUpDown, type LucideIcon } from "lucide-react";
-import {
-    type ReactNode,
-    type RefObject,
-    useContext,
-    useEffect,
-    useReducer,
-    useRef,
-} from "react";
+import { type ReactNode, type RefObject, useContext, useRef } from "react";
 
 import { cn } from "../../lib/classNames";
 import {
@@ -16,6 +8,7 @@ import {
 } from "../../lib/formFieldContext";
 import { buttonStyles } from "../Button/buttonStyles";
 import { inputStyles } from "../Input/inputStyles";
+import { usePopup } from "../Popover/usePopup";
 
 export interface SelectOption<T extends string> {
     readonly value: T;
@@ -26,7 +19,7 @@ export interface SelectOption<T extends string> {
 }
 
 /**
- * Select one value with shared styling and Headless UI keyboard navigation.
+ * Select one value with shared styling and native keyboard navigation.
  * @returns A controlled listbox with a bounded, anchored option panel.
  */
 export function Select<T extends string>({
@@ -46,6 +39,7 @@ export function Select<T extends string>({
     readonly className?: string;
     readonly icon?: LucideIcon;
     readonly compact?: boolean;
+    /** A leading toolbar selector opens from its start edge and turns its chevron. */
     readonly disclosure?: boolean;
     readonly closeOnWindowBlur?: boolean;
     readonly triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -62,46 +56,43 @@ export function Select<T extends string>({
     const chosen = options.find((option) => option.value === value);
     const local = useRef<HTMLButtonElement>(null);
     const trigger = triggerRef ?? local;
-    const [generation, dismiss] = useReducer((value: number) => value + 1, 0);
-    useEffect(() => {
-        if (!closeOnWindowBlur) return;
-        const leave = () => {
-            // A sibling native document receives no DOM pointer event in this window.
-            if (trigger.current?.getAttribute("aria-expanded") === "true") dismiss();
-        };
-        window.addEventListener("blur", leave);
-        return () => window.removeEventListener("blur", leave);
-    }, [closeOnWindowBlur, trigger]);
+    const popup = usePopup(
+        trigger,
+        compact && !disclosure ? "bottom end" : "bottom start",
+        "listbox",
+        closeOnWindowBlur
+    );
+    // A field name overrides the button text. Keep the current value available
+    // alongside any hint or error, unless the name already includes it.
+    const selected = chosen?.selected ?? chosen?.label;
+    const selectedId = popup.panel.id + "-value";
+    const describeValue =
+        labelled ||
+        (label && (typeof selected !== "string" || !label.endsWith(selected)));
+    const describedBy = [chosen && describeValue && selectedId, labelled?.describedBy]
+        .filter(Boolean)
+        .join(" ");
+    function choose(next: T) {
+        popup.close();
+        const button = trigger.current;
+        onChange(next);
+        if (!button || !returnFocusRef) return;
+        const doc = button.ownerDocument;
+        doc.defaultView?.requestAnimationFrame(() => {
+            if (!button.isConnected && doc.activeElement === doc.body)
+                returnFocusRef.current?.focus();
+        });
+    }
     return (
-        <Listbox
-            key={generation}
-            value={value}
-            onChange={(next) => {
-                const button = trigger.current;
-                onChange(next);
-                if (!button || !returnFocusRef) return;
-                const doc = button.ownerDocument;
-                doc.defaultView?.requestAnimationFrame(() => {
-                    if (!button.isConnected && doc.activeElement === doc.body)
-                        returnFocusRef.current?.focus();
-                });
-            }}
-            invalid={invalid}
-            {...(disabled === undefined ? {} : { disabled })}
-        >
-            <ListboxButton
-                ref={trigger}
-                onKeyDown={(event) => {
-                    // Enter on a closed picker should open it even inside an editor form.
-                    if (
-                        event.key === "Enter" &&
-                        !event.nativeEvent.isComposing &&
-                        event.currentTarget.getAttribute("aria-expanded") === "false"
-                    ) {
-                        event.preventDefault();
-                        if (!event.repeat) event.currentTarget.click();
-                    }
-                }}
+        <>
+            <button
+                type="button"
+                {...popup.button}
+                id={labelled?.id}
+                aria-describedby={describedBy || undefined}
+                data-invalid={invalid || undefined}
+                disabled={disabled ?? labelled?.disabled}
+                aria-haspopup="listbox"
                 aria-label={labelled ? undefined : label}
                 title={compact ? label : undefined}
                 className={cn(
@@ -125,6 +116,7 @@ export function Select<T extends string>({
                     />
                 )}
                 <span
+                    id={selectedId}
                     className={cn(
                         "min-w-0 flex-1",
                         labelled && !compact
@@ -132,7 +124,7 @@ export function Select<T extends string>({
                             : "truncate"
                     )}
                 >
-                    {chosen?.selected ?? chosen?.label}
+                    {selected}
                 </span>
                 {Icon || disclosure ? (
                     <ChevronDown
@@ -150,37 +142,44 @@ export function Select<T extends string>({
                         className="shrink-0 text-primary-400"
                     />
                 )}
-            </ListboxButton>
-            <ListboxOptions
-                anchor={{
-                    to: compact ? "bottom end" : "bottom start",
-                    gap: 4,
-                    padding: 8,
-                }}
-                modal={false}
+            </button>
+            <div
+                {...popup.panel}
+                // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- Options include rich labels and a distinct compact selection.
+                role="listbox"
+                aria-invalid={invalid}
+                aria-label={label ?? "Options"}
                 className={cn(
-                    compact ? "w-max min-w-44" : "w-(--button-width)",
-                    "z-70 max-h-72 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-primary-900 p-1 text-sm shadow-xl shadow-black/35 outline-none"
+                    compact ? "w-max min-w-44" : "w-(--button-width) min-w-28",
+                    "z-70 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field p-1 text-sm shadow-xl shadow-black/35 outline-none"
                 )}
             >
-                {options.map((option) => (
-                    <ListboxOption
-                        key={option.value}
-                        value={option.value}
-                        disabled={option.disabled ?? false}
-                        className="group flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-primary-200 select-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-focus:bg-primary-700 data-focus:text-primary-50 data-selected:bg-accent-950 data-selected:font-semibold data-selected:text-accent-200 sm:min-h-9"
-                    >
-                        <Check
-                            size={14}
-                            aria-hidden="true"
-                            className="invisible shrink-0 text-accent-300 group-data-selected:visible"
-                        />
-                        <span className="min-w-0 wrap-anywhere whitespace-normal">
-                            {option.label}
-                        </span>
-                    </ListboxOption>
-                ))}
-            </ListboxOptions>
-        </Listbox>
+                {popup.open &&
+                    options.map((option) => (
+                        <button
+                            type="button"
+                            // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- A native option cannot hold the checkmark and full multiline label here.
+                            role="option"
+                            key={option.value}
+                            tabIndex={-1}
+                            onClick={() => choose(option.value)}
+                            aria-selected={option.value === value}
+                            data-selected={option.value === value || undefined}
+                            disabled={option.disabled}
+                            aria-disabled={option.disabled}
+                            className="group flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left text-primary-200 select-none hover:bg-white/8 hover:text-primary-50 focus:bg-white/10 focus:text-primary-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50 data-selected:bg-accent-950 data-selected:font-semibold data-selected:text-accent-200 sm:min-h-9"
+                        >
+                            <Check
+                                size={14}
+                                aria-hidden="true"
+                                className="invisible shrink-0 text-accent-300 group-data-selected:visible"
+                            />
+                            <span className="min-w-0 wrap-anywhere whitespace-normal">
+                                {option.label}
+                            </span>
+                        </button>
+                    ))}
+            </div>
+        </>
     );
 }

@@ -57,9 +57,18 @@ export function Virtualizer({
     const attach = useEffectEvent(() => store.configure(count, getKey, listRef.current));
     // The list can move when controls, notices or preceding panels resize.
     useEffect(() => {
-        const cleanup = store.mount();
+        const cleanup = store.mount(listRef.current);
         attach();
-        const observer = new ResizeObserver(attach);
+        // A responsive table may change both its rows and its scroll owner.
+        // Let all container queries settle before publishing new spacers.
+        let frame = 0;
+        const observer = new ResizeObserver(() => {
+            if (!frame)
+                frame = requestAnimationFrame(() => {
+                    frame = 0;
+                    attach();
+                });
+        });
         let node = listRef.current;
         while (node) {
             observer.observe(node);
@@ -70,6 +79,7 @@ export function Virtualizer({
         return () => {
             node?.removeEventListener("keydown", jumpToEdge);
             observer.disconnect();
+            cancelAnimationFrame(frame);
             cleanup();
         };
     }, [store, listRef]);
@@ -82,5 +92,8 @@ export function Virtualizer({
         store.getSnapshot,
         store.getSnapshot
     );
+    useLayoutEffect(() => {
+        store.restore();
+    }, [store, snapshot]);
     return children({ ...snapshot, measureElement: store.measureElement });
 }

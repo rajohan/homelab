@@ -20,8 +20,13 @@ export function HeadingLabel({
 }) {
     return (
         <span className={cn("flex min-h-lh min-w-0 items-center gap-3", className)}>
-            {icon && <SectionIcon icon={icon} size={size} />}
-            <span className="min-w-0 wrap-anywhere [text-box:trim-both_cap_alphabetic]">
+            {icon && <SectionIcon icon={icon} size={size} className="h-lh self-start" />}
+            <span
+                className={cn(
+                    "min-w-0 wrap-anywhere",
+                    typeof children === "string" && "[text-box:trim-both_cap_alphabetic]"
+                )}
+            >
                 {children}
             </span>
         </span>

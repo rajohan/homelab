@@ -23,7 +23,7 @@ export function EmptyState(
         return (
             <p
                 data-ui="empty-state"
-                className="min-w-0 rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm wrap-anywhere text-primary-400"
+                className="min-w-0 rounded-xl border border-dashed border-primary-700 bg-surface-empty p-4 text-center text-sm wrap-anywhere text-primary-400"
             >
                 {props.message}
             </p>
@@ -34,7 +34,7 @@ export function EmptyState(
         <div
             data-ui="empty-state"
             className={cn(
-                "flex min-w-0 items-start rounded-lg border border-primary-700 bg-surface-empty",
+                "flex min-w-0 items-start rounded-xl border border-dashed border-primary-700 bg-surface-empty",
                 compact ? "gap-3 p-3" : "gap-4 px-4 py-6 sm:p-6"
             )}
         >

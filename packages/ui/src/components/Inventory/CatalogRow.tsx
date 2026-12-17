@@ -67,7 +67,7 @@ export function CatalogRow({
                     )}
                 </div>
                 {menu && (
-                    <div className="col-start-2 row-start-1 -my-2 ms-2 -me-2 @min-[36rem]/catalog-row:col-start-3 @min-[36rem]/catalog-row:my-0">
+                    <div className="col-start-2 row-start-1 -my-1 ms-2 @min-[36rem]/catalog-row:col-start-3 @min-[36rem]/catalog-row:my-0">
                         {menu}
                     </div>
                 )}

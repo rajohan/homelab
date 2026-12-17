@@ -3,6 +3,7 @@ import {
     markHighlightFromMarkdown,
     markHighlightToMarkdown,
 } from "@ai-markdown/remark-mark-highlight";
+import type { Root } from "mdast";
 import {
     gfmStrikethroughFromMarkdown,
     gfmStrikethroughToMarkdown,
@@ -11,11 +12,12 @@ import { type Sub, type Sup, supersubFromMarkdown } from "mdast-util-lemmy-super
 import type { Options } from "mdast-util-to-markdown";
 import { gfmStrikethrough } from "micromark-extension-gfm-strikethrough";
 import { supersub } from "micromark-extension-lemmy-supersub";
-import remarkGemoji from "remark-gemoji";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { type PluggableList, type Processor, unified } from "unified";
+import { visit } from "unist-util-visit";
 
+import { emojiReplacements } from "./emoji";
 import { imageLayoutSyntax } from "./imageLayout";
 import { type Underline, underlineSyntax } from "./underline";
 
@@ -67,7 +69,18 @@ function inlineMarkdown(this: Processor) {
 export const markdownPlugins: PluggableList = [
     [remarkGfm, { singleTilde: false }],
     inlineMarkdown,
-    remarkGemoji,
+    () => (tree: Root) => {
+        visit(tree, "text", (node) => {
+            if (!node.value.includes(":")) return;
+            let start = 0,
+                result = "";
+            for (const match of emojiReplacements(node.value)) {
+                result += node.value.slice(start, match.start) + match.emoji;
+                start = match.start + match.length;
+            }
+            if (start) node.value = result + node.value.slice(start);
+        });
+    },
 ];
 
 const documentParser = unified().use(remarkParse).use(markdownPlugins);

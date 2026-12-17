@@ -173,7 +173,7 @@ export class IdentityClient {
                 throw new IdentityError(
                     "TIMEOUT",
                     0,
-                    "The server took too long to respond. Check your connection and refresh before trying again."
+                    "The server took too long to respond. Check your connection and try again."
                 );
             if (error instanceof Error && error.name === "AbortError")
                 throw new IdentityError("CANCELLED", 0, "The request was cancelled.");

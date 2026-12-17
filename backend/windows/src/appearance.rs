@@ -23,13 +23,13 @@ use windows_sys::Win32::{
 pub const fn rgb(r: u32, g: u32, b: u32) -> u32 {
     r | (g << 8) | (b << 16)
 }
-pub const TEXT: u32 = rgb(245, 245, 245);
-pub const MUTED: u32 = rgb(179, 179, 179);
+pub const TEXT: u32 = rgb(250, 250, 250);
+pub const MUTED: u32 = rgb(173, 173, 180);
 pub const CANVAS: u32 = rgb(0, 0, 0);
-pub const SURFACE: u32 = rgb(20, 20, 20);
-pub const RAISED: u32 = rgb(34, 34, 34);
-pub const BORDER: u32 = rgb(56, 56, 56);
-pub const ACCENT: u32 = rgb(162, 200, 255);
+pub const SURFACE: u32 = rgb(18, 18, 19);
+pub const RAISED: u32 = rgb(32, 32, 34);
+pub const BORDER: u32 = rgb(48, 48, 51);
+pub const ACCENT: u32 = rgb(164, 202, 255);
 pub fn contrast() -> bool {
     let mut hc = HIGHCONTRASTW {
         cbSize: size_of::<HIGHCONTRASTW>() as u32,

@@ -1,7 +1,7 @@
 import { Trash2 } from "lucide-react";
 
-import { IconButton } from "../../../../index";
-import { formatDateTime } from "../../../../lib/formatDateTime";
+import { Timestamp } from "../../../../components/Inventory/Timestamp";
+import { EmptyState, IconButton } from "../../../../index";
 import type { AccountPanelProps } from "../../types";
 
 /**
@@ -17,10 +17,13 @@ export function FactorList({
     const factors = data.factors.filter((factor) => factor.kind === kind);
     if (factors.length === 0)
         return (
-            <p className="rounded-lg border border-primary-700 bg-surface-empty p-3 text-sm text-primary-400">
-                No {kind === "webauthn" ? "security keys" : "authenticator apps"}{" "}
-                registered.
-            </p>
+            <EmptyState
+                message={
+                    kind === "webauthn"
+                        ? "No security keys registered."
+                        : "No authenticator apps registered."
+                }
+            />
         );
     return (
         <ul className="space-y-2">
@@ -32,9 +35,13 @@ export function FactorList({
                     <div className="min-w-0 flex-1">
                         <p className="font-medium wrap-anywhere">{factor.label}</p>
                         <p className="mt-1 text-xs text-primary-400">
-                            {factor.lastUsedAt
-                                ? `Last used ${formatDateTime(factor.lastUsedAt)}`
-                                : "Not used yet"}
+                            {factor.lastUsedAt ? (
+                                <>
+                                    Last used <Timestamp value={factor.lastUsedAt} />
+                                </>
+                            ) : (
+                                "Not used yet"
+                            )}
                         </p>
                         {last && (
                             <p className="mt-1 text-xs text-primary-300">

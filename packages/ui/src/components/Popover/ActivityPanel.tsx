@@ -1,7 +1,6 @@
 import { type LucideIcon, X } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
 
-import { useOverlayScrollbars } from "../../hooks/useOverlayScrollbars";
 import { IconButton } from "../Button/IconButton";
 
 /** Give the header activity feeds the same title, dismissal control and bounded content area.
@@ -21,8 +20,6 @@ export function ActivityPanel({
     readonly onClose: () => void;
     readonly children: ReactNode;
 }) {
-    const scrollRef = useRef<HTMLDivElement>(null);
-    useOverlayScrollbars(scrollRef);
     return (
         <section aria-label={title} className="flex min-h-0 flex-col">
             <header className="flex shrink-0 items-center gap-3 border-b border-primary-700 bg-surface-heading px-4 py-3 sm:px-5">
@@ -41,7 +38,6 @@ export function ActivityPanel({
             </header>
             <div className="relative grid min-h-0">
                 <div
-                    ref={scrollRef}
                     data-ui="overlay-body"
                     className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto overscroll-contain bg-surface-panel p-3 sm:p-4"
                 >

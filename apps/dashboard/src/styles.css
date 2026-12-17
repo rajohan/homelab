@@ -7,6 +7,13 @@
     --spacing-chat-header: 4rem;
     --color-coverage-surface: #11221e;
     --color-workspace-accent: var(--color-accent-300);
+    --animate-jump-in: jump-in 180ms var(--ease-panel);
+    @keyframes jump-in {
+        from {
+            translate: 0 6px;
+            scale: 0.94;
+        }
+    }
     --animate-task-arrive: task-arrive 260ms ease-out;
 
     @keyframes task-arrive {

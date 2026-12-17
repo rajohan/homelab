@@ -50,7 +50,16 @@ export function SectionJumpMenu({
         if (!root) return () => {};
         root.addEventListener("scroll", notify, { passive: true });
         root.addEventListener("focusin", notify);
-        const observer = new ResizeObserver(notify);
+        // Switching the compact label can resize the header and its scroll area.
+        // Publish at most once per frame after the resize delivery has finished.
+        let frame = 0;
+        const observer = new ResizeObserver(() => {
+            if (!frame)
+                frame = requestAnimationFrame(() => {
+                    frame = 0;
+                    notify();
+                });
+        });
         observer.observe(root);
         for (const heading of headings(root)) {
             const section = heading.closest("section");
@@ -60,6 +69,7 @@ export function SectionJumpMenu({
             root.removeEventListener("scroll", notify);
             root.removeEventListener("focusin", notify);
             observer.disconnect();
+            cancelAnimationFrame(frame);
         };
     }
     const active = useSyncExternalStore(subscribe, current, () => first);
@@ -67,6 +77,7 @@ export function SectionJumpMenu({
         <Select
             label={label}
             compact
+            className="w-44 gap-1.5 px-2 @max-[22rem]/inspector:select-icon-only @min-[59rem]/workspace:@max-[30rem]/inspector:select-icon-only"
             icon={ListTree}
             options={sections}
             value={active}
