@@ -76,7 +76,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-                  fetch-depth: 2
+                  fetch-depth: 3
             - name: Check Rust and database inputs
               id: inputs
               shell: bash
@@ -85,7 +85,11 @@ jobs:
               run: |
                   # Compare the tested merge revision with its exact base. Some Markdown
                   # outside this list is compiled into Rust or shipped as a host file.
-                  if [[ "$BASE" =~ ^[a-f0-9]{40}$ && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]] &&
+                  # On a GitHub stack the previous test merge can wrap the base commit.
+                  # Require its second parent and the entire file tree to match the base.
+                  if [[ "$BASE" =~ ^[a-f0-9]{40}$ ]] &&
+                      [[ "$BASE" == "$(git rev-parse --verify HEAD^1)" || "$BASE" == "$(git rev-parse --quiet --verify HEAD^1^2)" ]] &&
+                      git diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$BASE" HEAD^1 -- &&
                       git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- . \
                           ':(exclude,glob)docs/**/*.md' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
                           ':(exclude)SECURITY.md' ':(exclude)CHANGELOG.md' ':(exclude)deploy/README.md' \
@@ -154,7 +158,7 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-                  fetch-depth: 2
+                  fetch-depth: 3
             - name: Check for changes to Windows package inputs
               id: inputs
               shell: bash
@@ -163,7 +167,11 @@ jobs:
               run: |
                   # Include both sides of renames. Keep desktopBrowser, desktopDialog,
                   # browserControls and shared packages in scope for the two embedded UIs.
-                  if [[ "$BASE" =~ ^[a-f0-9]{40}$ && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]] &&
+                  # On a GitHub stack the previous test merge can wrap the base commit.
+                  # Require its second parent and the entire file tree to match the base.
+                  if [[ "$BASE" =~ ^[a-f0-9]{40}$ ]] &&
+                      [[ "$BASE" == "$(git rev-parse --verify HEAD^1)" || "$BASE" == "$(git rev-parse --quiet --verify HEAD^1^2)" ]] &&
+                      git diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$BASE" HEAD^1 -- &&
                       # xtask-windows compiles this file from the otherwise excluded server tree.
                       git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- backend/src/ops/dependencies/webview2/url.rs &&
                       git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- . \
