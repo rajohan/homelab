@@ -173,9 +173,6 @@ impl RunPrincipal {
             {
                 self.manual && crate::mira::runtime::workspace::offered(self.id)
             }
-            "mira_moltbook_publish" => {
-                self.manual && super::integrations::moltbook::for_owner(&self.owner)
-            }
             "mira_herenow_publish" => {
                 self.manual && super::integrations::herenow::for_owner(&self.owner)
             }
@@ -207,9 +204,6 @@ impl RunPrincipal {
             op if super::integration_records::mail::inbox::handles(op) => {
                 self.contextual
                     && super::integration_records::mail::inbox::for_owner(&self.owner)
-            }
-            op if super::integrations::moltbook::handles(op) => {
-                self.contextual && super::integrations::moltbook::for_owner(&self.owner)
             }
             op if super::integrations::herenow::handles(op) => {
                 self.contextual && super::integrations::herenow::for_owner(&self.owner)
@@ -499,7 +493,6 @@ fn delegated_code(op: &str) -> bool {
 /// Parent authorization is checked separately. Only product reads can cross the delegation boundary.
 pub(in crate::mira) fn delegated_read(op: &str) -> bool {
     if super::integration_records::mail::inbox::handles(op)
-        || super::integrations::moltbook::handles(op)
         || super::integrations::herenow::handles(op)
         || super::github::handles(op)
         || super::integration_records::conversation::handles(op)

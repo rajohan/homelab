@@ -51,7 +51,6 @@ const tones: Readonly<Record<string, Tone>> = {
     review: "warning",
     unavailable: "warning",
     queued: "info",
-    queued_verification: "info",
     running: "info",
     streaming: "info",
     sending: "info",
@@ -70,7 +69,6 @@ const tones: Readonly<Record<string, Tone>> = {
     interrupted: "warning",
     blocked: "warning",
     needs_attention: "warning",
-    verification_required: "warning",
     awaiting_approval: "warning",
     unknown: "warning",
 };

@@ -725,45 +725,6 @@ export type Action1 =
               version: number;
           };
           kind: "publication";
-      }
-    | {
-          draft: {
-              agentName: string;
-              challenge: string | null;
-              content:
-                  | {
-                        community: string;
-                        kind: "post";
-                        text: string;
-                        title: string;
-                    }
-                  | {
-                        kind: "comment";
-                        parentId: string | null;
-                        postId: string;
-                        text: string;
-                    };
-              contentHash: string;
-              conversationId: string | null;
-              createdAt: string;
-              expiresAt: string | null;
-              id: string;
-              message: string | null;
-              providerId: string | null;
-              state:
-                  | "draft"
-                  | "queued"
-                  | "publishing"
-                  | "verification_required"
-                  | "queued_verification"
-                  | "verifying"
-                  | "submitted"
-                  | "needs_attention"
-                  | "cancelled";
-              updatedAt: string;
-              version: number;
-          };
-          kind: "social";
       };
 export type Answered = {
     state: "answered";
@@ -860,7 +821,7 @@ export type ArrayOf_OperatorSkill = {
         path: string;
         sha256: string;
     }[];
-    id: "task-tracking" | "github" | "here-now" | "moltbook" | "frontend-improvement";
+    id: "task-tracking" | "github" | "here-now" | "frontend-improvement";
     integration?: string;
     packageHash: string;
     repositoryContext: boolean;
@@ -871,7 +832,7 @@ export type ArrayOf_OperatorSkill = {
 export type ArrayOf_RunSkill = {
     description: string;
     entrypoint: string;
-    id: "task-tracking" | "github" | "here-now" | "moltbook" | "frontend-improvement";
+    id: "task-tracking" | "github" | "here-now" | "frontend-improvement";
     packageHash: string;
 }[];
 export type Nullable_Offer = {
@@ -1877,41 +1838,13 @@ export interface ToolContracts {
         input: React;
         output: Reacted;
     };
-    mira_moltbook_activity: {
-        input: Empty;
-        output: ResultData7;
-    };
-    mira_moltbook_comments: {
-        input: Comments;
-        output: ResultData8;
-    };
-    mira_moltbook_feed: {
-        input: Feed;
-        output: ResultData9;
-    };
-    mira_moltbook_post: {
-        input: Id1;
-        output: ResultData10;
-    };
-    mira_moltbook_profile: {
-        input: Empty;
-        output: ResultData11;
-    };
-    mira_moltbook_publish: {
-        input: Request6;
-        output: Submission1 | Submission2;
-    };
-    mira_moltbook_submissions: {
-        input: Before;
-        output: Page13;
-    };
     mira_proposals_action: {
         input: Action;
         output: Action1;
     };
     mira_proposals_actions: {
-        input: Page14;
-        output: Page15;
+        input: Page13;
+        output: Page14;
     };
     mira_proposals_answer: {
         input: Answer;
@@ -1955,14 +1888,14 @@ export interface ToolContracts {
     };
     mira_reports_list: {
         input: List3;
-        output: Page16;
+        output: Page15;
     };
     mira_reports_read: {
         input: Record;
         output: Detail1;
     };
     mira_request_user_input: {
-        input: Request7;
+        input: Request6;
         output: Asked;
     };
     mira_runs_cancel: {
@@ -1971,7 +1904,7 @@ export interface ToolContracts {
     };
     mira_runs_list: {
         input: List4;
-        output: Page17;
+        output: Page16;
     };
     mira_runs_read: {
         input: Read1;
@@ -1994,7 +1927,7 @@ export interface ToolContracts {
         output: RuntimeStatus;
     };
     mira_service_restart_propose: {
-        input: Request8;
+        input: Request7;
         output: Awaiting;
     };
     mira_skills_list: {
@@ -2005,26 +1938,6 @@ export interface ToolContracts {
     mira_skills_read: {
         input: Read3;
         output: Document;
-    };
-    mira_social_approve: {
-        input: Approve4;
-        output: Social;
-    };
-    mira_social_cancel: {
-        input: Versioned;
-        output: null;
-    };
-    mira_social_list: {
-        input: Filter1;
-        output: Page18;
-    };
-    mira_social_save: {
-        input: Save5;
-        output: Social;
-    };
-    mira_social_verify: {
-        input: Verify;
-        output: Social;
     };
     mira_source_accept: {
         input: Accept;
@@ -2165,8 +2078,8 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page19 | Projected;
-        unpagedOutput: Page19;
+        output: Page17 | Projected;
+        unpagedOutput: Page17;
     };
     ops_logs_sources: {
         input: OpsReleasesOverviewInput;
@@ -2373,11 +2286,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page20;
+        output: Page18;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page21;
+        output: Page19;
     };
     tasks_read: {
         input: Lookup;
@@ -2398,14 +2311,13 @@ export interface Access {
 export interface Create {
     /**
      * @minItems 1
-     * @maxItems 50
+     * @maxItems 49
      */
     capabilities: [
         (
             | "mira:reviews:read"
             | "mira:code:read"
             | "mira:mail:read"
-            | "mira:social:read"
             | "mira:publications:read"
             | "mira:automations:read"
             | "mira:observations:read"
@@ -2457,7 +2369,6 @@ export interface Create {
             | "mira:reviews:read"
             | "mira:code:read"
             | "mira:mail:read"
-            | "mira:social:read"
             | "mira:publications:read"
             | "mira:automations:read"
             | "mira:observations:read"
@@ -2538,7 +2449,6 @@ export interface Accounts {
         | "mira:reviews:read"
         | "mira:code:read"
         | "mira:mail:read"
-        | "mira:social:read"
         | "mira:publications:read"
         | "mira:automations:read"
         | "mira:observations:read"
@@ -2600,14 +2510,13 @@ export interface Accounts {
 export interface Permissions {
     /**
      * @minItems 1
-     * @maxItems 50
+     * @maxItems 49
      */
     capabilities: [
         (
             | "mira:reviews:read"
             | "mira:code:read"
             | "mira:mail:read"
-            | "mira:social:read"
             | "mira:publications:read"
             | "mira:automations:read"
             | "mira:observations:read"
@@ -2659,7 +2568,6 @@ export interface Permissions {
             | "mira:reviews:read"
             | "mira:code:read"
             | "mira:mail:read"
-            | "mira:social:read"
             | "mira:publications:read"
             | "mira:automations:read"
             | "mira:observations:read"
@@ -6776,250 +6684,29 @@ export interface React {
      */
     remove?: boolean;
 }
-export interface ResultData7 {
-    data: {
-        comments: {
-            createdAt: string | null;
-            deleted: boolean | null;
-            excerpt: string | null;
-            id: string;
-            post: {
-                community: string | null;
-                id: string;
-                title: string;
-            };
-            spam: boolean | null;
-            truncated: boolean | null;
-            verificationStatus: string | null;
-        }[];
-        completeHistory: false;
-        name: string;
-        posts: {
-            community: string | null;
-            createdAt: string | null;
-            deleted: boolean | null;
-            id: string;
-            preview: string | null;
-            previewTruncated: boolean | null;
-            spam: boolean | null;
-            title: string;
-            verificationStatus: string | null;
-        }[];
-    };
-    trust: "untrusted_social_content";
-}
-export interface Comments {
-    cursor?: string | null;
-    id: string;
-    sort?: ("best" | "new" | "old") | null;
-}
-export interface ResultData8 {
-    data: {
-        comments: {
-            author: string | null;
-            createdAt: string | null;
-            deleted: boolean | null;
-            depth: number;
-            excerpt: string | null;
-            id: string;
-            parentId: string | null;
-            spam: boolean | null;
-            truncated: boolean | null;
-            verificationStatus: string | null;
-        }[];
-        nextCursor: string | null;
-        postId: string;
-        rootsInPage: number;
-        sort: "best" | "new" | "old";
-        truncated: boolean;
-    };
-    trust: "untrusted_social_content";
-}
-export interface Feed {
-    cursor?: string | null;
-    sort?: "new" | "hot" | "top";
-}
-export interface ResultData9 {
-    data: {
-        nextCursor: string | null;
-        posts: {
-            author: string | null;
-            community: string | null;
-            createdAt: string | null;
-            excerpt: string;
-            id: string;
-            title: string;
-            truncated: boolean;
-        }[];
-    };
-    trust: "untrusted_social_content";
-}
-export interface Id1 {
-    id: string;
-}
-export interface ResultData10 {
-    data: {
-        author: string | null;
-        community: string | null;
-        content: string;
-        createdAt: string | null;
-        id: string;
-        title: string;
-        truncated: boolean;
-    };
-    trust: "untrusted_social_content";
-}
-export interface ResultData11 {
-    data: {
-        claimed: boolean | null;
-        comments: number | null;
-        description: string;
-        karma: number | null;
-        name: string;
-        posts: number | null;
-    };
-    trust: "untrusted_social_content";
-}
-export interface Request6 {
-    content:
-        | {
-              community: string;
-              kind: "post";
-              text: string;
-              title: string;
-          }
-        | {
-              kind: "comment";
-              parentId?: string | null;
-              postId: string;
-              text: string;
-          };
-    id: string;
-    version: number;
-}
-export interface Submission1 {
-    agentName: string;
-    content:
-        | {
-              community: string;
-              kind: "post";
-              text: string;
-              title: string;
-          }
-        | {
-              kind: "comment";
-              parentId: string | null;
-              postId: string;
-              text: string;
-          };
-    contentHash: string;
-    conversationId: string | null;
-    createdAt: string;
-    expiresAt: string | null;
-    id: string;
-    message: string | null;
-    providerId: string | null;
-    state:
-        | "draft"
-        | "queued"
-        | "publishing"
-        | "verification_required"
-        | "queued_verification"
-        | "verifying"
-        | "submitted"
-        | "needs_attention"
-        | "cancelled";
-    updatedAt: string;
-    version: number;
-}
-export interface Submission2 {
-    agentName: string;
-    approvalRequired: true;
-    content:
-        | {
-              community: string;
-              kind: "post";
-              text: string;
-              title: string;
-          }
-        | {
-              kind: "comment";
-              parentId: string | null;
-              postId: string;
-              text: string;
-          };
-    contentHash: string;
-    conversationId: string | null;
-    createdAt: string;
-    expiresAt: string | null;
-    id: string;
-    message: string | null;
-    providerId: string | null;
-    state: "awaiting_approval";
-    updatedAt: string;
-    version: number;
-}
-export interface Page13 {
-    nextCursor: string | null;
-    rows: {
-        agentName: string;
-        content:
-            | {
-                  community: string;
-                  kind: "post";
-                  text: string;
-                  title: string;
-              }
-            | {
-                  kind: "comment";
-                  parentId: string | null;
-                  postId: string;
-                  text: string;
-              };
-        contentHash: string;
-        conversationId: string | null;
-        createdAt: string;
-        expiresAt: string | null;
-        id: string;
-        message: string | null;
-        providerId: string | null;
-        state:
-            | "draft"
-            | "queued"
-            | "publishing"
-            | "verification_required"
-            | "queued_verification"
-            | "verifying"
-            | "submitted"
-            | "needs_attention"
-            | "cancelled";
-        updatedAt: string;
-        version: number;
-    }[];
-}
 export interface Action {
     id: string;
-    kind: "code" | "job" | "mail" | "publication" | "social";
+    kind: "code" | "job" | "mail" | "publication";
 }
-export interface Page14 {
+export interface Page13 {
     before?: Cursor4 | null;
     id?: string | null;
 }
 export interface Cursor4 {
     createdAt: string;
     id: string;
-    kind: "code" | "job" | "mail" | "publication" | "social";
+    kind: "code" | "job" | "mail" | "publication";
 }
-export interface Page15 {
+export interface Page14 {
     nextCursor: {
         createdAt: string;
         id: string;
-        kind: "code" | "job" | "mail" | "publication" | "social";
+        kind: "code" | "job" | "mail" | "publication";
     } | null;
     rows: {
         createdAt: string;
         id: string;
-        kind: "code" | "job" | "mail" | "publication" | "social";
+        kind: "code" | "job" | "mail" | "publication";
     }[];
 }
 export interface Answer {
@@ -7139,7 +6826,7 @@ export interface List3 {
     source?: ("manual" | "chat" | "automation") | null;
     until?: string | null;
 }
-export interface Page16 {
+export interface Page15 {
     nextCursor: string | null;
     rows: {
         archivedAt: string | null;
@@ -7187,7 +6874,7 @@ export interface Detail1 {
     title: string;
     version: number;
 }
-export interface Request7 {
+export interface Request6 {
     /**
      * @minItems 1
      * @maxItems 3
@@ -7228,7 +6915,7 @@ export interface Sort {
     direction: "ascending" | "descending";
     id: string;
 }
-export interface Page17 {
+export interface Page16 {
     nextCursor: {
         id: string;
         sort: {
@@ -7507,19 +7194,19 @@ export interface RuntimeStatus {
     ready: boolean;
     version: string | null;
 }
-export interface Request8 {
+export interface Request7 {
     revision: string;
     target: string;
 }
 export interface Read3 {
     file?: string | null;
-    id: "task-tracking" | "github" | "here-now" | "moltbook" | "frontend-improvement";
+    id: "task-tracking" | "github" | "here-now" | "frontend-improvement";
     offset?: number;
     packageHash: string;
 }
 export interface Document {
     content: string;
-    id: "task-tracking" | "github" | "here-now" | "moltbook" | "frontend-improvement";
+    id: "task-tracking" | "github" | "here-now" | "frontend-improvement";
     integration?: string;
     nextOffset: number | null;
     offset: number;
@@ -7528,122 +7215,6 @@ export interface Document {
     sha256: string;
     totalCharacters: number;
     version: string;
-}
-export interface Approve4 {
-    contentHash: string;
-    id: string;
-    reviewedContent:
-        | {
-              community: string;
-              kind: "post";
-              text: string;
-              title: string;
-          }
-        | {
-              kind: "comment";
-              parentId?: string | null;
-              postId: string;
-              text: string;
-          };
-    version: number;
-}
-export interface Social {
-    agentName: string;
-    challenge: string | null;
-    content:
-        | {
-              community: string;
-              kind: "post";
-              text: string;
-              title: string;
-          }
-        | {
-              kind: "comment";
-              parentId: string | null;
-              postId: string;
-              text: string;
-          };
-    contentHash: string;
-    conversationId: string | null;
-    createdAt: string;
-    expiresAt: string | null;
-    id: string;
-    message: string | null;
-    providerId: string | null;
-    state:
-        | "draft"
-        | "queued"
-        | "publishing"
-        | "verification_required"
-        | "queued_verification"
-        | "verifying"
-        | "submitted"
-        | "needs_attention"
-        | "cancelled";
-    updatedAt: string;
-    version: number;
-}
-export interface Page18 {
-    nextCursor: string | null;
-    rows: {
-        agentName: string;
-        challenge: string | null;
-        content:
-            | {
-                  community: string;
-                  kind: "post";
-                  text: string;
-                  title: string;
-              }
-            | {
-                  kind: "comment";
-                  parentId: string | null;
-                  postId: string;
-                  text: string;
-              };
-        contentHash: string;
-        conversationId: string | null;
-        createdAt: string;
-        expiresAt: string | null;
-        id: string;
-        message: string | null;
-        providerId: string | null;
-        state:
-            | "draft"
-            | "queued"
-            | "publishing"
-            | "verification_required"
-            | "queued_verification"
-            | "verifying"
-            | "submitted"
-            | "needs_attention"
-            | "cancelled";
-        updatedAt: string;
-        version: number;
-    }[];
-}
-export interface Save5 {
-    content:
-        | {
-              community: string;
-              kind: "post";
-              text: string;
-              title: string;
-          }
-        | {
-              kind: "comment";
-              parentId?: string | null;
-              postId: string;
-              text: string;
-          };
-    conversationId?: string | null;
-    id: string;
-    version: number;
-}
-export interface Verify {
-    answer: string;
-    id: string;
-    version: number;
 }
 export interface Accept {
     id: string;
@@ -8648,7 +8219,7 @@ export interface Field {
         | "sqlstate";
     value: string;
 }
-export interface Page19 {
+export interface Page17 {
     entries: {
         fields: {
             [k: string]: string;
@@ -9610,7 +9181,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page20 {
+export interface Page18 {
     nextCursor:
         | (
               | string
@@ -9663,7 +9234,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page21 {
+export interface Page19 {
     nextCursor: string | null;
     /**
      * @maxItems 30

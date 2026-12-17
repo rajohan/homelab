@@ -4,9 +4,7 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 
 mod bindings;
-pub(super) use bindings::identifier;
 pub(super) mod herenow;
-pub(super) mod moltbook;
 
 /// Read consent is bound to the account the dashboard currently observes.
 pub(in crate::mira) async fn read_permission(
@@ -36,7 +34,8 @@ pub(super) async fn send_permission(
 
 pub(super) fn owner_hash(owner: &str, key: &str) -> Result<Option<&'static str>, Error> {
     let bindings = bindings::configured().map_err(Error::precondition)?;
-    Ok(bindings::get(bindings, key)
+    Ok(bindings
+        .get(key)
         .filter(|binding| binding.owner == owner)
         .map(|binding| binding.hash.as_str()))
 }
@@ -52,21 +51,11 @@ struct Card {
     title: &'static str,
     description: &'static str,
 }
-const CARDS: [Card; 6] = [
+const CARDS: [Card; 4] = [
     Card {
         key: "agentmail",
         title: "AgentMail",
         description: "Read incoming email and trigger enabled mail automations.",
-    },
-    Card {
-        key: "moltbook",
-        title: "Moltbook",
-        description: "Read your Moltbook profile, feed and selected posts.",
-    },
-    Card {
-        key: "moltbook-publish",
-        title: "Moltbook publishing",
-        description: "Send individually reviewed posts and replies. Pause publishing independently of reads.",
     },
     Card {
         key: "here-now",
@@ -98,7 +87,7 @@ pub(crate) fn start_receivers(
         .collect();
     let hashes: Vec<_> = keys
         .iter()
-        .map(|k| bindings::get(configured, k).map(|b| b.hash.clone()))
+        .map(|k| configured.get(k).map(|b| b.hash.clone()))
         .collect();
     tasks.spawn(async move{
         let mut timer=tokio::time::interval(Duration::from_secs(15));
@@ -147,11 +136,7 @@ impl Card {
         let mail = self.key == "agentmail";
         let configured = s.bound && (main || s.matched);
         let ready = configured && s.fresh && s.matched && s.granted;
-        let account = if self.key.starts_with("moltbook") {
-            "Moltbook"
-        } else {
-            self.title
-        };
+        let account = self.title;
         let message = if !s.bound {
             None
         } else if !s.matched {
@@ -206,7 +191,8 @@ pub(super) async fn list(
         hashes.push(if card.key == "code:main" {
             main.as_deref()
         } else {
-            bindings::get(configured, card.key)
+            configured
+                .get(card.key)
                 .filter(|b| b.owner == owner)
                 .map(|b| b.hash.as_str())
         });

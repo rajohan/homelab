@@ -56,7 +56,7 @@ export function ActionReview({
     if (opened?.id !== id) {
         setOpened({ id, version, contentHash });
     } else if (
-        (draft.state === "draft" || draft.state === "verification_required") &&
+        draft.state === "draft" &&
         (opened.version !== version || opened.contentHash !== contentHash)
     ) {
         return (
@@ -83,8 +83,7 @@ export function ActionReview({
         );
     }
     const review = { current, onClose };
-    const { CodeJobDetails, CodeReview, MailReview, PublicationReview, SocialReview } =
-        views.data;
+    const { CodeJobDetails, CodeReview, MailReview, PublicationReview } = views.data;
     switch (details.kind) {
         case "code": {
             return (
@@ -111,9 +110,6 @@ export function ActionReview({
         }
         case "publication": {
             return <PublicationReview draft={details.draft} {...review} />;
-        }
-        case "social": {
-            return <SocialReview draft={details.draft} {...review} />;
         }
     }
 }

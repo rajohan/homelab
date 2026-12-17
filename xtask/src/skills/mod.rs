@@ -19,7 +19,6 @@ const IDS: &[&str] = &[
     "task-tracking",
     "github",
     "here-now",
-    "moltbook",
     "frontend-improvement",
 ];
 

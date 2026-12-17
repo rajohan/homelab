@@ -53,7 +53,6 @@ pub(super) async fn repair(
         OR EXISTS(SELECT 1 FROM mira_integration_state WHERE lease_expires_at>clock_timestamp())
         OR EXISTS(SELECT 1 FROM mira_mail_drafts WHERE state='sending')
         OR EXISTS(SELECT 1 FROM mira_publications WHERE state='publishing')
-        OR EXISTS(SELECT 1 FROM mira_social_drafts WHERE state IN ('publishing','verifying'))
         OR EXISTS(SELECT 1 FROM mira_code_publications WHERE state='publishing')
         OR EXISTS(SELECT 1 FROM mira_improvements WHERE lease_expires_at>clock_timestamp())
         OR EXISTS(SELECT 1 FROM mira_computer_commands WHERE state='claimed')

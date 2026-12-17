@@ -684,7 +684,7 @@ and does not use production credentials.
 - Conversations retain streaming messages, attachments, search, archive/delete and
   links to tasks. Deleting a conversation, archived or not, is always a manual
   choice. It removes the text of its messages, the activity and work notes of its
-  runs and the mail, social and website drafts that were
+  runs and the mail and website drafts that were
   never approved or sent to a provider, and takes it out of history search. Its
   runs stay listed in **Jobs → Agent runs** without their activity or tool calls.
   Reports, tasks, saved memories and files stay, as do records that were approved
@@ -731,7 +731,7 @@ allows a fixed Main check and a draft PR after success. It cannot merge, deploy
 or restart hosts.
 
 Follow the adapter guides for [AgentMail](mira-agentmail.md),
-[here.now](mira-herenow.md), [Moltbook](mira-moltbook.md) and
+[here.now](mira-herenow.md) and
 [GitHub](mira-github.md). A request for a draft returns wording or files in
 Chat. An explicit send or publication request can queue a checked snapshot
 directly if the integration and permissions allow it. Use the same action

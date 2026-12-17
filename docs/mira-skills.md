@@ -1,7 +1,7 @@
 # Mira skills
 
-Open **Automations → Skills** to inspect the five Homelab guides for tracking
-tasks, GitHub, here.now, Moltbook and frontend improvement. Mail uses the
+Open **Automations → Skills** to inspect the four Homelab guides for tracking
+tasks, GitHub, here.now and frontend improvement. Mail uses the
 [built-in mailbox](mira-agentmail.md). Each guide ships with the application.
 
 ## Discovery

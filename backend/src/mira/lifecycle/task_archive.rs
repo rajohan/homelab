@@ -39,8 +39,6 @@ pub(in crate::mira) async fn archive_completed(
              AND NOT EXISTS(SELECT FROM (
                  SELECT owner,conversation_id,approval_run_id FROM mira_mail_drafts WHERE state IN ('queued','sending')
                  UNION ALL SELECT owner,conversation_id,approval_run_id FROM mira_publications WHERE state IN ('queued','publishing')
-                 UNION ALL SELECT owner,conversation_id,approval_run_id FROM mira_social_drafts
-                     WHERE state IN ('queued','publishing','verification_required','queued_verification','verifying')
              ) job WHERE job.owner=c.owner AND (job.conversation_id=c.id OR job.approval_run_id IN
                  (SELECT id FROM mira_runs r WHERE r.owner=c.owner AND r.conversation_id=c.id)))
              FOR UPDATE OF c SKIP LOCKED FOR SHARE OF t SKIP LOCKED",

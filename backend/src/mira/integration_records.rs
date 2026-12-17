@@ -8,7 +8,6 @@ pub(super) mod management;
 mod output;
 pub(super) mod publication;
 pub(super) mod reviews;
-pub(super) mod social;
 pub(super) fn output_schema(name: &str) -> Option<Value> {
     output::schema(name)
 }
@@ -41,11 +40,6 @@ pub(super) const OPS: &[Operation] = &[
         "mira_mail_drafts_list",
         "Read your outgoing mail drafts and delivery results.",
         "mira:mail:read",
-    ),
-    Operation::new::<Filter>(
-        "mira_social_list",
-        "Read your Moltbook drafts and publication status.",
-        "mira:social:read",
     ),
     Operation::new::<Filter>(
         "mira_publications_list",
@@ -124,10 +118,6 @@ impl Collection {
                 "mira_mail_drafts",
                 r#"id, inbox_id AS "inboxId", version, state, content, content_hash AS "contentHash", conversation_id AS "conversationId", message, provider_message_id AS "providerMessageId", provider_thread_id AS "providerThreadId", created_at::text AS "createdAt", updated_at::text AS "updatedAt""#
             ),
-            "mira_social_list" => collection!(
-                "mira_social_drafts",
-                r#"id, agent_name AS "agentName", version, state, content, content_hash AS "contentHash", conversation_id AS "conversationId", provider_id AS "providerId", challenge, expires_at::text AS "expiresAt", message, created_at::text AS "createdAt", updated_at::text AS "updatedAt""#
-            ),
             "mira_publications_list" => collection!(
                 "mira_publications",
                 r#"id, account_id AS "accountId", version, state, content, content_hash AS "contentHash", conversation_id AS "conversationId", phase, slug, provider_version_id AS "providerVersionId", message, created_at::text AS "createdAt", updated_at::text AS "updatedAt""#
@@ -173,8 +163,7 @@ impl Collection {
                     "mira_code_publications" => "Code proposal not found.",
                     "mira_code_jobs" => "Code job not found.",
                     "mira_mail_drafts" => "Mail draft not found.",
-                    "mira_publications" => "Publication not found.",
-                    _ => "Moltbook draft not found.",
+                    _ => "Publication not found.",
                 })
             })
     }

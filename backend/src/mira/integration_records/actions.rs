@@ -57,10 +57,6 @@ pub(in crate::mira) const OPS: &[Operation] = &[
         "mira_code_read_sources",
         "Inspect selected tracked files at an exact Homelab commit. Pass an empty paths list to inspect the tree.",
     ),
-    Operation::operator::<Request<social::Submission>>(
-        "mira_moltbook_publish",
-        "Submit the text post or reply requested by the operator. Reuse its action UUID. Check mira_moltbook_submissions for the outcome; moderation may affect visibility.",
-    ),
     Operation::operator::<Request<publication::ChatSite>>(
         "mira_herenow_publish",
         "Publish the requested files from this conversation to here.now. An update replaces the current files and requires the observed base version.",
@@ -161,9 +157,6 @@ pub(in crate::mira) async fn apply(
     op: &str,
     value: &Value,
 ) -> Result<Value, Error> {
-    if op == "mira_moltbook_publish" {
-        return social::requested(tx, run, Request::deserialize(value)?).await;
-    }
     if op == "mira_herenow_publish" {
         return publication::requested(tx, run, Request::deserialize(value)?).await;
     }

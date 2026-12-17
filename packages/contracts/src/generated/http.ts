@@ -1710,7 +1710,6 @@ export interface Event1 {
         | "code"
         | "code_jobs"
         | "mail"
-        | "social"
         | "publication"
         | "releases"
         | "task"
@@ -1756,7 +1755,6 @@ export interface Definitions {
             | "code"
             | "code_jobs"
             | "mail"
-            | "social"
             | "publication"
             | "releases"
             | "task"
@@ -1802,7 +1800,6 @@ export interface Poll {
         | "code"
         | "code_jobs"
         | "mail"
-        | "social"
         | "publication"
         | "releases"
         | "task"
@@ -1845,7 +1842,6 @@ export interface PollResult {
             | "code"
             | "code_jobs"
             | "mail"
-            | "social"
             | "publication"
             | "releases"
             | "task"
@@ -1905,7 +1901,6 @@ export interface TransportEventPositionsOutput {
     report?: string;
     run?: string;
     schedules?: string;
-    social?: string;
     task?: string;
     updates?: string;
     worker?: string;
@@ -1930,7 +1925,6 @@ export interface Subscribe {
         | "code"
         | "code_jobs"
         | "mail"
-        | "social"
         | "publication"
         | "releases"
         | "task"
@@ -2372,7 +2366,6 @@ export const httpOperations = {
             "code",
             "code_jobs",
             "mail",
-            "social",
             "publication",
             "releases",
             "task",

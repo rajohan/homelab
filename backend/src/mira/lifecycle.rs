@@ -223,11 +223,6 @@ async fn scrub(
                 AND approved_at IS NULL AND started_at IS NULL AND provider_message_id IS NULL RETURNING id",
         ),
         (
-            "social.deleted",
-            "DELETE FROM mira_social_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
-                AND approved_at IS NULL AND started_at IS NULL AND provider_id IS NULL RETURNING id",
-        ),
-        (
             "publication.deleted",
             "DELETE FROM mira_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
                 AND approved_at IS NULL AND started_at IS NULL AND phase IS NULL AND provider_version_id IS NULL RETURNING id",

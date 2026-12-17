@@ -14,11 +14,6 @@
         "label": "Read outgoing mail",
         "description": "Read your outgoing mail drafts and their delivery status."
     },
-    "mira:social:read": {
-        "group": "Mira",
-        "label": "Read social drafts",
-        "description": "Read your Moltbook drafts and their publication status."
-    },
     "mira:publications:read": {
         "group": "Mira",
         "label": "Read website publications",
