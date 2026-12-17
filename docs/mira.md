@@ -491,7 +491,10 @@ isolated synthetic preview before production deployment.
   The title travels with the answer, without a second model request. Only a
   completed answer can set it. A different title saved while the answer is
   streaming wins. Renaming a chat back to the placeholder makes it eligible again.
-- Right-click a link in a Markdown field to edit its address or remove the
+- Type a web address starting with `https://`, `http://` or `www.` in a
+  Markdown field. The link is ready to send without a trailing space.
+  Inline code and code blocks keep their literal text.
+  Right-click a link to edit its address or remove the
   link while keeping the text. Changing a reference link affects that occurrence
   alone. Paste a web address over selected ordinary text to use it as the label.
 - The chat sidebar has three sections. Channels lists each channel with its threads.
