@@ -1,20 +1,19 @@
 import type { MiraMailDraft } from "@homelab/contracts/miraMail";
 import {
     ActionGroup,
-    Badge,
+    BreakableName,
     Button,
     Card,
     ErrorNotice,
-    formatMetric,
     SectionHeader,
 } from "@homelab/ui";
 import { CircleX, Mail, Paperclip, Send } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { ActionStatus } from "./ActionStatus";
 import { AttachmentFileActions } from "./AttachmentFileActions";
-import { ReviewModal } from "./ReviewModal";
-import { miraStatusTone } from "./statusTone";
+import { type ReviewControls, ReviewModal } from "./ReviewModal";
 
 /**
  * Present the submitted content and provider footer disclosure before approval.
@@ -22,13 +21,12 @@ import { miraStatusTone } from "./statusTone";
  */
 export function MailReview({
     draft,
-    refreshError,
+    current,
     onClose,
-}: {
+}: ReviewControls & {
     readonly draft: MiraMailDraft;
-    readonly refreshError: Error | null;
-    readonly onClose: () => void;
 }) {
+    const { reply, to, cc, bcc } = draft.content;
     const cancel = useOperation(() =>
         api.mira.mail.cancel.mutate({ id: draft.id, version: draft.version })
     );
@@ -43,7 +41,7 @@ export function MailReview({
     );
     return (
         <ReviewModal
-            refreshError={refreshError}
+            current={current}
             title={
                 draft.state === "draft" ? "Review email before sending" : "Email delivery"
             }
@@ -51,79 +49,71 @@ export function MailReview({
             busy={approve.isPending || cancel.isPending}
         >
             <div className="space-y-4">
-                <Card className="space-y-4">
+                <Card className="@container/letter space-y-4">
                     <SectionHeader
                         title={draft.content.subject}
                         icon={Mail}
-                        badge={
-                            <Badge tone={miraStatusTone(draft.state)}>
-                                {draft.state.replaceAll("_", " ")}
-                            </Badge>
-                        }
+                        badge={<ActionStatus state={draft.state} />}
                     />
-                    <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-2 max-sm:[&>dd]:mb-1 [&>dt]:text-primary-400">
-                        <dt className="whitespace-nowrap text-primary-400">From</dt>
-                        <dd className="wrap-anywhere">{draft.inboxId}</dd>
-                        <dt className="whitespace-nowrap text-primary-400">To</dt>
-                        <dd className="wrap-anywhere">{draft.content.to.join(", ")}</dd>
-                        <dt className="whitespace-nowrap text-primary-400">Cc</dt>
-                        <dd className="wrap-anywhere">
-                            {draft.content.cc.join(", ") || "None"}
+                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm wrap-anywhere [&>dd]:whitespace-pre-line [&>dt]:text-primary-400">
+                        <dt>From</dt>
+                        <dd>
+                            <BreakableName>{draft.inboxId}</BreakableName>
                         </dd>
-                        <dt className="whitespace-nowrap text-primary-400">Bcc</dt>
-                        <dd className="wrap-anywhere">
-                            {draft.content.bcc.join(", ") || "None"}
+                        <dt>To</dt>
+                        <dd>
+                            <BreakableName>{to.join("\n")}</BreakableName>
                         </dd>
-                        {draft.content.reply && (
+                        {cc.length > 0 && (
                             <>
-                                <dt className="whitespace-nowrap text-primary-400">
-                                    Thread
-                                </dt>
-                                <dd className="wrap-anywhere">
-                                    {draft.content.reply.subject || "(no subject)"}
+                                <dt>Cc</dt>
+                                <dd>
+                                    <BreakableName>{cc.join("\n")}</BreakableName>
                                 </dd>
-                                <dt className="whitespace-nowrap text-primary-400">
-                                    Original sender
-                                </dt>
-                                <dd className="wrap-anywhere">
-                                    {draft.content.reply.from}
+                            </>
+                        )}
+                        {bcc.length > 0 && (
+                            <>
+                                <dt>Bcc</dt>
+                                <dd>
+                                    <BreakableName>{bcc.join("\n")}</BreakableName>
                                 </dd>
-                                {(draft.content.reply.replyTo?.length ?? 0) > 0 && (
-                                    <>
-                                        <dt className="whitespace-nowrap text-primary-400">
-                                            Original Reply-To
-                                        </dt>
-                                        <dd className="wrap-anywhere">
-                                            {draft.content.reply.replyTo!.join(", ")}
-                                        </dd>
-                                    </>
-                                )}
                             </>
                         )}
                     </dl>
-                    {(draft.content.attachments?.length ?? 0) > 0 && (
-                        <div className="space-y-2 border-t border-primary-700 pt-4">
-                            <SectionHeader title="Attachments" icon={Paperclip} />
-                            {draft.content.attachments!.map((file) => (
-                                <div
-                                    key={file.id}
-                                    className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center"
-                                >
-                                    <span className="min-w-0 flex-1 wrap-anywhere">
-                                        {file.name}{" "}
-                                        <span className="text-primary-400">
-                                            ({formatMetric(file.bytes, "bytes")} ·{" "}
-                                            {file.mediaType})
-                                        </span>
-                                    </span>
-                                    <AttachmentFileActions file={file} />
-                                </div>
-                            ))}
-                        </div>
+                    {reply && (
+                        <dl className="grid gap-x-3 gap-y-1 border-t border-primary-700 pt-3 text-sm wrap-anywhere @min-[22rem]/letter:grid-cols-[auto_minmax(0,1fr)] @max-[22rem]/letter:[&>dd]:mb-1 [&>dt]:text-primary-400 @max-[22rem]/letter:[&>dt]:text-xs">
+                            <dt>Thread</dt>
+                            <dd>{reply.subject || "(no subject)"}</dd>
+                            <dt>Original sender</dt>
+                            <dd>
+                                <BreakableName>{reply.from}</BreakableName>
+                            </dd>
+                            {!!reply.replyTo?.length && (
+                                <>
+                                    <dt>Original Reply-To</dt>
+                                    <dd className="whitespace-pre-line">
+                                        <BreakableName>
+                                            {reply.replyTo.join("\n")}
+                                        </BreakableName>
+                                    </dd>
+                                </>
+                            )}
+                        </dl>
                     )}
                     <div className="border-t border-primary-700 pt-4 text-sm wrap-anywhere whitespace-pre-wrap">
                         {draft.content.text}
                     </div>
+                    {!!draft.content.attachments?.length && (
+                        <div className="space-y-2 border-t border-primary-700 pt-4">
+                            <SectionHeader title="Attachments" icon={Paperclip} />
+                            <div className="divide-y divide-primary-700">
+                                {draft.content.attachments.map((file) => (
+                                    <AttachmentFileActions key={file.id} file={file} />
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </Card>
                 <p className="text-sm text-primary-300">
                     AgentMail adds a “Sent via AgentMail” footer on its free plan. Paid

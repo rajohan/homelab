@@ -320,6 +320,7 @@ export function TaskDetail({
                     <SourceTaskRefresh id={task.id} taskVersion={task.version} />
                 )}
                 <TaskExecution
+                    link={null}
                     id={task.id}
                     version={current.isSuccess ? task.version : undefined}
                     canStart={

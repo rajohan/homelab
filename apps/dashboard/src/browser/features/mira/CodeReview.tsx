@@ -1,7 +1,6 @@
 import type { MiraCodePublication } from "@homelab/contracts/miraCode";
 import {
     ActionGroup,
-    Badge,
     Button,
     buttonStyles,
     Card,
@@ -9,6 +8,7 @@ import {
     LoadingState,
     Notice,
     RefreshButton,
+    RetryNotice,
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -18,14 +18,16 @@ import {
     Download,
     ExternalLink,
     GitPullRequest,
+    Terminal,
 } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { ActionStatus } from "./ActionStatus";
 import { attachmentUrl } from "./attachmentUrl";
 import { CodeFiles } from "./CodeFiles";
-import { ReviewModal } from "./ReviewModal";
-import { miraStatusTone } from "./statusTone";
+import { type ReviewControls, ReviewModal } from "./ReviewModal";
 
 /**
  * Review exact checked edits and PR text, then follow durable publication and read-only recovery.
@@ -33,14 +35,14 @@ import { miraStatusTone } from "./statusTone";
  */
 export function CodeReview({
     draft,
-    refreshing,
-    refreshError,
+    onCheck,
+    children,
+    current,
     onClose,
-}: {
+}: ReviewControls & {
     readonly draft: MiraCodePublication;
-    readonly refreshing: boolean;
-    readonly refreshError: Error | null;
-    readonly onClose: () => void;
+    readonly onCheck: () => void;
+    readonly children: ReactNode;
 }) {
     const source = useQuery({
         queryKey: ["operations", "mira", "code-source", draft.id, draft.contentHash],
@@ -65,7 +67,8 @@ export function CodeReview({
     const number = draft.number ?? draft.observation?.pullRequest?.number;
     return (
         <ReviewModal
-            refreshError={refreshError}
+            inline
+            current={current}
             title={draft.state === "draft" ? "Review code proposal" : "Code publication"}
             onClose={onClose}
             busy={approve.isPending || cancel.isPending || inspect.isPending}
@@ -75,11 +78,7 @@ export function CodeReview({
                     <SectionHeader
                         title={draft.content.title}
                         icon={GitPullRequest}
-                        badge={
-                            <Badge tone={miraStatusTone(draft.state)}>
-                                {draft.state.replaceAll("_", " ")}
-                            </Badge>
-                        }
+                        badge={<ActionStatus state={draft.state} />}
                     />
                     <p className="text-sm text-primary-300">
                         Pull request in rajohan/homelab · Mira · Base{" "}
@@ -93,8 +92,9 @@ export function CodeReview({
                     <Card className="space-y-3">
                         <SectionHeader title="Checked files" icon={CheckCheckIcon} />
                         {source.isPending && <LoadingState label="Verifying edits…" />}
-                        {source.error && <ErrorNotice error={source.error} />}
-                        {source.data &&
+                        {source.error && <RetryNotice query={source} />}
+                        {!source.error &&
+                            source.data &&
                             (verified ? (
                                 <CodeFiles files={source.data.plan.files} />
                             ) : (
@@ -138,13 +138,23 @@ export function CodeReview({
                             Cancel action
                         </Button>
                     )}
+                    <Button
+                        icon={Terminal}
+                        variant="secondary"
+                        disabled={
+                            approve.isPending || cancel.isPending || inspect.isPending
+                        }
+                        onClick={onCheck}
+                    >
+                        View check
+                    </Button>
                     <a
                         className={buttonStyles({ variant: "secondary" })}
                         href={attachmentUrl(draft.content.edits.id)}
                         download="edits.json"
                     >
                         <Download size={16} />
-                        Edit plan
+                        Download edits
                     </a>
                     {["published", "needs_attention"].includes(draft.state) && (
                         <RefreshButton
@@ -173,7 +183,7 @@ export function CodeReview({
                             busy={approve.isPending}
                             disabled={
                                 cancel.isPending ||
-                                refreshing ||
+                                current.isFetching ||
                                 source.isError ||
                                 source.isFetching ||
                                 !verified
@@ -191,6 +201,7 @@ export function CodeReview({
                     )}
                 </ActionGroup>
             </div>
+            {children}
         </ReviewModal>
     );
 }

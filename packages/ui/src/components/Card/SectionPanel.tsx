@@ -1,7 +1,7 @@
 import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/classNames";
-import { TableSortTarget } from "../../lib/tableSortTarget";
+import { ListSortTarget } from "../../lib/listSortTarget";
 import { SectionHeader } from "../SectionHeader/SectionHeader";
 import { Card } from "./Card";
 
@@ -15,12 +15,12 @@ export function SectionPanel({
     className,
     id,
     compactActions = true,
-    tableSort = false,
+    listSort = false,
     ...heading
 }: Omit<ComponentProps<typeof SectionHeader>, "title"> & {
     readonly title: string;
-    /** Place a child table’s narrow-layout sort picker in the header. */
-    readonly tableSort?: boolean;
+    /** Place the child list's sort picker in the header. */
+    readonly listSort?: boolean;
     readonly className?: string;
     readonly id?: string;
     readonly children: ReactNode;
@@ -31,14 +31,7 @@ export function SectionPanel({
             title={title}
             {...heading}
             order={
-                tableSort ? (
-                    <div
-                        ref={setTarget}
-                        className="contents @3xl/section-header:hidden"
-                    />
-                ) : (
-                    heading.order
-                )
+                listSort ? <div ref={setTarget} className="contents" /> : heading.order
             }
             compactActions={compactActions}
         />
@@ -64,7 +57,7 @@ export function SectionPanel({
             header={header}
         >
             <div className="flex min-w-0 flex-1 flex-col gap-3 pt-3">
-                <TableSortTarget value={target}>{children}</TableSortTarget>
+                <ListSortTarget value={target}>{children}</ListSortTarget>
             </div>
         </Card>
     );

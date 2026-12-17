@@ -1,7 +1,7 @@
 import { checkProposalQuestionsInput } from "@homelab/contracts/generated/httpValidators";
 import type { MiraProposal } from "@homelab/contracts/mira";
 import { Button, ErrorNotice, Notice, Textarea } from "@homelab/ui";
-import { ChevronLeft, ChevronRight, Send } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, List, PenLine, Reply } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -16,6 +16,9 @@ import { MIRA } from "./agentAppearance";
 export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }) {
     const [index, setIndex] = useState(0);
     const [answers, setAnswers] = useState(() => new Map<string, string>());
+    const [writing, setWriting] = useState(false);
+    const legend = useRef<HTMLLegendElement>(null);
+    const field = useRef<HTMLTextAreaElement>(null);
     const submitting = useRef(false);
     const answer = useOperation((values: Record<string, string>) =>
         api.mira.proposals.answer.mutate({
@@ -39,17 +42,28 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
     const questions = request.questions;
     const question = questions[index]!;
     const options = (question.options ?? []).map((option) => option.trim());
-    const hasNext = questions.some(
-        (entry) => entry.id !== question.id && !answers.get(entry.id)?.trim()
-    );
+    const hasNext = index < questions.length - 1;
     const value = answers.get(question.id) ?? "";
+    const custom = options.length === 0 || writing;
+    const OptionIcon = hasNext ? ChevronRight : Reply;
+    function showQuestion(next: number) {
+        const entry = questions[next]!;
+        const previous = answers.get(entry.id);
+        setIndex(next);
+        setWriting(
+            Boolean(
+                previous && !entry.options?.some((option) => option.trim() === previous)
+            )
+        );
+        if (answer.error) answer.reset();
+        requestAnimationFrame(() => legend.current?.focus());
+    }
     const advance = async (value: string) => {
         if (!value.trim() || submitting.current) return;
         const next = new Map(answers).set(question.id, value);
         setAnswers(next);
-        const missing = questions.findIndex((entry) => !next.get(entry.id)?.trim());
-        if (missing !== -1) {
-            setIndex(missing);
+        if (hasNext) {
+            showQuestion(index + 1);
             return;
         }
         submitting.current = true;
@@ -58,6 +72,10 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
         } catch {
             // Keep the exact answers available for an explicit retry.
             submitting.current = false;
+            setWriting(true);
+            requestAnimationFrame(() => {
+                if (document.activeElement === document.body) field.current?.focus();
+            });
         }
     };
     return (
@@ -77,90 +95,138 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
                     Question {index + 1} of {questions.length}
                 </p>
             )}
-            <fieldset disabled={answer.isPending} className="space-y-2">
-                <legend className="mb-2 text-sm font-medium wrap-anywhere text-primary-100">
+            <fieldset disabled={answer.isPending} className="min-w-0 space-y-2">
+                <legend
+                    ref={legend}
+                    tabIndex={-1}
+                    className="mb-2 rounded text-sm font-medium wrap-anywhere text-primary-100 focus-visible:outline-2 focus-visible:outline-accent-300"
+                >
                     {question.title.trim()}
                 </legend>
-                {options.length > 0 && (
-                    <div className="flex flex-col gap-1">
+                {!custom && (
+                    <div className="grid gap-1.5">
                         {options.map((option, optionIndex) => (
                             <Button
                                 key={optionIndex}
                                 size="sm"
                                 variant="secondary"
-                                className="h-auto min-h-9 justify-start text-left wrap-anywhere whitespace-normal"
+                                className="group/option h-auto min-h-10 justify-start rounded-xl px-2.5 text-left wrap-anywhere whitespace-normal hover:bg-accent-400/12 hover:ring-accent-400/40 pointer-coarse:min-h-11"
                                 onClick={(event) => {
                                     // The next question reuses this button. A double click is one answer.
                                     if (event.detail < 2) void advance(option);
                                 }}
                             >
-                                {option}
+                                <span
+                                    aria-hidden={value !== option}
+                                    className="grid size-5 shrink-0 place-items-center rounded-md bg-black/30 text-xs text-primary-300 tabular-nums"
+                                >
+                                    {value === option ? (
+                                        <Check
+                                            size={13}
+                                            className="text-accent-300"
+                                            aria-label="Previous answer"
+                                        />
+                                    ) : (
+                                        optionIndex + 1
+                                    )}
+                                </span>
+                                <span className="min-w-0 flex-1">{option}</span>
+                                <OptionIcon
+                                    size={14}
+                                    aria-hidden="true"
+                                    className="shrink-0 text-primary-400 group-hover/option:text-accent-300"
+                                />
                             </Button>
                         ))}
                     </div>
                 )}
-                <label
-                    htmlFor={`answer-${proposal.id}-${question.id}`}
-                    className="block text-sm text-primary-300"
-                >
-                    <span className="sr-only">Your answer</span>
-                    <Textarea
-                        id={`answer-${proposal.id}-${question.id}`}
-                        value={value}
-                        maxLength={4000}
-                        rows={1}
-                        className="min-h-9"
-                        placeholder="Type your own answer"
-                        onKeyDown={(event) => {
-                            if (
-                                event.key === "Enter" &&
-                                !event.shiftKey &&
-                                !event.altKey &&
-                                !event.nativeEvent.isComposing &&
-                                globalThis.matchMedia("(pointer: fine)").matches
-                            ) {
-                                event.preventDefault();
-                                if (!event.repeat) void advance(value);
+                {custom && (
+                    <label
+                        htmlFor={`answer-${proposal.id}-${question.id}`}
+                        className="block text-sm text-primary-300"
+                    >
+                        <span className="sr-only">Your answer</span>
+                        <Textarea
+                            ref={field}
+                            id={`answer-${proposal.id}-${question.id}`}
+                            value={value}
+                            maxLength={4000}
+                            rows={1}
+                            className="min-h-11"
+                            placeholder="Type your own answer"
+                            onKeyDown={(event) => {
+                                if (
+                                    event.key === "Enter" &&
+                                    !event.shiftKey &&
+                                    !event.altKey &&
+                                    !event.nativeEvent.isComposing &&
+                                    globalThis.matchMedia("(pointer: fine)").matches
+                                ) {
+                                    event.preventDefault();
+                                    if (!event.repeat) void advance(value);
+                                }
+                            }}
+                            onChange={(event) =>
+                                setAnswers(
+                                    new Map(answers).set(question.id, event.target.value)
+                                )
                             }
-                        }}
-                        onChange={(event) =>
-                            setAnswers(
-                                new Map(answers).set(question.id, event.target.value)
-                            )
-                        }
-                    />
-                </label>
+                        />
+                    </label>
+                )}
             </fieldset>
             {answer.error && (
                 <div className="mt-2">
                     <ErrorNotice error={answer.error} />
                 </div>
             )}
-            <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
                 {questions.length > 1 && index > 0 && (
                     <Button
                         icon={ChevronLeft}
                         size="sm"
                         variant="secondary"
                         aria-label="Previous question"
-                        className="mr-auto"
+                        className="min-w-11 px-2"
                         disabled={answer.isPending}
-                        onClick={() => setIndex(index - 1)}
+                        onClick={() => showQuestion(index - 1)}
                     >
-                        Previous
+                        <span className="sr-only @min-[24rem]/attention:not-sr-only">
+                            Previous
+                        </span>
                     </Button>
                 )}
-                <Button
-                    icon={hasNext ? ChevronRight : Send}
-                    size="sm"
-                    busy={answer.isPending}
-                    disabled={!value.trim()}
-                    onClick={(event) => {
-                        if (event.detail < 2) void advance(value);
-                    }}
-                >
-                    {hasNext ? "Next" : "Send"}
-                </Button>
+                {options.length > 0 && (
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={custom ? List : PenLine}
+                        className="me-auto px-2 text-accent-300"
+                        disabled={answer.isPending}
+                        onClick={() => {
+                            if (answer.error) answer.reset();
+                            setWriting(!custom);
+                            requestAnimationFrame(() =>
+                                (custom ? legend : field).current?.focus()
+                            );
+                        }}
+                    >
+                        {custom ? "Choices" : "Write an answer"}
+                    </Button>
+                )}
+                {custom && (
+                    <Button
+                        icon={OptionIcon}
+                        size="sm"
+                        busy={answer.isPending}
+                        disabled={!value.trim()}
+                        onClick={(event) => {
+                            if (event.detail < 2) void advance(value);
+                        }}
+                    >
+                        {hasNext ? "Next" : "Send answer"}
+                    </Button>
+                )}
             </div>
         </section>
     );

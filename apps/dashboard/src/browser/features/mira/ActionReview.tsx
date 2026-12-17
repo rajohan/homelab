@@ -1,14 +1,9 @@
-import { Button, ErrorNotice, LoadingState, Modal, Notice } from "@homelab/ui";
+import { Button, Inspector, Modal, Notice, QueryStatus, RetryNotice } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { CodeJobDetails } from "./CodeJobDetails";
-import { CodeReview } from "./CodeReview";
-import { MailReview } from "./MailReview";
-import { PublicationReview } from "./PublicationReview";
-import { SocialReview } from "./SocialReview";
 
 export type ActionRequest = Awaited<
     ReturnType<typeof api.mira.proposals.actions.query>
@@ -26,6 +21,21 @@ export function ActionReview({
     readonly onClose: () => void;
 }) {
     const { kind, id } = action;
+    const Surface = kind === "job" || kind === "code" ? Inspector : Modal;
+    const [check, setCheck] = useState<string>();
+    // Fetch previews alongside the first request for details. A failed download can
+    // be retried in the same surface without repeating a decision.
+    const views = useQuery({
+        queryKey: ["ui", "action-views"],
+        queryFn: () =>
+            import("./actionViews").catch((error: unknown) => {
+                throw new Error("The review couldn't load. Check your connection.", {
+                    cause: error,
+                });
+            }),
+        staleTime: Infinity,
+        retry: false,
+    });
     const scope = kind === "job" ? "code_jobs" : kind;
     const current = useQuery({
         queryKey: ["operations", "mira", scope, "review", id],
@@ -41,15 +51,11 @@ export function ActionReview({
         version: number;
         contentHash: string;
     }>();
-    if (!details)
+    if (!details || !views.data)
         return (
-            <Modal title="Action details" onClose={onClose}>
-                {current.error ? (
-                    <ErrorNotice error={current.error} />
-                ) : (
-                    <LoadingState label="Loading action…" />
-                )}
-            </Modal>
+            <Surface title="Action details" onClose={onClose}>
+                <QueryStatus query={details ? views : current} label="Loading action…" />
+            </Surface>
         );
     const { draft } = details;
     const { version, contentHash } = draft;
@@ -60,30 +66,47 @@ export function ActionReview({
         (opened.version !== version || opened.contentHash !== contentHash)
     ) {
         return (
-            <Modal title="Request changed" onClose={onClose}>
-                <div className="space-y-4">
-                    <Notice tone="warning">
-                        Review the new version before continuing.
-                    </Notice>
-                    <Button
-                        icon={Eye}
-                        onClick={() => setOpened({ id, version, contentHash })}
-                    >
-                        Review latest version
-                    </Button>
-                </div>
-            </Modal>
+            <Surface title="Request changed" onClose={onClose}>
+                {current.error ? (
+                    <RetryNotice query={current} />
+                ) : (
+                    <div className="space-y-4">
+                        <Notice tone="warning">
+                            Review the new version before continuing.
+                        </Notice>
+                        <Button
+                            icon={Eye}
+                            onClick={() => {
+                                setCheck(undefined);
+                                setOpened({ id, version, contentHash });
+                            }}
+                        >
+                            Review latest version
+                        </Button>
+                    </div>
+                )}
+            </Surface>
         );
     }
-    const review = { refreshError: current.error, onClose };
+    const review = { current, onClose };
+    const { CodeJobDetails, CodeReview, MailReview, PublicationReview, SocialReview } =
+        views.data;
     switch (details.kind) {
         case "code": {
             return (
                 <CodeReview
                     draft={details.draft}
-                    refreshing={current.isFetching}
+                    onCheck={() => setCheck(details.draft.content.checkId)}
                     {...review}
-                />
+                >
+                    {check && check === details.draft.content.checkId && (
+                        <ActionReview
+                            key={check}
+                            action={{ kind: "job", id: check }}
+                            onClose={() => setCheck(undefined)}
+                        />
+                    )}
+                </CodeReview>
             );
         }
         case "job": {

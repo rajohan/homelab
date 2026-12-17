@@ -1,13 +1,19 @@
-import { Button, DetailSection, ErrorNotice, LoadingState } from "@homelab/ui";
+import {
+    Button,
+    DetailSection,
+    EmptyState,
+    listContinuation,
+    QueryStatus,
+} from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Play, Workflow } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { api } from "../../api/client";
-import { useOperation } from "../operations/useOperation";
-import { MiraRunTable } from "./MiraRunTable";
+import { MiraRunList } from "./MiraRunList";
 
 /**
- * Present task-scoped runs and explicit execution controls using the shared run table.
+ * Present task-scoped runs and explicit execution controls using the shared run list.
  * @returns Independently refreshed execution history and explicit run controls.
  */
 export function TaskExecution({
@@ -15,26 +21,28 @@ export function TaskExecution({
     version,
     canStart,
     onStart,
+    link,
 }: {
     readonly id: string;
     readonly version: number | undefined;
     readonly canStart: boolean;
+    readonly link: ReactNode;
     readonly onStart: () => void;
 }) {
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "task", id, "execution"],
         initialPageParam: undefined as string | undefined,
-        queryFn: ({ pageParam }) =>
-            api.mira.tasks.execution.query({
-                id,
-                ...(pageParam ? { before: pageParam } : {}),
-            }),
+        queryFn: ({ pageParam, signal }) =>
+            api.mira.tasks.execution.query(
+                {
+                    id,
+                    ...(pageParam ? { before: pageParam } : {}),
+                },
+                { signal }
+            ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: 5000,
     });
-    const stop = useOperation((runId: string) =>
-        api.mira.runs.cancel.mutate({ id: runId })
-    );
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
     // The task and its run history can refresh in either order.
     const current = version !== undefined && query.data?.pages[0]?.version === version;
@@ -45,39 +53,28 @@ export function TaskExecution({
             icon={Workflow}
             title="Work"
             actions={
-                query.isSuccess && canStart && !active ? (
-                    <Button icon={Play} disabled={!current} onClick={onStart}>
-                        {startLabel}
-                    </Button>
-                ) : undefined
+                <div className="flex min-w-0 flex-wrap justify-end gap-2 empty:hidden">
+                    {link}
+                    {query.isSuccess && canStart && !active && (
+                        <Button icon={Play} disabled={!current} onClick={onStart}>
+                            {startLabel}
+                        </Button>
+                    )}
+                </div>
             }
         >
-            {query.isPending && <LoadingState label="Loading task runs…" />}
-            {(query.error || stop.error) && (
-                <ErrorNotice error={query.error ?? stop.error} />
+            {rows.length === 0 && (
+                <QueryStatus query={query} label="Loading task runs…" />
             )}
             {rows.length > 0 && (
-                <MiraRunTable
+                <MiraRunList
                     rows={rows}
-                    onStop={(runId) => stop.mutate(runId)}
-                    stoppingId={stop.isPending ? stop.variables : undefined}
-                    continuation={{
-                        hasMore: query.hasNextPage,
-                        loading: query.isFetchingNextPage,
-                        refreshing: query.isRefetching,
-                        error: query.isError ? query.error : undefined,
-                        loadingLabel: "Loading older task runs…",
-                        onLoadMore: () =>
-                            void (query.isRefetchError
-                                ? query.refetch()
-                                : query.fetchNextPage()),
-                    }}
+                    embedded
+                    continuation={listContinuation(query, "Loading older task runs…")}
                 />
             )}
             {!query.isPending && !query.isError && rows.length === 0 && (
-                <p className="text-sm text-primary-400">
-                    No work has been started for this task.
-                </p>
+                <EmptyState message="No work has been started for this task." />
             )}
         </DetailSection>
     );

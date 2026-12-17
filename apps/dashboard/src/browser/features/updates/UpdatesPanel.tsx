@@ -5,7 +5,7 @@ import {
     EmptyState,
     ErrorNotice,
     GroupedDirectory,
-    LoadingState,
+    QueryStatus,
     RefreshButton,
     SectionContent,
     SectionPanel,
@@ -139,8 +139,7 @@ export function UpdatesPanel() {
                     )
                 }
             >
-                {query.isPending && <LoadingState label="Loading update inventory…" />}
-                {query.isError && <ErrorNotice error={query.error} />}
+                <QueryStatus query={query} label="Loading update inventory…" />
                 {check.isError && <ErrorNotice error={check.error} />}
                 {sources.length > 0 && (
                     <>
@@ -231,7 +230,7 @@ export function UpdatesPanel() {
                         <SectionPanel
                             icon={PackageCheck}
                             title="Software inventory"
-                            tableSort
+                            listSort
                             badge={
                                 <RestartStatus
                                     observation={selected.observation.restart}
@@ -241,6 +240,7 @@ export function UpdatesPanel() {
                             actions={
                                 <Select
                                     label="Software source"
+                                    className="@max-3xl/section-header:w-full"
                                     compact
                                     icon={PackageCheck}
                                     value={selected.value}

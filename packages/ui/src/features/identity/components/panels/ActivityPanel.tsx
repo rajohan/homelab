@@ -1,18 +1,17 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { RotateCw, ScrollText } from "lucide-react";
+import { ScrollText, Shield } from "lucide-react";
 import { useState } from "react";
 
-import { type DataColumn, DataTable } from "../../../../components/DataTable/DataTable";
-import { Button, ErrorNotice, LoadingState } from "../../../../index";
-import { formatDateTimeParts } from "../../../../lib/formatDateTime";
+import { FeedRow } from "../../../../components/Inventory/FeedRow";
+import { Timestamp } from "../../../../components/Inventory/Timestamp";
+import { SortedList } from "../../../../components/ScrollList/SortedList";
+import { EmptyState, LoadingState, readFailed, RetryNotice } from "../../../../index";
 import { queryRefresh } from "../../../../lib/queryRefresh";
 import { listContinuation, sortedListQuery } from "../../../../lib/sortedListQuery";
 import type { IdentityClient } from "../../api/IdentityClient";
-import type { ActivityPage } from "../../api/schemas";
 import { SettingsSection } from "./SettingsSection";
 
-type Event = ActivityPage["events"][number];
 function eventName(code: string) {
     return code
         .replaceAll("_", " ")
@@ -21,57 +20,9 @@ function eventName(code: string) {
         .replace(/^./, (letter) => letter.toUpperCase());
 }
 
-const columns: readonly DataColumn<Event>[] = [
-    {
-        id: "event",
-        mobile: "title",
-        sortValue: (event) => event.event,
-        label: "Event",
-        render: (event) => <span className="font-medium">{eventName(event.event)}</span>,
-    },
-    {
-        id: "time",
-        mobile: "wide",
-        hideLabel: "mobile",
-        sortValue: (event) => event.createdAt,
-        label: "Time",
-        render: (event) => {
-            const [date, time] = formatDateTimeParts(event.createdAt);
-            return (
-                <time
-                    dateTime={event.createdAt}
-                    className="flex flex-wrap gap-x-2 tabular-nums"
-                >
-                    {date}
-                    <span className="block text-primary-400">{time}</span>
-                </time>
-            );
-        },
-    },
-    {
-        id: "details",
-        mobile: "wide",
-        hideLabel: "mobile",
-        label: "Details",
-        render: (event) => (
-            <details className="text-xs text-primary-400">
-                <summary className="min-h-11 cursor-pointer rounded-md py-3 text-sm text-accent-300 hover:text-accent-200 focus-visible:outline-offset-0">
-                    Event details
-                    <span className="sr-only">
-                        {" "}
-                        for {eventName(event.event)} at {event.createdAt}
-                    </span>
-                </summary>
-                <code className="mt-2 block">{event.event}</code>
-                <p className="mt-1">Event ID: {event.id}</p>
-            </details>
-        ),
-    },
-];
-
 /**
  * Load account-scoped activity in cursor pages as the reader scrolls.
- * @returns A responsive audit table with automatic continuation and visible retry controls.
+ * @returns A responsive event list with automatic continuation and visible retry controls.
  */
 export function ActivityPanel({
     client,
@@ -96,41 +47,62 @@ export function ActivityPanel({
         ).values(),
     ];
     let content;
-    if (query.isPending) content = <LoadingState label="Loading security activity…" />;
-    else if (query.isError && !query.data)
-        content = (
-            <div className="space-y-3">
-                <ErrorNotice error={query.error} />
-                <Button
-                    icon={RotateCw}
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => void query.refetch()}
-                >
-                    Try again
-                </Button>
-            </div>
-        );
+    if (events.length === 0 && readFailed(query)) content = <RetryNotice query={query} />;
+    else if (query.isPending)
+        content = <LoadingState label="Loading security activity…" />;
     else if (events.length === 0)
-        content = (
-            <p className="text-sm text-primary-400">No recent security activity.</p>
-        );
+        content = <EmptyState message="No recent security activity." />;
     else
         content = (
-            <DataTable
-                compact
+            <SortedList
                 label="Security activity"
+                framed
                 rows={events}
                 sort={sort}
                 onSortChange={setSort}
                 getKey={(event) => event.id}
-                columns={columns}
+                fields={[
+                    { value: "event", label: "Event" },
+                    { value: "time", label: "Time" },
+                ]}
+                renderItem={(event) => (
+                    <details className="group min-w-0">
+                        <FeedRow
+                            disclosure
+                            render={(props) => (
+                                <summary
+                                    {...props}
+                                    className={
+                                        props.className +
+                                        " list-none [&::-webkit-details-marker]:hidden"
+                                    }
+                                />
+                            )}
+                            icon={<Shield className="text-primary-400" />}
+                            detail={
+                                <Timestamp
+                                    value={event.createdAt}
+                                    className="text-xs leading-5 text-primary-400"
+                                />
+                            }
+                        >
+                            <span className="font-medium">
+                                <span className="sr-only">Event details for </span>
+                                {eventName(event.event)}
+                            </span>
+                        </FeedRow>
+                        <div className="mx-3 mb-3 grid gap-1 rounded-lg bg-surface-heading p-3 text-xs wrap-anywhere text-primary-300">
+                            <code>{event.event}</code>
+                            <p>Event ID: {event.id}</p>
+                        </div>
+                    </details>
+                )}
                 continuation={listContinuation(query, "Loading more events…")}
             />
         );
     return (
         <SettingsSection
-            tableSort
+            listSort
             id="security-activity"
             title="Security activity"
             {...(events[0] && { description: `Account: ${events[0].account}` })}

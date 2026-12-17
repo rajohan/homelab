@@ -1,11 +1,11 @@
-import { Modal, Notice } from "@homelab/ui";
+import { Inspector, Notice } from "@homelab/ui";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import * as v from "valibot";
 
 import { ReportDetail } from "./ReportDetail";
 
 /** Present the linked report over its mounted history.
- * @returns The detail dialog or a dismissible explanation for an invalid report link.
+ * @returns The detail view or a dismissible explanation for an invalid report link.
  */
 export function ReportFromLocation() {
     const params = v.safeParse(
@@ -23,10 +23,10 @@ export function ReportFromLocation() {
             onClose={close}
         />
     ) : (
-        <Modal title="Report" onClose={close}>
+        <Inspector title="Report" onClose={close}>
             <Notice tone="warning">
                 Invalid report link. Close to browse report history.
             </Notice>
-        </Modal>
+        </Inspector>
     );
 }

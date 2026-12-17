@@ -75,8 +75,6 @@ export { SuccessNotice } from "./components/Alert/SuccessNotice";
 
 export { Redirect } from "./components/Redirect/Redirect";
 
-export { DataTable, type DataColumn } from "./components/DataTable/DataTable";
-export { HistoryEntry } from "./components/Inventory/HistoryEntry";
 export { SortedList } from "./components/ScrollList/SortedList";
 export type { TableSort } from "@homelab/contracts/tableSort";
 export { VersionEntry } from "./components/Inventory/VersionEntry";

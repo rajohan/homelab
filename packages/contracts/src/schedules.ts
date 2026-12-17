@@ -48,5 +48,8 @@ export function describeSchedule(schedule: ScheduleConfiguration): string {
     const minutes = Math.floor(schedule.intervalSeconds / 60);
     if (schedule.intervalSeconds % 60)
         return `Every ${describeDuration(schedule.intervalSeconds)}`;
+    // An elapsed interval is not tied to wall-clock time across daylight saving changes.
+    if (minutes > 0 && minutes % 60 === 0)
+        return minutes === 60 ? "Every hour" : `Every ${minutes / 60} hours`;
     return minutes === 1 ? "Every minute" : `Every ${minutes} minutes`;
 }

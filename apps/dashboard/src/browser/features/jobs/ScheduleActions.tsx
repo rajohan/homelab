@@ -6,24 +6,22 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { DisableScheduleDialog } from "./DisableScheduleDialog";
-import { ScheduleDialog } from "./ScheduleDialog";
 import { useJobOperation } from "./useJobOperation";
 
 /**
  * Group a schedule's manual run, editing and disable intent actions.
- * @returns A compact menu with version-stable dialogs and idempotent manual submissions.
+ * @returns A compact menu with a version-stable pause and idempotent manual submissions.
  */
 export function ScheduleActions({
     schedule,
     onError,
+    onEdit,
 }: {
     readonly schedule: ScheduleSummary;
+    readonly onEdit: () => void;
     readonly onError: (error: Error) => void;
 }) {
-    const [dialog, setDialog] = useState<{
-        kind: "edit" | "disable";
-        schedule: ScheduleSummary;
-    }>();
+    const [disabling, setDisabling] = useState<ScheduleSummary>();
     const [requestId, setRequestId] = useState(() => crypto.randomUUID());
     const run = useJobOperation((id: string, signal) =>
         api.jobs.run.mutate({ action: schedule.action, requestId: id }, { signal })
@@ -35,7 +33,7 @@ export function ScheduleActions({
         )
     );
     return (
-        <div className="space-y-2">
+        <>
             <DropdownMenu
                 label={`Actions for ${schedule.label}`}
                 disabled={run.isPending || enable.isPending}
@@ -56,15 +54,14 @@ export function ScheduleActions({
                         id: "edit",
                         label: "Edit schedule",
                         icon: CalendarClock,
-                        onSelect: () => setDialog({ kind: "edit", schedule }),
+                        onSelect: onEdit,
                     },
                     {
                         id: "toggle",
                         label: schedule.enabled ? "Disable schedule" : "Enable schedule",
                         icon: schedule.enabled ? Pause : Play,
                         onSelect: () => {
-                            if (schedule.enabled)
-                                setDialog({ kind: "disable", schedule });
+                            if (schedule.enabled) setDisabling(schedule);
                             else enable.mutate(schedule.version, { onError });
                         },
                     },
@@ -75,24 +72,17 @@ export function ScheduleActions({
                                   id: "reason",
                                   label: "Edit disable reason",
                                   icon: Pencil,
-                                  onSelect: () =>
-                                      setDialog({ kind: "disable", schedule }),
+                                  onSelect: () => setDisabling(schedule),
                               },
                           ]),
                 ]}
             />
-            {dialog?.kind === "edit" && (
-                <ScheduleDialog
-                    schedule={dialog.schedule}
-                    onClose={() => setDialog(undefined)}
-                />
-            )}
-            {dialog?.kind === "disable" && (
+            {disabling && (
                 <DisableScheduleDialog
-                    schedule={dialog.schedule}
-                    onClose={() => setDialog(undefined)}
+                    schedule={disabling}
+                    onClose={() => setDisabling(undefined)}
                 />
             )}
-        </div>
+        </>
     );
 }

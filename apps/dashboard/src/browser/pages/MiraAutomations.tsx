@@ -325,7 +325,7 @@ export function MiraAutomations() {
                         id: "automation-history",
                         list: true,
                         label: "Run history",
-                        content: <MiraRunHistory title="Run history" />,
+                        content: <MiraRunHistory />,
                     },
                     {
                         id: "integrations",

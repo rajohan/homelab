@@ -3,9 +3,10 @@ import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     Badge,
     buttonStyles,
+    EmptyState,
     ErrorNotice,
-    LoadingState,
     queryRefresh,
+    QueryStatus,
     RefreshButton,
     SectionHeader,
     SectionPanel,
@@ -18,6 +19,44 @@ import { useJobOperation } from "../jobs/useJobOperation";
 import { useExpired } from "../operations/useExpired";
 import { DeploymentPanel } from "./DeploymentPanel";
 import { WindowsRelease } from "./WindowsRelease";
+
+function observedVersions(data: ToolContracts["ops_releases_overview"]["unpagedOutput"]) {
+    const miraReady = data.mira?.online && data.mira.ready;
+    return [
+        { label: "Dashboard", version: data.dashboard },
+        {
+            label: "Workers",
+            version:
+                data.workers
+                    .map((worker) =>
+                        worker.online
+                            ? worker.version
+                            : worker.version + " (not responding)"
+                    )
+                    .join(", ") || "No workers available",
+            warning:
+                data.workers.length === 0 ||
+                data.workers.some((worker) => !worker.online),
+        },
+        {
+            label: "Auth",
+            version:
+                data.auth
+                    .map((auth) =>
+                        auth.stale ? auth.version + " (outdated)" : auth.version
+                    )
+                    .join("; ") || "Version unavailable",
+            warning: data.auth.length === 0 || data.auth.some((auth) => auth.stale),
+        },
+        {
+            label: "Mira",
+            version: data.mira
+                ? data.mira.version + (miraReady ? "" : " (not ready)")
+                : "Version unavailable",
+            warning: !miraReady,
+        },
+    ];
+}
 
 /**
  * Separate the published Homelab release from the versions actually observed in deployment.
@@ -72,52 +111,30 @@ export function ReleasesPanel() {
                 </RefreshButton>
             }
         >
-            {query.isPending && <LoadingState label="Loading release status…" />}
-            {query.isError && <ErrorNotice error={query.error} />}
+            <QueryStatus query={query} label="Loading release status…" />
             {refresh.isError && <ErrorNotice error={refresh.error} />}
             {data && (
                 <>
-                    <dl className="grid gap-3 text-sm @min-[30rem]:grid-cols-2 @min-[54rem]:grid-cols-4">
-                        <div className="space-y-2 rounded-lg border border-primary-700 bg-surface-card p-4">
-                            <dt className="text-xs text-primary-400">Dashboard</dt>
-                            <dd className="font-medium wrap-anywhere">
-                                {data.dashboard}
-                            </dd>
-                        </div>
-                        <div className="space-y-2 rounded-lg border border-primary-700 bg-surface-card p-4">
-                            <dt className="text-xs text-primary-400">Workers</dt>
-                            <dd className="font-medium wrap-anywhere">
-                                {data.workers.length > 0
-                                    ? data.workers
-                                          .map(
-                                              (worker) =>
-                                                  `${worker.version}${worker.online ? "" : " (not responding)"}`
-                                          )
-                                          .join(", ")
-                                    : "No workers available"}
-                            </dd>
-                        </div>
-                        <div className="space-y-2 rounded-lg border border-primary-700 bg-surface-card p-4">
-                            <dt className="text-xs text-primary-400">Auth</dt>
-                            <dd className="font-medium wrap-anywhere">
-                                {data.auth.length > 0
-                                    ? data.auth
-                                          .map(
-                                              (auth) =>
-                                                  `${auth.version}${auth.stale ? " (outdated)" : ""}`
-                                          )
-                                          .join("; ")
-                                    : "Version unavailable"}
-                            </dd>
-                        </div>
-                        <div className="space-y-2 rounded-lg border border-primary-700 bg-surface-card p-4">
-                            <dt className="text-xs text-primary-400">Mira</dt>
-                            <dd className="font-medium wrap-anywhere">
-                                {data.mira
-                                    ? `${data.mira.version}${data.mira.online && data.mira.ready ? "" : " (not ready)"}`
-                                    : "Version unavailable"}
-                            </dd>
-                        </div>
+                    <dl
+                        aria-label="Observed versions"
+                        className="grid grid-cols-2 gap-1 rounded-lg bg-primary-800/65 p-1.5 text-sm @2xl:grid-cols-4"
+                    >
+                        {observedVersions(data).map(({ label, version, warning }) => (
+                            <div
+                                key={label}
+                                className="min-w-0 px-2 py-1.5 @min-[30rem]:px-3"
+                            >
+                                <dt className="text-xs font-medium text-primary-300">
+                                    {label}
+                                </dt>
+                                <dd
+                                    data-warning={warning || undefined}
+                                    className="mt-1 font-semibold wrap-anywhere tabular-nums data-warning:text-amber-300"
+                                >
+                                    {version}
+                                </dd>
+                            </div>
+                        ))}
                     </dl>
                     {release ? (
                         <div className="space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm">
@@ -176,11 +193,13 @@ export function ReleasesPanel() {
                             />
                         </div>
                     ) : (
-                        <p className="rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400">
-                            {data.configured
-                                ? "No release information yet. Refresh to check."
-                                : "Release checks are not configured."}
-                        </p>
+                        <EmptyState
+                            message={
+                                data.configured
+                                    ? "No release information yet. Refresh to check."
+                                    : "Release checks are not configured."
+                            }
+                        />
                     )}
                 </>
             )}

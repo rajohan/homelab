@@ -1,4 +1,4 @@
-import { Badge, SectionHeader } from "@homelab/ui";
+import { Badge, EmptyState, SectionHeader } from "@homelab/ui";
 import { Monitor } from "lucide-react";
 
 import type { api } from "../../api/client";
@@ -47,7 +47,7 @@ export function WindowsRelease({
                     : "Refresh release to check the latest Windows download."}
             </p>
             {computers.length === 0 ? (
-                <p className="text-primary-400">No Windows computers paired yet.</p>
+                <EmptyState message="No Windows computers paired yet." />
             ) : (
                 <dl className="divide-y divide-primary-700 rounded-lg border border-primary-700 bg-surface-card">
                     {computers.map((computer) => (

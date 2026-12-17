@@ -1,20 +1,20 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
-    ActionGroup,
     Badge,
     Button,
     buttonStyles,
     ConfirmDialog,
     ErrorNotice,
-    formatDateTime,
-    LoadingState,
+    Inspector,
     Markdown,
-    Modal,
     Notice,
+    QueryStatus,
+    RecordActions,
+    Timestamp,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ArchiveRestore, MessageSquare, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, MessageSquare } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -25,7 +25,7 @@ import { miraStatusTone } from "./statusTone";
 
 /**
  * Resolve a stable report link and preserve a clear tombstone when content was removed.
- * @returns A shared scrollable report dialog with execution links and lifecycle controls.
+ * @returns A scrollable report view with execution links and lifecycle controls.
  */
 export function ReportDetail({
     id,
@@ -58,15 +58,14 @@ export function ReportDetail({
     );
     const changed =
         deleting &&
-        (report?.id !== deleting.id ||
+        (query.isError ||
+            report?.id !== deleting.id ||
             report.version !== deleting.version ||
             report.deleted);
     return (
-        <Modal
+        <Inspector
             title={report?.title ?? "Report"}
             onClose={onClose}
-            size="detail"
-            keepTitleAccessoryInline
             titleAccessory={
                 report?.outcome && (
                     <Badge tone={miraStatusTone(report.outcome)}>
@@ -75,17 +74,15 @@ export function ReportDetail({
                 )
             }
         >
-            {query.isPending && <LoadingState label="Loading report…" />}
-            {(query.error || (!deleting && change.error)) && (
-                <ErrorNotice error={query.error ?? change.error} />
-            )}
+            <QueryStatus query={query} label="Loading report…" />
+            {!deleting && change.error && <ErrorNotice error={change.error} />}
             {report && (
                 <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge className="capitalize">{report.kind}</Badge>
                         <Badge className="capitalize">{report.source}</Badge>
                         <span className="text-xs text-primary-400">
-                            {formatDateTime(report.createdAt)}
+                            <Timestamp value={report.createdAt} />
                         </span>
                     </div>
                     {report.conversationId && !report.deleted && inbox.isError && (
@@ -113,7 +110,37 @@ export function ReportDetail({
                     ) : (
                         <Markdown externalImages="ask">{report.markdown}</Markdown>
                     )}
-                    <ActionGroup>
+                    <RecordActions
+                        deleteLabel="Delete report"
+                        onDelete={
+                            report.deleted
+                                ? undefined
+                                : () =>
+                                      setDeleting({
+                                          id,
+                                          version: report.version,
+                                          title: report.title,
+                                      })
+                        }
+                        deleteDisabled={change.isPending || query.isError}
+                    >
+                        {!report.deleted && (
+                            <Button
+                                variant={report.conversationId ? "secondary" : "primary"}
+                                icon={report.archivedAt ? ArchiveRestore : Archive}
+                                busy={change.isPending}
+                                disabled={query.isError}
+                                onClick={() =>
+                                    change.mutate({
+                                        id,
+                                        version: report.version,
+                                        action: report.archivedAt ? "restore" : "archive",
+                                    })
+                                }
+                            >
+                                {report.archivedAt ? "Restore" : "Archive"}
+                            </Button>
+                        )}
                         {!pending && report.conversationId && (
                             <Link
                                 to="/mira/$conversationId"
@@ -127,42 +154,12 @@ export function ReportDetail({
                                     aria-hidden="true"
                                     className="shrink-0"
                                 />
-                                Open chat
+                                <span className="@max-[18rem]/record:sr-only">
+                                    Open chat
+                                </span>
                             </Link>
                         )}
-                        {!report.deleted && (
-                            <Button
-                                variant={report.conversationId ? "secondary" : "primary"}
-                                icon={report.archivedAt ? ArchiveRestore : Archive}
-                                busy={change.isPending}
-                                onClick={() =>
-                                    change.mutate({
-                                        id,
-                                        version: report.version,
-                                        action: report.archivedAt ? "restore" : "archive",
-                                    })
-                                }
-                            >
-                                {report.archivedAt ? "Restore" : "Archive"}
-                            </Button>
-                        )}
-                        {!report.deleted && (
-                            <Button
-                                icon={Trash2}
-                                variant="danger"
-                                disabled={change.isPending}
-                                onClick={() =>
-                                    setDeleting({
-                                        id,
-                                        version: report.version,
-                                        title: report.title,
-                                    })
-                                }
-                            >
-                                Delete
-                            </Button>
-                        )}
-                    </ActionGroup>
+                    </RecordActions>
                 </div>
             )}
             {deleting && (
@@ -190,11 +187,13 @@ export function ReportDetail({
                     </p>
                     {changed && (
                         <Notice tone="warning">
-                            This report changed. Cancel and review it again.
+                            {query.isError
+                                ? "Unable to verify this report. Cancel and try again."
+                                : "This report changed. Cancel and review it again."}
                         </Notice>
                     )}
                 </ConfirmDialog>
             )}
-        </Modal>
+        </Inspector>
     );
 }

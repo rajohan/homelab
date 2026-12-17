@@ -1,21 +1,19 @@
 import type { MiraPublication } from "@homelab/contracts/miraPublication";
 import {
     ActionGroup,
-    Badge,
     Button,
     buttonStyles,
     Card,
     ErrorNotice,
-    formatMetric,
     SectionHeader,
 } from "@homelab/ui";
 import { CircleX, ExternalLink, Globe, Upload } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { ActionStatus } from "./ActionStatus";
 import { AttachmentFileActions } from "./AttachmentFileActions";
-import { ReviewModal } from "./ReviewModal";
-import { miraStatusTone } from "./statusTone";
+import { type ReviewControls, ReviewModal } from "./ReviewModal";
 
 /**
  * Show the exact public destination and selected bytes before publication approval.
@@ -23,12 +21,10 @@ import { miraStatusTone } from "./statusTone";
  */
 export function PublicationReview({
     draft,
-    refreshError,
+    current,
     onClose,
-}: {
+}: ReviewControls & {
     readonly draft: MiraPublication;
-    readonly refreshError: Error | null;
-    readonly onClose: () => void;
 }) {
     const cancel = useOperation(() =>
         api.mira.publications.cancel.mutate({ id: draft.id, version: draft.version })
@@ -43,7 +39,7 @@ export function PublicationReview({
     );
     return (
         <ReviewModal
-            refreshError={refreshError}
+            current={current}
             title={draft.state === "draft" ? "Review publication" : "Publication details"}
             onClose={onClose}
             busy={approve.isPending || cancel.isPending}
@@ -53,34 +49,21 @@ export function PublicationReview({
                     <SectionHeader
                         title={draft.content.title}
                         icon={Globe}
-                        badge={
-                            <Badge tone={miraStatusTone(draft.state)}>
-                                {draft.state.replaceAll("_", " ")}
-                            </Badge>
-                        }
+                        badge={<ActionStatus state={draft.state} />}
                     />
                     <p className="text-sm wrap-anywhere text-primary-300">
                         {draft.content.target
-                            ? `This replaces all existing files on ${draft.content.target.slug}.here.now. Changes made since the draft was prepared will stop publication.`
+                            ? `This replaces all existing files on ${draft.content.target.slug}.here.now. Publication stops if the site has changed since this review was prepared.`
                             : "This creates a new here.now site."}{" "}
                         Anyone with the link can view every file below.
                     </p>
-                    <div className="space-y-3 border-t border-primary-700 pt-4">
+                    <div className="divide-y divide-primary-700 border-t border-primary-700 pt-2">
                         {draft.content.files.map((file) => (
-                            <div
-                                key={file.id}
-                                className="flex flex-col gap-2 sm:flex-row sm:items-center"
-                            >
-                                <div className="min-w-0 flex-1 text-sm wrap-anywhere">
-                                    <p>{file.path}</p>
-                                    <p className="text-xs text-primary-400">
-                                        {file.name} · {formatMetric(file.bytes, "bytes")}
-                                        {" · "}
-                                        {file.mediaType}
-                                    </p>
-                                </div>
-                                <AttachmentFileActions file={file} />
-                            </div>
+                            <AttachmentFileActions
+                                key={file.path}
+                                file={file}
+                                path={file.path}
+                            />
                         ))}
                     </div>
                 </Card>

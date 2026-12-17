@@ -1,15 +1,15 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
-    DataTable,
     EmptyState,
-    ErrorNotice,
     FilterBar,
     listContinuation,
-    LoadingState,
     queryRefresh,
+    QueryStatus,
     SearchInput,
     Select,
+    SortedList,
     sortedListQuery,
+    VersionEntry,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -57,6 +57,7 @@ export function SoftwareUpdates({
         retry: false,
     });
     const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
+    const hasActions = rows.some((item) => item.status !== "current" && item.control);
     const stale =
         unavailable ||
         query.isError ||
@@ -88,99 +89,79 @@ export function SoftwareUpdates({
                     ]}
                 />
             </FilterBar>
-            {query.isLoading && <LoadingState label="Loading software inventory…" />}
-            {query.isError && rows.length === 0 && <ErrorNotice error={query.error} />}
+            {rows.length === 0 && (
+                <QueryStatus query={query} label="Loading software inventory…" />
+            )}
             {rows.length > 0 && (
-                <DataTable
+                <SortedList
                     label={
                         category === "toolchains"
                             ? "Toolchain updates"
                             : "Software updates"
                     }
-                    compact
+                    framed
                     rows={rows}
                     sort={sort}
                     onSortChange={setSort}
                     getKey={(item) => item.id}
-                    columns={[
-                        {
-                            id: "name",
-                            sortValue: (row) => row.name,
-                            label: "Software",
-                            mobile: "title",
-                            render: (item) => (
-                                <div>
-                                    {item.name}
-                                    {item.pinned && (
-                                        <p className="text-xs text-primary-400">
-                                            Digest pinned
-                                        </p>
-                                    )}
-                                </div>
-                            ),
-                        },
-                        {
-                            id: "kind",
-                            sortValue: (row) => row.kind,
-                            label: "Type",
-                            render: (item) => (item.kind === "os" ? "OS" : item.kind),
-                        },
-                        {
-                            id: "installed",
-                            sortValue: (row) => row.installed,
-                            label: "Installed",
-                            render: (item) => (
-                                <span
-                                    className="wrap-anywhere"
-                                    title={item.image ?? item.installed}
-                                >
-                                    {updateVersion(item, "installed")}
-                                </span>
-                            ),
-                        },
-                        {
-                            id: "available",
-                            sortValue: (row) => row.available,
-                            label: "Available",
-                            render: (item) => (
-                                <span
-                                    className="wrap-anywhere"
-                                    title={
-                                        item.availableImage ?? item.available ?? undefined
-                                    }
-                                >
-                                    {item.available === null &&
-                                    !item.rollout &&
-                                    !item.availableImage &&
-                                    !item.availableVersion
-                                        ? "—"
-                                        : updateVersion(item, "available")}
-                                </span>
-                            ),
-                        },
-                        {
-                            id: "status",
-                            sortValue: (row) => row.status,
-                            label: "Status",
-                            render: (item) => <UpdateStatus item={item} stale={stale} />,
-                        },
-                        ...(rows.some((item) => item.control)
-                            ? [
-                                  {
-                                      id: "actions",
-                                      label: "Actions",
-                                      mobile: "footer-actions" as const,
-                                      render: (item: (typeof rows)[number]) => (
-                                          <UpdateAction
-                                              key={item.control?.target}
-                                              item={item}
-                                              disabled={stale}
-                                          />
-                                      ),
-                                  },
-                              ]
-                            : []),
+                    fields={[
+                        { value: "name", label: "Software" },
+                        { value: "kind", label: "Type" },
+                        { value: "installed", label: "Installed" },
+                        { value: "available", label: "Available" },
+                        { value: "status", label: "Status" },
                     ]}
+                    renderItem={(item) => (
+                        <VersionEntry
+                            name={item.name}
+                            detail={
+                                <>
+                                    {item.kind === "os" ? "OS" : item.kind}
+                                    {item.pinned && " · Digest pinned"}
+                                </>
+                            }
+                            current={{
+                                label: "Installed",
+                                value: updateVersion(item, "installed"),
+                                title: item.image ?? item.installed,
+                            }}
+                            candidate={
+                                item.available !== null ||
+                                item.rollout ||
+                                item.availableImage ||
+                                item.availableVersion
+                                    ? {
+                                          label: "Available",
+                                          value: updateVersion(item, "available"),
+                                          title:
+                                              item.availableImage ??
+                                              item.available ??
+                                              undefined,
+                                      }
+                                    : undefined
+                            }
+                            status={<UpdateStatus item={item} stale={stale} />}
+                            reserveAction={hasActions}
+                            action={
+                                item.status !== "current" &&
+                                item.control && (
+                                    <UpdateAction
+                                        key={item.control.target}
+                                        item={item}
+                                        disabled={stale}
+                                    />
+                                )
+                            }
+                            reason={
+                                item.status !== "current" &&
+                                (item.control
+                                    ? !item.control.allowed && item.control.reason
+                                    : !stale &&
+                                      item.status === "available" &&
+                                      "No single installer matches this package.")
+                            }
+                        />
+                    )}
                     continuation={listContinuation(query, "Loading more software…")}
                 />
             )}
