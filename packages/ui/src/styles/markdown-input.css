@@ -406,7 +406,6 @@
     position: absolute;
     top: anchor(top);
     left: anchor(left);
-    position-visibility: anchors-visible;
 }
 .markdown-image-overlay {
     width: anchor-size(width);
