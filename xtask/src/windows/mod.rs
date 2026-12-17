@@ -306,7 +306,7 @@ fn execute(args: &[String]) -> Result {
         [name @ ("capture"|"capture-fixture"|"worker-host"|"consent"|"desktop"|"browser"),out]=>stage(name,absolute(out)?),
         ["desktop"]=>stage("desktop",&b.root.join("apps/mira/dist/windows-desktop")),
         [name @ ("consent"|"worker-host")]=>stage(name,&default.join("windows-x64")),
-        _=>Err("Use windows release OUT ISCC, setup-inno OUT, package OUT, companion PLATFORM [OUT], worker OUT, worker-host [OUT], capture OUT, capture-fixture OUT, browser OUT, consent [OUT], desktop [OUT], qualify-capture OUT, qualify-consent OUT, codeql-coverage ARCHIVE, or icon SVG ICO.".into())
+        _=>Err("Use windows release OUT ISCC, setup-inno OUT, package OUT, companion PLATFORM [OUT], worker OUT, worker-host [OUT], capture OUT, capture-fixture OUT, browser OUT, consent [OUT], desktop [OUT], qualify-capture OUT, qualify-consent OUT, codeql-coverage ARCHIVE, or icon SVG ICO|PNG.".into())
     }
 }
 pub fn run(args: &[String]) -> std::result::Result<(), Box<dyn Error>> {

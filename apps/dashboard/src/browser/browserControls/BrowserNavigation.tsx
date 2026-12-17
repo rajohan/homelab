@@ -70,7 +70,7 @@ export function BrowserNavigation({
     };
     if (!active) return null;
     return (
-        <div className="@container/navigation shrink-0 border-b border-primary-700 bg-surface-heading">
+        <div className="@container/navigation shrink-0 border-b border-primary-700 bg-primary-950">
             <div className="flex min-w-0 items-center gap-0.5 px-1.5 pt-1 @max-[34rem]/navigation:flex-wrap">
                 <div className="flex min-w-0 items-center gap-0.5 @max-[34rem]/navigation:w-full">
                     <div
@@ -106,7 +106,7 @@ export function BrowserNavigation({
                                 <div
                                     key={tab.id}
                                     role="presentation"
-                                    className={`group/tab flex w-48 items-center rounded-t-lg border border-b-0 ${selected ? "min-w-20 border-primary-700 bg-primary-800 text-primary-50" : `min-w-6 border-transparent text-primary-300 transition-colors motion-reduce:transition-none ${ghostButtonHover}`}`}
+                                    className={`group/tab flex w-48 items-center rounded-t-lg border border-b-0 ${selected ? "min-w-20 border-primary-700 bg-surface-panel text-primary-50" : `min-w-6 border-transparent text-primary-300 transition-colors motion-reduce:transition-none ${ghostButtonHover}`}`}
                                 >
                                     <button
                                         type="button"
@@ -204,7 +204,7 @@ export function BrowserNavigation({
                     </div>
                 )}
             </div>
-            <div className="flex min-w-0 items-center gap-0.5 border-t border-primary-700 bg-primary-800 p-1.5 @max-[29rem]/navigation:[&>button]:size-7 @max-[29rem]/navigation:[&>button]:min-h-8 @max-[29rem]/navigation:[&>button_svg]:size-4">
+            <div className="flex min-w-0 items-center gap-0.5 border-t border-primary-700 bg-surface-panel p-1.5 @max-[29rem]/navigation:[&>button]:size-7 @max-[29rem]/navigation:[&>button]:min-h-8 @max-[29rem]/navigation:[&>button_svg]:size-4">
                 <IconButton
                     icon={ArrowLeft}
                     label="Go back"

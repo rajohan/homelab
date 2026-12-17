@@ -91,7 +91,7 @@ export function BrowserViewportToolbar({
             {nativePicker ? (
                 <select
                     aria-label="Device size"
-                    className="h-9 max-w-full cursor-pointer rounded-md border border-primary-700 bg-primary-900 px-2 text-xs text-primary-100 scheme-dark"
+                    className="h-9 max-w-full cursor-pointer rounded-md border border-primary-500 bg-primary-800 px-2 text-xs text-primary-100 scheme-dark"
                     value={value}
                     disabled={disabled}
                     onChange={(event) => {

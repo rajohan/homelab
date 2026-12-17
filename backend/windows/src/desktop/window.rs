@@ -188,7 +188,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
                 let r = info.rcItem;
                 let enabled = info.itemState & ODS_DISABLED == 0;
                 let selected = enabled && info.itemState & ODS_SELECTED != 0;
-                fill(dc, r, SURFACE);
+                fill(dc, r, CANVAS);
                 if id == SEPARATOR_A || id == SEPARATOR_B {
                     fill(
                         dc,
@@ -238,7 +238,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
                     DT_SINGLELINE | DT_VCENTER,
                 );
             } else if info.CtlID as u16 == UPDATE {
-                button(info, false, Some(Glyph::Download), SURFACE);
+                button(info, false, Some(Glyph::Download), CANVAS);
             }
             return 1;
         }
@@ -581,7 +581,7 @@ impl Window {
             let brush = if contrast() {
                 null_mut()
             } else {
-                CreateSolidBrush(SURFACE)
+                CreateSolidBrush(CANVAS)
             };
             if !brush.is_null() {
                 let info = MENUINFO {

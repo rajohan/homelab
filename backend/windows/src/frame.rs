@@ -253,7 +253,7 @@ impl Inner {
         }
     }
     fn border(&self) {
-        let ink = if contrast() { u32::MAX } else { BORDER };
+        let ink = if contrast() { u32::MAX } else { CANVAS };
         unsafe {
             DwmSetWindowAttribute(
                 self.hwnd,
@@ -395,7 +395,7 @@ impl Inner {
     fn chrome(&self, dc: HDC) {
         let r = self.area();
         let c = self.caption();
-        let col = color(SURFACE, COLOR_WINDOW);
+        let col = color(CANVAS, COLOR_WINDOW);
         for edge in [
             rect(0, 0, c.left, r.bottom),
             rect(c.right, 0, r.right - c.right, r.bottom),
@@ -411,7 +411,7 @@ impl Inner {
         );
         if !self.system && self.edge() > 0 {
             unsafe {
-                let brush = CreateSolidBrush(color(BORDER, COLOR_WINDOWFRAME));
+                let brush = CreateSolidBrush(color(CANVAS, COLOR_WINDOWFRAME));
                 FrameRect(dc, &r, brush);
                 DeleteObject(brush);
             }
@@ -423,7 +423,7 @@ impl Inner {
         let r = item.rcItem;
         let hwnd = self.hwnd;
         let fg = color(TEXT, COLOR_WINDOWTEXT);
-        let base = color(SURFACE, COLOR_WINDOW);
+        let base = color(CANVAS, COLOR_WINDOW);
         let width = r.right - r.left;
         let height = r.bottom - r.top;
         if h == self.title.get() {

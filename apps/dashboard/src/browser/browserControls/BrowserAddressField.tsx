@@ -73,7 +73,7 @@ export function BrowserAddressField({
                     title={url ?? "New tab"}
                     value={readOnly ? (url ?? "") : (draft ?? url ?? "")}
                     aria-invalid={Boolean(error)}
-                    className="h-10 min-h-10 w-full rounded-lg border-primary-700 bg-surface-panel pr-9 pl-2 text-sm @min-[10rem]/address:pl-8"
+                    className="h-10 min-h-10 w-full rounded-lg pr-9 pl-2 text-sm @min-[10rem]/address:pl-8"
                     onFocus={(event) => event.currentTarget.select()}
                     onChange={(event) => {
                         setDraft(event.target.value);
