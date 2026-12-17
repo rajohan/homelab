@@ -14,6 +14,7 @@ export const monitoring = {
         inventory: query("ops_backups_inventory"),
     },
     infrastructure: {
+        capacity: query("ops_infrastructure_capacity"),
         availability: query("ops_infrastructure_availability"),
         applicationHistory: query("ops_infrastructure_applicationHistory"),
         summary: query("ops_infrastructure_summary"),

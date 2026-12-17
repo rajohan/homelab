@@ -11,6 +11,7 @@ import { RecoveryPanel } from "../features/backups/RecoveryPanel";
 import { useBackups } from "../features/backups/useBackups";
 import { AutomationLink } from "../features/mira/AutomationLink";
 import { backupLocation } from "../features/operations/inventoryLocation";
+import { useInspectorRoute } from "../layout/useInspectorSelection";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /** Open backup targets in place and keep direct links from Overview usable.
@@ -24,6 +25,7 @@ export function Backups() {
     const selected = source.targets.find((row) =>
         backup ? row.task?.id === backup : group && row.group?.id === group
     );
+    useInspectorRoute(backup ?? group, () => select());
     useLinkedDialogFocus(
         selected?.key ?? backup ?? group,
         recovery ? "recovery-target" : "backup-target"
