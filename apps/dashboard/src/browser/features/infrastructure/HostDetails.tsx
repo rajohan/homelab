@@ -15,6 +15,7 @@ import { Gauge, History, Server } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { resourceLabel } from "../operations/resourceLabel";
+import { AskMira } from "../operator/AskMira";
 import { ApplicationDetails } from "./ApplicationDetails";
 import { AvailabilityReadings } from "./AvailabilityReadings";
 import { HostHistory } from "./HostHistory";
@@ -69,15 +70,27 @@ export function HostDetails({
             description={identity}
             contentRef={scrollRef}
             navigation={
-                scoped && (
-                    <SectionJumpMenu
-                        label="Jump to host section"
-                        scrollRef={scrollRef}
-                        sections={Object.values(scoped.sections).filter(
-                            (section) => section.visible
-                        )}
+                <>
+                    <AskMira
+                        subject={{
+                            kind: "host",
+                            id: host.id,
+                            name: title,
+                            host: host.host,
+                            at: inventory?.capturedAt,
+                            status: stale || !latest ? "unknown" : host.state,
+                        }}
                     />
-                )
+                    {scoped && (
+                        <SectionJumpMenu
+                            label="Jump to host section"
+                            scrollRef={scrollRef}
+                            sections={Object.values(scoped.sections).filter(
+                                (section) => section.visible
+                            )}
+                        />
+                    )}
+                </>
             }
             onClose={onClose}
         >

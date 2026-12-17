@@ -1105,6 +1105,13 @@ export type ArrayOf_Policy = {
     version: number;
     [k: string]: unknown;
 }[];
+export type ArrayOf_Match = {
+    detail: string;
+    key: string;
+    kind: string;
+    title: string;
+    [k: string]: unknown;
+}[];
 export type Lookup =
     | {
           id: string;
@@ -2188,6 +2195,11 @@ export interface ToolContracts {
     ops_worker_setPaused: {
         input: OpsWorkerSetPausedInput;
         output: OkReceipt;
+    };
+    ops_workspace_search: {
+        input: OpsWorkspaceSearchInput;
+        output: ArrayOf_Match | Projected;
+        unpagedOutput: ArrayOf_Match;
     };
     system_status: {
         input: Empty;
@@ -8839,6 +8851,19 @@ export interface Workers {
 export interface OpsWorkerSetPausedInput {
     paused: boolean;
     version: number;
+}
+export interface OpsWorkspaceSearchInput {
+    /**
+     * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
+     */
+    resultPage?: {
+        offset?: number;
+        /**
+         * @maxItems 12
+         */
+        path?: string[];
+    };
+    term: string;
 }
 export interface Result1 {
     name: "Homelab";

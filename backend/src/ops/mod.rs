@@ -37,6 +37,7 @@ pub(crate) mod schedules;
 mod snapshots;
 mod updates;
 mod worker;
+mod workspace;
 
 pub(crate) use inbox::{Publication, publish_notification};
 
@@ -60,6 +61,12 @@ enum Access {
 }
 
 const TOOLS: &[(&str, &str, Access, &str)] = &[
+    (
+        "ops_workspace_search",
+        "workspace:search",
+        Access::Read,
+        "Find named tasks, reports, chats, incidents and recent jobs for the signed-in operator.",
+    ),
     (
         "ops_releases_overview",
         "updates:read",
@@ -451,6 +458,7 @@ pub(crate) fn restart_control(op: &str) -> bool {
 
 pub(crate) fn human_control(op: &str) -> bool {
     releases::human_control(op)
+        || op == "ops_workspace_search"
         || op == "ops_backups_request"
         || restart_control(op)
         || matches!(
@@ -478,6 +486,7 @@ pub fn catalog() -> Vec<Tool> {
     TOOLS.iter().map(|(name, _, access, description)| {
         let mut schema = match *name {
             "ops_applications_inventory" | "ops_worker_overview" | "ops_releases_deployment_overview" | "ops_releases_overview" => object(json!({}),&[]),
+            "ops_workspace_search"=>workspace::schema(),
             "ops_applications_logs" => applications::logs::schema(),
             "ops_logs_sources" | "ops_logs_query" => logs::schema(name),
             "ops_applications_request" => applications::control::schema(),
@@ -525,6 +534,7 @@ async fn execute(
         op if releases::human_control(op) => {
             releases::control(pool, &actor, op, input).await
         }
+        "ops_workspace_search" => workspace::search(pool, owner, input).await,
         "ops_applications_inventory" => applications::inventory(pool, input).await,
         "ops_releases_overview" => {
             releases::inventory::overview(pool, owner, input).await

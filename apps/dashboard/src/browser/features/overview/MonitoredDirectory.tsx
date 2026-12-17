@@ -1,6 +1,5 @@
 import type { ApplicationMetric } from "@homelab/contracts/infrastructure";
-import { Badge, EmptyState, LoadingState, SectionPanel } from "@homelab/ui";
-import { Boxes } from "lucide-react";
+import { EmptyState, LoadingState, Notice } from "@homelab/ui";
 
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { ApplicationDetails } from "../infrastructure/ApplicationDetails";
@@ -19,19 +18,10 @@ export function MonitoredDirectory({
     const all = r.infra.inventory?.applications ?? [];
     const loading = r.infra.query.isPending;
     return (
-        <SectionPanel
-            icon={Boxes}
-            title="Monitored applications"
-            badge={
-                !loading &&
-                !r.inventory && (
-                    <Badge tone="warning">
-                        <span className="sr-only">Current application health </span>
-                        Unavailable
-                    </Badge>
-                )
-            }
-        >
+        <div className="min-w-0 space-y-3">
+            {!loading && !r.inventory && (
+                <Notice tone="warning">Current application health unavailable.</Notice>
+            )}
             {loading && <LoadingState label="Loading applications…" />}
             {all.length > 0 && (
                 <MonitoredApplicationDirectory
@@ -64,6 +54,6 @@ export function MonitoredDirectory({
                     onClose={() => setSelected(undefined)}
                 />
             )}
-        </SectionPanel>
+        </div>
     );
 }

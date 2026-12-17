@@ -10,6 +10,7 @@ interface SearchInputProps {
     readonly clearLabel?: string;
     readonly disabled?: boolean;
     readonly label: string;
+    readonly initialFocus?: boolean;
     readonly maxLength?: number;
     readonly onChange: (value: string) => void;
     readonly placeholder?: string;
@@ -23,6 +24,7 @@ interface SearchInputProps {
  */
 export function SearchInput({
     className,
+    initialFocus,
     clearLabel = "Clear search",
     disabled,
     label,
@@ -42,6 +44,7 @@ export function SearchInput({
             />
             <Input
                 ref={input}
+                data-autofocus={initialFocus || undefined}
                 onKeyDown={onKeyDown}
                 aria-label={label}
                 className={cn(

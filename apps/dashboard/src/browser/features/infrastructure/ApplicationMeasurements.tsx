@@ -68,6 +68,7 @@ export function ApplicationMeasurements({
                 )}
             </DetailSection>
             <ApplicationHistory
+                host={application.host}
                 anchor={prefix + "-history"}
                 id={application.id}
                 name={application.name}

@@ -1,7 +1,6 @@
 import { AgentActivity } from "./AgentActivity";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { InfrastructureHealth } from "./InfrastructureHealth";
-import { MonitoredDirectory } from "./MonitoredDirectory";
 import { OperationsSummary } from "./OperationsSummary";
 import { OperatorRequests } from "./OperatorRequests";
 import { PrioritySummary } from "./PrioritySummary";
@@ -41,7 +40,6 @@ export function OperationsOverview() {
                 {!r.unavailable && <OperationsSummary readings={r} />}
                 <RecentActivity recent={r.recent} disconnected={r.disconnected} />
             </div>
-            {!r.unavailable && <MonitoredDirectory readings={r} />}
         </div>
     );
 }

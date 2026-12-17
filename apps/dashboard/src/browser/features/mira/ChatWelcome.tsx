@@ -29,6 +29,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { draftStartKey } from "../operator/operatorContext";
 import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
@@ -60,6 +61,7 @@ import { useWorkChoices } from "./useWorkChoices";
  * @returns A first-message composer that retains its draft and request identity after an error.
  */
 export function ChatWelcome({
+    contextHandle,
     channel,
     agent,
     renderHistoryControl,
@@ -68,6 +70,8 @@ export function ChatWelcome({
     onMemory,
     onBrowser,
 }: {
+    /** A browser-only pointer to an unsent operator question. */
+    readonly contextHandle?: string | undefined;
     /** The channel the new conversation is a thread of. */
     readonly channel?: string | undefined;
     /** The agent the new conversation is with, outside any channel. */
@@ -83,12 +87,20 @@ export function ChatWelcome({
     const client = useQueryClient();
     const navigate = useNavigate();
 
-    const [conversationId] = useState(
-        () => client.getQueryData<string>(["mira-new-chat-id"]) ?? crypto.randomUUID()
-    );
+    const [{ key: startKey, conversationId }] = useState(() => {
+        const key = draftStartKey(contextHandle);
+        return {
+            key,
+            conversationId: client.getQueryData<string>(key) ?? crypto.randomUUID(),
+        };
+    });
     useLayoutEffect(() => {
-        client.setQueryData(["mira-new-chat-id"], conversationId);
-    }, [client, conversationId]);
+        if (!contextHandle) client.setQueryData(startKey, conversationId);
+    }, [client, conversationId, contextHandle, startKey]);
+    function forgetStart() {
+        if (client.getQueryData(startKey) === conversationId)
+            client.removeQueries({ queryKey: startKey, exact: true });
+    }
     const draft = useChatDraft(conversationId);
     const modelControl = useRef<PopoverControl>(null);
     const channels = useChannels();
@@ -112,7 +124,11 @@ export function ChatWelcome({
         if (!channel && next !== agent)
             void navigate({
                 to: "/mira",
-                search: { new: true, ...(next ? { agent: next } : {}) },
+                search: {
+                    new: true,
+                    ...(next ? { agent: next } : {}),
+                    ...(contextHandle ? { context: contextHandle } : {}),
+                },
                 replace: true,
             });
     }
@@ -120,7 +136,7 @@ export function ChatWelcome({
         conversationId,
         (grant) => {
             onBrowser({ chat: conversationId, grant: grant.id });
-            client.removeQueries({ queryKey: ["mira-new-chat-id"], exact: true });
+            forgetStart();
             void navigate({
                 to: "/mira/$conversationId",
                 params: { conversationId },
@@ -170,8 +186,7 @@ export function ChatWelcome({
             params: { conversationId },
             search: {},
         });
-        if (client.getQueryData(["mira-new-chat-id"]) === conversationId)
-            client.removeQueries({ queryKey: ["mira-new-chat-id"], exact: true });
+        forgetStart();
     });
     const connections = useConnectionAttention(auth);
     // Before a conversation exists, the slot shows every action request that waits.

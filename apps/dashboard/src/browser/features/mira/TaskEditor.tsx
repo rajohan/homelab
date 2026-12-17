@@ -64,10 +64,12 @@ function parseLabels(text: string) {
  * @returns A viewport-bounded editor with optimistic concurrency on saved changes.
  */
 export function TaskEditor({
+    seed,
     task,
     onClose,
 }: {
     readonly task?: MiraTask | undefined;
+    readonly seed?: Pick<MiraTaskInput, "title" | "description" | "completionCriteria">;
     readonly onClose: () => void;
 }) {
     // Text already in a task that Mira or an automation has written is not the operator's.
@@ -86,14 +88,14 @@ export function TaskEditor({
                   conversationId: task.conversationId,
               }
             : {
-                  title: "",
+                  title: seed?.title ?? "",
                   autoStart: false,
                   fallbackModels: [],
-                  description: "",
+                  description: seed?.description ?? "",
                   status: "todo",
                   assignee: "mira",
                   priority: "normal",
-                  completionCriteria: "",
+                  completionCriteria: seed?.completionCriteria ?? "",
                   conversationId: null,
               }
     );

@@ -1,9 +1,13 @@
+import { Inspector } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
+import { ArrowUpRight, Boxes } from "lucide-react";
 import { type KeyboardEvent, useId, useState } from "react";
 
 import { useDetailLink } from "../../layout/detailLink";
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { inventorySearch } from "../operations/inventoryLocation";
 import { resourceLabel } from "../operations/resourceLabel";
+import { MonitoredDirectory } from "./MonitoredDirectory";
 import type { OverviewReadings } from "./useOverviewReadings";
 
 const colors = {
@@ -93,6 +97,7 @@ function move(event: KeyboardEvent<HTMLAnchorElement>) {
  */
 export function FleetCoverage({ readings: r }: { readonly readings: OverviewReadings }) {
     const detailLink = useDetailLink();
+    const [directory, showDirectory] = useInspectorSelection<true>();
     const hint = useId();
     const [pointed, setPointed] = useState<{ hash: string; id: string }>();
     const clear = () => setPointed(undefined);
@@ -131,6 +136,20 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                                 onKeyDown={move}
                                 aria-describedby={rows.length > 0 ? hint : undefined}
                                 className="fleet-name"
+                                onClick={(event) => {
+                                    if (
+                                        hash !== "applications" ||
+                                        event.button !== 0 ||
+                                        event.metaKey ||
+                                        event.shiftKey ||
+                                        event.ctrlKey ||
+                                        event.altKey
+                                    )
+                                        return;
+                                    event.preventDefault();
+                                    clear();
+                                    showDirectory(true);
+                                }}
                             >
                                 {label}
                             </Link>
@@ -237,6 +256,28 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                     );
                 })}
             </div>
+            {directory && (
+                <Inspector
+                    title="Monitored applications"
+                    returnTo="overview"
+                    icon={Boxes}
+                    onClose={() => showDirectory(undefined)}
+                    navigation={
+                        <Link
+                            to="/infrastructure"
+                            hash="applications"
+                            hashScrollIntoView={false}
+                            aria-label="Open full page"
+                            title="Open full page"
+                            className="grid size-11 shrink-0 place-items-center rounded-lg text-primary-300 transition-colors hover:bg-primary-800 hover:text-primary-50 focus-visible:outline-2 focus-visible:outline-accent-300"
+                        >
+                            <ArrowUpRight size={20} aria-hidden="true" />
+                        </Link>
+                    }
+                >
+                    <MonitoredDirectory readings={r} />
+                </Inspector>
+            )}
         </>
     );
 }

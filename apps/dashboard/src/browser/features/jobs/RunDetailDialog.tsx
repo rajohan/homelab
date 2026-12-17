@@ -14,6 +14,7 @@ import { ChevronRight, History, Logs, Play } from "lucide-react";
 
 import { api } from "../../api/client";
 import { RelatedLink } from "../../layout/RelatedLink";
+import { AskMira } from "../operator/AskMira";
 import { jobIcon } from "./jobIcon";
 import { formatJobActor, jobEvent } from "./jobPresentation";
 import { JobStatus } from "./JobStatus";
@@ -60,6 +61,19 @@ export function RunDetailDialog({
         run?.state === "queued" && run.attempt > 0 ? "Waiting to retry" : "Not started";
     return (
         <Inspector
+            navigation={
+                run && (
+                    <AskMira
+                        subject={{
+                            kind: "job",
+                            id: run.id,
+                            name: run.label,
+                            at: run.finishedAt ?? run.startedAt ?? run.createdAt,
+                            status: stale ? "unknown" : run.state,
+                        }}
+                    />
+                )
+            }
             compactTitle="Job"
             icon={jobIcon(run?.action ?? "")}
             title={run?.label ?? "Run details"}

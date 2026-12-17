@@ -12,6 +12,7 @@ import {
     useInventorySort,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
     ArrowUpCircle,
     CircleHelp,
@@ -20,10 +21,15 @@ import {
     ShieldAlert,
 } from "lucide-react";
 import { useState } from "react";
+import * as v from "valibot";
 
 import { api } from "../../api/client";
-import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import {
+    useInspectorRoute,
+    useInspectorSelection,
+} from "../../layout/useInspectorSelection";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { restartLocation } from "../maintenance/restartLocation";
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { InventoryRow } from "../operations/InventoryRow";
 import { ObservationBadge } from "../operations/ObservationBadge";
@@ -71,7 +77,23 @@ function sourceStatus(item: UpdateSource, unavailable: boolean) {
  * @returns Fresh totals, independently selectable hosts and confirmation controls.
  */
 export function UpdatesPanel() {
-    const [selection, select] = useInspectorSelection<SourceSelection>();
+    const [local, choose] = useInspectorSelection<SourceSelection>();
+    const { source } = v.parse(restartLocation, useSearch({ from: "/updates" }));
+    const navigate = useNavigate({ from: "/updates" });
+    function clearSource() {
+        void navigate({
+            search: {},
+            hash: true,
+            replace: true,
+            hashScrollIntoView: false,
+            resetScroll: false,
+        });
+    }
+    useInspectorRoute(source, clearSource);
+    function select(item: SourceSelection | undefined) {
+        if (!item && source) clearSource();
+        choose(item);
+    }
     const [filter, setFilter] = useState<Filter>("all");
     const query = useQuery(updateInventoryQuery);
     const check = useJobOperation(
@@ -87,6 +109,14 @@ export function UpdatesPanel() {
     );
     const current = (item: UpdateSource) =>
         !query.isError && !item.stale ? item.report : null;
+    const linked = sources.find((item) => item.id === source);
+    const selection: SourceSelection | undefined = source
+        ? {
+              source,
+              category: "all",
+              show: linked ? initialView("all", current(linked)) : "all",
+          }
+        : local;
     const rows = sources.filter((item) => {
         const report = current(item);
         if (filter === "updates") return Boolean(report?.available);
@@ -263,7 +293,7 @@ export function UpdatesPanel() {
                     );
                 }}
             />
-            {selection && (
+            {selection && !query.isPending && (
                 <SourceInventory
                     sources={sources}
                     selection={selection}

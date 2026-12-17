@@ -11,6 +11,7 @@ import { ChartNoAxesCombined } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { AskMira } from "../operator/AskMira";
 import { ResourceHistoryCharts } from "./ResourceHistoryCharts";
 import { useMetricsConfigured } from "./useInfrastructure";
 
@@ -21,11 +22,13 @@ import { useMetricsConfigured } from "./useInfrastructure";
 export function ApplicationHistory({
     id,
     anchor,
+    host,
     name,
 }: {
     readonly anchor: string;
     readonly id: string;
     readonly name: string;
+    readonly host: string;
 }) {
     const [range, setRange] = useState<HistoryRange>("6h");
     const configured = useMetricsConfigured();
@@ -56,11 +59,16 @@ export function ApplicationHistory({
             icon={ChartNoAxesCombined}
             title="Resource history"
             actions={
-                <TimeRangeSelect
-                    ranges={historyRanges}
-                    value={range}
-                    onChange={setRange}
-                />
+                <div className="flex min-w-0 items-center gap-1">
+                    <AskMira
+                        subject={{ kind: "resource history", name, id, host, range }}
+                    />
+                    <TimeRangeSelect
+                        ranges={historyRanges}
+                        value={range}
+                        onChange={setRange}
+                    />
+                </div>
             }
         >
             {query.isPending && <LoadingState label="Loading application history…" />}

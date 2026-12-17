@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { LogBrowser } from "../features/logs/LogBrowser";
 import { logLocation } from "../features/logs/logLocation";
+import { AskMira } from "../features/operator/AskMira";
 
 /**
  * Read the collected logs of every host and service in one place.
@@ -15,7 +16,22 @@ export function Logs() {
     const navigate = useNavigate({ from: "/logs" });
     return (
         <div className="flex min-h-0 flex-1 flex-col">
-            <PageHeader icon={ScrollText} title="Logs" />
+            <PageHeader
+                icon={ScrollText}
+                title="Logs"
+                actions={
+                    <AskMira
+                        subject={{
+                            kind: "logs",
+                            name: location.service ?? "Service logs",
+                            host: location.host,
+                            status: location.severity,
+                            range: location.range,
+                            id: location.field === "jobId" ? location.value : undefined,
+                        }}
+                    />
+                }
+            />
             <LogBrowser
                 location={location}
                 onChange={(change) =>

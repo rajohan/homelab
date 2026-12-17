@@ -11,6 +11,7 @@ import { Activity, BellRing, Radio } from "lucide-react";
 
 import { resourceLabel } from "../operations/resourceLabel";
 import { useExpired } from "../operations/useExpired";
+import { AskMira } from "../operator/AskMira";
 import { monitoringRules } from "./incidentQueries";
 import { IncidentStatus } from "./IncidentStatus";
 import { incidentTitle } from "./incidentTitle";
@@ -44,6 +45,18 @@ export function IncidentDetails({
     const unresolved = unavailable ? "Unknown" : "Not resolved";
     return (
         <Inspector
+            navigation={
+                <AskMira
+                    subject={{
+                        kind: "incident",
+                        id: incident.id,
+                        name: incident.name,
+                        host: incident.host,
+                        at: incident.startedAt,
+                        status: unavailable ? "unknown" : incident.state,
+                    }}
+                />
+            }
             compactTitle="Incident"
             title={incidentTitle(incident.name)}
             icon={Radio}
