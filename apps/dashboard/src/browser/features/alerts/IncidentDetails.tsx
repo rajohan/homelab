@@ -12,6 +12,7 @@ import { Activity, BellRing, Radio } from "lucide-react";
 import { resourceLabel } from "../operations/resourceLabel";
 import { useExpired } from "../operations/useExpired";
 import { AskMira } from "../operator/AskMira";
+import { IncidentContext } from "./IncidentContext";
 import { monitoringRules } from "./incidentQueries";
 import { IncidentStatus } from "./IncidentStatus";
 import { incidentTitle } from "./incidentTitle";
@@ -42,7 +43,6 @@ export function IncidentDetails({
         ) + 180_000
     );
     const stale = expired || !rules.data?.configured || rules.data.stale || rules.isError;
-    const unresolved = unavailable ? "Unknown" : "Not resolved";
     return (
         <Inspector
             navigation={
@@ -52,6 +52,7 @@ export function IncidentDetails({
                         id: incident.id,
                         name: incident.name,
                         host: incident.host,
+                        service: incident.service,
                         at: incident.startedAt,
                         status: unavailable ? "unknown" : incident.state,
                     }}
@@ -87,21 +88,10 @@ export function IncidentDetails({
                                 label: "Service",
                                 value: resourceLabel(incident.service) || "Not reported",
                             },
-                            {
-                                label: "Started",
-                                value: <Timestamp value={incident.startedAt} />,
-                            },
-                            {
-                                label: "Resolved",
-                                value: incident.resolvedAt ? (
-                                    <Timestamp value={incident.resolvedAt} />
-                                ) : (
-                                    unresolved
-                                ),
-                            },
                         ]}
                     />
                 </DetailSection>
+                <IncidentContext incident={incident} />
                 {rule && (
                     <DetailSection
                         icon={Activity}

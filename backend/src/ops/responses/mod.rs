@@ -93,6 +93,9 @@ pub(crate) fn backup_row_schema() -> Value {
 pub(crate) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
         "ops_backups_preview" => shape::<super::BackupPreview>(),
+        "ops_workspace_changes" => shape::<super::workspace::Timeline>(),
+        "ops_workspace_incident" => shape::<super::workspace::History>(),
+        "ops_alerts_recurring" => shape::<Vec<super::workspace::Repeat>>(),
         "ops_workspace_search" => shape::<Vec<super::workspace::Match>>(),
         "ops_releases_deployment_policy"
         | "ops_releases_deployment_pause"

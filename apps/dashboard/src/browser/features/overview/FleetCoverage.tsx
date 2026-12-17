@@ -1,14 +1,18 @@
-import { Inspector } from "@homelab/ui";
+import { Inspector, LoadingState } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Boxes } from "lucide-react";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, lazy, Suspense, useId, useState } from "react";
 
 import { useDetailLink } from "../../layout/detailLink";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { inventorySearch } from "../operations/inventoryLocation";
 import { resourceLabel } from "../operations/resourceLabel";
-import { MonitoredDirectory } from "./MonitoredDirectory";
 import type { OverviewReadings } from "./useOverviewReadings";
+
+const MonitoredDirectory = lazy(async () => {
+    const module = await import("./MonitoredDirectory");
+    return { default: module.MonitoredDirectory };
+});
 
 const colors = {
     healthy: "text-emerald-300",
@@ -275,7 +279,9 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                         </Link>
                     }
                 >
-                    <MonitoredDirectory readings={r} />
+                    <Suspense fallback={<LoadingState label="Loading applications…" />}>
+                        <MonitoredDirectory readings={r} />
+                    </Suspense>
                 </Inspector>
             )}
         </>

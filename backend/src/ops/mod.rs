@@ -66,6 +66,24 @@ enum Access {
 
 const TOOLS: &[(&str, &str, Access, &str)] = &[
     (
+        "ops_workspace_changes",
+        "workspace:history",
+        Access::Read,
+        "Read the operator's activity and operational changes since a given time.",
+    ),
+    (
+        "ops_workspace_incident",
+        "workspace:history",
+        Access::Read,
+        "Find earlier occurrences, matching operator work and related host jobs.",
+    ),
+    (
+        "ops_alerts_recurring",
+        "alerts:read",
+        Access::Read,
+        "List repeated incidents by rule, host and service over the last 30 days.",
+    ),
+    (
         "ops_workspace_search",
         "workspace:search",
         Access::Read,
@@ -468,7 +486,10 @@ pub(crate) fn restart_control(op: &str) -> bool {
 
 pub(crate) fn human_control(op: &str) -> bool {
     releases::human_control(op)
-        || op == "ops_workspace_search"
+        || matches!(
+            op,
+            "ops_workspace_search" | "ops_workspace_changes" | "ops_workspace_incident"
+        )
         || op == "ops_backups_request"
         || restart_control(op)
         || matches!(
@@ -497,6 +518,9 @@ pub fn catalog() -> Vec<Tool> {
         let mut schema = match *name {
             "ops_applications_inventory" | "ops_worker_overview" | "ops_releases_deployment_overview" | "ops_releases_overview" => object(json!({}),&[]),
             "ops_workspace_search"=>workspace::schema(),
+            "ops_workspace_changes"=>json!(schemars::schema_for!(workspace::Changes)),
+            "ops_workspace_incident"=>json!(schemars::schema_for!(workspace::Occurrence)),
+            "ops_alerts_recurring"=>object(json!({}),&[]),
             "ops_applications_logs" => applications::logs::schema(),
             "ops_logs_sources" | "ops_logs_query" => logs::schema(name),
             "ops_applications_request" => applications::control::schema(),
@@ -546,6 +570,9 @@ async fn execute(
             releases::control(pool, &actor, op, input).await
         }
         "ops_workspace_search" => workspace::search(pool, owner, input).await,
+        "ops_workspace_changes" => workspace::changes(pool, owner, input).await,
+        "ops_workspace_incident" => workspace::history(pool, owner, input).await,
+        "ops_alerts_recurring" => workspace::recurring(pool, input).await,
         "ops_applications_inventory" => applications::inventory(pool, input).await,
         "ops_releases_overview" => {
             releases::inventory::overview(pool, owner, input).await

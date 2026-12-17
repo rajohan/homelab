@@ -1,13 +1,18 @@
 import type { InfrastructureHost } from "@homelab/contracts/infrastructure";
 import { EmptyState, ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
 import { Server } from "lucide-react";
+import { lazy, Suspense } from "react";
 
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
-import { HostDetails } from "../infrastructure/HostDetails";
 import { HostShelf } from "../infrastructure/HostShelf";
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { PhysicalHostHistory } from "./PhysicalHostHistory";
 import type { OverviewReadings } from "./useOverviewReadings";
+
+const HostDetails = lazy(async () => {
+    const module = await import("../infrastructure/HostDetails");
+    return { default: module.HostDetails };
+});
 
 /**
  * Summarize monitoring without adding host and guest allocations or shared storage together.
@@ -66,13 +71,15 @@ export function InfrastructureHealth({
                 </div>
             )}
             {selected && (
-                <HostDetails
-                    selected={selected}
-                    key={selected.id}
-                    stale={stale}
-                    inventory={inventory}
-                    onClose={() => setSelected(undefined)}
-                />
+                <Suspense fallback={<LoadingState label="Loading host details…" />}>
+                    <HostDetails
+                        selected={selected}
+                        key={selected.id}
+                        stale={stale}
+                        inventory={inventory}
+                        onClose={() => setSelected(undefined)}
+                    />
+                </Suspense>
             )}
             {!query.isPending && !query.isError && !inventory && (
                 <EmptyState message="No infrastructure observation is available." />

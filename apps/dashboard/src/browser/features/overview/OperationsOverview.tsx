@@ -1,10 +1,10 @@
 import { AgentActivity } from "./AgentActivity";
+import { ChangesSince } from "./ChangesSince";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { InfrastructureHealth } from "./InfrastructureHealth";
 import { OperationsSummary } from "./OperationsSummary";
 import { OperatorRequests } from "./OperatorRequests";
 import { PrioritySummary } from "./PrioritySummary";
-import { RecentActivity } from "./RecentActivity";
 import { useOverviewReadings } from "./useOverviewReadings";
 
 const panelPair =
@@ -35,11 +35,11 @@ export function OperationsOverview() {
                 />
                 <AgentActivity agents={r.agents} disconnected={r.disconnected} />
             </div>
-            {!r.unavailable && <InfrastructureHealth infra={r.infra} />}
             <div className={panelPair}>
                 {!r.unavailable && <OperationsSummary readings={r} />}
-                <RecentActivity recent={r.recent} disconnected={r.disconnected} />
+                <ChangesSince recent={r.recent} disconnected={r.disconnected} />
             </div>
+            {!r.unavailable && <InfrastructureHealth infra={r.infra} />}
         </div>
     );
 }

@@ -5,10 +5,8 @@ import {
     EventTimeline,
     LoadingState,
     OpenArrow,
-    SectionPanel,
 } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
-import { Activity } from "lucide-react";
 
 import { useDetailLink } from "../../layout/detailLink";
 import {
@@ -30,7 +28,7 @@ export function RecentActivity({
     const rows = query.data?.notifications ?? [];
     if (disconnected && rows.length === 0) return null;
     return (
-        <SectionPanel icon={Activity} title="Recent activity">
+        <>
             {query.isPending && <LoadingState label="Loading recent activity…" />}
             {!disconnected && query.isError && <ErrorNotice error={query.error} />}
             {query.isSuccess && rows.length === 0 && (
@@ -65,6 +63,6 @@ export function RecentActivity({
                     };
                 })}
             />
-        </SectionPanel>
+        </>
     );
 }

@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { AlertsPanel } from "../features/alerts/AlertsPanel";
 import { IncidentFromLocation } from "../features/alerts/IncidentFromLocation";
 import { incidentLocation } from "../features/alerts/incidentLocation";
+import { RecurringIncidents } from "../features/alerts/RecurringIncidents";
 import { RulesPanel } from "../features/alerts/RulesPanel";
 
 /**
@@ -32,6 +33,12 @@ export function Alerts() {
                         list: true,
                         label: "Resolution history",
                         content: <AlertsPanel state="resolved" />,
+                    },
+                    {
+                        id: "recurring",
+                        list: true,
+                        label: "Recurring",
+                        content: <RecurringIncidents />,
                     },
                     {
                         id: "rules",
