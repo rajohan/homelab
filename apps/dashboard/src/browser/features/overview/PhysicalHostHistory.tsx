@@ -4,7 +4,6 @@ import type {
     InfrastructureHost,
 } from "@homelab/contracts/infrastructure";
 import {
-    type chartValueAxis,
     ErrorNotice,
     formatMetric,
     LoadingState,
@@ -15,6 +14,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { ChartLine } from "lucide-react";
 
 import { resourceLabel } from "../operations/resourceLabel";
+import type { compareCpu } from "./compareCpu";
 
 /** Show the same window and axis for every host, keeping missing samples as gaps.
  * @param props - A single machine and its independent history result.
@@ -24,14 +24,13 @@ export function PhysicalHostHistory({
     host,
     query,
     range,
-    scale,
+    plot: { series, scale },
 }: {
     readonly host: InfrastructureHost;
     readonly query: UseQueryResult<InfrastructureHistory>;
     readonly range: HistoryRange;
-    readonly scale: ReturnType<typeof chartValueAxis>;
+    readonly plot: ReturnType<typeof compareCpu>[number];
 }) {
-    const series = query.data?.cpu ?? [];
     let peak = -Infinity;
     for (const { points } of series) {
         for (const point of points) {

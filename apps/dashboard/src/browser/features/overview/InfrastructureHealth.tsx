@@ -4,7 +4,6 @@ import {
     type InfrastructureHost,
 } from "@homelab/contracts/infrastructure";
 import {
-    chartValueAxis,
     EmptyState,
     ErrorNotice,
     LoadingState,
@@ -19,6 +18,7 @@ import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { hostHistoryOptions } from "../infrastructure/hostHistoryOptions";
 import { HostShelf } from "../infrastructure/HostShelf";
 import { ObservationBadge } from "../operations/ObservationBadge";
+import { compareCpu } from "./compareCpu";
 import { PhysicalHostHistory } from "./PhysicalHostHistory";
 import type { OverviewReadings } from "./useOverviewReadings";
 
@@ -46,9 +46,9 @@ export function InfrastructureHealth({
             ? hosts.map(({ id }) => hostHistoryOptions(id, range, null, null))
             : [],
     });
-    const scale = chartValueAxis(
-        histories.flatMap((result) => result.data?.cpu ?? []),
-        "percent"
+    const plots = compareCpu(
+        histories.map((result) => result.data),
+        range
     );
     const [selected, setSelected] = useInspectorSelection<InfrastructureHost>();
     return (
@@ -87,12 +87,14 @@ export function InfrastructureHealth({
                     onSelect={setSelected}
                     history={(host, index) => {
                         const result = histories[index];
+                        const plot = plots[index];
                         return (
-                            result && (
+                            result &&
+                            plot && (
                                 <PhysicalHostHistory
                                     host={host}
                                     range={range}
-                                    scale={scale}
+                                    plot={plot}
                                     query={result}
                                 />
                             )
