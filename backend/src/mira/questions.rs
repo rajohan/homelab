@@ -195,6 +195,13 @@ pub(super) async fn ask(pool: &PgPool, input: Value) -> Result<Value, Error> {
         &principal.chat().to_string(),
     )
     .await?;
+    crate::events::append(
+        &mut tx,
+        principal.owner(),
+        "attention.question",
+        &principal.chat().to_string(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(json!(Asked::AwaitingAnswer {
         request_id: rid,

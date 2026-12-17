@@ -2,6 +2,7 @@ import type { IdentityClient } from "@homelab/ui/identity/client";
 import { createContext, useContext } from "react";
 
 export const IdentityClientContext = createContext<IdentityClient | undefined>(undefined);
+export const IdentityOwnerContext = createContext<string | undefined>(undefined);
 
 /**
  * Read the dashboard identity client owned by the enclosing session boundary.

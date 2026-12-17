@@ -88,6 +88,11 @@ const compiler = rspack({
                 use: ["@tailwindcss/webpack"],
             },
             { test: /\.svg$/, type: "asset/source" },
+            {
+                test: /\.wav$/,
+                type: "asset/resource",
+                generator: { filename: filename + "[ext]" },
+            },
         ],
     },
     output: { path: output, ...files() },

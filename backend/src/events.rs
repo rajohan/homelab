@@ -116,6 +116,18 @@ const STREAMS: &[(&str, &str, Scope, &str)] = &[
         "Changes to your conversations.",
     ),
     (
+        "reply",
+        "mira_conversations_list",
+        Scope::Operator,
+        "Completed replies in your chats and linked tasks.",
+    ),
+    (
+        "attention",
+        "mira_proposals_inbox",
+        Scope::Operator,
+        "New questions and restart approvals for you.",
+    ),
+    (
         "memory",
         "mira_memory_list",
         Scope::Operator,
