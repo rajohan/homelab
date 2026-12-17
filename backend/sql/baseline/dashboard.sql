@@ -100,11 +100,11 @@ BEGIN
         consumed=coalesce((OLD.activity->>'thinkingOffset')::integer,0)+length(coalesce(OLD.activity->>'thinking',''))-coalesce((NEW.activity->>'thinkingOffset')::integer,0);
         addition=substring(note FROM greatest(0,consumed)+1);
         IF consumed<0 THEN addition=E'[Earlier note text was not observed]\n' || addition; END IF;
-        SELECT id,length(content) INTO previous_id,previous_size FROM mira_work_notes WHERE run_id=NEW.id ORDER BY created_at DESC,id DESC LIMIT 1;
+        SELECT id,length(content) INTO previous_id,previous_size FROM mira_work_notes WHERE run_id=NEW.id AND event IS NULL ORDER BY created_at DESC,id DESC LIMIT 1;
     ELSIF NEW.activity->>'thinkingId' IS NULL AND OLD.activity->>'thinkingId' IS NULL
         AND coalesce(OLD.activity->>'thinking','')<>'' AND starts_with(note,OLD.activity->>'thinking') THEN
         addition=substring(note FROM length(OLD.activity->>'thinking')+1);
-        SELECT id,length(content) INTO previous_id,previous_size FROM mira_work_notes WHERE run_id=NEW.id ORDER BY created_at DESC,id DESC LIMIT 1;
+        SELECT id,length(content) INTO previous_id,previous_size FROM mira_work_notes WHERE run_id=NEW.id AND event IS NULL ORDER BY created_at DESC,id DESC LIMIT 1;
     ELSIF coalesce((NEW.activity->>'thinkingOffset')::integer,0)>0 THEN
         addition=E'[Earlier note text was not observed]\n' || addition;
     END IF;
@@ -322,6 +322,7 @@ CREATE TABLE public.mira_agents (
     color text,
     icon text,
     fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    flow_id uuid,
     CONSTRAINT mira_agents_fallback_models CHECK (((jsonb_typeof(fallback_models) = 'array'::text) AND (jsonb_array_length(fallback_models) <= 3)))
 );
 
@@ -440,7 +441,7 @@ CREATE TABLE public.mira_browser_consoles (
     CONSTRAINT mira_browser_console_file_size CHECK (((file_frame IS NULL) OR ((jsonb_typeof(file_frame) = 'object'::text) AND (octet_length((file_frame)::text) <= 65536)))),
     CONSTRAINT mira_browser_console_frame CHECK (((frame IS NULL) = (frame_at IS NULL))),
     CONSTRAINT mira_browser_console_size CHECK ((((payload IS NULL) OR (octet_length((payload)::text) <= 32768)) AND ((frame IS NULL) OR (octet_length((frame)::text) <= 4194304)) AND (jsonb_typeof(attempts) = 'array'::text) AND (jsonb_array_length(attempts) <= 128))),
-    CONSTRAINT mira_browser_console_state CHECK ((((state = 'idle'::text) AND (payload IS NULL) AND (method IS NULL) AND (expires_at IS NULL)) OR ((state = ANY (ARRAY['queued'::text, 'claimed'::text])) AND (controller = 'human'::text) AND (command_id IS NOT NULL) AND (method = ANY (ARRAY['observe'::text, 'navigate'::text, 'act'::text, 'upload'::text, 'download'::text, 'tabs'::text])) AND (expires_at IS NOT NULL) AND (((state = 'queued'::text) AND (payload IS NOT NULL)) OR ((state = 'claimed'::text) AND (payload IS NULL))))))
+    CONSTRAINT mira_browser_console_state CHECK ((((state = 'idle'::text) AND (payload IS NULL) AND (method IS NULL) AND (expires_at IS NULL)) OR ((state = ANY (ARRAY['queued'::text, 'claimed'::text])) AND (command_id IS NOT NULL) AND (method IS NOT NULL) AND ((method = ANY (ARRAY['observe'::text, 'tabs'::text, 'upload'::text, 'download'::text])) OR ((controller = 'human'::text) AND (method = ANY (ARRAY['navigate'::text, 'act'::text])))) AND (expires_at IS NOT NULL) AND (((state = 'queued'::text) AND (payload IS NOT NULL)) OR ((state = 'claimed'::text) AND (payload IS NULL))))))
 );
 
 CREATE TABLE public.mira_browser_processes (
@@ -537,7 +538,10 @@ CREATE TABLE public.mira_chat_inputs (
     source_computer text,
     handoff boolean DEFAULT false NOT NULL,
     ceiling_conversation_id uuid,
-    CONSTRAINT mira_chat_inputs_state CHECK ((state = ANY (ARRAY['pending'::text, 'sending'::text, 'delivered'::text, 'continued'::text, 'stopped'::text])))
+    step_number smallint,
+    step_label text,
+    CONSTRAINT mira_chat_inputs_state CHECK ((state = ANY (ARRAY['pending'::text, 'sending'::text, 'delivered'::text, 'continued'::text, 'stopped'::text]))),
+    CONSTRAINT mira_chat_inputs_step CHECK ((((step_number IS NULL) AND (step_label IS NULL)) OR ((NOT handoff) AND (step_number IS NOT NULL) AND ((step_number >= 1) AND (step_number <= 32)) AND (step_label IS NOT NULL) AND ((length(step_label) >= 1) AND (length(step_label) <= 240)))))
 );
 
 CREATE TABLE public.mira_chatgpt_login (
@@ -720,7 +724,6 @@ CREATE TABLE public.mira_conversations (
     title text NOT NULL,
     version integer DEFAULT 1 NOT NULL,
     provider_thread text,
-    model text,
     archived_at timestamp with time zone,
     deleted_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -737,6 +740,7 @@ CREATE TABLE public.mira_conversations (
     depth smallint DEFAULT 0 NOT NULL,
     reported_at timestamp with time zone,
     read_through uuid,
+    flow_run_id uuid,
     CONSTRAINT mira_conversations_depth CHECK (depth BETWEEN 0 AND 3 AND (depth = 0) = (parent_run_id IS NULL))
 );
 
@@ -759,6 +763,59 @@ CREATE TABLE public.mira_events (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     received_at timestamp with time zone DEFAULT now() NOT NULL,
     eligibility_at timestamp with time zone
+);
+
+CREATE TABLE public.mira_flow_runs (
+    id uuid NOT NULL,
+    owner text NOT NULL,
+    parent_run_id uuid NOT NULL,
+    flow_id uuid NOT NULL,
+    version integer NOT NULL,
+    direct boolean NOT NULL,
+    state text NOT NULL,
+    details jsonb NOT NULL,
+    requires_review boolean DEFAULT false NOT NULL,
+    edits_sha256 text,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mira_flow_runs_edits_sha256_check CHECK ((edits_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT mira_flow_runs_state_check CHECK ((state = ANY (ARRAY['working'::text, 'reviewing'::text, 'completed'::text, 'blocked'::text, 'interrupted'::text])))
+);
+
+CREATE TABLE public.mira_flows (
+    id uuid NOT NULL,
+    owner text NOT NULL,
+    name text NOT NULL,
+    steps jsonb NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    CONSTRAINT mira_flows_name_check CHECK (((length(name) >= 1) AND (length(name) <= 64))),
+    CONSTRAINT mira_flows_steps_check CHECK (((jsonb_typeof(steps) = 'array'::text) AND ((jsonb_array_length(steps) >= 2) AND (jsonb_array_length(steps) <= 24))))
+);
+
+CREATE TABLE public.mira_git_links (
+    id uuid NOT NULL,
+    owner text NOT NULL,
+    conversation_id uuid,
+    task_id uuid,
+    number integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mira_git_links_check CHECK ((num_nonnulls(conversation_id, task_id) = 1)),
+    CONSTRAINT mira_git_links_number_check CHECK ((number > 0))
+);
+
+CREATE UNLOGGED TABLE public.mira_git_reads (
+    id uuid NOT NULL,
+    owner text NOT NULL,
+    binding_hash text NOT NULL,
+    control_version integer NOT NULL,
+    number integer NOT NULL,
+    page integer NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    started_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    result jsonb,
+    CONSTRAINT mira_git_reads_number_check CHECK ((number > 0)),
+    CONSTRAINT mira_git_reads_page_check CHECK (((page >= 1) AND (page <= 100))),
+    CONSTRAINT mira_git_reads_result_check CHECK (((result IS NULL) OR (octet_length((result)::text) <= 1048576)))
 );
 
 CREATE TABLE public.mira_improvement_grants (
@@ -920,6 +977,8 @@ CREATE TABLE public.mira_messages (
     attachment_replies jsonb DEFAULT '{}'::jsonb NOT NULL,
     sender text,
     suggestion text,
+    work_context jsonb,
+    CONSTRAINT mira_messages_check CHECK (((work_context IS NULL) OR ((role = 'user'::text) AND (jsonb_typeof(work_context) = 'object'::text)))),
     CONSTRAINT mira_messages_length CHECK ((length(content) <= 256000)),
     CONSTRAINT mira_messages_role CHECK ((role = ANY (ARRAY['user'::text, 'assistant'::text]))),
     CONSTRAINT mira_messages_state CHECK ((state = ANY (ARRAY['queued'::text, 'streaming'::text, 'completed'::text, 'interrupted'::text, 'failed'::text]))),
@@ -937,7 +996,10 @@ CREATE TABLE public.mira_progress (
     task_id uuid NOT NULL,
     actor text NOT NULL,
     content text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    revision uuid,
+    edited_at timestamp with time zone,
+    CONSTRAINT mira_progress_edited_comment CHECK (((edited_at IS NULL) OR ((revision IS NOT NULL) AND (revision <> id))))
 );
 
 CREATE TABLE public.mira_publications (
@@ -1011,13 +1073,11 @@ CREATE TABLE public.mira_runs (
     settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null}'::jsonb NOT NULL,
     activity jsonb,
     effective_settings jsonb,
-    reviewed_run_id uuid,
     automation_kind text,
     task_change_id uuid,
     task_resumed boolean DEFAULT false NOT NULL,
     approval_revoked_at timestamp with time zone,
     task_auto_started boolean DEFAULT false NOT NULL,
-    followup_resolution jsonb,
     source_computer text,
     workspace_request jsonb,
     usage jsonb,
@@ -1105,14 +1165,6 @@ CREATE TABLE public.mira_task_continuation_cursor (
     CONSTRAINT mira_task_continuation_cursor_singleton CHECK ((id = 1))
 );
 
-CREATE TABLE public.mira_task_run_reviews (
-    run_id uuid NOT NULL,
-    task_id uuid NOT NULL,
-    owner text NOT NULL,
-    actor text NOT NULL,
-    reviewed_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
 CREATE TABLE public.mira_tasks (
     id uuid NOT NULL,
     owner text NOT NULL,
@@ -1163,7 +1215,9 @@ CREATE TABLE public.mira_work_notes (
     id uuid NOT NULL,
     run_id uuid NOT NULL,
     content text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    event text,
+    CONSTRAINT mira_work_notes_event_check CHECK (((length(event) >= 1) AND (length(event) <= 40)))
 );
 
 CREATE TABLE public.notification_receipts (
@@ -1415,6 +1469,24 @@ ALTER TABLE ONLY public.mira_event_deliveries
 ALTER TABLE ONLY public.mira_events
     ADD CONSTRAINT mira_events_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.mira_flow_runs
+    ADD CONSTRAINT mira_flow_runs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mira_flows
+    ADD CONSTRAINT mira_flows_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mira_git_links
+    ADD CONSTRAINT mira_git_links_owner_conversation_id_task_id_number_key UNIQUE NULLS NOT DISTINCT (owner, conversation_id, task_id, number);
+
+ALTER TABLE ONLY public.mira_git_links
+    ADD CONSTRAINT mira_git_links_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mira_git_reads
+    ADD CONSTRAINT mira_git_reads_owner_number_page_key UNIQUE (owner, number, page);
+
+ALTER TABLE ONLY public.mira_git_reads
+    ADD CONSTRAINT mira_git_reads_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.mira_improvement_grants
     ADD CONSTRAINT mira_improvement_grants_pkey PRIMARY KEY (automation_id);
 
@@ -1483,9 +1555,6 @@ ALTER TABLE ONLY public.mira_switches
 
 ALTER TABLE ONLY public.mira_task_continuation_cursor
     ADD CONSTRAINT mira_task_continuation_cursor_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.mira_task_run_reviews
-    ADD CONSTRAINT mira_task_run_reviews_pkey PRIMARY KEY (run_id);
 
 ALTER TABLE ONLY public.mira_tasks
     ADD CONSTRAINT mira_tasks_pkey PRIMARY KEY (id);
@@ -1579,15 +1648,15 @@ CREATE INDEX mira_attachments_owner ON public.mira_attachments USING btree (owne
 
 CREATE INDEX mira_audit_owner ON public.mira_audit USING btree (owner, id);
 
-CREATE INDEX mira_audit_task_changes_latest ON public.mira_audit USING btree (owner, target, created_at DESC NULLS LAST, id DESC NULLS LAST) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text])));
+CREATE INDEX mira_audit_task_changes_latest ON public.mira_audit USING btree (owner, target, created_at DESC NULLS LAST, id DESC NULLS LAST) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text, 'task.progress_edited'::text, 'task.progress_deleted'::text])));
 
-CREATE INDEX mira_audit_task_changes_recent ON public.mira_audit USING btree (created_at) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text])));
+CREATE INDEX mira_audit_task_changes_recent ON public.mira_audit USING btree (created_at) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text, 'task.progress_edited'::text, 'task.progress_deleted'::text])));
 
 CREATE INDEX mira_audit_task_other_authors ON public.mira_audit USING btree (owner, target) WHERE ((actor <> ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text])));
 
-CREATE INDEX mira_audit_task_work_latest ON public.mira_audit USING btree (owner, target, id DESC NULLS LAST) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text])));
+CREATE INDEX mira_audit_task_work_latest ON public.mira_audit USING btree (owner, target, id DESC NULLS LAST) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.created'::text, 'task.updated'::text, 'task.progress_added'::text, 'task.progress_edited'::text, 'task.progress_deleted'::text])));
 
-CREATE INDEX mira_audit_task_work_recent ON public.mira_audit USING btree (created_at) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.auto_start_requested'::text, 'task.resume_requested'::text, 'task.updated'::text, 'task.progress_added'::text])));
+CREATE INDEX mira_audit_task_work_recent ON public.mira_audit USING btree (created_at) WHERE ((actor = ('human:'::text || owner)) AND (action = ANY (ARRAY['task.auto_start_requested'::text, 'task.resume_requested'::text, 'task.updated'::text, 'task.progress_added'::text, 'task.progress_edited'::text, 'task.progress_deleted'::text])));
 
 CREATE INDEX mira_audit_task_work_started ON public.mira_audit USING btree (owner, target) WHERE (((actor = ('human:'::text || owner)) AND (action = 'task.run_requested'::text)) OR ((actor = 'mira:scheduler'::text) AND (action = 'task.auto_started'::text)));
 
@@ -1683,6 +1752,10 @@ CREATE INDEX mira_events_run ON public.mira_event_deliveries USING btree (run_id
 
 CREATE UNIQUE INDEX mira_events_source ON public.mira_events USING btree (owner, kind, source_key);
 
+CREATE INDEX mira_flow_runs_parent ON public.mira_flow_runs USING btree (parent_run_id);
+
+CREATE UNIQUE INDEX mira_flows_name ON public.mira_flows USING btree (owner, lower(name));
+
 CREATE UNIQUE INDEX mira_improvements_one_active ON public.mira_improvements USING btree ((true)) WHERE (state = ANY (ARRAY['queued'::text, 'checking'::text, 'publishing'::text]));
 
 CREATE INDEX mira_improvements_owner ON public.mira_improvements USING btree (owner, id);
@@ -1717,6 +1790,8 @@ CREATE INDEX mira_messages_conversation ON public.mira_messages USING btree (con
 
 CREATE INDEX mira_messages_search ON public.mira_messages USING gin (to_tsvector('simple'::regconfig, content)) WHERE (state = 'completed'::text);
 
+CREATE UNIQUE INDEX mira_progress_revision ON public.mira_progress USING btree (revision) WHERE (revision IS NOT NULL);
+
 CREATE INDEX mira_progress_task ON public.mira_progress USING btree (task_id, id);
 
 CREATE UNIQUE INDEX mira_publications_active_owner ON public.mira_publications USING btree (owner) WHERE (state = 'publishing'::text);
@@ -1744,8 +1819,6 @@ CREATE INDEX mira_runs_owner_created ON public.mira_runs USING btree (owner, cre
 CREATE INDEX mira_runs_owner_state ON public.mira_runs USING btree (owner, state, id);
 
 CREATE INDEX mira_runs_queue ON public.mira_runs USING btree (state, priority, id);
-
-CREATE INDEX mira_runs_reviewed_run ON public.mira_runs USING btree (reviewed_run_id);
 
 CREATE INDEX mira_runs_task ON public.mira_runs USING btree (owner, task_id, id);
 
@@ -1824,6 +1897,9 @@ ALTER TABLE ONLY public.mira_addressees
 
 ALTER TABLE ONLY public.mira_addressees
     ADD CONSTRAINT mira_addressees_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.mira_messages(id);
+
+ALTER TABLE ONLY public.mira_agents
+    ADD CONSTRAINT mira_agents_flow_id_fkey FOREIGN KEY (flow_id) REFERENCES public.mira_flows(id);
 
 ALTER TABLE ONLY public.mira_browser_access
     ADD CONSTRAINT mira_browser_access_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
@@ -1924,6 +2000,18 @@ ALTER TABLE ONLY public.mira_event_deliveries
 ALTER TABLE ONLY public.mira_events
     ADD CONSTRAINT mira_events_task_id_mira_tasks_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id);
 
+ALTER TABLE ONLY public.mira_flow_runs
+    ADD CONSTRAINT mira_flow_runs_id_fkey FOREIGN KEY (id) REFERENCES public.mira_conversations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mira_flow_runs
+    ADD CONSTRAINT mira_flow_runs_parent_run_id_fkey FOREIGN KEY (parent_run_id) REFERENCES public.mira_runs(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mira_git_links
+    ADD CONSTRAINT mira_git_links_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mira_git_links
+    ADD CONSTRAINT mira_git_links_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.mira_improvement_grants
     ADD CONSTRAINT mira_improvement_grants_automation_id_mira_automations_id_fkey FOREIGN KEY (automation_id) REFERENCES public.mira_automations(id);
 
@@ -1988,9 +2076,6 @@ ALTER TABLE ONLY public.mira_runs
     ADD CONSTRAINT mira_runs_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
 
 ALTER TABLE ONLY public.mira_runs
-    ADD CONSTRAINT mira_runs_reviewed_run_id_mira_runs_id_fkey FOREIGN KEY (reviewed_run_id) REFERENCES public.mira_runs(id);
-
-ALTER TABLE ONLY public.mira_runs
     ADD CONSTRAINT mira_runs_task_id_mira_tasks_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id);
 
 ALTER TABLE ONLY public.mira_runs
@@ -2001,12 +2086,6 @@ ALTER TABLE ONLY public.mira_social_drafts
 
 ALTER TABLE ONLY public.mira_social_drafts
     ADD CONSTRAINT mira_social_drafts_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
-
-ALTER TABLE ONLY public.mira_task_run_reviews
-    ADD CONSTRAINT mira_task_run_reviews_run_id_mira_runs_id_fkey FOREIGN KEY (run_id) REFERENCES public.mira_runs(id);
-
-ALTER TABLE ONLY public.mira_task_run_reviews
-    ADD CONSTRAINT mira_task_run_reviews_task_id_mira_tasks_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id);
 
 ALTER TABLE ONLY public.mira_tasks
     ADD CONSTRAINT mira_tasks_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
