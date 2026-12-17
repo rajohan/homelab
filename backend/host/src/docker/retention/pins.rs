@@ -112,8 +112,9 @@ pub(super) fn compose(
     Ok(())
 }
 
-pub(super) fn runtime(host: &str) -> Result<Names> {
+pub(super) fn runtime(host: &str) -> Result<(Names, Option<String>)> {
     let mut set = Names::new();
+    let mut code = None;
     if host == "main" {
         let root = Path::new("/etc/homelab-mira");
         for name in ["browser.json", "code.json", "runtime.json"] {
@@ -125,9 +126,12 @@ pub(super) fn runtime(host: &str) -> Result<Names> {
                 return Err("missing_mira_configuration".into());
             }
             collect(&text, &mut set);
+            if name == "code.json" {
+                code = v["imageId"].as_str().map(str::to_owned);
+            }
         }
     }
-    Ok(set)
+    Ok((set, code))
 }
 // The release journal writes `updatedAt` as seconds since the epoch.
 fn complete(root: &Path, dir: &Path, id: &str) -> Result<Option<f64>> {

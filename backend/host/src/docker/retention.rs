@@ -92,11 +92,27 @@ async fn ids(args: &[&str]) -> Result<Names> {
 fn select(
     images: &[Image],
     containers: Vec<Container>,
-    managed: &Names,
+    mut managed: Names,
+    code: Option<&str>,
     mut protected: Names,
     cutoff: DateTime<Utc>,
 ) -> Vec<(String, String)> {
     let mut running: BTreeMap<String, Names> = BTreeMap::new();
+    // Code guests exit between jobs. The host starts the next one by image
+    // ID. Only recognize the release package beside a pinned dashboard.
+    if let Some(id) = code
+        && let Some(reference) = images
+            .iter()
+            .find(|i| i.id == id)
+            .and_then(Image::reference)
+        && let Some(prefix) = repository(reference).strip_suffix("/code-check")
+        && prefix.starts_with("ghcr.io/")
+        && managed.contains(&format!("{prefix}/dashboard"))
+    {
+        let repo = repository(reference);
+        managed.insert(repo.clone());
+        running.entry(repo).or_default().insert(id.to_owned());
+    }
     for (id, name, active) in containers {
         pins::collect(&name, &mut protected);
         protected.insert(id.clone());
@@ -199,7 +215,7 @@ pub(crate) async fn run(host: &str, apply: bool) -> Result<()> {
         };
         locks.push(lock);
     }
-    let mut protected = pins::runtime(host)?;
+    let (mut protected, code) = pins::runtime(host)?;
     let mut managed = Names::new();
     for p in projects {
         pins::compose(Path::new(p), &mut protected, &mut managed)?;
@@ -220,7 +236,8 @@ pub(crate) async fn run(host: &str, apply: bool) -> Result<()> {
     let selected = select(
         &images,
         containers,
-        &managed,
+        managed,
+        code.as_deref(),
         protected,
         Utc::now() - Duration::days(7),
     );
@@ -230,7 +247,10 @@ pub(crate) async fn run(host: &str, apply: bool) -> Result<()> {
         if !apply {
             continue;
         }
-        let current_pins = pins::runtime(host)?;
+        let (current_pins, current_code) = pins::runtime(host)?;
+        if current_code != code {
+            return Err("cleanup_config_changed".into());
+        }
         let (_, pin) = reference
             .split_once('@')
             .ok_or("invalid_digest_reference")?;
