@@ -354,9 +354,19 @@ Revision 38 adds two B-tree indexes. Job history checks the distinct combination
 of label, action and requester in `job_runs_search` before reading matching runs.
 A search with no matching combination skips the history scan. Common terms can still
 use the selected sort index. `job_runs_warnings` covers successful runs with a
-warning. The dashboard and automation API share two concurrent filtered reads per
-backend process and a 1.5 second statement timeout for searches and warning pages.
-A timeout returns an error so a partial page cannot look like the end of history.
+warning. A repeatable-read snapshot first probes up to 513 run IDs by indexed
+identity. Up to 512 matches use the primary key even for a short final page.
+Larger matches use the complete set of matching identities and the normal
+cursor. The probe limit never truncates a result. The search term is evaluated
+against each distinct identity, never separately against every retained run.
+
+The dashboard and automation API share two concurrent filtered reads per
+backend process. Admission also checks recent elapsed read time. Each second
+of filtered work charges four seconds against a 12-second horizon, including
+failed reads, capped at three seconds of work per request. Already admitted
+queries can exceed that horizon. Excess requests return 429. Each statement
+has a 1.5 second timeout. A timeout returns an error so a partial page cannot
+look like the end of history. Unfiltered queue reads stay independent.
 
 A local PostgreSQL 19 comparison on 2026-12-16 used 3.3 million synthetic rows,
 573 distinct combinations and 33 successful runs with warnings. A newest-first
@@ -365,6 +375,13 @@ the existence check. The warning predicate took 270 ms before and 0.11 ms after.
 The two indexes used 23 MB and 16 kB respectively. These are individual query
 plan measurements on an 806 MB test relation. Cost varies with the number of
 distinct jobs and requesters, the filter, the sort and the state of the cache.
+
+On 2026-12-17, a separate PostgreSQL 19 fixture with 3.3 million rows and 574
+distinct identities had one matching older job. The prior chronological scan
+discarded 3,299,999 rows in 1,454 ms. The bounded probe and page took 14.78 ms
+and 0.18 ms. The absent and common terms took 4.99 ms and 14.65 ms combined
+per search. These are individual query plans on synthetic data, without an
+end-to-end latency guarantee.
 
 ## PgBouncer
 

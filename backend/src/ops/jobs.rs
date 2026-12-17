@@ -6,12 +6,56 @@ use crate::Error;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder};
-use tokio::sync::Semaphore;
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use tokio::sync::{Semaphore, SemaphorePermit};
 use uuid::Uuid;
 
 // Shared by dashboard and automation requests. Leave the other connections
 // available to the queue, workers and application controls.
 static HISTORY_READS: Semaphore = Semaphore::const_new(2);
+
+// A connection limit alone would still allow back-to-back expensive searches.
+// Share a burst of three seconds of filtered reads per process, replenished
+// at 250 ms per second. Short interactive bursts can use either slot.
+static HISTORY_BUDGET: Mutex<Option<Instant>> = Mutex::new(None);
+struct HistoryRead {
+    _permit: SemaphorePermit<'static>,
+    start: Instant,
+}
+impl HistoryRead {
+    fn begin() -> Result<Self, Error> {
+        let busy = || {
+            Error(
+                axum::http::StatusCode::TOO_MANY_REQUESTS,
+                "Job history is busy. Try again shortly.".into(),
+            )
+        };
+        let permit = HISTORY_READS.try_acquire().map_err(|_| busy())?;
+        let start = Instant::now();
+        if HISTORY_BUDGET
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some_and(|until| until > start + Duration::from_secs(12))
+        {
+            return Err(busy());
+        }
+        Ok(Self {
+            _permit: permit,
+            start,
+        })
+    }
+}
+impl Drop for HistoryRead {
+    fn drop(&mut self) {
+        let mut debt = HISTORY_BUDGET.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.start).min(Duration::from_secs(3));
+        *debt = Some(debt.unwrap_or(now).max(now) + elapsed * 4);
+    }
+}
 
 pub(super) const MESSAGE: &str = include_str!("queue_message.sql");
 pub(super) const COLS: &str = r#"id, action,label,resource_class AS "resourceClass",state,attempt,attempt_limit AS "attemptLimit",
@@ -83,39 +127,89 @@ struct JobList {
     search: Option<String>,
 }
 
+// Read one extra ID to distinguish a complete sparse result from a
+// frequent term. The lateral equality probe can stop as soon as it has
+// enough matches. Keep the sort, filters and cursor on the same snapshot.
+const SPARSE: usize = 512;
+async fn matching_ids(
+    tx: &mut sqlx::PgConnection,
+    search: &str,
+    action: Option<&str>,
+) -> Result<Vec<Uuid>, Error> {
+    let sql=concat!("SELECT hit.id FROM (",include_str!("job_names.sql"),
+         "$1)) > 0 AND ($2::text IS NULL OR action=$2)) n
+        CROSS JOIN LATERAL (
+            SELECT id FROM job_runs j WHERE (j.label,j.action,j.requested_by)=(n.label,n.action,n.requested_by)
+            LIMIT $3
+        ) hit LIMIT $3");
+    Ok(sqlx::query_scalar(sql)
+        .bind(search)
+        .bind(action)
+        .bind(SPARSE as i32 + 1)
+        .fetch_all(tx)
+        .await?)
+}
+
 async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
     let n = page::limit(req.limit)?;
     let sort = req.sort.unwrap_or_else(|| Sort::descending("time"));
     let by = field(&sort.id)?;
-    let mut q = page::query();
-    q.push(COLS)
-        .push(",")
-        .push(MESSAGE)
-        .push(" AS message,")
-        .push(by.sql)
-        .push(" AS __key FROM job_runs WHERE true");
-    if let Some(action) = req.action {
-        if action.is_empty() || action.encode_utf16().count() > 80 {
-            return Err(Error::bad("Invalid job action."));
-        }
-        q.push(" AND action=").push_bind(action);
+    if req
+        .action
+        .as_ref()
+        .is_some_and(|action| action.is_empty() || action.encode_utf16().count() > 80)
+    {
+        return Err(Error::bad("Invalid job action."));
     }
     let search = req.search.as_deref().unwrap_or_default();
     if search.chars().count() > 120 || search.contains('\0') {
         return Err(Error::bad("Invalid job search."));
     }
     let search = search.trim();
-    if !search.is_empty() {
-        // A single snapshot and the same literal match for the cheap existence
-        // check and the actual page. Common terms can use the requested sort index.
-        let matches = |q: &mut QueryBuilder<Postgres>| {
-            q.push(" strpos(lower(concat_ws(' ', label, action, replace(requested_by,'human:', 'User: '))), lower(")
+    let filtered = !search.is_empty() || req.view.as_deref() == Some("warnings");
+    let _read = filtered.then(HistoryRead::begin).transpose()?;
+    let mut q = page::query();
+    q.push(COLS)
+        .push(",")
+        .push(MESSAGE)
+        .push(" AS message,")
+        .push(by.sql)
+        .push(" AS __key FROM ");
+    let mut transaction = if filtered {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SET LOCAL statement_timeout = '1500ms'")
+            .execute(&mut *tx)
+            .await?;
+        Some(tx)
+    } else {
+        None
+    };
+    if let Some(tx) = transaction.as_mut()
+        && !search.is_empty()
+    {
+        let ids = matching_ids(tx, search, req.action.as_deref()).await?;
+        if ids.len() <= SPARSE {
+            // Keep LIMIT and ORDER BY outside the bounded ID lookup. A
+            // short last page must not walk the time index to exhaustion.
+            q.push("(SELECT * FROM job_runs WHERE id=ANY(")
+                .push_bind(ids)
+                .push(") OFFSET 0) job_runs WHERE true");
+        } else {
+            // Use the requested page order for a frequent match. Evaluate
+            // the text predicate on the identity dictionary only.
+            q.push("job_runs WHERE (label,action,requested_by) IN (")
+                .push(include_str!("job_names.sql"))
                 .push_bind(search.to_owned())
-                .push("))>0");
-        };
-        q.push(" AND EXISTS (").push(include_str!("job_names.sql"));
-        matches(&mut q);
-        matches(q.push(") AND"));
+                .push("))>0)");
+        }
+    } else {
+        q.push("job_runs WHERE true");
+    }
+    if let Some(action) = req.action {
+        q.push(" AND action=").push_bind(action);
     }
     match req.view.as_deref().unwrap_or("all") {
         "active" => {
@@ -137,17 +231,7 @@ async fn list(pool: &PgPool, req: JobList) -> Result<Value, Error> {
         _ => return Err(Error::bad("Invalid job history view.")),
     }
     let cursor = req.cursor.as_ref();
-    let (runs, next) = if !search.is_empty() || req.view.as_deref() == Some("warnings") {
-        let _slot = HISTORY_READS.try_acquire().map_err(|_| {
-            Error(
-                axum::http::StatusCode::TOO_MANY_REQUESTS,
-                "Job history is busy. Try again shortly.".into(),
-            )
-        })?;
-        let mut tx = pool.begin().await?;
-        sqlx::query("SET LOCAL statement_timeout = '1500ms'")
-            .execute(&mut *tx)
-            .await?;
+    let (runs, next) = if let Some(mut tx) = transaction {
         let page = page::fetch::<Value>(&mut *tx, q, by, sort, cursor, n).await?;
         tx.commit().await?;
         page

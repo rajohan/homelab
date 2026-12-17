@@ -1,5 +1,5 @@
--- A no-match search must not visit every retained run. Seek to the next
--- distinct job identity in job_runs_search, skipping its repeated runs.
+-- Apply text matching only to distinct job identities. Each recursive
+-- step skips the repeated runs for one identity via job_runs_search.
 WITH RECURSIVE names AS (
     (SELECT label, action, requested_by FROM job_runs
      ORDER BY label, action, requested_by LIMIT 1)
@@ -10,4 +10,5 @@ WITH RECURSIVE names AS (
         ORDER BY label, action, requested_by LIMIT 1
     ) next
 )
-SELECT 1 FROM names WHERE
+SELECT label, action, requested_by FROM names
+WHERE strpos(lower(concat_ws(' ', label, action, replace(requested_by,'human:', 'User: '))), lower(
