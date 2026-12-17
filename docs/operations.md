@@ -411,6 +411,14 @@ paginated history. Activity shows active work and recent problems. Open **Worker
 for state totals, worker heartbeat, capacity and version.
 Run details show execution policy, attempts and a bounded event history without payloads.
 
+The worker exports each attempt in `homelab_worker_jobs_total`. The
+`HomelabWorkerJobFailed` warning uses `homelab_worker_recent_job_failure`
+from the shared queue. It checks the last 15 minutes for runs that ended
+as failed or timed out. A successful retry of the same run avoids the
+warning. A separate successful run does not erase a failure. The rule
+still waits five minutes. Verify the new gauge on the worker before
+activating the updated monitoring rule.
+
 Disabling a schedule requires a reason. It can be indefinite or resume automatically at
 a chosen time. Disable intent survives cadence edits, is audited, and is not a job error.
 Disabling does not cancel work already queued/running, and manual runs remain available.

@@ -23,11 +23,11 @@ groups:
       summary: An enabled Homelab job schedule is overdue
       description: Inspect Jobs in the dashboard. Disabled schedules and intentionally paused workers are excluded.
   - alert: HomelabWorkerJobFailed
-    expr: sum by (host) (increase(homelab_worker_jobs_total{outcome=~"failed|timed_out"}[15m])) > 0
+    expr: max by (host) (homelab_worker_recent_job_failure{job="homelab-worker"}) == 1
     for: 5m
     labels:
       severity: warning
       component: dashboard-worker
     annotations:
-      summary: A background job attempt failed or timed out
-      description: Check Jobs for the current result. The worker may have retried the job.
+      summary: A background job failed or timed out
+      description: Check Jobs for failed or timed out runs in the last 15 minutes. No automatic retries remain for those runs.
