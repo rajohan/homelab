@@ -1,4 +1,4 @@
-import { ActionGroup, Button } from "@homelab/ui";
+import { ActionGroup, Button, Notice } from "@homelab/ui";
 import { RotateCw, Trash2 } from "lucide-react";
 import type { RefObject } from "react";
 
@@ -33,22 +33,15 @@ export function VoiceStatus({
     return (
         <div
             ref={notice}
-            className="mx-3 my-2 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-primary-700 bg-surface-card px-3 py-2"
+            className="mx-3 my-2 flex shrink-0 flex-wrap items-center gap-3"
         >
-            <div className="min-w-0 flex-1 basis-48">
-                {error && (
-                    <p
-                        role="alert"
-                        className="min-w-0 text-sm wrap-anywhere text-red-300"
-                    >
-                        {error}
-                    </p>
-                )}
+            <div className="min-w-0 flex-1 basis-48 space-y-2">
+                {error && <Notice tone="danger">{error}</Notice>}
                 {pending > 0 && (
-                    <span className="text-sm text-primary-300">
+                    <p className="text-sm text-primary-300">
                         {pending} {pending === 1 ? "transcript" : "transcripts"} waiting
                         to send
-                    </span>
+                    </p>
                 )}
             </div>
             <ActionGroup
@@ -56,14 +49,6 @@ export function VoiceStatus({
                 align="start"
                 stretch={false}
             >
-                <Button
-                    icon={RotateCw}
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => voice.retry()}
-                >
-                    Retry voice
-                </Button>
                 {pending > 0 && (
                     <Button
                         icon={Trash2}
@@ -74,6 +59,14 @@ export function VoiceStatus({
                         Discard unsent
                     </Button>
                 )}
+                <Button
+                    icon={RotateCw}
+                    size="sm"
+                    variant="primary"
+                    onClick={() => voice.retry()}
+                >
+                    Retry voice
+                </Button>
             </ActionGroup>
         </div>
     );

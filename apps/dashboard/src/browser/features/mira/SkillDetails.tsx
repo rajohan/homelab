@@ -5,10 +5,9 @@ import {
     BreakableName,
     Button,
     buttonStyles,
-    ErrorNotice,
-    LoadingState,
+    Inspector,
     MarkdownComponentsContext,
-    Modal,
+    QueryStatus,
     Select,
     TextFilePreview,
 } from "@homelab/ui";
@@ -75,18 +74,17 @@ export function SkillDetails({
         retry: false,
     });
     return (
-        <Modal
+        <Inspector
             icon={BookOpen}
             title={skill.title}
             titleAccessory={<Badge>{skill.version}</Badge>}
             contentRef={body}
-            size="detail"
             onClose={onClose}
         >
             <div className="space-y-3">
                 {skill.integration && (
                     <details className="text-sm text-primary-300">
-                        <summary className="cursor-pointer rounded-md py-3 font-medium text-accent-300 hover:text-accent-200 focus-visible:outline-offset-0">
+                        <summary className="cursor-pointer rounded-md py-3 font-medium text-accent-300 hover:text-link-hover focus-visible:outline-offset-0">
                             Integration notes
                         </summary>
                         <p className="pb-2 leading-6 wrap-anywhere">
@@ -109,8 +107,7 @@ export function SkillDetails({
                         }))}
                     />
                 )}
-                {query.error && <ErrorNotice error={query.error} />}
-                {query.isPending && <LoadingState label="Loading skill file…" />}
+                <QueryStatus query={query} label="Loading skill file…" />
                 {query.data && (
                     <>
                         <SkillNavigation value={{ file, files: skill.files, openFile }}>
@@ -173,6 +170,6 @@ export function SkillDetails({
                     ))}
                 </ActionGroup>
             </div>
-        </Modal>
+        </Inspector>
     );
 }

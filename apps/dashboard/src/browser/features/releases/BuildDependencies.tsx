@@ -25,6 +25,7 @@ import { api } from "../../api/client";
 import { nonEmpty } from "../../api/nonEmpty";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { hasWorkChoices } from "../mira/modelChoices";
+import { useWorkChoices } from "../mira/useWorkChoices";
 import { WorkSettings } from "../mira/WorkSettings";
 import { useOperation } from "../operations/useOperation";
 import { SourcePreparationResult } from "./SourcePreparationResult";
@@ -56,6 +57,7 @@ export function BuildDependencies() {
         request: PrepareSourceUpdates;
         items: AvailableSourceUpdate[];
     }>();
+    const choices = useWorkChoices(!!selection);
     const prepare = useOperation((input: PrepareSourceUpdates, signal) =>
         api.mira.tasks.prepareDependency.mutate(input, { signal })
     );
@@ -245,6 +247,7 @@ export function BuildDependencies() {
                         ))}
                     </ul>
                     <WorkSettings
+                        choices={choices}
                         scope="Task"
                         settings={settings}
                         onChange={setSettings}

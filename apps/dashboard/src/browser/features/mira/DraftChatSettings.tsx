@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { readChatDisplay, saveChatDisplay } from "./chatDisplay";
 import { ChatSettings } from "./ChatSettings";
-import { useChatModels } from "./useChatModels";
+import type { WorkChoices } from "./useWorkChoices";
 import { MiraVoiceConnection } from "./voiceConnection";
 
 /** Edit preferences locally until the first message creates this conversation.
@@ -12,19 +12,20 @@ import { MiraVoiceConnection } from "./voiceConnection";
  * @returns The normal chat settings dialog with draft persistence.
  */
 export function DraftChatSettings({
+    choices,
     id,
     settings,
     channelThread,
     onSave,
     onClose,
 }: {
+    readonly choices: WorkChoices;
     readonly id: string;
     readonly channelThread: boolean;
     readonly settings: MiraChatSettings;
     readonly onSave: (settings: MiraChatSettings) => void;
     readonly onClose: () => void;
 }) {
-    const catalog = useChatModels();
     const [display, setDisplay] = useState(readChatDisplay);
     const identity = useIdentityClient();
     const [voice] = useState(() => new MiraVoiceConnection(id, identity, () => {}, true));
@@ -37,8 +38,7 @@ export function DraftChatSettings({
             destination={{ saveDraft: onSave }}
             settings={settings}
             channelThread={channelThread}
-            models={catalog.data?.models ?? []}
-            fresh={!catalog.isError && !!catalog.data?.fresh}
+            choices={choices}
             display={display}
             onDisplayChange={(next) => {
                 setDisplay(next);

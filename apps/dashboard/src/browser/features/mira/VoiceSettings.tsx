@@ -1,5 +1,5 @@
 import { miraVoiceNames } from "@homelab/contracts/miraVoice";
-import { ErrorNotice, FormField, IconButton, Select } from "@homelab/ui";
+import { ErrorNotice, FormField, IconButton, QueryStatus, Select } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Play, Square } from "lucide-react";
 import { useSyncExternalStore } from "react";
@@ -65,7 +65,11 @@ export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }
                     }
                 />
             </div>
-            {catalog.error && <ErrorNotice error={catalog.error} />}
+            <QueryStatus
+                query={catalog}
+                label="Loading voice models…"
+                source="Voice models"
+            />
             {state.error && <ErrorNotice error={new Error(state.error)} />}
             {catalog.data?.configured === false && (
                 <p className="text-sm text-primary-300">Voice is not configured.</p>

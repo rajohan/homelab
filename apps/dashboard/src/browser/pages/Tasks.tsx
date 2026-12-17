@@ -1,11 +1,11 @@
 import { type MiraTask } from "@homelab/contracts/mira";
 import {
     Button,
-    ErrorNotice,
+    EmptyState,
     FilterBar,
-    LoadingState,
-    Modal,
+    Inspector,
     PageHeader,
+    QueryStatus,
     SearchInput,
     Select,
 } from "@homelab/ui";
@@ -20,6 +20,7 @@ import { taskByNumber, taskLocation } from "../features/mira/taskByNumber";
 import { TaskDetail } from "../features/mira/TaskDetail";
 import { TaskEditor } from "../features/mira/TaskEditor";
 import { useTaskColumn } from "../features/mira/useTaskColumn";
+import { useTaskProgress } from "../features/mira/useTaskProgress";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
 
 /**
@@ -44,21 +45,21 @@ export function Tasks() {
         enabled: number !== undefined,
     });
     const [commentOn, setCommentOn] = useState<number>();
-    const [editing, setEditing] = useState<MiraTask | "new">();
+    const composer = useTaskProgress(linked.data?.id);
+    const [creating, setCreating] = useState(false);
     const close = () => {
         setCommentOn(undefined);
-        setEditing(undefined);
         if (number) void navigate({ search: {}, replace: true, resetScroll: false });
     };
     return (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+        <div className="flex min-w-0 flex-auto flex-col space-y-4">
             <PageHeader
                 icon={ListTodo}
                 actions={
                     <Button
                         icon={Plus}
                         onClick={() => {
-                            setEditing("new");
+                            setCreating(true);
                         }}
                     >
                         New task
@@ -106,33 +107,24 @@ export function Tasks() {
                     });
                 }}
             />
-            {editing && (editing === "new" || editing.number === number) ? (
-                <TaskEditor
-                    task={editing === "new" ? undefined : editing}
-                    onClose={close}
-                />
-            ) : (
-                number &&
+            {creating && <TaskEditor onClose={() => setCreating(false)} />}
+            {number &&
                 (linked.data ? (
                     <TaskDetail
+                        composerState={composer}
                         key={linked.data.id}
                         task={linked.data}
                         comment={commentOn === number}
                         onClose={close}
-                        onEdit={setEditing}
                     />
                 ) : (
-                    <Modal title={"Task #" + number} onClose={close}>
-                        {linked.isPending && <LoadingState label="Opening task…" />}
-                        {linked.isError && <ErrorNotice error={linked.error} />}
+                    <Inspector icon={ListTodo} title={"Task #" + number} onClose={close}>
+                        <QueryStatus query={linked} label="Opening task…" />
                         {linked.isSuccess && (
-                            <p className="text-sm text-primary-300">
-                                This task is no longer available.
-                            </p>
+                            <EmptyState message="This task is no longer available." />
                         )}
-                    </Modal>
-                ))
-            )}
+                    </Inspector>
+                ))}
         </div>
     );
 }

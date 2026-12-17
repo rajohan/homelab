@@ -7,18 +7,22 @@ import {
     ConfirmDialog,
     DetailFacts,
     DetailSection,
+    EmptyState,
     ErrorNotice,
-    formatDateTime,
     InfiniteScrollTrigger,
     Inspector,
-    LoadingState,
+    listContinuation,
     Markdown,
+    Notice,
+    QueryStatus,
+    readFailed,
+    RecordActions,
+    Timestamp,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
     Activity,
-    Bot,
     CalendarDays,
     FileText,
     Flag,
@@ -27,40 +31,41 @@ import {
     MessageSquare,
     Pencil,
     Plus,
-    Trash2,
     UserRound,
 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { namedAgent } from "./agentAppearance";
+import { AgentLabel } from "./AgentLabel";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
+import { GitPanel } from "./GitPanel";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
 import { miraStatusTone } from "./statusTone";
+import { TaskComments } from "./TaskComments";
+import { TaskEditor } from "./TaskEditor";
 import { TaskExecution } from "./TaskExecution";
 import { taskOwner, taskPriorityTone, taskStates } from "./taskPresentation";
 import { TaskRunDialog } from "./TaskRunDialog";
-
-function progressSource(actor: string) {
-    if (actor === "system:review" || actor.startsWith("system:jobs:")) return "Homelab";
-    if (actor.startsWith("automation:")) return "Automation";
-    if (actor === "mira:scheduler") return "Scheduler";
-    return actor.startsWith("mira:") ? "Agent" : "Unknown";
-}
+import { useAgents } from "./useAgents";
+import type { useTaskProgress } from "./useTaskProgress";
 
 /**
  * Inspect task requirements and attributed progress without inventing execution state.
- * @returns Task details, linked conversation and an append-only progress composer.
+ * @returns Task details, linked conversation and versioned progress comments.
  */
 export function TaskDetail({
     task: initialTask,
+    returnTo = "board",
+    composerState,
     comment = false,
-    onEdit,
     onClose,
 }: {
     readonly task: MiraTask;
+    readonly returnTo?: "board" | "chat";
+    readonly composerState: ReturnType<typeof useTaskProgress>;
     readonly comment?: boolean;
-    readonly onEdit: (task: MiraTask) => void;
     readonly onClose: () => void;
 }) {
     const navigate = useNavigate();
@@ -73,27 +78,33 @@ export function TaskDetail({
     const task = current.data ?? initialTask;
     // Mira and automations can write these fields, so their images wait for the operator.
     const externalImages = task.operatorAuthored === true ? "show" : "ask";
-    const [progress, setProgress] = useState("");
+    const { text: progress, update: setProgress, pending, error, submit } = composerState;
+    const [editing, setEditing] = useState<MiraTask>();
     const [deleting, setDeleting] = useState<number>();
     const [starting, setStarting] = useState<MiraTask>();
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "task", task.id, "progress"],
         initialPageParam: undefined as string | undefined,
-        queryFn: ({ pageParam }) =>
-            api.mira.tasks.progress.query({
-                id: task.id,
-                ...(pageParam ? { before: pageParam } : {}),
-            }),
+        refetchInterval: 5000,
+        queryFn: ({ pageParam, signal }) =>
+            api.mira.tasks.progress.query(
+                {
+                    id: task.id,
+                    ...(pageParam ? { before: pageParam } : {}),
+                },
+                { signal }
+            ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
     });
-    const add = useOperation(
-        () => api.mira.tasks.addProgress.mutate({ taskId: task.id, text: progress }),
-        () => setProgress("")
+    const profiles = useAgents(
+        Boolean(
+            task.agentName ||
+            query.data?.pages.some((page) => page.rows.some((entry) => entry.agent))
+        )
     );
+    const owner = taskOwner(task);
     const canAddProgress =
-        !add.isPending &&
-        Boolean(progress.trim()) &&
-        progress.length <= miraProgressMaxLength;
+        !pending && Boolean(progress.trim()) && progress.length <= miraProgressMaxLength;
     const remove = useOperation((version: number) =>
         api.mira.tasks.delete.mutate({ id: task.id, version })
     );
@@ -113,26 +124,15 @@ export function TaskDetail({
                 }}
             />
         );
-    if (deleting !== undefined)
-        return (
-            <ConfirmDialog
-                title={`Delete task #${task.number}?`}
-                description="Remove task content and progress. Historical runs retain an audit reference."
-                onClose={() => setDeleting(undefined)}
-                confirmLabel="Delete task"
-                onConfirm={async () => {
-                    await remove.mutateAsync(deleting);
-                    onClose();
-                }}
-            />
-        );
+    const unavailable = readFailed(current);
+    const changed = unavailable || task.version !== deleting;
     const done = task.status === "done";
     const composer = (
         <form
             className="space-y-3"
             onSubmit={(event) => {
                 event.preventDefault();
-                if (canAddProgress) add.mutate(undefined);
+                if (canAddProgress) submit();
             }}
         >
             <DashboardMarkdownField
@@ -142,16 +142,16 @@ export function TaskDetail({
                 value={progress}
                 maxLength={miraProgressMaxLength}
                 required
-                disabled={add.isPending}
+                disabled={pending}
                 onChange={setProgress}
             />
-            {add.error && <ErrorNotice error={add.error} />}
-            <ActionGroup stretch={false}>
+            {error && <ErrorNotice error={error} />}
+            <ActionGroup>
                 <Button
                     icon={Plus}
                     type="submit"
                     disabled={!canAddProgress}
-                    busy={add.isPending}
+                    busy={pending}
                 >
                     {comment ? "Add comment" : "Add progress"}
                 </Button>
@@ -159,48 +159,24 @@ export function TaskDetail({
         </form>
     );
     const progressSection = (
-        <DetailSection icon={Activity} title={done ? "Latest progress" : "Progress"}>
+        <DetailSection framed={false} icon={Activity} title="Progress">
             {comment && composer}
-            {query.isPending && <LoadingState label="Loading progress…" />}
-            {done && query.isSuccess && !query.data.pages[0]?.rows.length && (
-                <p className="text-sm text-primary-400">No progress recorded.</p>
+            {!query.isFetchNextPageError && (
+                <QueryStatus query={query} label="Loading progress…" />
             )}
-            {query.data?.pages
-                .flatMap((page) => page.rows)
-                .map((entry) => (
-                    <article
-                        key={entry.id}
-                        className="space-y-2 border-b border-primary-700 pb-3"
-                    >
-                        <p className="text-xs wrap-anywhere text-primary-400">
-                            {entry.agent && (
-                                <Bot
-                                    size={14}
-                                    className="mr-1 inline"
-                                    aria-label="Agent"
-                                />
-                            )}
-                            {entry.operatorAuthored
-                                ? "You"
-                                : (entry.agent ?? progressSource(entry.actor))}{" "}
-                            · {formatDateTime(entry.createdAt)}
-                        </p>
-                        <Markdown
-                            externalImages={entry.operatorAuthored ? "show" : "ask"}
-                        >
-                            {entry.content}
-                        </Markdown>
-                    </article>
-                ))}
+            {query.isSuccess && !query.data.pages[0]?.rows.length && (
+                <EmptyState message="No progress recorded." />
+            )}
+            <TaskComments
+                key={task.id}
+                id={task.id}
+                notes={query.data?.pages.flatMap((page) => page.rows) ?? []}
+                agents={profiles.data}
+                disabled={unavailable || query.isRefetchError}
+            />
             <InfiniteScrollTrigger
                 itemCount={query.data?.pages.length ?? 0}
-                hasMore={query.hasNextPage}
-                loading={query.isFetchingNextPage}
-                refreshing={query.isRefetching}
-                error={query.isError ? query.error : undefined}
-                onLoadMore={() =>
-                    void (query.isRefetchError ? query.refetch() : query.fetchNextPage())
-                }
+                {...listContinuation(query, "Loading older progress…", "next")}
             />
 
             {!comment && composer}
@@ -208,6 +184,7 @@ export function TaskDetail({
     );
     return (
         <Inspector
+            returnTo={returnTo}
             title={`#${task.number} ${task.title}`}
             titleAccessory={
                 <>
@@ -220,15 +197,19 @@ export function TaskDetail({
             onClose={onClose}
         >
             <div className="space-y-4">
-                {current.error && <ErrorNotice error={current.error} />}
-                {(done || comment) && progressSection}
-                <DetailSection icon={FileText} title="Description">
+                <QueryStatus query={current} label="Loading task…" source="Task" />
+                {comment && progressSection}
+                <DetailSection framed={false} icon={FileText} title="Description">
                     <Markdown externalImages={externalImages}>
                         {task.description || "No description."}
                     </Markdown>
                 </DetailSection>
                 {task.completionCriteria && (
-                    <DetailSection icon={ListChecks} title="Completion criteria">
+                    <DetailSection
+                        framed={false}
+                        icon={ListChecks}
+                        title="Completion criteria"
+                    >
                         <Markdown externalImages={externalImages}>
                             {task.completionCriteria}
                         </Markdown>
@@ -260,8 +241,18 @@ export function TaskDetail({
                         items={[
                             {
                                 label: "Assigned to",
-                                icon: task.assignee === "mira" ? Bot : UserRound,
-                                value: taskOwner(task),
+                                icon: UserRound,
+                                value: (
+                                    <AgentLabel
+                                        agent={
+                                            task.assignee === "operator"
+                                                ? "operator"
+                                                : namedAgent(owner, profiles.data)
+                                        }
+                                    >
+                                        {owner}
+                                    </AgentLabel>
+                                ),
                             },
                             {
                                 label: "Priority",
@@ -284,9 +275,7 @@ export function TaskDetail({
                                 label: "Due date",
                                 icon: CalendarDays,
                                 value: task.dueAt ? (
-                                    <time dateTime={task.dueAt}>
-                                        {formatDateTime(task.dueAt)}
-                                    </time>
+                                    <Timestamp value={task.dueAt} />
                                 ) : (
                                     <span className="font-normal text-primary-400">
                                         No due date
@@ -295,7 +284,11 @@ export function TaskDetail({
                             },
                         ]}
                     />
-                    <ActionGroup className="pt-1">
+                    <RecordActions
+                        deleteLabel="Delete task"
+                        onDelete={() => setDeleting(task.version)}
+                        deleteDisabled={unavailable || pending}
+                    >
                         {task.conversationId && (
                             <Link
                                 to="/mira/$conversationId"
@@ -303,49 +296,71 @@ export function TaskDetail({
                                 className={buttonStyles({ variant: "secondary" })}
                             >
                                 <MessageSquare size={16} aria-hidden="true" />
-                                Open conversation
+                                <span className="@max-[18rem]/record:sr-only">
+                                    Open chat
+                                </span>
                             </Link>
                         )}
                         <Button
-                            variant="primary"
-                            onClick={() => onEdit(task)}
-                            disabled={current.isError}
+                            icon={Pencil}
+                            onClick={() => setEditing(task)}
+                            disabled={unavailable || pending}
                         >
-                            <Pencil size={16} aria-hidden="true" />
                             Edit task
                         </Button>
-                    </ActionGroup>
+                    </RecordActions>
                 </DetailSection>
                 {current.isSuccess && !done && task.assignee === "mira" && (
                     <SourceTaskRefresh id={task.id} taskVersion={task.version} />
                 )}
-                <TaskExecution
-                    link={null}
-                    id={task.id}
-                    version={current.isSuccess ? task.version : undefined}
-                    canStart={
-                        task.assignee === "mira" && !done && task.status !== "blocked"
-                    }
-                    onStart={() => setStarting(task)}
-                />
 
-                {!done && !comment && progressSection}
-                <details className="rounded-lg border border-primary-700 p-3">
-                    <summary className="cursor-pointer text-sm text-primary-300 focus-visible:outline-2 focus-visible:outline-accent-300">
-                        More actions
-                    </summary>
-                    <div className="mt-3">
-                        <Button
-                            variant="danger"
-                            onClick={() => setDeleting(task.version)}
-                            disabled={current.isError}
-                        >
-                            <Trash2 size={16} aria-hidden="true" />
-                            Delete task
-                        </Button>
-                    </div>
-                </details>
+                <GitPanel
+                    key={task.id}
+                    target={{ kind: "task", id: task.id }}
+                    work={(link) => (
+                        <TaskExecution
+                            link={link}
+                            id={task.id}
+                            version={current.isSuccess ? task.version : undefined}
+                            canStart={
+                                task.assignee === "mira" &&
+                                !done &&
+                                task.status !== "blocked"
+                            }
+                            onStart={() => setStarting(task)}
+                        />
+                    )}
+                    active={task.status === "in_progress"}
+                    readOnly={unavailable}
+                />
+                {!comment && progressSection}
             </div>
+            {editing && (
+                <TaskEditor task={editing} onClose={() => setEditing(undefined)} />
+            )}
+            {deleting !== undefined && (
+                <ConfirmDialog
+                    title={`Delete task #${task.number}?`}
+                    description="Remove task content and progress. Historical runs retain an audit reference."
+                    onClose={() => setDeleting(undefined)}
+                    confirmLabel="Delete task"
+                    confirmDisabled={changed}
+                    onConfirm={async () => {
+                        if (changed) return;
+                        await remove.mutateAsync(deleting);
+                        setProgress("");
+                        onClose();
+                    }}
+                >
+                    {changed && (
+                        <Notice tone="warning">
+                            {unavailable
+                                ? "Unable to verify this task. Cancel and try again."
+                                : "This task changed. Cancel and review it again."}
+                        </Notice>
+                    )}
+                </ConfirmDialog>
+            )}
         </Inspector>
     );
 }

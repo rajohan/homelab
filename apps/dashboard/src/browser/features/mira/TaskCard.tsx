@@ -1,6 +1,7 @@
-import { useDraggable } from "@dnd-kit/react";
 import type { MiraTask } from "@homelab/contracts/mira";
+import { useContext } from "react";
 
+import { MoveContext } from "./moveGesture";
 import { TaskCardContent } from "./TaskCardContent";
 
 /**
@@ -18,14 +19,16 @@ export function TaskCard({
     readonly disabled: boolean;
     readonly onSelect: (task: MiraTask) => void;
 }) {
-    const { ref, isDragging } = useDraggable({
-        id: `task:${task.id}`,
-        type: "task-card",
-        disabled,
-    });
+    const surface = useContext(MoveContext);
     return (
         <button
-            ref={ref}
+            onPointerDown={(event) => {
+                if (!disabled) surface?.start(event, { task });
+            }}
+            onKeyDown={(event) => {
+                if (!disabled) surface?.start(event, { task });
+            }}
+            aria-keyshortcuts="Space"
             id={`task-${task.number}`}
             type="button"
             aria-label={`Open task #${task.number}: ${task.title}`}
@@ -33,9 +36,9 @@ export function TaskCard({
             onClick={(event) => {
                 if (!event.defaultPrevented) onSelect(task);
             }}
-            data-dragging={isDragging || undefined}
+            data-dragging={surface?.active?.id === "task-" + task.number || undefined}
             data-arrived={arrived || undefined}
-            className="motion-safe:data-arrived:animate-task-arrive block w-full shrink-0 cursor-grab rounded-lg border border-primary-700 bg-primary-800 text-left shadow-sm shadow-black/25 transition-colors duration-150 select-none hover:border-primary-500 focus-visible:outline-2 focus-visible:outline-accent-400 active:cursor-grabbing data-dragging:border-dashed data-dragging:border-primary-500 data-dragging:bg-transparent data-dragging:shadow-none motion-reduce:transition-none data-dragging:[&>div]:opacity-35"
+            className="motion-safe:data-arrived:animate-task-arrive block w-full shrink-0 cursor-grab rounded-xl border border-primary-700 bg-surface-card text-left shadow-sm shadow-black/25 transition-colors duration-150 select-none hover:border-primary-500 focus-visible:outline-2 focus-visible:outline-accent-400 active:cursor-grabbing data-drag-preview:border-accent-400 data-dragging:border-dashed data-dragging:border-primary-500 data-dragging:bg-transparent data-dragging:shadow-none data-inspected:border-accent-400 data-inspected:ring-1 data-inspected:ring-accent-400/40 motion-safe:data-drag-preview:rotate-1 motion-reduce:transition-none data-dragging:[&>div]:opacity-35"
         >
             <TaskCardContent task={task} />
         </button>

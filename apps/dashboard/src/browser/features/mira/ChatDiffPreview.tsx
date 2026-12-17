@@ -1,32 +1,44 @@
-import { CompactFilePath, InfiniteScrollTrigger } from "@homelab/ui";
+import type { GitPull } from "@homelab/contracts/mira";
+import { CompactFilePath, InfiniteScrollTrigger, Notice } from "@homelab/ui";
 import { ChevronRight } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { ChatDiffLines } from "./ChatDiffLines";
-import { readUnifiedDiff } from "./unifiedDiff";
+import { DiffTotals } from "./DiffTotals";
+import { readPullDiff, readUnifiedDiff } from "./unifiedDiff";
+import { useExpandedRow } from "./useExpandedRow";
 
 /** Display actual unified patch lines with scoped scrolling and bounded DOM size.
+ * @param props - A recorded plain patch or the files on one GitHub page.
  * @returns Expandable files with additions, removals and an incremental hunk preview.
  */
-export function ChatDiffPreview({
-    text,
-    truncated,
-}: {
-    readonly text: string;
-    readonly truncated: boolean;
-}) {
-    const files = readUnifiedDiff(text);
-    const [selected, setSelected] = useState<number | null>(0);
+export function ChatDiffPreview(
+    props:
+        | { readonly text: string; readonly truncated: boolean }
+        | { readonly changes: GitPull["files"] }
+) {
+    const files =
+        "changes" in props ? readPullDiff(props.changes) : readUnifiedDiff(props.text);
+    const truncated = "text" in props && props.truncated;
+    const [selected, toggle] = useExpandedRow<number>(0);
+    let added = 0,
+        removed = 0;
+    for (const file of files) {
+        added += file.added;
+        removed += file.removed;
+    }
     const [limit, setLimit] = useState(180);
     const [visible, setVisible] = useState(32);
     const lineViewport = useRef<HTMLElement>(null);
-    useLayoutEffect(() => {
-        const panel = lineViewport.current?.parentElement;
-        if (panel?.contains(document.activeElement))
-            panel.scrollIntoView({ block: "nearest" });
-    }, [selected]);
+
     return (
-        <div className="space-y-2">
+        <div className="@container/diff min-w-0 space-y-2">
+            {"text" in props && !truncated && files.length > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-primary-300">
+                    <span>{files.length} files</span>
+                    <DiffTotals added={added} removed={removed} />
+                </div>
+            )}
             {truncated && (
                 <p className="text-sm text-primary-300">
                     Showing the beginning of the patch. Download it for all changes.
@@ -40,8 +52,8 @@ export function ChatDiffPreview({
                     <button
                         type="button"
                         aria-expanded={selected === index}
-                        onClick={() => {
-                            setSelected(selected === index ? null : index);
+                        onClick={(event) => {
+                            toggle(index, event.currentTarget);
                             setLimit(180);
                         }}
                         className="flex w-full cursor-pointer items-center gap-2 bg-surface-heading px-3 py-2 text-left text-sm hover:bg-primary-800 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
@@ -55,13 +67,33 @@ export function ChatDiffPreview({
                         />
                         <CompactFilePath path={file.path} className="flex-1 font-mono" />
                         {!file.binary && !truncated && (
-                            <span className="shrink-0 font-mono text-xs tabular-nums">
-                                <span className="text-emerald-300">+{file.added}</span>{" "}
-                                <span className="text-red-300">−{file.removed}</span>
-                            </span>
+                            <DiffTotals added={file.added} removed={file.removed} />
                         )}
                     </button>
-                    {selected === index && (
+                    {selected === index && file.status && (
+                        <p className="border-t border-white/5 px-3 py-2 text-xs wrap-anywhere text-primary-300">
+                            <span className="capitalize">{file.status}</span>
+                            {file.previousPath && (
+                                <>
+                                    {" "}
+                                    from <code>{file.previousPath}</code>
+                                </>
+                            )}
+                        </p>
+                    )}
+                    {selected === index && file.lines.length === 0 && (
+                        <p className="border-t border-white/5 p-3 text-xs text-primary-400">
+                            {"changes" in props
+                                ? "GitHub returned no patch for this file."
+                                : "No diff lines in this preview."}
+                        </p>
+                    )}
+                    {selected === index && file.incomplete && (
+                        <Notice tone="warning" urgent={false}>
+                            Partial patch. Open the pull request for the full diff.
+                        </Notice>
+                    )}
+                    {selected === index && file.lines.length > 0 && (
                         <section
                             ref={lineViewport}
                             tabIndex={0}

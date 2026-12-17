@@ -4,23 +4,24 @@ import type { ReactNode } from "react";
 
 import { MIRA } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
-import { useAgents } from "./useAgents";
+import type { WorkChoices } from "./useWorkChoices";
 
 /** Choose the lead for this work without changing their profile or granting access.
  * @returns A scoped picker only when the operator has a specialist to choose.
  */
 export function AgentField({
+    choices: { agents },
     settings,
     onChange,
     disabled,
     scope,
 }: {
+    readonly choices: WorkChoices;
     readonly settings: MiraChatSettings;
     readonly onChange: (value: MiraChatSettings) => void;
     readonly disabled: boolean;
     readonly scope: "Conversation" | "Task" | "Automation";
 }) {
-    const agents = useAgents();
     const options: { value: string; label: ReactNode; selected?: ReactNode }[] = [
         { value: "", label: <AgentLabel agent="mira">{MIRA.name}</AgentLabel> },
         ...(agents.data ?? []).map((agent) => ({

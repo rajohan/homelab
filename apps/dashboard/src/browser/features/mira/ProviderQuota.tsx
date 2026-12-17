@@ -1,5 +1,5 @@
 import type { MiraQuota } from "@homelab/contracts/mira";
-import { ActivityPanel, formatDateTime, Popover } from "@homelab/ui";
+import { ActivityPanel, Popover, Timestamp } from "@homelab/ui";
 import { Gauge } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
@@ -116,6 +116,11 @@ export function ProviderQuota({
                                 : undefined
                         }
                     />
+                    {remaining !== null && (
+                        <span className="hidden tabular-nums @min-[16rem]/chat-tools:@max-[36rem]/chat-tools:inline">
+                            {remaining}% left
+                        </span>
+                    )}
                     <span
                         className={
                             paired ? "hidden" : "hidden @min-[36rem]/chat-tools:inline"
@@ -187,7 +192,8 @@ export function ProviderQuota({
                                         </div>
                                         {window.resetsAt && (
                                             <p>
-                                                Resets {formatDateTime(window.resetsAt)}
+                                                Resets{" "}
+                                                <Timestamp value={window.resetsAt} />
                                             </p>
                                         )}
                                         {/* A window the provider reported during a run
@@ -195,7 +201,7 @@ export function ProviderQuota({
                                         {window.observedAt && (
                                             <p>
                                                 Reported{" "}
-                                                {formatDateTime(window.observedAt)}
+                                                <Timestamp value={window.observedAt} />
                                             </p>
                                         )}
                                     </div>

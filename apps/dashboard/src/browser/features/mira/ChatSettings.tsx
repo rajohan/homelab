@@ -1,10 +1,11 @@
-import type { MiraChatSettings, MiraModel } from "@homelab/contracts/mira";
+import type { MiraChatSettings } from "@homelab/contracts/mira";
 import {
     ActionGroup,
     ActivityPanel,
     Button,
     ErrorNotice,
-    Modal,
+    Inspector,
+    QueryStatus,
     Switch,
 } from "@homelab/ui";
 import { CircleX, Cpu, Save } from "lucide-react";
@@ -15,11 +16,11 @@ import { useOperation } from "../operations/useOperation";
 import { AgentField } from "./AgentField";
 import type { ChatDisplaySettings } from "./chatDisplay";
 import { FallbackModel } from "./FallbackModel";
+import { FlowField } from "./FlowField";
 import { inheritedModel } from "./modelChoices";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
-import { useAgents } from "./useAgents";
-import { useChatModels } from "./useChatModels";
+import type { WorkChoices } from "./useWorkChoices";
 import type { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceSettings } from "./VoiceSettings";
 
@@ -32,8 +33,7 @@ import { VoiceSettings } from "./VoiceSettings";
 export function ChatSettings({
     destination,
     settings,
-    models,
-    fresh,
+    choices,
     onClose,
     ...options
 }: {
@@ -41,8 +41,7 @@ export function ChatSettings({
         | { id: string; version: number }
         | { saveDraft: (settings: MiraChatSettings) => void };
     readonly settings: MiraChatSettings;
-    readonly models: MiraModel[];
-    readonly fresh: boolean;
+    readonly choices: WorkChoices;
     readonly onClose: () => void;
 } & (
     | { readonly modelOnly: true }
@@ -57,14 +56,13 @@ export function ChatSettings({
 )) {
     const [original] = useState({ settings, destination });
     const [draft, setDraft] = useState(settings);
-    const agents = useAgents();
-    const catalog = useChatModels().data;
+    const { agents, catalog, models, fresh } = choices;
     const modelChanged =
         draft.model !== original.settings.model ||
         draft.effort !== original.settings.effort ||
         draft.serviceTier !== original.settings.serviceTier;
     const agent = agents.data?.find((entry) => entry.id === draft.agent);
-    const selectedId = inheritedModel(draft, agent, catalog).model;
+    const selectedId = inheritedModel(draft, agent, catalog.data).model;
     const selected = models.find((model) => model.model === selectedId);
     const supported =
         selected &&
@@ -89,7 +87,9 @@ export function ChatSettings({
     );
     const form = (
         <form
-            className="grid grid-cols-1 gap-4"
+            className={
+                options.modelOnly ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-4"
+            }
             onSubmit={(event) => {
                 event.preventDefault();
                 if (!canSave || save.isPending) return;
@@ -105,13 +105,15 @@ export function ChatSettings({
                     .catch(() => {});
             }}
         >
+            {(!options.modelOnly || draft.agent) && (
+                <QueryStatus query={agents} label="Loading agents…" source="Agents" />
+            )}
             {options.modelOnly ? (
                 <>
                     <ModelSettings
                         draft={draft}
                         setDraft={setDraft}
-                        models={models}
-                        fresh={fresh}
+                        choices={choices}
                         disabled={save.isPending}
                     />
                     <FallbackModel
@@ -123,8 +125,7 @@ export function ChatSettings({
                                 next.length > 0 ? { ...rest, fallbackModels: next } : rest
                             );
                         }}
-                        models={models}
-                        fresh={fresh}
+                        choices={choices}
                         disabled={save.isPending}
                     />
                 </>
@@ -137,12 +138,23 @@ export function ChatSettings({
                         </p>
                     ) : (
                         <AgentField
+                            choices={choices}
                             scope="Conversation"
                             settings={draft}
                             onChange={setDraft}
                             disabled={save.isPending}
                         />
                     )}
+                    <FlowField
+                        agents={agents.data}
+                        agent={draft.agent}
+                        value={draft.flow}
+                        disabled={save.isPending}
+                        onChange={(flow) => {
+                            const { flow: _, ...rest } = draft;
+                            setDraft(flow ? { ...rest, flow } : rest);
+                        }}
+                    />
                     <VoiceSettings voice={options.voice} />
                     <div className="space-y-3 border-t border-primary-700 pt-4">
                         <RecallSettings
@@ -199,8 +211,14 @@ export function ChatSettings({
             </ActivityPanel>
         );
     return (
-        <Modal title="Chat settings" onClose={onClose} dismissible={!save.isPending}>
+        <Inspector
+            editor
+            returnTo="chat"
+            title="Chat settings"
+            onClose={onClose}
+            dismissible={!save.isPending}
+        >
             {form}
-        </Modal>
+        </Inspector>
     );
 }

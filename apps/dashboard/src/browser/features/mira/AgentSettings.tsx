@@ -3,39 +3,29 @@ import {
     Badge,
     Button,
     ConfirmDialog,
+    EmptyState,
     ErrorNotice,
-    IconButton,
-    LoadingState,
+    QueryStatus,
     SectionPanel,
 } from "@homelab/ui";
-import {
-    Bot,
-    Check,
-    CircleX,
-    Pencil,
-    Plus,
-    SlidersHorizontal,
-    Trash2,
-} from "lucide-react";
+import { Bot, Check, CircleX, Plus, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentEditor } from "./AgentEditor";
-import { AgentPicture } from "./AgentPicture";
+import { FlowLibrary } from "./FlowLibrary";
 import { type MiraDefaultChoice, MiraDefaults } from "./MiraDefaults";
-import { thinkingName } from "./modelChoices";
-import { useAgents } from "./useAgents";
-import { useChatModels } from "./useChatModels";
+import { SpecialistCard } from "./SpecialistCard";
+import { useWorkChoices } from "./useWorkChoices";
 
 /** Manage shared defaults and specialist profiles in one place.
  * @returns The shared model choices and editable profiles with their delegation limits.
  */
 export function AgentSettings() {
-    const agents = useAgents();
-    const models = useChatModels();
+    const choices = useWorkChoices();
+    const { agents, catalog: models, fresh } = choices;
     const catalog = models.data;
-    const fresh = models.isSuccess && models.data.fresh;
     const [editing, setEditing] = useState<MiraAgent | "new">();
     const [removing, setRemoving] = useState<MiraAgent>();
     const [draft, setDraft] = useState<MiraDefaultChoice>();
@@ -78,56 +68,50 @@ export function AgentSettings() {
                     )
                 }
             >
-                {models.error && <ErrorNotice error={models.error} />}
-                {models.isPending ? (
-                    <LoadingState label="Loading models…" />
-                ) : (
-                    catalog && (
-                        <>
-                            <MiraDefaults
-                                value={chosen}
-                                onChange={setDraft}
-                                models={catalog?.models ?? []}
-                                fresh={fresh}
-                                disabled={save.isPending}
-                            />
-                            {catalog?.defaultModel &&
-                                catalog.defaultModel !==
-                                    (chosen.model ??
-                                        catalog.models.find((entry) => entry.isDefault)
-                                            ?.model) &&
-                                !draft && (
-                                    <p className="text-sm wrap-anywhere text-primary-300">
-                                        Active model ·{" "}
-                                        {displayModel(catalog.defaultModel)}
-                                    </p>
-                                )}
-                            {save.error && <ErrorNotice error={save.error} />}
-                            {draft && (
-                                <div className="flex flex-wrap justify-end gap-2">
-                                    <Button
-                                        icon={CircleX}
-                                        variant="secondary"
-                                        disabled={save.isPending}
-                                        onClick={() => {
-                                            setDraft(undefined);
-                                            save.reset();
-                                        }}
-                                    >
-                                        Cancel
-                                    </Button>
-                                    <Button
-                                        icon={Check}
-                                        busy={save.isPending}
-                                        disabled={!fresh}
-                                        onClick={() => save.mutate(draft)}
-                                    >
-                                        Save defaults
-                                    </Button>
-                                </div>
+                <QueryStatus query={models} label="Loading models…" />
+                {catalog && (
+                    <>
+                        <MiraDefaults
+                            value={chosen}
+                            onChange={setDraft}
+                            choices={choices}
+                            disabled={save.isPending}
+                        />
+                        {catalog.defaultModel &&
+                            catalog.defaultModel !==
+                                (chosen.model ??
+                                    catalog.models.find((entry) => entry.isDefault)
+                                        ?.model) &&
+                            !draft && (
+                                <p className="text-sm wrap-anywhere text-primary-300">
+                                    Active model · {displayModel(catalog.defaultModel)}
+                                </p>
                             )}
-                        </>
-                    )
+                        {save.error && <ErrorNotice error={save.error} />}
+                        {draft && (
+                            <div className="flex flex-wrap justify-end gap-2">
+                                <Button
+                                    icon={CircleX}
+                                    variant="secondary"
+                                    disabled={save.isPending}
+                                    onClick={() => {
+                                        setDraft(undefined);
+                                        save.reset();
+                                    }}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    icon={Check}
+                                    busy={save.isPending}
+                                    disabled={!fresh}
+                                    onClick={() => save.mutate(draft)}
+                                >
+                                    Save defaults
+                                </Button>
+                            </div>
+                        )}
+                    </>
                 )}
             </SectionPanel>
             <SectionPanel
@@ -140,71 +124,41 @@ export function AgentSettings() {
                     </Button>
                 }
             >
-                {agents.error && <ErrorNotice error={agents.error} />}
-                {agents.isPending && <LoadingState label="Loading agents…" />}
+                <QueryStatus query={agents} label="Loading agents…" />
                 {!agents.data?.length && agents.isSuccess && (
-                    <p className="text-sm text-primary-300">
-                        Mira handles work on her own. Add a specialist to share it.
-                    </p>
+                    <EmptyState message="Mira handles work on her own. Add a specialist to share it." />
                 )}
                 {!!agents.data?.length && (
                     <>
                         <p className="text-sm text-primary-300">
-                            Delegation limits apply to subtasks. A lead agent uses the
-                            permissions of the chat or automation.
+                            These limits apply to delegated work. Lead agents use the
+                            permissions of their chat or automation.
                         </p>
-                        <ul className="@container/profiles divide-y divide-primary-700">
+                        <ul
+                            aria-label="Specialist profiles"
+                            className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3"
+                        >
                             {agents.data.map((agent) => (
-                                <li
+                                <SpecialistCard
                                     key={agent.id}
-                                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-3 last:pb-0 @min-[32rem]/profiles:grid-cols-[auto_minmax(9rem,2fr)_minmax(0,3fr)_auto]"
-                                >
-                                    <AgentPicture agent={agent} size="md" />
-                                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                                        <span className="min-w-0 text-sm font-medium wrap-anywhere text-primary-100">
-                                            {agent.name}
-                                        </span>
-                                        {agent.title && <Badge>{agent.title}</Badge>}
-                                    </div>
-                                    <div className="col-span-3 row-start-2 min-w-0 text-sm wrap-anywhere @min-[32rem]/profiles:col-span-1 @min-[32rem]/profiles:col-start-3 @min-[32rem]/profiles:row-start-1">
-                                        <p className="text-primary-300">{agent.role}</p>
-                                        <p className="text-xs text-primary-400">
-                                            {[
-                                                displayModel(agent.model),
-                                                agent.effort &&
-                                                    thinkingName(agent.effort),
-                                                agent.changes &&
-                                                    "Task, calendar and report edits",
-                                                agent.code && "Code edits",
-                                                !agent.changes &&
-                                                    !agent.code &&
-                                                    "Read-only subtasks",
-                                            ]
-                                                .filter(Boolean)
-                                                .join(" · ")}
-                                        </p>
-                                    </div>
-                                    <div className="col-start-3 row-start-1 flex shrink-0 @min-[32rem]/profiles:col-start-4">
-                                        <IconButton
-                                            label={`Edit ${agent.name}`}
-                                            icon={Pencil}
-                                            onClick={() => setEditing(agent)}
-                                        />
-                                        <IconButton
-                                            variant="danger"
-                                            label={`Delete ${agent.name}`}
-                                            icon={Trash2}
-                                            onClick={() => setRemoving(agent)}
-                                        />
-                                    </div>
-                                </li>
+                                    agent={agent}
+                                    model={
+                                        agent.model
+                                            ? displayModel(agent.model)
+                                            : "Inherits model"
+                                    }
+                                    onEdit={() => setEditing(agent)}
+                                    onDelete={() => setRemoving(agent)}
+                                />
                             ))}
                         </ul>
                     </>
                 )}
             </SectionPanel>
+            <FlowLibrary agents={agents.data} />
             {editing && (
                 <AgentEditor
+                    choices={choices}
                     agent={editing === "new" ? undefined : editing}
                     onClose={() => setEditing(undefined)}
                 />

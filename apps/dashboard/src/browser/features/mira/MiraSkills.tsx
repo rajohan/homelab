@@ -1,23 +1,22 @@
 import type { MiraSkillSummary } from "@homelab/contracts/miraSkills";
 import {
     Badge,
-    Button,
     CatalogRow,
     EmptyState,
     ErrorNotice,
-    formatDateTime,
-    LoadingState,
     Notice,
+    OpenArrow,
+    QueryStatus,
     SectionPanel,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, ChevronRight, Pause, Play } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { useOperation } from "../operations/useOperation";
-import { MiraDisableDialog } from "./MiraDisableDialog";
+import { MiraControlButton } from "./MiraControlButton";
 import { SkillDetails } from "./SkillDetails";
+import { pauseDetails, useEnableControl } from "./useEnableControl";
 
 /**
  * Manage release-owned guidance with independent pauses and passive previews.
@@ -25,30 +24,19 @@ import { SkillDetails } from "./SkillDetails";
  */
 export function MiraSkills() {
     const [selected, setSelected] = useState<MiraSkillSummary>();
-    const [paused, setPaused] = useState<MiraSkillSummary>();
     const query = useQuery({
         queryKey: ["operations", "mira", "skills"],
-        queryFn: () => api.mira.skills.list.query(),
+        queryFn: ({ signal }) => api.mira.skills.list.query(undefined, { signal }),
         refetchInterval: 15_000,
     });
-    const enable = useOperation((skill: MiraSkillSummary) =>
-        api.mira.controls.setEnabled.mutate({
-            key: skill.control.key,
-            version: skill.control.version,
-            enabled: true,
-            reason: null,
-            until: null,
-        })
-    );
-    const error = query.error;
+    const enable = useEnableControl();
     return (
         <SectionPanel icon={BookOpen} title="Skills">
-            {error && <ErrorNotice error={error} />}
-            {query.isPending && <LoadingState label="Loading skills…" />}
-            {query.data?.[0]?.compatibility === "offline" && (
+            <QueryStatus query={query} label="Loading skills…" />
+            {query.isSuccess && query.data[0]?.compatibility === "offline" && (
                 <Notice tone="warning">Connect Mira to enable these skills.</Notice>
             )}
-            {query.data?.[0]?.compatibility === "update_required" && (
+            {query.isSuccess && query.data[0]?.compatibility === "update_required" && (
                 <Notice tone="warning">
                     Update Mira to the same skill catalog before enabling guidance.
                 </Notice>
@@ -60,7 +48,7 @@ export function MiraSkills() {
                 {query.data?.map((skill) => (
                     <CatalogRow
                         feedback={
-                            enable.variables?.id === skill.id &&
+                            enable.variables?.key === skill.control.key &&
                             enable.error && <ErrorNotice error={enable.error} />
                         }
                         key={skill.id}
@@ -70,63 +58,46 @@ export function MiraSkills() {
                             <button
                                 type="button"
                                 aria-label={`View ${skill.title} skill`}
-                                className="inline-flex min-h-8 items-center gap-1.5 rounded text-left hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300"
+                                className="arrow-link inline-block min-h-8 max-w-full rounded text-left text-pretty wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                                 onClick={() => setSelected(skill)}
                             >
                                 {skill.title}
-                                <ChevronRight aria-hidden="true" size={14} />
+                                <OpenArrow />
                             </button>
                         }
                         description={skill.description}
                         status={
-                            <Badge tone={skill.control.enabled ? "positive" : "neutral"}>
-                                {skill.control.enabled ? "Enabled" : "Paused"}
-                            </Badge>
+                            query.isError ? (
+                                <Badge tone="warning">Stale</Badge>
+                            ) : (
+                                <Badge
+                                    tone={skill.control.enabled ? "positive" : "neutral"}
+                                >
+                                    {skill.control.enabled ? "Enabled" : "Paused"}
+                                </Badge>
+                            )
                         }
-                        actions={
+                        menu={
                             (skill.control.enabled ||
                                 skill.compatibility === "available") && (
-                                <Button
-                                    icon={skill.control.enabled ? Pause : Play}
-                                    variant="secondary"
-                                    size="sm"
-                                    busy={
-                                        enable.isPending &&
-                                        enable.variables?.id === skill.id
-                                    }
-                                    onClick={() =>
-                                        skill.control.enabled
-                                            ? setPaused(skill)
-                                            : enable.mutate(skill)
-                                    }
-                                >
-                                    {skill.control.enabled ? "Pause" : "Enable"}
-                                </Button>
+                                <MiraControlButton
+                                    control={skill.control}
+                                    title={skill.title}
+                                    enable={enable}
+                                    disabled={query.isError}
+                                />
                             )
                         }
                     >
-                        {!skill.control.enabled &&
-                            skill.control.version > 1 &&
-                            skill.control.reason && (
-                                <p>
-                                    {skill.control.reason}
-                                    {skill.control.until
-                                        ? ` · Resumes ${formatDateTime(skill.control.until)}`
-                                        : ""}
-                                </p>
-                            )}
+                        {pauseDetails(skill.control)}
                     </CatalogRow>
                 ))}
             </ul>
             {selected && (
-                <SkillDetails skill={selected} onClose={() => setSelected(undefined)} />
-            )}
-            {paused && (
-                <MiraDisableDialog
-                    control={paused.control}
-                    title={paused.title}
-                    description="Pauses new loads of this guidance. Previously loaded guidance remains in conversations. Integration access is managed separately."
-                    onClose={() => setPaused(undefined)}
+                <SkillDetails
+                    key={selected.id}
+                    skill={selected}
+                    onClose={() => setSelected(undefined)}
                 />
             )}
         </SectionPanel>
