@@ -2,7 +2,7 @@ use super::*;
 use crate::ops::schedules::Schedule;
 use std::collections::BTreeSet;
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Event {
     Agentmail,

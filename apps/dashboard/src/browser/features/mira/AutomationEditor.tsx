@@ -22,6 +22,8 @@ import {
 import {
     Bell,
     CalendarCheck,
+    CalendarClock,
+    ChevronDown,
     Clock,
     Code2,
     FileText,
@@ -36,6 +38,7 @@ import { api } from "../../api/client";
 import { intervalUnit } from "../jobs/scheduleForm";
 import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
+import { AutomationPreview } from "./AutomationPreview";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { FallbackModel } from "./FallbackModel";
 import { RecallSettings } from "./RecallSettings";
@@ -122,9 +125,14 @@ export function AutomationEditor({
             setSchedule({ kind, at: value.date.toISOString() });
         } else setSchedule({ kind, event: "task_due" });
     };
+    const [preview, showPreview] = useState(false);
+    const timestamp =
+        schedule.kind === "once" && once ? dateTimePickerTimestamp(once) : undefined;
+    const selectedSchedule: MiraSchedule =
+        timestamp !== undefined && Number.isFinite(timestamp)
+            ? { kind: "once", at: new Date(timestamp).toISOString() }
+            : schedule;
     const save = useOperation(() => {
-        const timestamp =
-            schedule.kind === "once" && once ? dateTimePickerTimestamp(once) : undefined;
         if (timestamp !== undefined && !Number.isFinite(timestamp))
             throw new Error("Choose a valid local date and time.");
         const input = {
@@ -133,10 +141,7 @@ export function AutomationEditor({
             ...(changedSettings && { settings }),
             fallbackModels,
             delivery,
-            schedule:
-                timestamp === undefined
-                    ? schedule
-                    : { kind: "once" as const, at: new Date(timestamp).toISOString() },
+            schedule: selectedSchedule,
             budgetSeconds: Number(budget),
             // A conversation review reads the conversation, which only a memory
             // automation may do.
@@ -321,6 +326,45 @@ export function AutomationEditor({
                         />
                     </Fieldset>
                 )}
+                <details
+                    className="group/preview border-t border-primary-700 pt-2"
+                    onToggle={(event) => showPreview(event.currentTarget.open)}
+                >
+                    <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg p-2 text-sm font-medium hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-accent-300">
+                        <CalendarClock
+                            size={16}
+                            aria-hidden="true"
+                            className="text-accent-300"
+                        />
+                        Preview and test
+                        <ChevronDown
+                            size={16}
+                            aria-hidden="true"
+                            className="ml-auto transition-transform group-open/preview:rotate-180 motion-reduce:transition-none"
+                        />
+                    </summary>
+                    {preview && (
+                        <div className="pt-2">
+                            {timestamp !== undefined && !Number.isFinite(timestamp) ? (
+                                <p className="text-sm text-amber-300">
+                                    Choose a valid local date and time.
+                                </p>
+                            ) : (
+                                <AutomationPreview
+                                    key={JSON.stringify(selectedSchedule)}
+                                    schedule={selectedSchedule}
+                                    saved={
+                                        automation &&
+                                        JSON.stringify(selectedSchedule) ===
+                                            JSON.stringify(automation.schedule)
+                                            ? automation
+                                            : undefined
+                                    }
+                                />
+                            )}
+                        </div>
+                    )}
+                </details>
             </div>
             <div className="grid items-start gap-3 @min-[31rem]/record-editor:grid-cols-2">
                 <Fieldset

@@ -23,6 +23,7 @@ import { DetailPanel } from "../../layout/DetailPanel";
 import { WorkDuration } from "../jobs/WorkDuration";
 import { AgentLabel } from "./AgentLabel";
 import { AgentRunStatus } from "./AgentRunStatus";
+import { AutomationPreview } from "./AutomationPreview";
 import type { ScheduleReading } from "./automationSchedule";
 import { miraStatusTone } from "./statusTone";
 import { useAgentRuns } from "./useAgentRuns";
@@ -163,6 +164,11 @@ export function AutomationDetails({
                         />
                     </div>
                 </section>
+                <AutomationPreview
+                    key={automation.id + "-" + automation.version}
+                    schedule={schedule}
+                    saved={automation}
+                />
                 <DetailSection
                     title="Recent runs"
                     icon={History}

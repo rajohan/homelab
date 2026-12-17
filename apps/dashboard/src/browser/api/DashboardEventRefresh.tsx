@@ -100,6 +100,19 @@ export function DashboardEventRefresh() {
                     predicate: (query) => {
                         if (query.queryKey[0] === "notifications")
                             return changed.has("notifications") || changed.has("inbox");
+                        const [root, domain, view] = query.queryKey;
+                        if (
+                            root === "operations" &&
+                            domain === "mira" &&
+                            view === "preview"
+                        ) {
+                            return (
+                                changed.has("automation") ||
+                                changed.has("run") ||
+                                changed.has("agent") ||
+                                changed.has("mail")
+                            );
+                        }
                         const name = stream(query.queryKey);
                         return name !== undefined && changed.has(name);
                     },

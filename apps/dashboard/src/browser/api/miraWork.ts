@@ -59,6 +59,7 @@ export const miraWork = {
         run: mutation("mira_automations_run"),
         delete: mutation("mira_automations_delete"),
         list: query("mira_automations_list"),
+        preview: query("mira_automations_preview"),
         create: mutation("mira_automations_create"),
         update: mutation("mira_automations_update"),
     },
