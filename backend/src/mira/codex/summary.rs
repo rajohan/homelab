@@ -1,30 +1,30 @@
-//! The summary a long conversation is compacted into before a thread is rebuilt from the
-//! dashboard's record: one turn in a thread of its own, without tools or a stored history.
+//! A single ephemeral request for summary or review, without tools or stored history.
 use super::{Runtime, threads};
-use crate::{Error, mira::runtime::input::COMPACTION};
+use crate::Error;
 use serde_json::json;
 use std::time::Duration;
 use tokio::time::timeout;
 
 fn failed() -> Error {
-    Error::precondition("Codex could not summarize the conversation.")
+    Error::precondition("Codex did not complete the private request.")
 }
 
 impl Runtime {
-    pub(super) async fn summarize(
+    pub(super) async fn isolated(
         &self,
         model: &str,
+        instructions: &str,
         request: &str,
     ) -> Result<String, Error> {
         let mut rpc = self.connect().await?;
         let written = timeout(
             Duration::from_secs(180),
-            self.write(&mut rpc, model, request),
+            self.write(&mut rpc, model, instructions, request),
         )
         .await
         .unwrap_or_else(|_| Err(failed()));
         if rpc.close().await.is_err() {
-            tracing::warn!("Codex did not shut down cleanly after summarizing");
+            tracing::warn!("Codex did not shut down cleanly after the private request");
         }
         written
     }
@@ -33,10 +33,12 @@ impl Runtime {
         &self,
         rpc: &mut super::transport::Connection,
         model: &str,
+        instructions: &str,
         request: &str,
     ) -> Result<String, Error> {
         let workspace = &self.config.workspace;
-        let thread = threads::ephemeral(rpc, workspace, model, COMPACTION, false).await?;
+        let thread =
+            threads::ephemeral(rpc, workspace, model, instructions, false).await?;
         let mut params =
             threads::turn(workspace, &thread, json!([{"type":"text","text":request}]));
         params["summary"] = json!("auto");
@@ -67,7 +69,7 @@ impl Runtime {
                 && params["item"]["type"] == "agentMessage"
                 && params["item"]["phase"] != "commentary"
             {
-                // The last message of the turn is the summary.
+                // Only the final message is the result.
                 written = params["item"]["text"]
                     .as_str()
                     .unwrap_or_default()

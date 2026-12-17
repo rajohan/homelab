@@ -2,8 +2,9 @@
 //!
 //! Mira owns the context: every run starts a fresh process and is given the
 //! conversation from the dashboard's own record, so no provider session is kept. The
-//! process gets no built-in tools. Its only tools are the run's own, served by a private
-//! MCP endpoint, and each call goes through the same receipts as any other provider's.
+//! process may use native WebSearch. Its Homelab tools use a private MCP endpoint.
+//! Actions go through the same receipts as any other provider's.
+//! The local update_plan notification only updates this turn's public progress.
 //! The process reads its input as a stream that stays open while the run works, so an
 //! operator update reaches the turn under way.
 use super::{
@@ -14,10 +15,10 @@ use super::{
         endpoint::Endpoint,
         guidance::{self, Guidance},
         input::{self, Item},
-        progress::Progress,
+        progress::{Progress, Update},
         scratch, search, skills,
         tools::{self, Invocation},
-        workspace::{self, Worktree},
+        workspace,
     },
 };
 use crate::Error;
@@ -26,7 +27,7 @@ use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     io::Write,
     path::{Path, PathBuf},
     process::Stdio,
@@ -49,6 +50,7 @@ pub(super) static ACCOUNT: Account = Account {
 
 /// The name the run's tools are served under. Claude Code prefixes tool names with it.
 const SERVER: &str = "homelab";
+const PLAN: &str = "update_plan";
 /// The models offered until Claude Code has listed the account's own, and whenever it
 /// cannot, when the deployment does not limit them.
 const MODELS: &str =
@@ -414,8 +416,13 @@ impl Runtime {
         }
     }
 
-    /// One request without tools or a stored session, answered with a summary.
-    async fn summarize(&self, model: &str, request: &str) -> Result<String, Error> {
+    /// One isolated request without tools or a stored session.
+    async fn isolated(
+        &self,
+        model: &str,
+        instructions: &str,
+        request: &str,
+    ) -> Result<String, Error> {
         let mut child = self
             .process()
             .args(["-p", "--output-format", "text"])
@@ -425,7 +432,7 @@ impl Runtime {
             .args(["--tools", ""])
             .args(["--permission-mode", "dontAsk"])
             .args(["--model", model])
-            .args(["--system-prompt", input::COMPACTION])
+            .args(["--system-prompt", instructions])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -453,21 +460,7 @@ impl Runtime {
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
         let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
-        // A run that may change code works in the Main checkout through Mira's checkout
-        // tools, which Claude Code is offered while the run has one.
-        let workspace = Worktree::for_run(pool, claim, &principal).await?;
-        let outcome = workspace::CURRENT
-            .scope(
-                workspace.clone(),
-                continuation::scope(self.work(pool, claim, &principal, reply)),
-            )
-            .await;
-        if let Some(workspace) = workspace
-            && workspace.release().await.is_err()
-        {
-            tracing::warn!("Main did not confirm workspace cleanup for the run");
-        }
-        outcome
+        continuation::scope(self.work(pool, claim, &principal, reply)).await
     }
 
     async fn work(
@@ -495,10 +488,18 @@ impl Runtime {
         .bind(&claim.owner)
         .execute(pool)
         .await?;
-        let offered: Vec<_> = tools::offered(claim, principal)
+        let interactive = matches!(claim.kind.as_str(), "chat" | "task");
+        let mut offered: Vec<_> = tools::offered(claim, principal)
             .cloned()
             .map(fitted)
             .collect();
+        if interactive {
+            offered.push(rmcp::model::Tool::new(
+                PLAN,
+                "Replace this turn's public checklist with all steps in order. Only one step may be inProgress. Use an empty plan to clear it.",
+                crate::mcp::parameters(crate::mcp::input_schema::<Update>()),
+            ));
+        }
         // The same runs that get Codex's web search get Claude Code's.
         let search = principal.web_search();
         let allowed = allowed(&offered, search);
@@ -513,7 +514,8 @@ impl Runtime {
         // is compacted here first. A summary that cannot be written costs the run
         // nothing but the older replies, which stay retrievable.
         input::compact(pool, claim, principal, async |request: &str| {
-            self.summarize(&claim.model, request).await
+            self.isolated(&claim.model, input::COMPACTION, request)
+                .await
         })
         .await?;
         // Claude Code's own skills are off, so Mira gives the model the installed ones.
@@ -547,13 +549,13 @@ impl Runtime {
         let turn = Uuid::new_v4().to_string();
         claim.started(pool, &turn).await?;
         // Every process of the run compacts at the share of the window the conversation chose.
-        let compact_at = input::context_limit(pool, claim).await?;
+        let compact_at = input::context_limit(pool, claim)
+            .await?
+            .map(|n| n.max(100_000));
         let mut flush = tokio::time::interval(Duration::from_millis(400));
         flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut edits = tokio::time::interval(Duration::from_secs(2));
         edits.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        // Only an operator's chat and task runs show their work and take updates.
-        let interactive = matches!(claim.kind.as_str(), "chat" | "task");
         let mut progress = Progress::default();
         let order = tools::Order::default();
         let mut ledger = tools::Ledger::default();
@@ -610,149 +612,155 @@ impl Runtime {
             let leg = loop {
                 let overdue = steering.as_ref().and_then(|steer| steer.deadline);
                 tokio::select! {
-                    line = output.next() => {
-                        let Some(line) = line? else {
-                            // The process ended without reporting how the turn went.
-                            reply.unavailable.get_or_insert(Unavailable::Failed);
-                            break Leg::Done(Outcome::Unknown);
-                        };
-                        let Ok(message) = serde_json::from_slice::<Value>(&line) else {
-                            continue;
-                        };
-                        if message["type"] == "rate_limit_event" {
-                            let info = &message["rate_limit_info"];
-                            if info["status"] == "rejected" {
-                                reply.unavailable = Some(Unavailable::Limited);
-                            }
-                            self.limited(info);
-                            continue;
-                        }
-                        if message["type"] == "system" && message["subtype"] == "compact_boundary" {
-                            // Claude Code compacted the session, which drops the earlier
-                            // images.
-                            continuation::dropped();
-                        }
-                        let taken = steering.take_if(|steer| took(&message, &steer.id));
-                        if let Some(steer) = taken {
-                            updates.push(steer.guidance.text.clone());
-                            steer.guidance.accept(pool, claim, &turn).await?;
-                        }
-                        match stream.observe(&message, reply)? {
-                            Seen::Usage(tokens) => {
-                                runtime::usage(pool, claim, tokens, None, None).await?
-                            }
-                            Seen::Ended(outcome, window) => {
-                                // Only the closing message says how large the model's window is.
-                                if let (Some(tokens), Some(window)) = (stream.context, window) {
-                                    runtime::usage(pool, claim, tokens, Some(window), None)
-                                        .await?
-                                }
-                                if let Some(steer) = &mut steering {
-                                    // An update the turn did not take starts the next turn,
-                                    // which carries the run to its outcome instead.
-                                    steer.deadline = Some(Instant::now() + guidance::LIMIT);
-                                    answer = reply.parts_len();
-                                    progress.stage("working", None);
-                                } else {
-                                    match continuation::next(pool, principal, &outcome).await? {
-                                        None => break Leg::Done(outcome),
-                                        Some(continuation::Next::Visual) => break Leg::Again,
-                                        Some(next) => {
-                                            // The same process continues with the next turn.
-                                            let (text, parts) = reply.snapshot();
-                                            claim.checkpoint(pool, &text, &parts).await?;
-                                            reply.dirty = false;
-                                            answer = reply.parts_len();
-                                            let id = Uuid::new_v4().to_string();
-                                            write(&mut stdin, &steer(&id, next.text(), None)?).await?;
-                                            progress.stage("working", None);
-                                        }
-                                    }
-                                }
-                            }
-                            Seen::Stage(phase, tool) if interactive => {
-                                progress.stage(phase, tool)
-                            }
-                            Seen::Thought(section, text) if interactive => {
-                                let section = format!("{turn}:{section}");
-                                progress.think(pool, claim, &turn, section, text).await?
-                            }
-                            Seen::Searched { id, result, failed } if interactive => {
-                                if let Some(record) = search::record(&searched(result)) {
-                                    let hash = crate::mira::turns::fingerprint(&[&turn, id])?;
-                                    let state = if failed { "failed" } else { "succeeded" };
-                                    let call = tools::Native {
-                                        hash: &hash,
-                                        tool: "web_search",
-                                        state,
-                                        record,
-                                    };
-                                    tools::receipt(pool, claim, &turn, call).await?;
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    Some(call) = endpoint.call() => {
-                        if interactive {
-                            let tool = &call.tool;
-                            progress.calling(pool, claim, &turn, principal, tool).await?;
-                        }
-                        // Claude Code names the model's call, so a call it sends again is
-                        // refused instead of run twice.
-                        let id = match &call.id {
-                            Some(id) => format!("mcp:{id}"),
-                            None => format!("mcp:{}", Uuid::now_v7()),
-                        };
-                        let admitted = ledger.admit(&id);
-                        let (order, principal, turn) = (&order, principal, &turn);
-                        calls.push(async move {
-                            let result = match admitted {
-                                Ok(()) => {
-                                    let invocation = Invocation {
-                                        id: &id,
-                                        tool: &call.tool,
-                                        arguments: &call.arguments,
-                                    };
-                                    let work = tools::call(pool, claim, principal, turn, invocation);
-                                    order.run(&call.tool, work).await
-                                }
-                                Err(refused) => Err(refused),
-                            };
-                            call.answer(result);
-                        });
-                    }
-                    Some(()) = calls.next(), if !calls.is_empty() => {}
-                    _ = flush.tick() => {
-                        if interactive {
-                            progress.flush(pool, claim, &turn).await?;
-                        }
-                        if reply.dirty {
-                            let (text, parts) = reply.snapshot();
-                            claim.checkpoint(pool, &text, &parts).await?;
-                            reply.dirty = false;
-                        }
-                    }
-                    _ = edits.tick(), if interactive && steering.is_none() => {
-                        if let Some(guidance) = Guidance::next(pool, claim, &turn).await? {
-                            let id = Uuid::new_v4().to_string();
-                            // Skills named in a chat message are given to Claude with it.
-                            let named = guidance
-                                .message()
-                                .and_then(|message| skills::mentions(message, &packages));
-                            let line = steer(&id, &guidance.text, named.as_deref())?;
-                            write(&mut stdin, &line).await?;
-                            steering = Some(Steer { id, guidance, deadline: None });
-                        }
-                    }
-                    _ = tokio::time::sleep_until(overdue.unwrap_or_else(Instant::now)),
-                        if overdue.is_some() =>
-                    {
-                        return Err(Error::conflict(
-                            "Claude Code did not take the operator update.",
-                        ));
-                    }
-                }
+                                  line = output.next() => {
+                                      let Some(line) = line? else {
+                                          // The process ended without reporting how the turn went.
+                                          reply.unavailable.get_or_insert(Unavailable::Failed);
+                                          break Leg::Done(Outcome::Unknown);
+                                      };
+                                      let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+                                          continue;
+                                      };
+                                      if message["type"] == "rate_limit_event" {
+                                          let info = &message["rate_limit_info"];
+                                          if info["status"] == "rejected" {
+                                              reply.unavailable = Some(Unavailable::Limited);
+                                          }
+                                          self.limited(info);
+                                          continue;
+                                      }
+                                      if message["type"] == "system" && message["subtype"] == "compact_boundary" {
+                                          // Claude Code compacted the session, which drops the earlier
+                                          // images.
+                                          continuation::dropped();
+                if interactive && message["parent_tool_use_id"].is_null() && message["isReplay"] != true {progress.compacted(); progress.flush(pool,claim,&turn).await?;}
+                                      }
+                                      let taken = steering.take_if(|steer| took(&message, &steer.id));
+                                      if let Some(steer) = taken {
+                                          updates.push(steer.guidance.text.clone());
+                                          steer.guidance.accept(pool, claim, &turn).await?;
+                                      }
+                                      if interactive && search {
+                                      for call in stream.web(&message) {
+                                          if call.state == "running" { progress.stage("tool", Some(call.tool)); }
+                                          tools::receipt(pool, claim, &turn,call).await?;
+                                      }
+                                  }
+                                  match stream.observe(&message, reply)? {
+                                          Seen::Usage(tokens) => {
+                                              tokens.save(pool,claim,&turn,None,None,compact_at).await?
+                                          }
+                                          Seen::Ended(outcome, window) => {
+                                              // Only the closing message says how large the model's window is.
+                                              if let (Some(tokens), Some(window)) = (stream.context, window) {
+                                                  tokens.save(pool,claim,&turn,Some(window),None,compact_at)
+                                                      .await?
+                                              }
+                                              if let Some(steer) = &mut steering {
+                                                  // An update the turn did not take starts the next turn,
+                                                  // which carries the run to its outcome instead.
+                                                  steer.deadline = Some(Instant::now() + guidance::LIMIT);
+                                                  answer = reply.parts_len();
+                                                  progress.stage("working", None);
+                                              } else {
+                                                  match continuation::next(pool, principal, &outcome).await? {
+                                                      None => break Leg::Done(outcome),
+                                                      Some(continuation::Next::Visual) => break Leg::Again,
+                                                      Some(next) => {
+                                                          // The same process continues with the next turn.
+                                                          let (text, parts) = reply.snapshot();
+                                                          claim.checkpoint(pool, &text, &parts).await?;
+                                                          reply.dirty = false;
+                                                          answer = reply.parts_len();
+                                                          let id = Uuid::new_v4().to_string();
+                                                          write(&mut stdin, &steer(&id, next.text(), None)?).await?;
+                                                          progress.stage("working", None);
+                                                      }
+                                                  }
+                                              }
+                                          }
+                                          Seen::Stage(phase, tool) if interactive => {
+                                              progress.stage(phase, tool)
+                                          }
+                                          Seen::Thought(section, text) if interactive => {
+                                              let section = format!("{turn}:{section}");
+                                              progress.think(pool, claim, &turn, section, text).await?
+                                          }
+                                          _ => {}
+                                      }
+                                  }
+                                  Some(call) = endpoint.call() => {
+                                      if interactive {
+                                          let tool = &call.tool;
+                                          progress.calling(pool, claim, &turn, principal, tool).await?;
+                                      }
+                                      // Claude Code names the model's call, so a call it sends again is
+                                      // refused instead of run twice.
+                                      let id = match &call.id {
+                                          Some(id) => format!("mcp:{id}"),
+                                          None => format!("mcp:{}", Uuid::now_v7()),
+                                      };
+                                      let admitted = ledger.admit(&id);
+                                      // This private notification is the equivalent of a Codex
+                                      // plan event. It cannot name a different run or execute a step.
+                                      if interactive && call.tool == PLAN {
+                                          match admitted.and_then(|()| progress.plan(&call.arguments)) {
+                                              Ok(()) => {
+                                                  progress.flush(pool, claim, &turn).await?;
+                                                  call.answer(Ok(vec![tools::Content::Text("Plan updated.".into())]));
+                                              }
+                                              Err(error) => call.answer(Err(error)),
+                                          }
+                                          continue;
+                                      }
+                                      let (order, principal, turn) = (&order, principal, &turn);
+                                      calls.push(async move {
+                                          let result = match admitted {
+                                              Ok(()) => {
+                                                  let invocation = Invocation {
+                                                      id: &id,
+                                                      tool: &call.tool,
+                                                      arguments: &call.arguments,
+                                                  };
+                                                  let work = tools::call(pool, claim, principal, turn, invocation);
+                                                  order.run(&call.tool, work).await
+                                              }
+                                              Err(refused) => Err(refused),
+                                          };
+                                          call.answer(result);
+                                      });
+                                  }
+                                  Some(()) = calls.next(), if !calls.is_empty() => {}
+                                  _ = flush.tick() => {
+                                      if interactive {
+                                          progress.flush(pool, claim, &turn).await?;
+                                      }
+                                      if reply.dirty {
+                                          let (text, parts) = reply.snapshot();
+                                          claim.checkpoint(pool, &text, &parts).await?;
+                                          reply.dirty = false;
+                                      }
+                                  }
+                                  _ = edits.tick(), if interactive && steering.is_none() => {
+                                      if let Some(guidance) = Guidance::next(pool, claim, &turn).await? {
+                                          let id = Uuid::new_v4().to_string();
+                                          // Skills named in a chat message are given to Claude with it.
+                                          let named = guidance
+                                              .message()
+                                              .and_then(|message| skills::mentions(message, &packages));
+                                          let line = steer(&id, &guidance.text, named.as_deref())?;
+                                          write(&mut stdin, &line).await?;
+                                          steering = Some(Steer { id, guidance, deadline: None });
+                                      }
+                                  }
+                                  _ = tokio::time::sleep_until(overdue.unwrap_or_else(Instant::now)),
+                                      if overdue.is_some() =>
+                                  {
+                                      return Err(Error::conflict(
+                                          "Claude Code did not take the operator update.",
+                                      ));
+                                  }
+                              }
             };
             searches = stream.searched;
             // A call still under way settles before the process ends.
@@ -814,8 +822,20 @@ impl runtime::Runtime for Runtime {
     ) -> Result<Outcome, Error> {
         Self::report(self, pool, claim, reply).await
     }
-    /// No session outlives its run. What a run the executor did not see to its end left
-    /// in the private directory is swept.
+    async fn review(
+        &self,
+        provider: &str,
+        model: &str,
+        instructions: &str,
+        request: &str,
+    ) -> Result<String, Error> {
+        if provider != ACCOUNT.id || !self.runs(model) {
+            return Err(Error::precondition(
+                "The selected review provider is unavailable.",
+            ));
+        }
+        self.isolated(model, instructions, request).await
+    }
     async fn cleanup(&self, pool: &PgPool) -> Result<(), Error> {
         scratch::sweep(pool, &self.home).await
     }
@@ -882,21 +902,6 @@ impl Output {
             }
         }
     }
-}
-
-/// Claude Code's search result in the shape `search::record` reads, each group's
-/// `content` as its entries.
-fn searched(result: &Value) -> Value {
-    let groups: Vec<Value> = result["results"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|group| match group.get("content") {
-            Some(content) => json!({"entries": content}),
-            None => group.clone(),
-        })
-        .collect();
-    json!({"query": result["query"], "results": groups})
 }
 
 /// One message to the process, whole.
@@ -1096,10 +1101,7 @@ fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
     // Claude Code compacts once the context nears this window, which it takes from
     // 100,000 tokens up.
     if let Some(tokens) = compact_at {
-        command.env(
-            "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-            tokens.max(100_000).to_string(),
-        );
+        command.env("CLAUDE_CODE_AUTO_COMPACT_WINDOW", tokens.to_string());
     }
 }
 
@@ -1296,19 +1298,13 @@ fn instructions(
 enum Seen<'a> {
     Nothing,
     /// Tokens the conversation held in the model request that just finished.
-    Usage(i64),
+    Usage(runtime::Usage),
     /// How the turn went, and the model's context window when the process reports it.
     Ended(Outcome, Option<i64>),
     /// What the run is doing now, as `progress` names it.
     Stage(&'static str, Option<&'static str>),
     /// More of a thinking summary, and the block within the turn it belongs to.
     Thought(String, &'a str),
-    /// A web search the process ran finished, with Claude Code's account of it.
-    Searched {
-        id: &'a str,
-        result: &'a Value,
-        failed: bool,
-    },
 }
 
 /// The message being streamed. Claude Code relays the Messages API stream events of each
@@ -1319,15 +1315,113 @@ struct Stream {
     id: Option<String>,
     text: String,
     calls_tool: bool,
-    input: i64,
+    input: Option<i64>,
+    cached: Option<i64>,
     /// Tokens held in the latest finished model request.
-    context: Option<i64>,
+    context: Option<runtime::Usage>,
     /// The web searches the process started and has not answered yet.
-    searches: HashSet<String>,
+    searches: BTreeMap<String, Value>,
     /// How many web searches the run has made.
     searched: usize,
 }
 impl Stream {
+    /// The stream advertises a search before its arguments arrive. The final
+    /// assistant block carries the query. Only match a result to its own call,
+    /// including when several results arrive together or one search fails.
+    fn web<'a>(&mut self, message: &'a Value) -> Vec<tools::Native<'a>> {
+        if !message["parent_tool_use_id"].is_null() || message["isReplay"] == true {
+            return Vec::new();
+        }
+        let blocks = match message["type"].as_str() {
+            Some("stream_event") if message["event"]["type"] == "content_block_start" => {
+                std::slice::from_ref(&message["event"]["content_block"])
+            }
+            Some("assistant" | "user") => message["message"]["content"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+            _ => return Vec::new(),
+        };
+        let mut calls = Vec::new();
+        for block in blocks {
+            let (id, state, record) = match block["type"].as_str() {
+                Some("tool_use")
+                    if message["type"] != "user" && block["name"] == SEARCH =>
+                {
+                    let Some(id) = block["id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty() && id.len() <= 256)
+                    else {
+                        continue;
+                    };
+                    if !self.searches.contains_key(id) {
+                        if self.searched >= SEARCHES {
+                            continue;
+                        }
+                        self.searched += 1;
+                    } else if !block["input"]["query"].is_string() {
+                        continue;
+                    }
+                    let record =
+                        search::record(&json!({"query":block["input"]["query"]}));
+                    self.searches.insert(id.to_owned(), record.clone());
+                    (id, "running", record)
+                }
+                Some("tool_result") if message["type"] == "user" => {
+                    let Some(id) = block["tool_use_id"].as_str() else {
+                        continue;
+                    };
+                    let Some(start) = self.searches.remove(id) else {
+                        continue;
+                    };
+                    let result = &message["tool_use_result"];
+                    let single = blocks
+                        .iter()
+                        .filter(|b| b["type"] == "tool_result")
+                        .take(2)
+                        .count()
+                        == 1;
+                    let groups: Vec<_> = result["results"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|g| {
+                            g["tool_use_id"] == id || single && g["tool_use_id"].is_null()
+                        })
+                        .take(21)
+                        .collect();
+                    let query = if single && result["query"].is_string() {
+                        &result["query"]
+                    } else {
+                        &start["text"]
+                    };
+                    let record = if start["withheld"] == true {
+                        start
+                    } else {
+                        search::record(&json!({"query":query,"results":groups}))
+                    };
+                    (
+                        id,
+                        if block["is_error"] == true {
+                            "failed"
+                        } else {
+                            "succeeded"
+                        },
+                        record,
+                    )
+                }
+                _ => continue,
+            };
+            calls.push(tools::Native {
+                id,
+                tool: "web_search",
+                state,
+                record,
+            });
+        }
+        calls
+    }
+
     fn observe<'a>(
         &mut self,
         message: &'a Value,
@@ -1357,33 +1451,7 @@ impl Stream {
                     Some("status") if message["status"] == "compacting" => {
                         Seen::Stage("compacting", None)
                     }
-                    Some("compact_boundary") => Seen::Stage("working", None),
                     _ => Seen::Nothing,
-                });
-            }
-            // The result of one of the process's own tools. A repeated user message is not.
-            Some("user")
-                if message["parent_tool_use_id"].is_null()
-                    && message["isReplay"] != true =>
-            {
-                let answered = message["message"]["content"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|block| block["type"] == "tool_result")
-                    .find_map(|block| {
-                        let id = block["tool_use_id"].as_str()?;
-                        self.searches
-                            .remove(id)
-                            .then_some((id, block["is_error"] == true))
-                    });
-                return Ok(match answered {
-                    Some((id, failed)) => Seen::Searched {
-                        id,
-                        result: &message["tool_use_result"],
-                        failed,
-                    },
-                    None => Seen::Nothing,
                 });
             }
             // A model request that failed is reported as an assistant message with the
@@ -1412,14 +1480,16 @@ impl Stream {
                 self.text.clear();
                 self.calls_tool = false;
                 let usage = &start["usage"];
-                self.input = [
-                    "input_tokens",
-                    "cache_creation_input_tokens",
-                    "cache_read_input_tokens",
-                ]
-                .iter()
-                .filter_map(|key| count(&usage[*key]))
-                .sum();
+                self.cached = count(&usage["cache_read_input_tokens"]);
+                self.input = ["cache_creation_input_tokens", "cache_read_input_tokens"]
+                    .iter()
+                    .fold(count(&usage["input_tokens"]), |total, key| {
+                        total?.checked_add(if usage[*key].is_null() {
+                            0
+                        } else {
+                            count(&usage[*key])?
+                        })
+                    });
             }
             Some("content_block_start") => {
                 let block = &event["content_block"];
@@ -1429,12 +1499,7 @@ impl Stream {
                     }
                     Some("tool_use") => {
                         self.calls_tool = true;
-                        if block["name"] == SEARCH
-                            && self.searched < SEARCHES
-                            && let Some(id) = block["id"].as_str()
-                        {
-                            self.searched += 1;
-                            self.searches.insert(id.to_owned());
+                        if block["name"] == SEARCH {
                             return Ok(Seen::Stage("tool", Some("web_search")));
                         }
                     }
@@ -1467,9 +1532,18 @@ impl Stream {
                 if event["delta"]["stop_reason"] == "tool_use" {
                     self.calls_tool = true;
                 }
-                if let Some(output) = count(&event["usage"]["output_tokens"]) {
-                    self.context = Some(self.input + output);
-                    return Ok(Seen::Usage(self.input + output));
+                if let Some(output) = count(&event["usage"]["output_tokens"])
+                    && let Some(total) =
+                        self.input.and_then(|input| input.checked_add(output))
+                {
+                    let tokens = runtime::Usage {
+                        total,
+                        input: self.input,
+                        cached: self.cached,
+                        output: Some(output),
+                    };
+                    self.context = Some(tokens);
+                    return Ok(Seen::Usage(tokens));
                 }
             }
             Some("message_stop") => {

@@ -130,15 +130,30 @@ macro_rules! live_parent {
     };
 }
 
+// c is a delegated conversation. A profile can lose edit rights at any
+// time. Enabling them cannot turn an already dispatched non-code flow
+// into a way to edit without having prepared the corresponding reviews.
+// Use the same predicate for the prompt, run principal and workspace.
+macro_rules! assigned_editor {
+    () => {
+        "EXISTS (SELECT FROM mira_agents g
+             WHERE g.owner=c.owner AND g.id::text=c.settings->>'agent' AND g.may_edit_code
+             AND (c.flow_run_id IS NULL OR EXISTS (
+                 SELECT FROM mira_flow_runs f WHERE f.id=c.flow_run_id AND f.owner=c.owner
+                 AND f.parent_run_id=c.parent_run_id AND f.state='working'
+                 AND f.details->>'workId'=c.id::text AND (f.details->'editors') ? g.id::text)))"
+    };
+}
+
 // Both executor admission and tool access must reach a live root within three hops.
 macro_rules! delegation_chain {
     () => {
         concat!(
             "WITH RECURSIVE chain AS (
-                SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level,true AS standing FROM mira_runs r
+                SELECT c.id,c.owner,c.parent_run_id,c.flow_run_id,c.settings,0 AS level,true AS standing FROM mira_runs r
                 JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=$1
                 UNION ALL
-                SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1,",
+                SELECT pc.id,pc.owner,pc.parent_run_id,pc.flow_run_id,pc.settings,chain.level+1,",
             live_parent!(),
             " AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
                     AND (p.state='running' OR (pc.depth=0 AND p.state IN ('completed','failed','needs_attention')))
@@ -153,6 +168,7 @@ macro_rules! delegation_chain {
 mod activity;
 mod agents;
 pub(crate) mod dashboard;
+mod flows;
 pub(crate) use activity::record::tool as tool_evidence;
 pub(crate) mod authority;
 mod automations;
@@ -171,6 +187,7 @@ pub(crate) mod executor;
 mod files;
 mod follow;
 mod git;
+mod git_view;
 mod github;
 mod health;
 mod history;
@@ -294,6 +311,8 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
     memory::OPS
         .iter()
         .chain(agents::OPS)
+        .chain(flows::OPS)
+        .chain(git_view::OPS)
         .chain(reactions::OPS)
         .chain(codex::images::OPS)
         .chain(reports::OPS)
@@ -364,6 +383,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_improvements_grant"
             | "mira_improvements_resolve"
             | "mira_improvements_allow"
+            | "mira_code_history"
             | "mira_code_jobs_list"
             | "mira_code_list"
             | "mira_mail_drafts_list"
@@ -414,8 +434,17 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_channels_save"
             | "mira_channels_delete"
             | "mira_files_list"
+            | "mira_git_history"
+            | "mira_git_source"
+            | "mira_git_link"
+            | "mira_git_unlink"
+            | "mira_git_inspect"
+            | "mira_git_result"
             | "mira_files_changes"
             | "mira_files_metadata"
+            | "mira_flows_list"
+            | "mira_flows_save"
+            | "mira_flows_delete"
             | "mira_agents_list"
             | "mira_agents_read"
             | "mira_agents_assignments"
@@ -587,6 +616,9 @@ pub async fn call(
         name if name.starts_with("mira_skills_") => {
             skills::call(pool, owner, op, input).await
         }
+        name if name.starts_with("mira_flows_") => {
+            flows::call(pool, owner, op, input).await
+        }
         name if name.starts_with("mira_agents_") => {
             agents::call(pool, owner, op, input).await
         }
@@ -595,6 +627,9 @@ pub async fn call(
         }
         name if name.starts_with("mira_reports_") => {
             reports::call(pool, owner, op, input).await
+        }
+        name if name.starts_with("mira_git_") => {
+            git_view::call(pool, owner, op, input).await
         }
         name if name.starts_with("mira_files_") => {
             files::call(pool, owner, op, input).await
@@ -640,6 +675,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_history_search"
             | "mira_history_read"
             | "mira_request_user_input"
+            | "mira_flows_available"
             | "mira_agents_delegate"
             | "mira_wait"
             | "mira_agents_pass"
@@ -683,9 +719,11 @@ fn require_changed(count: u64) -> Result<(), Error> {
 
 pub(crate) async fn validated_chat_settings(
     db: &mut sqlx::PgConnection,
+    owner: &str,
     raw: Value,
 ) -> Result<Value, Error> {
     let settings: settings::Settings = serde_json::from_value(raw)?;
+    settings.validate_flow(db, owner).await?;
     settings.fallbacks().validate(db, None).await?;
     settings::validate(db, &settings, false).await
 }
@@ -697,7 +735,7 @@ pub(crate) async fn channel_thread_settings(
     channel: Uuid,
     raw: Value,
 ) -> Result<Value, Error> {
-    let mut settings = validated_chat_settings(db, raw).await?;
+    let mut settings = validated_chat_settings(db, owner, raw).await?;
     channels::lead(db, owner, channel, &mut settings).await?;
     Ok(settings)
 }

@@ -109,6 +109,8 @@ async fn captured(
     }
     let bytes=sqlx::query_scalar::<_,i32>("SELECT bytes FROM mira_attachments WHERE owner=$1 AND id=$2 AND sha256=$3 AND ready_at IS NOT NULL AND deleted_at IS NULL AND bytes BETWEEN 1 AND 1048576 AND media_type='text/plain; charset=utf-8' FOR SHARE")
         .bind(owner).bind(input.id).bind(&input.sha256).fetch_optional(&mut **tx).await?.ok_or_else(||Error::conflict("The tested edit plan is no longer available."))?;
+    crate::mira::flows::publication(tx, owner, chat, q.check_id, input.id, &input.sha256)
+        .await?;
     Ok((
         Source {
             id: input.id,

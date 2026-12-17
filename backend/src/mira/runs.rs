@@ -31,6 +31,11 @@ struct List {
     /// Filter before sorting and paging, so long-running turns stay visible.
     #[serde(default)]
     active_only: bool,
+    /// Only runs started by an automation, including one-off manual invocations.
+    #[serde(default)]
+    automations_only: bool,
+    /// Restrict to one automation, even if its title changed.
+    automation_id: Option<Uuid>,
     #[serde(default)]
     #[schemars(length(max = 160))]
     search: String,
@@ -53,6 +58,9 @@ pub(super) struct Summary {
     automation_name: Option<String>,
     agent: Option<String>,
     conversation_available: bool,
+    /// Current public step, only on the operator's active runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    current_step: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -207,6 +215,16 @@ async fn list(
             Titles::Readable { .. } => "NULL::text AS agent",
         })
         .push(",");
+    if req.active_only && matches!(titles, Titles::All) {
+        query.push(r#"CASE WHEN c.id IS NOT NULL AND r.state='running' AND NOT r.cancel_requested
+            THEN coalesce((SELECT concat(f.details->'trace'->>'name',' · ',
+                f.details->'trace'->'steps'->((f.details->'trace'->>'current')::integer)->>'agent',
+                CASE WHEN f.state='reviewing' THEN ' reviewing' ELSE ' working' END)
+              FROM mira_flow_runs f WHERE f.parent_run_id=r.id AND f.owner=r.owner
+              AND f.state IN ('working','reviewing') ORDER BY f.updated_at DESC,f.id DESC LIMIT 1),
+              jsonb_path_query_first(r.activity,'$.plan[*] ? (@.status == "inProgress")')->>'step')
+            END AS "currentStep","#);
+    }
     titles.push(&mut query);
     query
         .push(" AS title,r.created_at AS sort_time")
@@ -214,6 +232,11 @@ async fn list(
         .push_bind(owner);
     if req.active_only {
         query.push(" AND r.state IN ('queued','running')");
+    }
+    if let Some(automation) = req.automation_id {
+        query.push(" AND r.automation_id=").push_bind(automation);
+    } else if req.automations_only {
+        query.push(" AND r.automation_id IS NOT NULL");
     }
     query.push(") history WHERE true");
     // On the title the caller reads, not the conversation's own.

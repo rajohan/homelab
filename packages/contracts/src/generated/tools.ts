@@ -99,54 +99,6 @@ export type ArrayOf_Computer = {
     state: "paired" | "pending";
     version: number;
 }[];
-/**
- * Items: One assignment of a conversation's delegated work, as its pane shows it.
- */
-export type ArrayOf_Assignment = {
-    /**
-     * The agent, or `Helper`.
-     */
-    agent: string;
-    /**
-     * The conversation that gave it: the one asked about, or an assignment's.
-     */
-    askedIn: string;
-    assignment: string;
-    /**
-     * Whether the worker has been asked to stop this run.
-     */
-    cancelRequested: boolean;
-    /**
-     * The conversation the assignment was worked on in.
-     */
-    conversationId: string;
-    createdAt: string;
-    /**
-     * 1 for work the conversation gave, 2 and 3 for what that work gave in turn.
-     */
-    depth: number;
-    finishedAt: string | null;
-    /**
-     * Whether a helper works on it rather than one of the operator's agents.
-     */
-    helper: boolean;
-    message: string | null;
-    /**
-     * The model the assignment works on, once its run has started.
-     */
-    model: string | null;
-    reply: string;
-    /**
-     * The state of the assignment's run.
-     */
-    state:
-        | "queued"
-        | "running"
-        | "completed"
-        | "interrupted"
-        | "failed"
-        | "needs_attention";
-}[];
 export type ArrayOf_Agent = {
     changes: boolean;
     code: boolean;
@@ -173,6 +125,7 @@ export type ArrayOf_Agent = {
      * @maxItems 1
      */
     fallbackModels: string[];
+    flowId?: string | null;
     /**
      * The symbol on the agent's picture. None is the automatic one.
      */
@@ -505,6 +458,61 @@ export type ArrayOf_Metadata = {
     mediaType: string;
     name: string;
 }[];
+export type ArrayOf_Route = {
+    id: string;
+    name: string;
+    steps: {
+        agentId: string;
+        kind: "work" | "review";
+        preferOther: boolean;
+    }[];
+    version: number;
+}[];
+export type ArrayOf_Flow = {
+    id: string;
+    name: string;
+    steps: {
+        agentId: string;
+        /**
+         * Additional instructions for this step only, in the operator's language.
+         */
+        brief: string;
+        kind: "work" | "review";
+        /**
+         * Prefer another connected account for a review. Never grants access to tools.
+         */
+        preferOther: boolean;
+    }[];
+    version: number;
+}[];
+export type Content2 =
+    | {
+          kind: "diff";
+          text: string;
+      }
+    | {
+          kind: "plan";
+          plan: {
+              commit: string;
+              files: (
+                  | {
+                        beforeSha256: string | null;
+                        content: string | null;
+                        path: string;
+                    }
+                  | {
+                        beforeSha256: string;
+                        path: string;
+                        splices: {
+                            deleteCount: number;
+                            insert: string;
+                            start: number;
+                        }[];
+                    }
+              )[];
+              version: 1;
+          };
+      };
 export type ArrayOf_HostSummary = {
     commands: false;
     host: string;
@@ -770,7 +778,15 @@ export type DecisionResult =
 export type ArrayOf_InboxEntry = {
     agent: string | null;
     conversationId: string;
+    /**
+     * Decisions grouped under this agent, conversation and request type.
+     */
+    count: number;
     question: boolean;
+    /**
+     * Opaque key of the first matching request in the chat. Navigation only.
+     */
+    request: string;
     title: string;
 }[];
 export type ArrayOf_Pending = {
@@ -1330,8 +1346,8 @@ export interface ToolContracts {
         output: Streams;
     };
     mira_agents_assignments: {
-        input: Record;
-        output: ArrayOf_Assignment;
+        input: Assignments;
+        output: AssignmentPage;
     };
     mira_agents_delegate: {
         input: Delegate;
@@ -1477,6 +1493,10 @@ export interface ToolContracts {
         input: Before;
         output: Page3;
     };
+    mira_code_history: {
+        input: Query;
+        output: Page4;
+    };
     mira_code_inspect: {
         input: Versioned;
         output: null;
@@ -1495,7 +1515,7 @@ export interface ToolContracts {
     };
     mira_code_jobs_list: {
         input: Filter1;
-        output: Page4;
+        output: Page5;
     };
     mira_code_jobs_read: {
         input: Record;
@@ -1507,7 +1527,7 @@ export interface ToolContracts {
     };
     mira_code_list: {
         input: Filter1;
-        output: Page5;
+        output: Page6;
     };
     mira_code_read: {
         input: Record;
@@ -1579,7 +1599,7 @@ export interface ToolContracts {
     };
     mira_conversations_list: {
         input: List1;
-        output: Page6;
+        output: Page7;
     };
     mira_conversations_mark_read: {
         input: MarkRead;
@@ -1627,7 +1647,7 @@ export interface ToolContracts {
     };
     mira_files_changes: {
         input: Chat;
-        output: Page7;
+        output: Page8;
     };
     mira_files_list: {
         input: Filter2;
@@ -1637,8 +1657,48 @@ export interface ToolContracts {
         input: Metadata;
         output: ArrayOf_Metadata;
     };
-    mira_github_create_pr: {
+    mira_flows_available: {
+        input: Empty;
+        output: ArrayOf_Route;
+    };
+    mira_flows_delete: {
+        input: Versioned;
+        output: null;
+    };
+    mira_flows_list: {
+        input: Empty;
+        output: ArrayOf_Flow;
+    };
+    mira_flows_save: {
+        input: Save2;
+        output: Record1;
+    };
+    mira_git_history: {
+        input: History;
+        output: Listing;
+    };
+    mira_git_inspect: {
         input: Request2;
+        output: Record1;
+    };
+    mira_git_link: {
+        input: Link;
+        output: Record1;
+    };
+    mira_git_result: {
+        input: Poll;
+        output: Observation1;
+    };
+    mira_git_source: {
+        input: Source1;
+        output: Content2;
+    };
+    mira_git_unlink: {
+        input: Unlink;
+        output: Record1;
+    };
+    mira_github_create_pr: {
+        input: Request3;
         output: Code1 | Code2;
     };
     mira_github_file: {
@@ -1647,7 +1707,7 @@ export interface ToolContracts {
     };
     mira_github_publications: {
         input: Before;
-        output: Page5;
+        output: Page6;
     };
     mira_github_pull_request: {
         input: Pull;
@@ -1658,7 +1718,7 @@ export interface ToolContracts {
         output: ResultData2;
     };
     mira_github_work: {
-        input: Page8;
+        input: Page9;
         output: ResultData3;
     };
     mira_herenow_account: {
@@ -1667,10 +1727,10 @@ export interface ToolContracts {
     };
     mira_herenow_publications: {
         input: Before;
-        output: Page9;
+        output: Page10;
     };
     mira_herenow_publish: {
-        input: Request3;
+        input: Request4;
         output: Publication | Publication1;
     };
     mira_herenow_site: {
@@ -1702,7 +1762,7 @@ export interface ToolContracts {
         output: ArrayOf_HostSummary;
     };
     mira_images_generate: {
-        input: Request4;
+        input: Request5;
         output: Made;
     };
     mira_improvement_status: {
@@ -1747,11 +1807,11 @@ export interface ToolContracts {
     };
     mira_mail_deliveries: {
         input: Before;
-        output: Page10;
+        output: Page11;
     };
     mira_mail_drafts_list: {
         input: Filter1;
-        output: Page10;
+        output: Page11;
     };
     mira_mail_list: {
         input: Window;
@@ -1766,7 +1826,7 @@ export interface ToolContracts {
         output: Mail1 | Mail2;
     };
     mira_mail_save: {
-        input: Save2;
+        input: Save3;
         output: Mail;
     };
     mira_mail_send: {
@@ -1783,7 +1843,7 @@ export interface ToolContracts {
     };
     mira_memory_list: {
         input: List2;
-        output: Page11;
+        output: Page12;
     };
     mira_memory_restore: {
         input: Versioned;
@@ -1822,20 +1882,20 @@ export interface ToolContracts {
         output: ResultData11;
     };
     mira_moltbook_publish: {
-        input: Request5;
+        input: Request6;
         output: Submission1 | Submission2;
     };
     mira_moltbook_submissions: {
         input: Before;
-        output: Page12;
+        output: Page13;
     };
     mira_proposals_action: {
         input: Action;
         output: Action1;
     };
     mira_proposals_actions: {
-        input: Page13;
-        output: Page14;
+        input: Page14;
+        output: Page15;
     };
     mira_proposals_answer: {
         input: Answer;
@@ -1863,10 +1923,10 @@ export interface ToolContracts {
     };
     mira_publications_list: {
         input: Filter1;
-        output: Page9;
+        output: Page10;
     };
     mira_publications_save: {
-        input: Save3;
+        input: Save4;
         output: Publication2;
     };
     mira_reports_change: {
@@ -1879,14 +1939,14 @@ export interface ToolContracts {
     };
     mira_reports_list: {
         input: List3;
-        output: Page15;
+        output: Page16;
     };
     mira_reports_read: {
         input: Record;
         output: Detail1;
     };
     mira_request_user_input: {
-        input: Request6;
+        input: Request7;
         output: Asked;
     };
     mira_runs_cancel: {
@@ -1895,7 +1955,7 @@ export interface ToolContracts {
     };
     mira_runs_list: {
         input: List4;
-        output: Page16;
+        output: Page17;
     };
     mira_runs_read: {
         input: Read1;
@@ -1918,11 +1978,11 @@ export interface ToolContracts {
         output: RuntimeStatus;
     };
     mira_service_restart_propose: {
-        input: Request7;
+        input: Request8;
         output: Awaiting;
     };
     mira_skill_update_plan: {
-        input: Request8;
+        input: Request9;
         output: Output;
     };
     mira_skills_list: {
@@ -1944,10 +2004,10 @@ export interface ToolContracts {
     };
     mira_social_list: {
         input: Filter1;
-        output: Page17;
+        output: Page18;
     };
     mira_social_save: {
-        input: Save4;
+        input: Save5;
         output: Social;
     };
     mira_social_verify: {
@@ -1967,7 +2027,7 @@ export interface ToolContracts {
         output: Saved;
     };
     mira_task_work_history: {
-        input: History;
+        input: History1;
         output: TaskHistory;
     };
     mira_task_work_start: {
@@ -2093,8 +2153,8 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page18 | Projected;
-        unpagedOutput: Page18;
+        output: Page19 | Projected;
+        unpagedOutput: Page19;
     };
     ops_logs_sources: {
         input: OpsReleasesOverviewInput;
@@ -2287,6 +2347,10 @@ export interface ToolContracts {
         input: NewProgress;
         output: Added;
     };
+    tasks_changeProgress: {
+        input: ChangeProgress;
+        output: Added;
+    };
     tasks_create: {
         input: Edit2;
         output: Saved;
@@ -2297,11 +2361,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page19;
+        output: Page20;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page20;
+        output: Page21;
     };
     tasks_read: {
         input: Lookup;
@@ -3023,6 +3087,11 @@ export interface Timeline {
 export interface Timeline1 {
     nextCursor: string | null;
     rows: {
+        agent: string | null;
+        /**
+         * The code execution produced by this receipt, if still accessible.
+         */
+        codeJobId?: string;
         command: {
             exitCode: number | null;
             hasOutput: boolean;
@@ -3034,12 +3103,13 @@ export interface Timeline1 {
         } | null;
         createdAt: string;
         filePath: string | null;
+        finishedAt: string | null;
         id: string;
         /**
          * Status of the submitted job, independent of tool submission.
          */
         jobStatus?: "waiting" | "verified" | "review" | "stopped" | "unavailable";
-        kind: "note" | "tool";
+        kind: "event" | "note" | "tool";
         maintenanceReceipt?: {
             channel: "job" | "controller";
             jobId: string;
@@ -3053,6 +3123,7 @@ export interface Timeline1 {
         tool: string;
     }[];
     total: number;
+    working: boolean;
 }
 export interface Command1 {
     id: string;
@@ -3060,11 +3131,156 @@ export interface Command1 {
 }
 export interface Streams {
     log: string | null;
+    /**
+     * Only explicitly returned public web sources, without URL parameters.
+     */
+    sources?: {
+        title: string;
+        url: string;
+    }[];
     stderr: string | null;
     stdout: string | null;
 }
-export interface Record {
+export interface Assignments {
+    /**
+     * One work conversation in the tree, including its answer.
+     */
+    attempt?: string | null;
+    /**
+     * Load older rows using the preceding page's nextCursor.
+     */
+    before?: string | null;
+    /**
+     * Earlier attempts of this flow, excluding work still shown on a step.
+     */
+    history?: string | null;
+    /**
+     * The conversation that delegated the work.
+     */
     id: string;
+    /**
+     * Skip answer bodies while refreshing the board.
+     */
+    summariesOnly?: boolean;
+}
+export interface AssignmentPage {
+    nextCursor: string | null;
+    /**
+     * Newest first. Ancestors and active assignments can repeat across pages.
+     *
+     * Items: One assignment of a conversation's delegated work, as its pane shows it.
+     */
+    rows: {
+        /**
+         * The agent, or `Helper`.
+         */
+        agent: string;
+        /**
+         * The conversation that gave it: the one asked about, or an assignment's.
+         */
+        askedIn: string;
+        assignment: string;
+        /**
+         * Whether the worker has been asked to stop this run.
+         */
+        cancelRequested: boolean;
+        /**
+         * The conversation the assignment was worked on in.
+         */
+        conversationId: string;
+        createdAt: string;
+        /**
+         * 1 for work the conversation gave, 2 and 3 for what that work gave in turn.
+         */
+        depth: number;
+        earlierAttempts: number;
+        finishedAt: string | null;
+        /**
+         * One logical assignment, even while a later specialist is working.
+         */
+        flow?: {
+            current: number;
+            /**
+             * Last set of findings, retained during a correction.
+             */
+            findings: string[];
+            id: string;
+            message: string | null;
+            name: string;
+            round: number;
+            state:
+                | "pending"
+                | "working"
+                | "reviewing"
+                | "completed"
+                | "changes"
+                | "blocked"
+                | "interrupted";
+            steps: {
+                agent: string;
+                agentId: string;
+                conversationId: string | null;
+                finishedAt: string | null;
+                kind: "work" | "review";
+                model: string | null;
+                note: string | null;
+                preferOther: boolean;
+                provider: string | null;
+                sameProvider: boolean;
+                startedAt: string | null;
+                state:
+                    | "pending"
+                    | "working"
+                    | "reviewing"
+                    | "completed"
+                    | "changes"
+                    | "blocked"
+                    | "interrupted";
+            }[];
+            temporary: boolean;
+        } | null;
+        flowRunId?: string | null;
+        /**
+         * Whether a helper works on it rather than one of the operator's agents.
+         */
+        helper: boolean;
+        message: string | null;
+        /**
+         * The model the assignment works on, once its run has started.
+         */
+        model: string | null;
+        /**
+         * Public action labels only. Each specialist owns its own plan.
+         */
+        plan?: {
+            status: "pending" | "inProgress" | "completed";
+            step: string;
+        }[];
+        /**
+         * One previous ordering is enough to explain a revision, even after reconnecting.
+         */
+        planChange?: {
+            changedAt: string;
+            previous: string[];
+        } | null;
+        reply?: string | null;
+        /**
+         * Work specialist who delegated this subtask on behalf of the flow.
+         */
+        requestedBy?: string | null;
+        startedAt: string | null;
+        /**
+         * The state of the assignment's run.
+         */
+        state:
+            | "queued"
+            | "running"
+            | "completed"
+            | "interrupted"
+            | "failed"
+            | "needs_attention";
+        stepStartedAt?: string | null;
+    }[];
 }
 export interface Delegate {
     /**
@@ -3081,10 +3297,44 @@ export interface Delegate {
      */
     effort?: string | null;
     /**
+     * Run a saved flow by id and version from mira_flows_available, or a temporary ordered sequence.
+     * A flow starts with a named work step. Leave agent and model out to use its first specialist.
+     */
+    flow?:
+        | (
+              | {
+                    id: string;
+                    kind: "saved";
+                    version: number;
+                }
+              | {
+                    kind: "temporary";
+                    name: string;
+                    /**
+                     * @minItems 2
+                     * @maxItems 24
+                     */
+                    steps: [Step, Step, ...Step[]];
+                }
+          )
+        | null;
+    /**
      * The model a helper works on. Leave out for the model this run works on. An agent
      * works on its own.
      */
     model?: string | null;
+}
+export interface Step {
+    agentId: string;
+    /**
+     * Additional instructions for this step only, in the operator's language.
+     */
+    brief: string;
+    kind: "work" | "review";
+    /**
+     * Prefer another connected account for a review. Never grants access to tools.
+     */
+    preferOther: boolean;
 }
 export interface Delegated {
     /**
@@ -3095,6 +3345,10 @@ export interface Delegated {
      * The conversation the assignment is worked on in.
      */
     conversationId: string;
+    /**
+     * A flow's first assignment. Wait for all work and reviews before using its answer.
+     */
+    flow?: string | null;
     /**
      * Assignments given in this conversation whose answers are still to come, this one
      * included.
@@ -3124,6 +3378,9 @@ export interface Passed {
      * How many more times this request can be passed on before the operator writes again.
      */
     remaining: number;
+}
+export interface Record {
+    id: string;
 }
 /**
  * An agent as its editor needs it. The instructions are the operator's own text, so only
@@ -3156,6 +3413,7 @@ export interface Profile {
      * @maxItems 1
      */
     fallbackModels: string[];
+    flowId?: string | null;
     /**
      * The symbol on an agent's picture.
      */
@@ -3212,6 +3470,10 @@ export interface AgentProfile {
      */
     effort?: string | null;
     fallbackModels?: Fallbacks;
+    /**
+     * The flow that starts with this specialist on new assignments and chats.
+     */
+    flowId?: string | null;
     /**
      * The symbol on the agent's picture. Leave out for the automatic one.
      */
@@ -3311,6 +3573,10 @@ export interface Settings {
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     fallbackModels?: Fallbacks2;
+    /**
+     * A named flow for this chat, or "off". Omit to follow the specialist's default.
+     */
+    flow?: string | null;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
@@ -3379,6 +3645,10 @@ export interface Page2 {
              * @maxItems 1
              */
             fallbackModels?: string[];
+            /**
+             * A named flow for this chat, or "off". Omit to follow the specialist's default.
+             */
+            flow?: string | null;
             model: string | null;
             serviceTier: string | null;
             useHistory?: boolean;
@@ -3449,6 +3719,10 @@ export interface Settings1 {
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     fallbackModels?: Fallbacks4;
+    /**
+     * A named flow for this chat, or "off". Omit to follow the specialist's default.
+     */
+    flow?: string | null;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
@@ -3556,6 +3830,10 @@ export interface Send {
      */
     channelId?: string | null;
     conversationId: string;
+    /**
+     * Point to a stopped flow from the last turn. The server supplies its public findings.
+     */
+    followUp?: FollowUp | null;
     initialSettings?: Settings2 | null;
     requestId: string;
     sourceComputer?: string | null;
@@ -3563,7 +3841,17 @@ export interface Send {
      * Start a task in the same transaction as its first operator message.
      */
     startGoal?: boolean;
+    /**
+     * Optional guidance scoped to one unfinished step of the current manual run.
+     */
+    target?: StepTarget | null;
     text: string;
+}
+export interface FollowUp {
+    current: number;
+    id: string;
+    round: number;
+    runId: string;
 }
 export interface Settings2 {
     /**
@@ -3577,10 +3865,28 @@ export interface Settings2 {
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     fallbackModels?: Fallbacks5;
+    /**
+     * A named flow for this chat, or "off". Omit to follow the specialist's default.
+     */
+    flow?: string | null;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useMemory?: boolean | null;
+}
+export interface StepTarget {
+    runId: string;
+    step: StepReference;
+}
+/**
+ * A reference to an agent's public plan, separate from the operator's own words.
+ */
+export interface StepReference {
+    label: string;
+    /**
+     * Position in the plan the operator saw, starting at one.
+     */
+    number: number;
 }
 export interface Requested {
     requestId: string;
@@ -3984,6 +4290,58 @@ export interface Page3 {
         version: number;
     }[];
 }
+export interface Query {
+    before?: Cursor | null;
+}
+export interface Cursor {
+    createdAt: string;
+    id: string;
+    kind: string;
+}
+export interface Page4 {
+    nextCursor: {
+        createdAt: string;
+        id: string;
+        kind: string;
+    } | null;
+    rows: (
+        | {
+              cancelRequested: boolean;
+              cleanup: "not_needed" | "pending" | "confirmed";
+              id: string;
+              kind: "job";
+              message: string | null;
+              phase: string;
+              state:
+                  | "draft"
+                  | "queued"
+                  | "running"
+                  | "completed"
+                  | "failed"
+                  | "cancelled"
+                  | "needs_attention";
+              title: string;
+              updatedAt: string;
+          }
+        | {
+              checkId: string | null;
+              commit: string;
+              id: string;
+              kind: "code";
+              message: string | null;
+              number: number | null;
+              state:
+                  | "draft"
+                  | "queued"
+                  | "publishing"
+                  | "published"
+                  | "needs_attention"
+                  | "cancelled";
+              title: string;
+              updatedAt: string;
+          }
+    )[];
+}
 export interface Approve1 {
     contentHash: string;
     id: string;
@@ -4049,7 +4407,7 @@ export interface Filter1 {
     before?: string | null;
     conversationId?: string | null;
 }
-export interface Page4 {
+export interface Page5 {
     nextCursor: string | null;
     rows: {
         cancelRequested: boolean;
@@ -4109,7 +4467,7 @@ export interface Input3 {
     name: string;
     sha256: string;
 }
-export interface Page5 {
+export interface Page6 {
     nextCursor: string | null;
     rows: {
         branch: string | null;
@@ -4382,7 +4740,7 @@ export interface List1 {
      */
     agent?: string | null;
     archived?: boolean;
-    before?: Cursor | null;
+    before?: Cursor1 | null;
     /**
      * Only the threads of this channel.
      */
@@ -4397,11 +4755,11 @@ export interface List1 {
      */
     unread?: boolean;
 }
-export interface Cursor {
+export interface Cursor1 {
     id: string;
     updatedAt: string;
 }
-export interface Page6 {
+export interface Page7 {
     nextCursor: {
         id: string;
         updatedAt: string;
@@ -4492,6 +4850,19 @@ export interface Transcript {
      * How full the model's context was in the latest turn that reported it.
      */
     context: {
+        cachedInputTokens: number | null;
+        /**
+         * The override sent to the provider at the start of this run, if any.
+         */
+        compactAt: number | null;
+        inputTokens: number | null;
+        model: string | null;
+        outputTokens: number | null;
+        reportedAt: string | null;
+        /**
+         * Identifies the measurement even if the operator has switched models.
+         */
+        runId: string;
         /**
          * Tokens the conversation held in the last model request.
          */
@@ -4514,6 +4885,10 @@ export interface Transcript {
          */
         assignment?: {
             /**
+             * The immediate parent conversation when still available to this owner.
+             */
+            askedIn: string | null;
+            /**
              * The agent that run answers as, by name. None for Mira.
              */
             by: string | null;
@@ -4523,6 +4898,14 @@ export interface Transcript {
          */
         channelId: string | null;
         createdAt: string;
+        /**
+         * Work exists in the Assignments pane. Load the tree only when it is opened.
+         */
+        hasAssignments: boolean;
+        /**
+         * A shortcut only. The detailed Git query checks ownership independently.
+         */
+        hasGit?: boolean;
         id: string;
         /**
          * The newest message the operator has read. Messages after it are unread.
@@ -4547,6 +4930,10 @@ export interface Transcript {
              * @maxItems 1
              */
             fallbackModels?: string[];
+            /**
+             * A named flow for this chat, or "off". Omit to follow the specialist's default.
+             */
+            flow?: string | null;
             model: string | null;
             serviceTier: string | null;
             useHistory?: boolean;
@@ -4569,6 +4956,23 @@ export interface Transcript {
         attachmentIds: string[];
         content: string;
         createdAt: string;
+        /**
+         * A follow-up sent during a run. Delivered means the provider acknowledged input.
+         */
+        delivery?: {
+            runId: string;
+            state: "pending" | "sending" | "delivered" | "continued" | "stopped";
+            /**
+             * A reference to an agent's public plan, separate from the operator's own words.
+             */
+            step?: {
+                label: string;
+                /**
+                 * Position in the plan the operator saw, starting at one.
+                 */
+                number: number;
+            } | null;
+        } | null;
         /**
          * The fallback model that wrote the reply, on its last part, when the model the turn
          * chose could not run it.
@@ -4600,6 +5004,17 @@ export interface Transcript {
                     | "failed"
                     | "images";
             }[];
+        } | null;
+        /**
+         * Review evidence attached by the operator to a new message.
+         */
+        followUp?: {
+            agent: string;
+            findings: string[];
+            id: string;
+            message: string | null;
+            name: string;
+            round: number;
         } | null;
         id: string;
         role: "user" | "assistant";
@@ -4653,6 +5068,18 @@ export interface Transcript {
                 | "replying"
                 | "tool"
                 | "working";
+            plan?: {
+                status: "pending" | "inProgress" | "completed";
+                step: string;
+            }[];
+            /**
+             * One previous ordering is enough to explain a revision, even after reconnecting.
+             */
+            planChange?: {
+                changedAt: string;
+                previous: string[];
+            } | null;
+            stepStartedAt?: string | null;
             thinking?: string;
             thinkingId?: string;
             thinkingOffset?: number;
@@ -4668,10 +5095,58 @@ export interface Transcript {
         createdAt: string;
         effort: string | null;
         finishedAt: string | null;
+        /**
+         * The public steps and outcomes of this lead's flows. Never include private briefs.
+         */
+        flows?: {
+            current: number;
+            /**
+             * Last set of findings, retained during a correction.
+             */
+            findings: string[];
+            id: string;
+            message: string | null;
+            name: string;
+            round: number;
+            state:
+                | "pending"
+                | "working"
+                | "reviewing"
+                | "completed"
+                | "changes"
+                | "blocked"
+                | "interrupted";
+            steps: {
+                agent: string;
+                agentId: string;
+                conversationId: string | null;
+                finishedAt: string | null;
+                kind: "work" | "review";
+                model: string | null;
+                note: string | null;
+                preferOther: boolean;
+                provider: string | null;
+                sameProvider: boolean;
+                startedAt: string | null;
+                state:
+                    | "pending"
+                    | "working"
+                    | "reviewing"
+                    | "completed"
+                    | "changes"
+                    | "blocked"
+                    | "interrupted";
+            }[];
+            temporary: boolean;
+        }[];
         id: string;
         manual: boolean;
         message: string | null;
         model: string | null;
+        /**
+         * Anchor working controls to this reply when later guidance has arrived.
+         */
+        replyId: string;
         serviceTier: string | null;
         settingsResolved: boolean;
         startedAt: string | null;
@@ -4693,6 +5168,10 @@ export interface Transcript {
                   | {
                         id: string;
                         tab: "assignments";
+                    }
+                  | {
+                        id: string;
+                        tab: "git";
                     }
               )
             | null;
@@ -4864,14 +5343,14 @@ export interface Created1 {
     message: "Created in this conversation.";
 }
 export interface Chat {
-    before?: Cursor1 | null;
+    before?: Cursor2 | null;
     id: string;
 }
-export interface Cursor1 {
+export interface Cursor2 {
     createdAt: string;
     id: string;
 }
-export interface Page7 {
+export interface Page8 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -5024,7 +5503,166 @@ export interface Metadata {
      */
     ids: string[];
 }
+export interface Save2 {
+    id?: string | null;
+    name: string;
+    /**
+     * @minItems 2
+     * @maxItems 24
+     */
+    steps: [Step1, Step1, ...Step1[]];
+    version?: number | null;
+}
+export interface Step1 {
+    agentId: string;
+    /**
+     * Additional instructions for this step only, in the operator's language.
+     */
+    brief: string;
+    kind: "work" | "review";
+    /**
+     * Prefer another connected account for a review. Never grants access to tools.
+     */
+    preferOther: boolean;
+}
+export interface History {
+    before?: Cursor3 | null;
+    target:
+        | {
+              id: string;
+              kind: "chat";
+          }
+        | {
+              id: string;
+              kind: "task";
+          };
+}
+export interface Cursor3 {
+    createdAt: string;
+    id: string;
+    kind: string;
+}
+export interface Listing {
+    /**
+     * Whether the dedicated integration is live and the owner permits GitHub access.
+     */
+    canInspect: boolean;
+    nextCursor: {
+        createdAt: string;
+        id: string;
+        kind: string;
+    } | null;
+    rows: {
+        base: string | null;
+        branch: string | null;
+        canUnlink: boolean;
+        checkId: string | null;
+        checkState: string | null;
+        createdAt: string;
+        head: string | null;
+        id: string;
+        kind: string;
+        number: number | null;
+        passed: boolean;
+        patch: string | null;
+        path: string | null;
+        plan: string | null;
+        state: string;
+        title: string;
+        updatedAt: string;
+    }[];
+}
 export interface Request2 {
+    number: number;
+    page: number;
+    target:
+        | {
+              id: string;
+              kind: "chat";
+          }
+        | {
+              id: string;
+              kind: "task";
+          };
+}
+export interface Link {
+    number: number;
+    target:
+        | {
+              id: string;
+              kind: "chat";
+          }
+        | {
+              id: string;
+              kind: "task";
+          };
+}
+export interface Poll {
+    id: string;
+    target:
+        | {
+              id: string;
+              kind: "chat";
+          }
+        | {
+              id: string;
+              kind: "task";
+          };
+}
+export interface Observation1 {
+    data: {
+        additions: number;
+        base: string;
+        baseBranch: string;
+        deletions: number;
+        draft: boolean;
+        files: {
+            additions: number;
+            deletions: number;
+            patch: string | null;
+            path: string;
+            previousPath: string | null;
+            status: string;
+        }[];
+        head: string;
+        headBranch: string;
+        merged: boolean;
+        nextPage: number | null;
+        number: number;
+        page: number;
+        state: string;
+        title: string;
+        totalFiles: number;
+        truncated: boolean;
+    } | null;
+    observedAt: string | null;
+    pending: boolean;
+}
+export interface Source1 {
+    id: string;
+    target:
+        | {
+              id: string;
+              kind: "chat";
+          }
+        | {
+              id: string;
+              kind: "task";
+          };
+}
+export interface Unlink {
+    id: string;
+    target:
+        | {
+              id: string;
+              kind: "chat";
+          }
+        | {
+              id: string;
+              kind: "task";
+          };
+}
+export interface Request3 {
     body: string;
     checkId: string;
     commit: string;
@@ -5228,7 +5866,7 @@ export interface ResultData2 {
     observedAt: string;
     trust: "untrusted_repository_content";
 }
-export interface Page8 {
+export interface Page9 {
     page?: number;
 }
 export interface ResultData3 {
@@ -5274,7 +5912,7 @@ export interface ResultData4 {
     };
     trust: "untrusted_site_metadata";
 }
-export interface Page9 {
+export interface Page10 {
     nextCursor: string | null;
     rows: {
         accountId: string;
@@ -5313,7 +5951,7 @@ export interface Page9 {
         version: number;
     }[];
 }
-export interface Request3 {
+export interface Request4 {
     content: Site;
     id: string;
     version: number;
@@ -5551,7 +6189,7 @@ export interface Inspect1 {
     number?: number | null;
     target: string;
 }
-export interface Request4 {
+export interface Request5 {
     /**
      * What the image should show.
      */
@@ -5725,7 +6363,7 @@ export interface Imported {
     };
     trust: "untrusted_mail_attachment";
 }
-export interface Page10 {
+export interface Page11 {
     nextCursor: string | null;
     rows: {
         content: {
@@ -5876,7 +6514,7 @@ export interface Mail2 {
     updatedAt: string;
     version: number;
 }
-export interface Save2 {
+export interface Save3 {
     content: Draft;
     conversationId?: string | null;
     id: string;
@@ -5915,7 +6553,7 @@ export interface List2 {
     deleted?: boolean;
     search?: string;
 }
-export interface Page11 {
+export interface Page12 {
     nextCursor: string | null;
     rows: {
         content: string;
@@ -6085,7 +6723,7 @@ export interface ResultData11 {
     };
     trust: "untrusted_social_content";
 }
-export interface Request5 {
+export interface Request6 {
     content:
         | {
               community: string;
@@ -6164,7 +6802,7 @@ export interface Submission2 {
     updatedAt: string;
     version: number;
 }
-export interface Page12 {
+export interface Page13 {
     nextCursor: string | null;
     rows: {
         agentName: string;
@@ -6206,16 +6844,16 @@ export interface Action {
     id: string;
     kind: "code" | "job" | "mail" | "publication" | "social";
 }
-export interface Page13 {
-    before?: Cursor2 | null;
+export interface Page14 {
+    before?: Cursor4 | null;
     id?: string | null;
 }
-export interface Cursor2 {
+export interface Cursor4 {
     createdAt: string;
     id: string;
     kind: "code" | "job" | "mail" | "publication" | "social";
 }
-export interface Page14 {
+export interface Page15 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -6299,7 +6937,7 @@ export interface Publication2 {
     updatedAt: string;
     version: number;
 }
-export interface Save3 {
+export interface Save4 {
     content: Site2;
     conversationId?: string | null;
     id: string;
@@ -6344,7 +6982,7 @@ export interface List3 {
     source?: ("manual" | "chat" | "automation") | null;
     until?: string | null;
 }
-export interface Page15 {
+export interface Page16 {
     nextCursor: string | null;
     rows: {
         archivedAt: string | null;
@@ -6392,7 +7030,7 @@ export interface Detail1 {
     title: string;
     version: number;
 }
-export interface Request6 {
+export interface Request7 {
     /**
      * @minItems 1
      * @maxItems 3
@@ -6412,11 +7050,19 @@ export interface List4 {
      * Filter before sorting and paging, so long-running turns stay visible.
      */
     activeOnly?: boolean;
-    cursor?: Cursor3 | null;
+    /**
+     * Restrict to one automation, even if its title changed.
+     */
+    automationId?: string | null;
+    /**
+     * Only runs started by an automation, including one-off manual invocations.
+     */
+    automationsOnly?: boolean;
+    cursor?: Cursor5 | null;
     search?: string;
     sort?: Sort | null;
 }
-export interface Cursor3 {
+export interface Cursor5 {
     id: string;
     sort: Sort;
     value: number | string | boolean | null;
@@ -6425,7 +7071,7 @@ export interface Sort {
     direction: "ascending" | "descending";
     id: string;
 }
-export interface Page16 {
+export interface Page17 {
     nextCursor: {
         id: string;
         sort: {
@@ -6442,6 +7088,10 @@ export interface Page16 {
         conversationAvailable: boolean;
         conversationId: string;
         createdAt: string;
+        /**
+         * Current public step, only on the operator's active runs.
+         */
+        currentStep?: string | null;
         finishedAt: string | null;
         id: string;
         message: string | null;
@@ -6483,6 +7133,18 @@ export interface Details {
                 | "replying"
                 | "tool"
                 | "working";
+            plan?: {
+                status: "pending" | "inProgress" | "completed";
+                step: string;
+            }[];
+            /**
+             * One previous ordering is enough to explain a revision, even after reconnecting.
+             */
+            planChange?: {
+                changedAt: string;
+                previous: string[];
+            } | null;
+            stepStartedAt?: string | null;
             thinking?: string;
             thinkingId?: string;
             thinkingOffset?: number;
@@ -6495,6 +7157,10 @@ export interface Details {
         conversationAvailable: boolean;
         conversationId: string;
         createdAt: string;
+        /**
+         * Current public step, only on the operator's active runs.
+         */
+        currentStep?: string | null;
         finishedAt: string | null;
         id: string;
         message: string | null;
@@ -6636,6 +7302,10 @@ export interface Settings3 {
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     fallbackModels?: Fallbacks7;
+    /**
+     * A named flow for this chat, or "off". Omit to follow the specialist's default.
+     */
+    flow?: string | null;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
@@ -6680,11 +7350,11 @@ export interface RuntimeStatus {
     ready: boolean;
     version: string | null;
 }
-export interface Request7 {
+export interface Request8 {
     revision: string;
     target: string;
 }
-export interface Request8 {
+export interface Request9 {
     commit: string;
     editsId?: string | null;
     /**
@@ -6795,7 +7465,7 @@ export interface Social {
     updatedAt: string;
     version: number;
 }
-export interface Page17 {
+export interface Page18 {
     nextCursor: string | null;
     rows: {
         agentName: string;
@@ -6834,7 +7504,7 @@ export interface Page17 {
         version: number;
     }[];
 }
-export interface Save4 {
+export interface Save5 {
     content:
         | {
               community: string;
@@ -6881,6 +7551,10 @@ export interface Settings4 {
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     fallbackModels?: Fallbacks8;
+    /**
+     * A named flow for this chat, or "off". Omit to follow the specialist's default.
+     */
+    flow?: string | null;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
@@ -6903,7 +7577,7 @@ export interface Saved {
     id: string;
     number: number;
 }
-export interface History {
+export interface History1 {
     before?: string | null;
     id: string;
 }
@@ -6918,6 +7592,10 @@ export interface TaskHistory {
         conversationAvailable: boolean;
         conversationId: string;
         createdAt: string;
+        /**
+         * Current public step, only on the operator's active runs.
+         */
+        currentStep?: string | null;
         finishedAt: string | null;
         id: string;
         message: string | null;
@@ -7033,10 +7711,10 @@ export interface Waited {
     }[];
 }
 export interface ShowPane {
-    tab: "browser" | "assignments";
+    tab: "browser" | "assignments" | "git";
 }
 export interface Shown {
-    requested: "browser" | "assignments";
+    requested: "browser" | "assignments" | "git";
 }
 export interface OpsAlertsListInput {
     cursor?: {
@@ -7196,7 +7874,7 @@ export interface Applications {
 }
 export interface Input5 {
     container: string;
-    cursor?: Cursor4 | null;
+    cursor?: Cursor6 | null;
     host: string;
     range?: "15m" | "1h" | "6h" | "24h" | "7d";
     /**
@@ -7211,7 +7889,7 @@ export interface Input5 {
     };
     search?: string;
 }
-export interface Cursor4 {
+export interface Cursor6 {
     before: string;
     since: string;
 }
@@ -7819,7 +8497,7 @@ export interface OpsJobsRunInput {
     requestId: string;
 }
 export interface Input6 {
-    cursor?: Cursor5 | null;
+    cursor?: Cursor7 | null;
     field?: Field | null;
     hosts?: string[];
     levels?: ("fatal" | "error" | "warn" | "info" | "unknown")[];
@@ -7837,7 +8515,7 @@ export interface Input6 {
     search?: string;
     services?: string[];
 }
-export interface Cursor5 {
+export interface Cursor7 {
     before: string;
     since: string;
 }
@@ -7852,7 +8530,7 @@ export interface Field {
         | "sqlstate";
     value: string;
 }
-export interface Page18 {
+export interface Page19 {
     entries: {
         fields: {
             [k: string]: string;
@@ -8731,6 +9409,22 @@ export interface NewProgress {
 export interface Added {
     id: string;
 }
+export interface ChangeProgress {
+    change:
+        | {
+              kind: "edit";
+              text: string;
+          }
+        | {
+              kind: "delete";
+          };
+    id: string;
+    /**
+     * The current revision from tasks_progress.
+     */
+    revision: string;
+    taskId: string;
+}
 export interface Edit2 {
     assignee: "operator" | "mira";
     autoStart?: boolean;
@@ -8773,6 +9467,10 @@ export interface Edit2 {
          * @maxItems 1
          */
         fallbackModels?: string[];
+        /**
+         * A named flow for this chat, or "off". Omit to follow the specialist's default.
+         */
+        flow?: string | null;
         model: string | null;
         serviceTier: string | null;
         useHistory?: boolean | null;
@@ -8794,7 +9492,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page19 {
+export interface Page20 {
     nextCursor:
         | (
               | string
@@ -8847,7 +9545,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page20 {
+export interface Page21 {
     nextCursor: string | null;
     /**
      * @maxItems 30
@@ -8860,8 +9558,13 @@ export interface Page20 {
         agent: string | null;
         content: string;
         createdAt: string;
+        editedAt: string | null;
         id: string;
         operatorAuthored: boolean;
+        /**
+         * Non-null only for comments the current caller may change.
+         */
+        revision: string | null;
     }[];
 }
 export interface Task {
@@ -8948,6 +9651,10 @@ export interface Update3 {
          * @maxItems 1
          */
         fallbackModels?: string[];
+        /**
+         * A named flow for this chat, or "off". Omit to follow the specialist's default.
+         */
+        flow?: string | null;
         model: string | null;
         serviceTier: string | null;
         useHistory?: boolean | null;
@@ -9010,6 +9717,11 @@ export const taskFields = {
                 items: { type: "string" },
                 maxItems: 1,
                 type: "array",
+            },
+            flow: {
+                description:
+                    'A named flow for this chat, or "off". Omit to follow the specialist\'s default.',
+                type: ["string", "null"],
             },
             model: { type: ["string", "null"] },
             serviceTier: { type: ["string", "null"] },

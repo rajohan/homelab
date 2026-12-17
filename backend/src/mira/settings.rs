@@ -109,6 +109,9 @@ fn required_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D:
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Settings {
+    /// A named flow for this chat, or "off". Omit to follow the specialist's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    flow: Option<String>,
     #[serde(deserialize_with = "required_option")]
     #[schemars(schema_with = "Option::<String>::json_schema")]
     pub model: Option<String>,
@@ -174,6 +177,24 @@ fn preference_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Sch
 }
 
 impl Settings {
+    pub(super) async fn validate_flow(
+        &self,
+        db: &mut PgConnection,
+        owner: &str,
+    ) -> Result<(), Error> {
+        if let Some(value) = &self.flow
+            && value != "off"
+        {
+            let id = Uuid::parse_str(value)
+                .map_err(|_| Error::bad("Choose an available flow."))?;
+            if value != &id.to_string() {
+                return Err(Error::bad("Choose an available flow."));
+            }
+            flows::read(db, owner, id).await?;
+        }
+        Ok(())
+    }
+
     /// Check the operator's selection at save time. Keep the specialist's defaults
     /// inherited so the next run still uses the normal model and access resolution.
     pub(crate) async fn for_work(
@@ -181,6 +202,11 @@ impl Settings {
         db: &mut PgConnection,
         owner: &str,
     ) -> Result<Value, Error> {
+        if self.flow.is_some() {
+            return Err(Error::bad(
+                "Select a flow in the chat or on the specialist.",
+            ));
+        }
         if !self.fallbacks().is_empty() {
             return Err(Error::bad("Set the fallback on the task or automation."));
         }
@@ -502,6 +528,7 @@ pub(super) async fn call(
             lock_controls(&mut tx, owner).await?;
             let old=sqlx::query_scalar::<_,Value>("SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2 AND version=$3 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
                 .bind(owner).bind(q.id).bind(q.version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The conversation changed. Refresh before saving settings."))?;
+            q.settings.validate_flow(&mut tx, owner).await?;
             let mut value = q.settings.value()?;
             if ["model", "effort", "serviceTier"]
                 .iter()

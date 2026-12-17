@@ -48,7 +48,7 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
     // each assignment on the way went to an agent the operator lets edit code.
     // Check the whole chain at the same instant. A late answer can resume a
     // conversation but can never acquire a workspace.
-    let (conversation, task, preparation, run, token) = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>, Uuid, Uuid)>("WITH RECURSIVE eligible AS NOT MATERIALIZED (
+    let (conversation, task, preparation, run, token) = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>, Uuid, Uuid)>(concat!("WITH RECURSIVE eligible AS NOT MATERIALIZED (
             SELECT r.id AS run,r.conversation_id,c.parent_run_id,r.lease_token,t.id AS task,t.preparation_key
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
@@ -56,8 +56,7 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
             AND r.lease_token IS NOT NULL AND r.lease_expires_at>statement_timestamp()
             AND r.manual AND r.automation_id IS NULL AND r.ceiling_conversation_id IS NULL
             AND c.archived_at IS NULL AND c.deleted_at IS NULL
-            AND (c.parent_run_id IS NULL OR EXISTS(SELECT FROM mira_agents g WHERE g.owner=c.owner
-                AND g.id::text=c.settings->>'agent' AND g.may_edit_code))
+            AND (c.parent_run_id IS NULL OR ", assigned_editor!(), ")
             AND NOT EXISTS(SELECT FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id)
             AND (r.task_id IS NULL OR (t.id IS NOT NULL AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
                 AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
@@ -67,7 +66,7 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
             UNION ALL
             SELECT p.*,c.level+1 FROM chain c JOIN eligible p ON p.run=c.parent_run_id WHERE c.level<3)
         SELECT root.conversation_id,root.task,root.preparation_key,root.run,root.lease_token
-        FROM chain root WHERE root.parent_run_id IS NULL")
+        FROM chain root WHERE root.parent_run_id IS NULL"))
         .bind(key.run).bind(key.token).bind(&ctx.target.owner).fetch_optional(&mut *connection).await.map_err(|_|UNAVAILABLE)?.ok_or(StatusCode::FORBIDDEN)?;
     let control = main_binding::permission(&mut connection, &ctx.target.owner, &ctx.hash)
         .await

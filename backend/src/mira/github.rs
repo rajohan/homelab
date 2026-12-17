@@ -14,6 +14,7 @@ mod outbox;
 pub(in crate::mira) use outbox::reconcile;
 mod publisher;
 mod pulls;
+pub(super) use pulls::PullPage;
 mod sources;
 pub(super) use sources::with_cache;
 const ORIGIN: &str = "https://api.github.com";
@@ -82,6 +83,7 @@ fn moved() -> Error {
 #[derive(Clone, Copy)]
 enum Scope<'a> {
     Run(&'a RunPrincipal, &'a str),
+    Files(Uuid),
     Inspection { id: Uuid, token: Uuid },
     Publication(&'a outbox::Attempt),
     Improvement(&'a improvements::coordinator::Attempt),
@@ -98,6 +100,16 @@ impl Reader<'_> {
         match self.scope {
             Scope::Run(run, op) => {
                 if !run.refresh_for(self.pool, op).await?.allows(op) {
+                    return Err(paused());
+                }
+            }
+            Scope::Files(id) => {
+                let waiting=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_git_reads WHERE id=$1 AND owner=$2
+                AND started_at IS NOT NULL AND finished_at IS NULL AND binding_hash=$3 AND control_version=$4
+                AND created_at BETWEEN clock_timestamp()-interval '75 seconds' AND clock_timestamp())")
+                    .bind(id).bind(&self.provider.owner).bind(self.provider.binding).bind(self.version)
+                    .fetch_one(self.pool).await?;
+                if !waiting {
                     return Err(paused());
                 }
             }

@@ -1,5 +1,34 @@
 {
     "labels": {
+        "run_started": "Run started",
+        "run_finished": "Run finished",
+        "assignment_started": "Assignment started",
+        "assignment_finished": "Assignment finished",
+        "plan_created": "Plan shared",
+        "plan_revised": "Plan revised",
+        "plan_updated": "Progress updated",
+        "step_started": "Step started",
+        "plan_completed": "Plan completed",
+        "plan_cleared": "Plan cleared",
+        "review_started": "Review started",
+        "review_changes": "Changes requested",
+        "review_approved": "Review passed",
+        "flow_blocked": "Flow needs attention",
+        "flow_completed": "Flow completed",
+        "guidance_received": "Guidance received",
+        "task_update_received": "Task update received",
+        "context_compacted": "Context compacted",
+        "web_search": "Search the web",
+        "web_open": "Open web page",
+        "web_find": "Find on page",
+        "image_view": "View image",
+        "command_execution": "Run command",
+        "read_file": "Read file",
+        "list_files": "List files",
+        "search_files": "Search files",
+        "apply_patch": "Apply patch",
+        "image_generation": "Generate image",
+        "mira_flows_available": "List specialist flows",
         "ops_updates_check": "Check for updates",
         "ops_updates_request": "Request update",
         "ops_updates_batchRequest": "Request batch update",
@@ -122,7 +151,8 @@
         "tasks_create": "Create task",
         "tasks_update": "Update task",
         "tasks_progress": "Read task progress",
-        "tasks_addProgress": "Add task progress"
+        "tasks_addProgress": "Add task progress",
+        "tasks_changeProgress": "Correct task progress"
     },
     "requestFields": [
         "action",
@@ -254,7 +284,11 @@
         "current",
         "enabledAt",
         "until",
-        "attemptsPerDay"
+        "attemptsPerDay",
+        "fromLine",
+        "lines",
+        "totalLines",
+        "timedOut"
     ],
     "collections": [
         "rows",

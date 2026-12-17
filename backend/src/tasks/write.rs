@@ -428,18 +428,28 @@ pub(super) async fn save_in(
     })
 }
 
+async fn lock_progress(tx: &mut Tx<'_>, owner: &str, task_id: Uuid) -> Result<(), Error> {
+    let task = sqlx::query("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
+        .bind(task_id).bind(owner).fetch_optional(&mut **tx).await?;
+    if task.is_none() {
+        return Err(Error::missing("Task not found."));
+    }
+    require_external_editable(tx, owner, task_id).await?;
+    Ok(())
+}
+
 pub(super) async fn add_progress(
     tx: &mut Tx<'_>,
     owner: &str,
     input: NewProgress,
 ) -> Result<Added, Error> {
     let text = bounded_text(&input.text, 1, MAX_PROGRESS)?;
-    let task = sqlx::query("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
-        .bind(input.task_id).bind(owner).fetch_optional(&mut **tx).await?;
-    if task.is_none() {
-        return Err(Error::missing("Task not found."));
-    }
-    require_external_editable(tx, owner, input.task_id).await?;
+    lock_progress(tx, owner, input.task_id).await?;
+    let editable = !crate::is_machine()
+        && input
+            .work
+            .as_ref()
+            .is_none_or(|w| w.status.as_str() == "in_progress");
     if let Some(work) = input.work {
         let run = crate::CALLER
             .with(|caller| match caller {
@@ -472,12 +482,13 @@ pub(super) async fn add_progress(
     }
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO mira_progress (id,task_id,actor,content) VALUES ($1,$2,$3,$4)",
+        "INSERT INTO mira_progress (id,task_id,actor,content,revision) VALUES ($1,$2,$3,$4,$5)",
     )
     .bind(id)
     .bind(input.task_id)
     .bind(crate::actor(owner))
     .bind(text)
+    .bind(editable.then_some(id))
     .execute(&mut **tx)
     .await?;
     crate::event_with_id(
@@ -490,6 +501,75 @@ pub(super) async fn add_progress(
     )
     .await?;
     Ok(Added { id })
+}
+
+/// Only return a revision to an author allowed to change the note.
+/// Never trust a caller-provided agent name or actor string.
+pub(super) fn editor() -> (Option<String>, Option<Uuid>) {
+    crate::CALLER.with(|caller| {
+        if !caller.allows("tasks.changeProgress") {
+            return (None, None);
+        }
+        let run = match caller {
+            crate::Caller::Browser(_) => None,
+            crate::Caller::MiraRun(run) => Some(run.id()),
+            crate::Caller::Automation(_) => return (None, None),
+        };
+        (Some(caller.actor_id()), run)
+    })
+}
+
+pub(super) async fn change_progress(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    input: super::model::ChangeProgress,
+) -> Result<Added, Error> {
+    use super::model::Correction;
+    let (actor, run) = editor();
+    let actor = actor
+        .ok_or_else(|| Error::forbidden("Only the comment author can change it."))?;
+    lock_progress(tx, owner, input.task_id).await?;
+    // Read and write under the task lock, shared with admission and closing.
+    // A stale form fails even when another edit restored the old text.
+    let query=concat!("SELECT n.revision,n.content FROM mira_progress n JOIN mira_tasks t ON t.id=n.task_id
+        WHERE t.id=$1 AND t.owner=$2 AND t.deleted_at IS NULL AND n.id=$3 AND ",
+        include_str!("editable.sql")," FOR UPDATE OF n");
+    let (current, old) = sqlx::query_as::<_, (Uuid, String)>(query)
+        .bind(input.task_id)
+        .bind(owner)
+        .bind(input.id)
+        .bind(&actor)
+        .bind(run)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| Error::missing("Editable comment not found."))?;
+    if current != input.revision {
+        return Err(Error::conflict(
+            "The comment changed. Read its latest version first.",
+        ));
+    }
+    let edit = Uuid::now_v7();
+    let event = match input.change {
+        Correction::Edit { text } => {
+            let text = bounded_text(&text, 1, MAX_PROGRESS)?;
+            if text == old {
+                return Ok(Added { id: input.id });
+            }
+            sqlx::query("UPDATE mira_progress SET content=$2,revision=$3,edited_at=clock_timestamp() WHERE id=$1")
+                .bind(input.id).bind(text).bind(edit).execute(&mut **tx).await?;
+            "task.progress_edited"
+        }
+        Correction::Delete => {
+            sqlx::query("DELETE FROM mira_progress WHERE id=$1")
+                .bind(input.id)
+                .execute(&mut **tx)
+                .await?;
+            "task.progress_deleted"
+        }
+    };
+    crate::event_with_id(tx, owner, &actor, event, &input.task_id.to_string(), edit)
+        .await?;
+    Ok(Added { id: input.id })
 }
 
 pub(super) async fn delete(
@@ -557,6 +637,11 @@ pub(super) async fn delete(
         state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END, version=version+1
         WHERE owner=$1 AND task_id=$2"#)
         .bind(owner).bind(id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM mira_git_links WHERE owner=$1 AND task_id=$2")
+        .bind(owner)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM mira_progress WHERE task_id=$1")
         .bind(id)
         .execute(&mut *tx)

@@ -191,6 +191,7 @@ impl RunPrincipal {
             }
             "mira_attachment_read" => self.contextual,
             "mira_request_user_input" | "mira_dependency_package" => self.manual,
+            "mira_flows_available" => self.manual && !self.delegated,
             "mira_agents_delegate" => self.manual && !self.bounded,
             "mira_wait" => self.manual,
             "mira_agents_pass" => self.passes,
@@ -333,8 +334,8 @@ impl RunPrincipal {
             r.ceiling_conversation_id IS NOT NULL AS bounded,
             ((c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
                 AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_change))) AS working,
-            (c.parent_run_id IS NOT NULL AND r.ceiling_conversation_id IS NULL AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
-                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_edit_code))) AS coding,
+            (c.parent_run_id IS NOT NULL AND r.ceiling_conversation_id IS NULL AND NOT EXISTS(
+                SELECT FROM chain c WHERE c.parent_run_id IS NOT NULL AND NOT ",assigned_editor!(),")) AS coding,
             (r.task_resumed OR r.task_auto_started) AS scheduled,
             (r.task_id IS NULL AND c.parent_run_id IS NULL) AS conversing,
             c.channel_id IS NOT NULL AS threaded
@@ -430,7 +431,7 @@ impl RunPrincipal {
 }
 
 /// What a delegated run may change when its agent is allowed to: the operator's own
-/// records, without deleting any. Editing in the code workspace the asking run has open
+/// records, without deleting any except the run's own comments. Editing in the code workspace the asking run has open
 /// is a consent of its own. Files, memory, publishing, sending, approvals, the browser
 /// and capturing the workspace's edits stay with the run that delegated.
 fn delegated_change(op: &str) -> bool {
@@ -439,6 +440,7 @@ fn delegated_change(op: &str) -> bool {
         "tasks.create"
             | "tasks.update"
             | "tasks.addProgress"
+            | "tasks.changeProgress"
             | "calendar.create"
             | "calendar.update"
             | "mira_reports_create"

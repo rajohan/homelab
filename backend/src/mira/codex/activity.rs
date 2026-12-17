@@ -68,9 +68,40 @@ fn file_changes(item: &Value) -> Option<Value> {
     ))
 }
 
-fn completed(item: &Value) -> Option<(&'static str, &'static str, Value)> {
+/// Use the provider's structured classification. Guessing from shell text
+/// could label a compound or modifying command as a file read.
+fn command_tool(item: &Value) -> &'static str {
+    let Some([action]) = item["commandActions"].as_array().map(Vec::as_slice) else {
+        return "command_execution";
+    };
+    match action["type"].as_str() {
+        Some("read") => "read_file",
+        Some("listFiles") => "list_files",
+        Some("search") => "search_files",
+        _ => "command_execution",
+    }
+}
+
+fn operation(item: &Value, done: bool) -> Option<(&'static str, &'static str, Value)> {
     match item["type"].as_str()? {
-        "webSearch" => Some(("web_search", "succeeded", search::record(item)?)),
+        "webSearch" => Some((
+            search::operation(item),
+            if done { "succeeded" } else { "running" },
+            search::record(item),
+        )),
+        "imageView" => {
+            let path = item["path"]
+                .as_str()
+                .and_then(|v| v.rsplit(['/', '\\']).next())
+                .filter(|v| !v.is_empty())
+                .unwrap_or("Image");
+            Some((
+                "image_view",
+                if done { "succeeded" } else { "running" },
+                record::tool("tool", path, "", "", false),
+            ))
+        }
+        _ if !done => None,
         "fileChange" => Some(("apply_patch", status(item)?, file_changes(item)?)),
         "commandExecution" => {
             let command = item["command"].as_str()?;
@@ -87,7 +118,7 @@ fn completed(item: &Value) -> Option<(&'static str, &'static str, Value)> {
                 state = "failed";
             }
             Some((
-                "command_execution",
+                command_tool(item),
                 state,
                 record::command("Codex", command, output, exit),
             ))
@@ -101,28 +132,32 @@ pub(super) async fn save(
     claim: &Claim,
     turn: &str,
     item: &Value,
-) -> Result<bool, Error> {
+    done: bool,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<(), Error> {
     let Some(id) = item["id"]
         .as_str()
         .filter(|s| !s.is_empty() && s.len() <= 256)
     else {
-        return Ok(false);
+        return Ok(());
     };
-    let Some((tool, state, record)) = completed(item) else {
-        return Ok(false);
+    if seen.len() >= 16_384 && !seen.contains(id) {
+        return Ok(());
+    }
+    let Some((tool, state, record)) = operation(item, done) else {
+        return Ok(());
     };
-    let hash = crate::mira::turns::fingerprint(&[turn, id])?;
+    seen.insert(id.to_owned());
     tools::receipt(
         pool,
         claim,
         turn,
         tools::Native {
-            hash: &hash,
+            id,
             tool,
             state,
             record,
         },
     )
-    .await?;
-    Ok(true)
+    .await
 }

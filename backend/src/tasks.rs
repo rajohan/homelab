@@ -65,7 +65,10 @@ pub async fn call(
         "tasks.references" => {
             json!(read::references(pool, owner, serde_json::from_value(input)?).await?)
         }
-        "tasks.create" | "tasks.update" | "tasks.addProgress" => {
+        "tasks.create"
+        | "tasks.update"
+        | "tasks.addProgress"
+        | "tasks.changeProgress" => {
             let mut tx = pool.begin().await?;
             let result = write_in(&mut tx, owner, op, input).await?;
             tx.commit().await?;
@@ -98,6 +101,11 @@ pub(crate) async fn write_in(
             json!(
                 write::save_in(tx, owner, request.edit, Some(request.revision), None)
                     .await?
+            )
+        }
+        "tasks.changeProgress" => {
+            json!(
+                write::change_progress(tx, owner, serde_json::from_value(input)?).await?
             )
         }
         "tasks.addProgress" => {

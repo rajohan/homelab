@@ -18,6 +18,7 @@ pub fn schema(op: &str) -> Value {
         "tasks.delete" => input_schema::<Revision>(),
         "tasks.progress" => input_schema::<ProgressPage>(),
         "tasks.addProgress" => input_schema::<NewProgress>(),
+        "tasks.changeProgress" => input_schema::<ChangeProgress>(),
         _ => Value::Null,
     }
 }
@@ -32,7 +33,7 @@ pub(crate) fn output_schema(op: &str) -> Value {
         "tasks.create" | "tasks.update" => serialized_schema::<Saved>(),
         "tasks.delete" => serialized_schema::<()>(),
         "tasks.progress" => serialized_schema::<Page<Progress, Uuid>>(),
-        "tasks.addProgress" => serialized_schema::<Added>(),
+        "tasks.addProgress" | "tasks.changeProgress" => serialized_schema::<Added>(),
         _ => Value::Null,
     }
 }

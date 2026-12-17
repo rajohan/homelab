@@ -76,9 +76,11 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_request_user_input" => serialized_schema::<questions::Asked>(),
         "mira_proposals_answer" => serialized_schema::<questions::Answered>(),
         "mira_controls_list" => serialized_schema::<Vec<automations::controls::Switch>>(),
+        "mira_flows_available" => serialized_schema::<Vec<flows::Route>>(),
+        "mira_flows_list" => serialized_schema::<Vec<flows::Flow>>(),
         "mira_agents_list" => serialized_schema::<Vec<agents::Agent>>(),
         "mira_agents_read" => serialized_schema::<agents::Profile>(),
-        "mira_agents_assignments" => serialized_schema::<Vec<agents::Assignment>>(),
+        "mira_agents_assignments" => serialized_schema::<agents::AssignmentPage>(),
         "mira_agents_delegate" => serialized_schema::<agents::Delegated>(),
         "mira_wait" => serialized_schema::<agents::Waited>(),
         "mira_agents_pass" => serialized_schema::<agents::Passed>(),
@@ -91,7 +93,8 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_memory_search" => serialized_schema::<memory::Found>(),
         "mira_reports_list" => serialized_schema::<Page<reports::Report>>(),
         "mira_reports_read" => serialized_schema::<reports::Detail>(),
-        "mira_agents_save"
+        "mira_flows_save"
+        | "mira_agents_save"
         | "mira_channels_save"
         | "mira_memory_create"
         | "mira_memory_update"
@@ -110,6 +113,7 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
                 .or_else(|| improvements::automatic::output_schema(name))
                 .or_else(|| source::output_schema(name))
                 .or_else(|| files::output_schema(name))
+                .or_else(|| git_view::output_schema(name))
                 .or_else(|| activity::output_schema(name))
                 .or_else(|| integration_records::output_schema(name))
                 .or_else(|| conversations::output_schema(name));

@@ -27,27 +27,28 @@ impl Guidance {
         turn: &str,
     ) -> Result<Option<Self>, Error> {
         if claim.task.is_some()
-            && let Some((id, note)) = claim.next_edit(pool, turn).await?
+            && let Some((id, text)) = claim.next_edit(pool, turn).await?
         {
-            let mut text = "The operator updated your task. Read its current details and progress for all changes before continuing.".to_owned();
-            if let Some(note) = note {
-                text.push_str("\n\nLatest operator progress note:\n");
-                text.push_str(&note);
-            }
             return Ok(Some(Self {
                 id,
                 message: None,
                 text,
             }));
         }
-        Ok(claim
-            .claim_message(pool, turn)
-            .await?
-            .map(|(id, message)| Self {
-                id,
-                text: format!("New operator message during this run:\n\n{message}"),
-                message: Some(message),
-            }))
+        let Some((id, message, step)) = claim.claim_message(pool, turn).await? else {
+            return Ok(None);
+        };
+        let reference = step.map_or_else(String::new, |step| format!(
+            "The operator refers to step {} of your plan. Its title is quoted data: {}.\n",
+            step.number, serde_json::json!(step.label)
+        ));
+        Ok(Some(Self {
+            id,
+            text: format!(
+                "{reference}New operator message during this run:\n\n{message}"
+            ),
+            message: Some(message),
+        }))
     }
 
     /// The operator's own words, when the update is a chat message.

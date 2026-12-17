@@ -63,6 +63,12 @@ impl Integrations {
             }
             Ok::<(), Error>(())
         };
+        let repository = async {
+            if let Some(github) = self.github {
+                github.read_page(pool).await?;
+            }
+            Ok::<(), Error>(())
+        };
         let publications = async {
             super::github::reconcile(pool, self.github).await?;
             if let Some(github) = self.github {
@@ -76,6 +82,7 @@ impl Integrations {
             delivery.boxed(),
             intake.boxed(),
             publications.boxed(),
+            repository.boxed(),
             super::integration_records::publication::cycle(pool, self.herenow).boxed(),
             super::integration_records::social::cycle(pool, self.moltbook).boxed(),
             super::improvements::coordinator::cycle(pool, self.github).boxed(),
@@ -382,6 +389,28 @@ impl Runtime for Providers {
         reply.unavailable = Some(super::runtime::Unavailable::NotOffered);
         Ok(leases::Outcome::Failed)
     }
+    async fn review(
+        &self,
+        provider: &str,
+        model: &str,
+        instructions: &str,
+        request: &str,
+    ) -> Result<String, Error> {
+        if provider == super::codex::ACCOUNT.id {
+            return self
+                .codex
+                .review(provider, model, instructions, request)
+                .await;
+        }
+        if provider == super::claude::ACCOUNT.id
+            && let Some(claude) = &self.claude
+        {
+            return claude.review(provider, model, instructions, request).await;
+        }
+        Err(Error::precondition(
+            "The selected review provider is unavailable.",
+        ))
+    }
     async fn cleanup(&self, pool: &PgPool) -> Result<(), Error> {
         Runtime::cleanup(&self.codex, pool).await?;
         match &self.claude {
@@ -564,14 +593,15 @@ async fn serve(pool: &PgPool, runtime: &Providers, once: bool) -> Result<(), Err
 }
 
 async fn cleanup(pool: &PgPool, runtime: &impl Runtime) -> Result<(), Error> {
-    let (files, devices, provider, events, proposals, browser, memory) = tokio::join!(
+    let (files, devices, provider, events, proposals, browser, memory, git) = tokio::join!(
         crate::attachments::cleanup(pool),
         crate::companion::cleanup(pool),
         runtime.cleanup(pool),
         super::automations::events::cleanup(pool),
         super::proposals::expire(pool),
         crate::browser::grants::cleanup(pool),
-        super::memory::purge(pool)
+        super::memory::purge(pool),
+        super::git_view::expire(pool)
     );
     files?;
     devices?;
@@ -580,5 +610,6 @@ async fn cleanup(pool: &PgPool, runtime: &impl Runtime) -> Result<(), Error> {
     proposals?;
     browser?;
     memory?;
+    git?;
     Ok(())
 }

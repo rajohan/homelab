@@ -59,7 +59,8 @@ const MARK: &str = "SELECT md5(concat_ws('|',c.version::text,c.updated_at::text,
         (SELECT concat_ws(':',count(*)::text,max(created_at)::text)
             FROM mira_message_reactions WHERE conversation_id=c.id),
         (SELECT string_agg(concat_ws(':',r.id::text,r.state,r.message,
-                r.cancel_requested::text),',')
+                r.cancel_requested::text,(SELECT max(updated_at)::text FROM mira_flow_runs f
+                WHERE f.parent_run_id=r.id AND f.owner=c.owner)),',')
             FROM (SELECT id,state,message,cancel_requested FROM mira_runs
                 WHERE conversation_id=c.id ORDER BY id DESC LIMIT 2) r))),
         EXISTS(SELECT 1 FROM mira_runs WHERE conversation_id=c.id

@@ -56,6 +56,9 @@ struct Detailed {
     #[serde(flatten)]
     pull: PullRecord,
     changed_files: usize,
+    merged: bool,
+    additions: usize,
+    deletions: usize,
 }
 impl PullRecord {
     pub(super) fn owned(&self, branch: &str) -> Result<Value, Error> {
@@ -127,6 +130,9 @@ struct File {
     filename: String,
     previous_filename: Option<String>,
     status: String,
+    additions: usize,
+    deletions: usize,
+    patch: Option<String>,
 }
 
 impl Reader<'_> {
@@ -162,12 +168,41 @@ impl Reader<'_> {
                 "Choose a valid pull request number and a page from 1 to 10.",
             ));
         }
-        let route = format!("/pulls/{}", q.number);
-        let before: Detailed = self.repository(&route, 4 << 20).await?;
-        if before.pull.number != q.number {
+        let (before, files) = self.pull_files(q.number, page).await?;
+        let mut data = before.pull.summary()?;
+        let expected = before
+            .changed_files
+            .saturating_sub((page as usize - 1) * 30)
+            .min(30);
+        let body = before.pull.body.as_deref().unwrap_or("");
+        let (excerpt, truncated) = crate::mira::text_page::Page::prefix(body, 8000);
+        data["body"] = json!(excerpt);
+        data["bodyTruncated"] = json!(truncated);
+        data["totalFiles"] = json!(before.changed_files);
+        data["page"] = json!(page);
+        data["nextPage"] = json!(
+            (page as usize * 30 < before.changed_files && files.len() == 30 && page < 10)
+                .then_some(page + 1)
+        );
+        data["truncated"] = json!(before.changed_files > 300 || files.len() < expected);
+        data["files"]=json!(files.into_iter().map(|f|json!({"path":f.filename,"previousPath":f.previous_filename,"status":f.status})).collect::<Vec<_>>());
+        Ok(data)
+    }
+
+    async fn pull_files(
+        &self,
+        number: u64,
+        page: u32,
+    ) -> Result<(Detailed, Vec<File>), Error> {
+        if !(1..=9_007_199_254_740_991).contains(&number) || !(1..=100).contains(&page) {
             return Err(invalid());
         }
-        let mut data = before.pull.summary()?;
+        let route = format!("/pulls/{}", number);
+        let before: Detailed = self.repository(&route, 4 << 20).await?;
+        if before.pull.number != number {
+            return Err(invalid());
+        }
+        before.pull.summary()?;
         let files: Vec<File> = self
             .repository(&format!("{route}/files?per_page=30&page={page}"), 4 << 20)
             .await?;
@@ -199,18 +234,130 @@ impl Reader<'_> {
         if before != after {
             return Err(Error::conflict("The pull request changed. Read it again."));
         }
-        let body = before.pull.body.as_deref().unwrap_or("");
-        let (excerpt, truncated) = crate::mira::text_page::Page::prefix(body, 8000);
-        data["body"] = json!(excerpt);
-        data["bodyTruncated"] = json!(truncated);
-        data["totalFiles"] = json!(before.changed_files);
-        data["page"] = json!(page);
-        data["nextPage"] = json!(
-            (page as usize * 30 < before.changed_files && files.len() == 30 && page < 10)
-                .then_some(page + 1)
-        );
-        data["truncated"] = json!(before.changed_files > 300 || files.len() < expected);
-        data["files"]=json!(files.into_iter().map(|f|json!({"path":f.filename,"previousPath":f.previous_filename,"status":f.status})).collect::<Vec<_>>());
-        Ok(data)
+
+        Ok((before, files))
+    }
+}
+// The operator can request only a linked PR by number. A page is a snapshot
+// of the exact head and base, not a statement about what a local job checked.
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(in crate::mira) struct PullPage {
+    number: i32,
+    title: String,
+    state: String,
+    draft: bool,
+    merged: bool,
+    head: String,
+    base: String,
+    head_branch: String,
+    base_branch: String,
+    additions: usize,
+    deletions: usize,
+    total_files: usize,
+    page: u32,
+    next_page: Option<u32>,
+    truncated: bool,
+    files: Vec<Changed>,
+}
+
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Changed {
+    path: String,
+    previous_path: Option<String>,
+    status: String,
+    additions: usize,
+    deletions: usize,
+    patch: Option<String>,
+}
+
+impl PullPage {
+    fn from_files(detail: Detailed, page: u32, files: Vec<File>) -> Result<Self, Error> {
+        let pull = detail.pull;
+        let total = detail.changed_files;
+        let mut room = 384 * 1024;
+        let count = files.len();
+        let mut rows = Vec::with_capacity(count);
+        for file in files {
+            // Preserve file names and line counts even when GitHub omits a
+            // binary patch, or displaying a complete hunk would exceed the page.
+            let patch = file
+                .patch
+                .filter(|s| !s.is_empty() && !s.contains('\0') && s.len() <= room);
+            if let Some(text) = &patch {
+                room -= text.len();
+            }
+            rows.push(Changed {
+                path: file.filename,
+                previous_path: file.previous_filename,
+                status: file.status,
+                additions: file.additions,
+                deletions: file.deletions,
+                patch,
+            });
+        }
+        let more = page as usize * 30 < total;
+        let expected = total.saturating_sub((page as usize - 1) * 30).min(30);
+        Ok(Self {
+            number: pull.number.try_into().map_err(|_| invalid())?,
+            title: pull.title,
+            state: pull.state,
+            draft: pull.draft,
+            merged: detail.merged,
+            head: pull.head.sha,
+            base: pull.base.sha,
+            head_branch: pull.head.name,
+            base_branch: pull.base.name,
+            additions: detail.additions,
+            deletions: detail.deletions,
+            total_files: total,
+            page,
+            next_page: (more && page < 100 && count == 30).then_some(page + 1),
+            truncated: total > 3000 || count < expected,
+            files: rows,
+        })
+    }
+}
+
+impl Provider {
+    /// Serve one requested page through the same checked account as the
+    /// repository tools. Claiming a read cannot enqueue a publication.
+    pub(in crate::mira) async fn read_page(
+        &'static self,
+        pool: &PgPool,
+    ) -> Result<(), Error> {
+        let Some((id,number,page,version))=sqlx::query_as::<_,(Uuid,i32,i32,i32)>(
+            "UPDATE mira_git_reads SET started_at=clock_timestamp() WHERE id=(
+             SELECT id FROM mira_git_reads WHERE owner=$1 AND binding_hash=$2 AND started_at IS NULL
+             AND created_at>clock_timestamp()-interval '40 seconds' AND created_at<=clock_timestamp()
+             ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,number,page,control_version")
+            .bind(&self.owner).bind(self.binding).fetch_optional(pool).await? else{return Ok(())};
+        let client = Reader {
+            pool,
+            provider: self,
+            version,
+            scope: Scope::Files(id),
+        };
+        let observe = async {
+            client.confirm().await?;
+            client.verify().await?;
+            let (info, files) = client.pull_files(number as u64, page as u32).await?;
+            let result = PullPage::from_files(info, page as u32, files)?;
+            client.confirm().await?;
+            let value = serde_json::to_value(&result)?;
+            if serde_json::to_vec(&value)?.len() > 900_000 {
+                return Err(invalid());
+            }
+            Ok::<_, Error>(value)
+        };
+        let result = tokio::time::timeout(Duration::from_secs(30), observe)
+            .await
+            .ok()
+            .and_then(Result::ok);
+        sqlx::query("UPDATE mira_git_reads SET result=$2,finished_at=clock_timestamp() WHERE id=$1 AND owner=$3
+            AND binding_hash=$4 AND control_version=$5 AND finished_at IS NULL AND created_at>now()-interval '75 seconds'")
+            .bind(id).bind(result).bind(&self.owner).bind(self.binding).bind(version).execute(pool).await?;
+        Ok(())
     }
 }

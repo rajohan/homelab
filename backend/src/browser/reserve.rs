@@ -36,7 +36,9 @@ pub(super) async fn open(
                         crate::mira::channel_thread_settings(&mut tx, owner, channel, raw)
                             .await?
                     }
-                    None => crate::mira::validated_chat_settings(&mut tx, raw).await?,
+                    None => {
+                        crate::mira::validated_chat_settings(&mut tx, owner, raw).await?
+                    }
                 };
                 let inserted=sqlx::query("INSERT INTO mira_conversations(id,owner,title,settings,channel_id) VALUES($1,$2,'New conversation',$3,$4) ON CONFLICT(id) DO NOTHING")
                         .bind(conversation_id).bind(owner).bind(settings).bind(channel_id).execute(&mut *tx).await?.rows_affected();

@@ -286,6 +286,20 @@ impl crate::mira::runtime::Runtime for Runtime {
     ) -> Result<crate::mira::executor::leases::Outcome, Error> {
         Self::report(self, pool, claim, reply).await
     }
+    async fn review(
+        &self,
+        provider: &str,
+        model: &str,
+        instructions: &str,
+        request: &str,
+    ) -> Result<String, Error> {
+        if provider != ACCOUNT.id {
+            return Err(Error::precondition(
+                "The selected review provider is unavailable.",
+            ));
+        }
+        self.isolated(model, instructions, request).await
+    }
     async fn cleanup(&self, pool: &sqlx::PgPool) -> Result<(), Error> {
         let (threads, scratch) = tokio::join!(
             self.purge_threads(pool),

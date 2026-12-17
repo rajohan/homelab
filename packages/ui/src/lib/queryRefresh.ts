@@ -1,3 +1,5 @@
+import type { UseQueryResult } from "@tanstack/react-query";
+
 const intervals = {
     progress: 1000,
     fast: 5000,
@@ -18,4 +20,14 @@ export function queryRefresh(cadence: keyof typeof intervals) {
         refetchOnWindowFocus: "always" as const,
         refetchOnReconnect: "always" as const,
     };
+}
+
+/** Keep the same retry control mounted while a failed initial read is retried.
+ * @param query - The current query state, including its last failure time.
+ * @returns Whether to retain the failure notice until a successful response.
+ */
+export function readFailed(
+    query: Pick<UseQueryResult, "isError" | "isPending" | "errorUpdatedAt">
+) {
+    return query.isError || (query.isPending && query.errorUpdatedAt > 0);
 }

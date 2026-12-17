@@ -7,7 +7,8 @@ use crate::{
     Error,
     mira::{
         authority::RunPrincipal,
-        runtime::{Reply, Runtime},
+        flows,
+        runtime::{Reply, Runtime, workspace},
     },
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
@@ -43,23 +44,46 @@ async fn execute(
         // A model that cannot run the work, before it did any, hands the run to the next
         // of its fallback models within the same budget.
         let turn = crate::mira::github::with_cache(async {
-            let mut attempt = claim.clone();
-            loop {
-                let result = runtime.report(pool, &attempt, &mut reply).await;
-                let Some(reason) = reply.unavailable.take() else {
-                    return result;
-                };
-                if reply.parts_len() > 0 {
-                    return result;
-                }
-                match fallback::next(pool, &mut attempt, reason).await? {
-                    fallback::Next::Continue => {}
-                    fallback::Next::Exhausted(message) => {
-                        return Ok(Outcome::Unavailable(message));
-                    }
-                    fallback::Next::Stay => return result,
-                }
+            let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
+            // Keep one checkout through work, review, corrections and fallback.
+            // A delegated editor can join it but cannot issue a publication.
+            let tree = workspace::Worktree::for_run(pool, &claim, &principal).await?;
+            let outcome = workspace::CURRENT
+                .scope(
+                    tree.clone(),
+                    Box::pin(flows::coordinate(
+                        pool,
+                        runtime,
+                        &principal,
+                        &claim,
+                        async |mut attempt: Claim| {
+                            loop {
+                                let result =
+                                    runtime.report(pool, &attempt, &mut reply).await;
+                                let Some(reason) = reply.unavailable.take() else {
+                                    return result;
+                                };
+                                if reply.parts_len() > 0 {
+                                    return result;
+                                }
+                                match fallback::next(pool, &mut attempt, reason).await? {
+                                    fallback::Next::Continue => {}
+                                    fallback::Next::Exhausted(message) => {
+                                        return Ok(Outcome::Unavailable(message));
+                                    }
+                                    fallback::Next::Stay => return result,
+                                }
+                            }
+                        },
+                    )),
+                )
+                .await;
+            if let Some(tree) = tree
+                && tree.release().await.is_err()
+            {
+                tracing::warn!("Main did not confirm workspace cleanup for the run");
             }
+            outcome
         });
         tokio::pin!(turn);
         let deadline = async {

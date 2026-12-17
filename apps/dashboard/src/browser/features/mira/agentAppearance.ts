@@ -1,4 +1,4 @@
-import type { MiraAgentColor, MiraAgentIcon } from "@homelab/contracts/mira";
+import type { MiraAgent, MiraAgentColor, MiraAgentIcon } from "@homelab/contracts/mira";
 import {
     Bot,
     Brain,
@@ -53,6 +53,20 @@ export const MIRA = {
     className: "bg-accent-600",
     icon: Bot,
 } as const;
+
+/** Resolve the recorded agent name without attributing an unknown specialist to Mira.
+ * @param name - The agent named on a task, progress entry or run.
+ * @param profiles - The operator's available specialist profiles.
+ * @returns Mira, the matching profile, or no match.
+ */
+export function namedAgent(
+    name: string | null | undefined,
+    profiles: readonly MiraAgent[] | undefined
+) {
+    return name === MIRA.name
+        ? ("mira" as const)
+        : profiles?.find((profile) => profile.name === name);
+}
 
 /** How the operator's own messages are signed: "You", the manager Mira's team works for,
  * with a neutral picture. */

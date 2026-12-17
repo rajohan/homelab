@@ -4,7 +4,7 @@ use chrono::Duration;
 pub(super) async fn observe(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
     let changes=sqlx::query_as::<_,(String,Uuid,String,String,DateTime<Utc>)>("WITH latest AS (
         SELECT DISTINCT ON (a.owner,a.target) a.id,a.owner,t.id AS task,a.action,a.created_at FROM mira_audit a JOIN mira_tasks t ON t.id::text=a.target AND t.owner=a.owner
-        WHERE a.actor='human:'||a.owner AND a.action IN('task.created','task.updated','task.progress_added') AND t.deleted_at IS NULL AND a.created_at>$1-interval '24 hours' AND a.created_at<=$1
+        WHERE a.actor='human:'||a.owner AND a.action IN('task.created','task.updated','task.progress_added','task.progress_edited','task.progress_deleted') AND t.deleted_at IS NULL AND a.created_at>$1-interval '24 hours' AND a.created_at<=$1
         AND NOT EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=t.owner AND r.task_id=t.id AND r.manual AND (r.state IN ('queued','running') OR r.task_change_id>=a.id))
         AND EXISTS(SELECT 1 FROM mira_automations m WHERE m.owner=a.owner AND m.deleted_at IS NULL AND m.schedule->>'kind'='event' AND m.schedule->>'event'='task_changed')
         ORDER BY a.owner,a.target,a.created_at DESC NULLS LAST,a.id DESC NULLS LAST)

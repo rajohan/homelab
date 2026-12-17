@@ -20,11 +20,19 @@ struct Starter {
 const TEAM: &[Starter] = &[
     Starter {
         name: "Coder",
-        role: "Implementation and code review",
+        role: "Implementation and corrections",
         color: Color::Indigo,
         icon: Icon::Hammer,
         access: Delegation::Code,
         instructions: "Trace the affected path and read the repository's instructions before suggesting a change. Prefer the smallest complete fix. When authorized to edit, preserve unrelated work and check the result. Otherwise give a concrete patch plan. Report changed files, checks and remaining risks.",
+    },
+    Starter {
+        name: "Reviewer",
+        role: "Independent review of changes",
+        color: Color::Lime,
+        icon: Icon::ShieldCheck,
+        access: Delegation::Read,
+        instructions: "Review the actual change against the request and existing constraints. Check regressions, failure paths and missing evidence. Report actionable findings by file or behavior, distinguish a risk from an observed defect, and flag anything you could not verify. Never change or publish the work.",
     },
     Starter {
         name: "Researcher",
@@ -78,7 +86,7 @@ const TEAM: &[Starter] = &[
 
 /// The committed setup event survives renames and deletion of the entire team.
 /// Never infer first use from an empty collection or repeat setup after a restart.
-pub(super) async fn ensure(pool: &PgPool, owner: &str) -> Result<(), Error> {
+pub(in crate::mira) async fn ensure(pool: &PgPool, owner: &str) -> Result<(), Error> {
     const DONE: &str = "SELECT EXISTS(SELECT 1 FROM mira_audit
         WHERE owner=$1 AND action='agent.initialized' AND actor='system:agents')";
     if sqlx::query_scalar::<_, bool>(DONE)
@@ -89,10 +97,7 @@ pub(super) async fn ensure(pool: &PgPool, owner: &str) -> Result<(), Error> {
         return Ok(());
     }
     let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:agents:' || $1,0))")
-        .bind(owner)
-        .execute(&mut *tx)
-        .await?;
+    flows::lock(&mut tx, owner).await?;
     if sqlx::query_scalar::<_, bool>(DONE)
         .bind(owner)
         .fetch_one(&mut *tx)
@@ -105,6 +110,7 @@ pub(super) async fn ensure(pool: &PgPool, owner: &str) -> Result<(), Error> {
             .bind(owner)
             .fetch_one(&mut *tx)
             .await?;
+    let (mut coder, mut reviewer) = (None, None);
     for starter in TEAM {
         if count >= LIMIT {
             break;
@@ -128,11 +134,52 @@ pub(super) async fn ensure(pool: &PgPool, owner: &str) -> Result<(), Error> {
         .await?;
         if added.rows_affected() == 1 {
             count += 1;
+            match starter.name {
+                "Coder" => coder = Some(id),
+                "Reviewer" => reviewer = Some(id),
+                _ => {}
+            }
             crate::event_as(
                 &mut tx,
                 owner,
                 "system:agents",
                 "agent.created",
+                &id.to_string(),
+            )
+            .await?;
+        }
+    }
+    // Never change an existing profile or re-create a flow the owner removed.
+    if let (Some(coder), Some(reviewer)) = (coder, reviewer) {
+        let id = Uuid::now_v7();
+        let steps = [
+            flows::Step {
+                agent_id: coder,
+                kind: flows::Kind::Work,
+                brief: String::new(),
+                prefer_other: false,
+            },
+            flows::Step {
+                agent_id: reviewer,
+                kind: flows::Kind::Review,
+                brief: String::new(),
+                prefer_other: true,
+            },
+        ];
+        let added=sqlx::query("INSERT INTO mira_flows(id,owner,name,steps) VALUES($1,$2,'Code review',$3) ON CONFLICT DO NOTHING")
+            .bind(id).bind(owner).bind(json!(steps)).execute(&mut *tx).await?;
+        if added.rows_affected() == 1 {
+            sqlx::query("UPDATE mira_agents SET flow_id=$2 WHERE owner=$1 AND id=$3")
+                .bind(owner)
+                .bind(id)
+                .bind(coder)
+                .execute(&mut *tx)
+                .await?;
+            crate::event_as(
+                &mut tx,
+                owner,
+                "system:agents",
+                "flow.created",
                 &id.to_string(),
             )
             .await?;

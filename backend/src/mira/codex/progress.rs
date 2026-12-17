@@ -13,13 +13,25 @@ pub(super) async fn observe(
     turn: &str,
     method: &str,
     params: &Value,
+    compact_at: Option<u64>,
 ) -> Result<(), Error> {
     match method {
+        "turn/plan/updated" => {
+            // The report loop already scoped this notification to the live thread and turn.
+            // A future app-server shape must not interrupt the operator's run.
+            if progress.plan(params).is_ok() {
+                progress.flush(pool, claim, turn).await?;
+            }
+        }
         "item/started" => match params["item"]["type"].as_str() {
             Some("reasoning") => progress.stage("thinking", None),
             Some("agentMessage") => progress.stage("replying", None),
             Some("contextCompaction") => progress.stage("compacting", None),
-            Some("webSearch") => progress.stage("tool", Some("web_search")),
+            Some("webSearch") => progress.stage(
+                "tool",
+                Some(crate::mira::runtime::search::operation(&params["item"])),
+            ),
+            Some("imageView") => progress.stage("tool", Some("image_view")),
             Some("commandExecution") => progress.stage("tool", Some("command_execution")),
             Some("fileChange") => progress.stage("tool", Some("apply_patch")),
             Some("imageGeneration") => progress.stage("tool", Some("image_generation")),
@@ -37,17 +49,26 @@ pub(super) async fn observe(
             ) else {
                 return Ok(());
             };
-            crate::mira::runtime::usage(
+            let last = &usage["last"];
+            crate::mira::runtime::Usage {
+                total: context,
+                input: count(&last["inputTokens"]),
+                output: count(&last["outputTokens"]),
+                cached: count(&last["cachedInputTokens"]),
+            }
+            .save(
                 pool,
                 claim,
-                context,
+                turn,
                 count(&usage["modelContextWindow"]),
                 Some(thread),
+                compact_at,
             )
             .await?;
         }
         "item/completed" if params["item"]["type"] == "contextCompaction" => {
-            progress.stage("working", None)
+            progress.compacted();
+            progress.flush(pool, claim, turn).await?;
         }
         "item/reasoning/summaryTextDelta" => {
             let Some(id) = params["itemId"]

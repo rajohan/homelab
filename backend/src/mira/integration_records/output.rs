@@ -2,7 +2,38 @@
 use super::*;
 use crate::mcp::serialized_schema;
 use crate::mira::{code_job, output::Page};
+use chrono::{DateTime, Utc};
 mod providers;
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(
+    tag = "kind",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(super) enum CodeEntry {
+    Job {
+        id: Uuid,
+        title: String,
+        state: JobState,
+        phase: String,
+        cleanup: Cleanup,
+        cancel_requested: bool,
+        message: Option<String>,
+        updated_at: DateTime<Utc>,
+    },
+    Code {
+        id: Uuid,
+        title: String,
+        state: PublicationState,
+        check_id: Option<Uuid>,
+        commit: String,
+        number: Option<i32>,
+        message: Option<String>,
+        updated_at: DateTime<Utc>,
+    },
+}
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -170,7 +201,7 @@ struct Snapshot {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum JobState {
+pub(super) enum JobState {
     Draft,
     Queued,
     Running,
@@ -182,7 +213,7 @@ enum JobState {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum PublicationState {
+pub(super) enum PublicationState {
     Draft,
     Queued,
     Publishing,
@@ -218,7 +249,7 @@ enum MailState {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum Cleanup {
+pub(super) enum Cleanup {
     NotNeeded,
     Pending,
     Confirmed,
@@ -261,6 +292,7 @@ fn requested<T: JsonSchema>() -> Value {
 
 pub(super) fn schema(name: &str) -> Option<Value> {
     Some(match name {
+        "mira_code_history" => serialized_schema::<Page<CodeEntry, history::Cursor>>(),
         "mira_code_jobs_list" => serialized_schema::<Page<Job>>(),
         "mira_code_jobs_read"
         | "mira_code_jobs_save"
