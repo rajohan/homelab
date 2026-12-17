@@ -59,6 +59,8 @@ pub(crate) struct RunPrincipal {
     mail_event: Option<String>,
     browser: bool,
     report: bool,
+    /// Only an operator-pinned automatic investigation may route assignments.
+    investigation: Option<(Uuid, i32, bool)>,
     optional_report: bool,
     improvement: bool,
     assessment: bool,
@@ -123,6 +125,10 @@ impl RunPrincipal {
     }
     pub(in crate::mira) fn manual_activity(&self) -> bool {
         self.manual
+    }
+    /// Parent automation, shared run budget and manual launch flag for a pinned investigation.
+    pub(in crate::mira) fn investigation(&self) -> Option<(Uuid, i32, bool)> {
+        self.investigation
     }
     /// Whether the run works within an assignment's permissions: on the assignment itself,
     /// or continuing from its answer.
@@ -381,7 +387,9 @@ impl RunPrincipal {
         // operator's still working, so revoking the top ends every level at once. A run
         // that continues from an assignment's answer is bounded by that assignment's
         // conversations as well, and ends when any of them is archived or deleted.
-        let row=sqlx::query(concat!(authority_limits!(),"            SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
+        let row=sqlx::query(concat!(authority_limits!(),"            SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,r.budget_seconds,
+            EXISTS(SELECT FROM mira_messages input WHERE input.id=r.user_message_id
+              AND input.conversation_id=r.conversation_id AND jsonb_typeof(input.work_context->'investigation')='object') AS investigation,
             (SELECT s.version FROM mira_switches s JOIN mira_switches m ON m.owner=s.owner
                 AND m.key='integration:agentmail' AND m.enabled AND m.binding_hash=s.binding_hash
                 WHERE s.owner=r.owner AND s.key=$3 AND s.enabled AND s.changed_at<=r.created_at) AS mail_management,
@@ -456,6 +464,20 @@ impl RunPrincipal {
             mail_management: row.get("mail_management"),
             mail_event: row.get("mail_event"),
             report,
+            investigation: if report
+                && !row.get::<bool, _>("delegated")
+                && row.get::<bool, _>("investigation")
+                && kind.as_deref() == Some("summary")
+                && row.get::<Option<Uuid>, _>("task_id").is_none()
+            {
+                Some((
+                    row.get("automation_id"),
+                    row.get("budget_seconds"),
+                    row.get("manual"),
+                ))
+            } else {
+                None
+            },
             improvement: automated
                 && !assessment
                 && !reminder
@@ -470,8 +492,8 @@ impl RunPrincipal {
             memory,
             delegated: row.get("delegated"),
             bounded: row.get("bounded"),
-            working: row.get("working"),
-            coding: row.get("coding"),
+            working: !automated && row.get("working"),
+            coding: !automated && row.get("coding"),
             passes: manual
                 && row.get::<bool, _>("threaded")
                 && !row.get::<bool, _>("scheduled")

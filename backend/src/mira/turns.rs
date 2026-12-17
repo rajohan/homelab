@@ -256,6 +256,24 @@ pub(super) async fn enqueue_for(
         .bind(if turn.manual {100} else {0}).bind(budget).bind(turn.manual).bind(settings).bind(turn.device).bind(automation.map(|a|a.0)).bind(automation.map(|a|a.1))
         .bind(turn.ceiling)
         .execute(&mut **tx).await?;
+    // Only the server can pin the operator's read-only flow. An assignment
+    // inherits the automation ceiling but never starts its parent's flow again.
+    if !assignment
+        && let Some((definition, "summary", _)) = automation
+        && let Some(pin) = sqlx::query_scalar::<_, sqlx::types::Json<Versioned>>(
+            "SELECT schedule#>'{conditions,flow}' FROM mira_automations
+         WHERE owner=$1 AND id=$2 AND kind='summary' AND deleted_at IS NULL
+         AND jsonb_typeof(schedule#>'{conditions,flow}')='object' FOR SHARE",
+        )
+        .bind(owner)
+        .bind(definition)
+        .fetch_optional(&mut **tx)
+        .await?
+    {
+        let mut context = flows::Context::default();
+        context.investigation = Some(pin.0);
+        context.attach(tx, owner, id, turn.text).await?;
+    }
     for (position, other) in others.iter().enumerate() {
         sqlx::query(
             "INSERT INTO mira_addressees(id,owner,conversation_id,message_id,agent,position,source_computer) VALUES($1,$2,$3,$4,$5,$6,$7)",

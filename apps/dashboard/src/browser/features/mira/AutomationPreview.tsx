@@ -12,6 +12,7 @@ import {
     isInvestigation,
     operationsEvents,
 } from "./automationSchedule";
+import { InvestigationFlow } from "./InvestigationFlow";
 
 const severityLabel = {
     info: "Any severity",
@@ -169,6 +170,9 @@ export function AutomationPreview({
                             {resource.area}
                             <ArrowRight size={15} aria-hidden="true" />
                         </Link>
+                    )}
+                    {saved && event && schedule.conditions?.flow && (
+                        <InvestigationFlow pin={schedule.conditions.flow} />
                     )}
                     {blocked && (
                         <Notice tone="warning">{result.blockers.join(" ")}</Notice>

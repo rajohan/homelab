@@ -825,11 +825,12 @@ async fn launch(
     q: Delegate,
     source: Source<'_>,
 ) -> Result<Delegated, Error> {
-    if !who.allows("mira_agents_delegate") {
-        return Err(Error::forbidden("This run cannot delegate."));
-    }
     let direct = matches!(&source, Source::Direct(_));
     let internal = !matches!(&source, Source::Tool(_));
+    let investigation = who.investigation();
+    if !(who.allows("mira_agents_delegate") || internal && investigation.is_some()) {
+        return Err(Error::forbidden("This run cannot delegate."));
+    }
     let assignment = bounded(&q.assignment, 1, if internal { 32000 } else { 16000 })?;
     if q.effort.is_some() && q.model.is_none() {
         return Err(Error::bad("Choose a model with the thinking level."));
@@ -967,7 +968,7 @@ async fn launch(
     .await?;
     let request = Uuid::now_v7();
     let hash = turns::fingerprint(&(chat, request, assignment))?;
-    let run = turns::enqueue(
+    let run = turns::enqueue_for(
         tx,
         owner,
         &format!("mira:{}", who.id()),
@@ -978,12 +979,13 @@ async fn launch(
             text: assignment,
             files,
             device: None,
-            manual: true,
+            manual: investigation.is_none_or(|(_, _, manual)| manual),
             task: None,
             existing_message: None,
             to: turns::To::Mentions,
             ceiling: None,
         },
+        investigation.map(|(id, budget, _)| (id, "summary", budget)),
     )
     .await?;
     context.attach(tx, owner, run, assignment).await?;

@@ -3488,12 +3488,20 @@ export interface Definition {
 export interface Conditions {
     cooldownMinutes: number;
     delayMinutes: number;
+    /**
+     * Pinned operator selection. A newer recipe requires an explicit re-selection.
+     */
+    flow?: Versioned1 | null;
     minimumSeverity?: ("info" | "warning" | "error") | null;
     /**
      * Exact host, source or resource name. Empty matches the whole permitted inventory.
      */
     target: string;
     thresholdPercent?: number | null;
+}
+export interface Versioned1 {
+    id: string;
+    version: number;
 }
 export interface Settings {
     /**
@@ -3599,6 +3607,13 @@ export interface Schedules {
                         conditions?: {
                             cooldownMinutes: number;
                             delayMinutes: number;
+                            /**
+                             * Pinned operator selection. A newer recipe requires an explicit re-selection.
+                             */
+                            flow?: {
+                                id: string;
+                                version: number;
+                            } | null;
                             minimumSeverity: "info" | "warning" | "error" | null;
                             /**
                              * Exact host, source or resource name. Empty matches the whole permitted inventory.
@@ -3692,7 +3707,7 @@ export interface Preview {
                 }
           )
         | null;
-    saved?: Versioned1 | null;
+    saved?: Versioned2 | null;
     schedule:
         | (
               | {
@@ -3743,13 +3758,17 @@ export interface Probe {
     target: string;
     usedPercent?: number | null;
 }
-export interface Versioned1 {
+export interface Versioned2 {
     id: string;
     version: number;
 }
 export interface Conditions1 {
     cooldownMinutes: number;
     delayMinutes: number;
+    /**
+     * Pinned operator selection. A newer recipe requires an explicit re-selection.
+     */
+    flow?: Versioned2 | null;
     minimumSeverity?: ("info" | "warning" | "error") | null;
     /**
      * Exact host, source or resource name. Empty matches the whole permitted inventory.
@@ -3830,12 +3849,20 @@ export interface Update1 {
 export interface Conditions2 {
     cooldownMinutes: number;
     delayMinutes: number;
+    /**
+     * Pinned operator selection. A newer recipe requires an explicit re-selection.
+     */
+    flow?: Versioned3 | null;
     minimumSeverity?: ("info" | "warning" | "error") | null;
     /**
      * Exact host, source or resource name. Empty matches the whole permitted inventory.
      */
     target: string;
     thresholdPercent?: number | null;
+}
+export interface Versioned3 {
+    id: string;
+    version: number;
 }
 export interface Settings1 {
     /**

@@ -31,7 +31,10 @@ pub(super) struct ResultData {
 
 async fn guard<'a>(pool: &'a PgPool, who: &RunPrincipal) -> Result<turns::Tx<'a>, Error> {
     let principal = who.refresh(pool, false).await?;
-    if principal.delegated() || !principal.allows("mira_agents_delegate") {
+    if principal.delegated()
+        || (principal.investigation().is_none()
+            && !principal.allows("mira_agents_delegate"))
+    {
         return Err(Error::forbidden("This run cannot start a specialist flow."));
     }
     let mut tx = pool.begin().await?;
@@ -47,6 +50,30 @@ pub(super) async fn direct(
     who: &RunPrincipal,
     claim: &leases::Claim,
 ) -> Result<Option<Uuid>, Error> {
+    if who.investigation().is_some() {
+        let pin = claim
+            .context
+            .as_ref()
+            .and_then(|c| c.investigation)
+            .ok_or_else(|| {
+                Error::conflict("The investigation lost its flow selection.")
+            })?;
+        let mut tx = guard(pool, who).await?;
+        let definition = super::pinned(&mut tx, who.owner(), pin).await?;
+        let first = agents::flow_start(
+            &mut tx,
+            who,
+            &claim.prompt,
+            agents::FlowStart {
+                definition,
+                reference: None,
+                files: &[],
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(Some(first));
+    }
     if who.delegated()
         || !who.allows("mira_agents_delegate")
         || claim.sender.is_some()
@@ -171,6 +198,7 @@ pub(super) async fn next(
 ) -> Result<(), Error> {
     let step = &record.recipe.steps[record.trace.current];
     let context = Context {
+        investigation: None,
         reference: task.reference.clone(),
         brief: step.brief.clone(),
         handoff: Some(Handoff {

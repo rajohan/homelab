@@ -684,7 +684,7 @@ struct Record {
     id: Uuid,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, serde::Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Versioned {
     id: Uuid,

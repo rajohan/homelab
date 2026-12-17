@@ -42,10 +42,11 @@ export function useAutomationActions(onHistory: (item: MiraAutomation) => void) 
     function actions(
         item: MiraAutomation,
         control: MiraSwitch | undefined,
-        stale: boolean
+        stale: boolean,
+        flowChanged: boolean
     ) {
         const start = () => {
-            if (run.isPending || stale) return;
+            if (run.isPending || stale || flowChanged) return;
             void run
                 .mutateAsync(item)
                 .then(({ conversationId }) =>
@@ -64,7 +65,7 @@ export function useAutomationActions(onHistory: (item: MiraAutomation) => void) 
                 id: "enabled",
                 label: control.enabled ? "Pause" : "Enable",
                 icon: control.enabled ? Pause : Play,
-                disabled: enable.isPending || stale,
+                disabled: enable.isPending || stale || (!control.enabled && flowChanged),
                 onSelect: () =>
                     control.enabled
                         ? setConfirm({ kind: "pause", control, title: item.title })
@@ -92,7 +93,7 @@ export function useAutomationActions(onHistory: (item: MiraAutomation) => void) 
                 label: "Run now",
                 icon: Play,
                 onSelect: start,
-                disabled: run.isPending || stale,
+                disabled: run.isPending || stale || flowChanged,
             },
             { id: "history", label: "Run history", icon: History, onSelect: history },
             { id: "edit", label: "Edit", icon: Pencil, onSelect: edit, disabled: stale },
@@ -110,7 +111,7 @@ export function useAutomationActions(onHistory: (item: MiraAutomation) => void) 
             menu,
             error,
             busy: run.isPending && run.variables?.id === item.id,
-            disabled: stale || run.isPending,
+            disabled: stale || run.isPending || flowChanged,
         };
     }
     return { selected, select, confirm, setConfirm, remove, actions };
