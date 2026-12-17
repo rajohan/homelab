@@ -1601,6 +1601,10 @@ export interface ToolContracts {
         input: Rename;
         output: null;
     };
+    mira_conversations_resume: {
+        input: Resume;
+        output: Resume1;
+    };
     mira_conversations_unread: {
         input: Empty;
         output: Unread;
@@ -4707,6 +4711,12 @@ export interface Rename {
     id: string;
     title: string;
     version: number;
+}
+export interface Resume {
+    id?: string | null;
+}
+export interface Resume1 {
+    id: string | null;
 }
 /**
  * The unread messages in the operator's active conversations, each conversation counted

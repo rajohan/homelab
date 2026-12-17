@@ -14,6 +14,7 @@ export const miraChat = {
     conversations: {
         settings: mutation("mira_runtime_settings"),
         list: query("mira_conversations_list"),
+        resume: query("mira_conversations_resume"),
         count: query("mira_conversations_count"),
         unread: query("mira_conversations_unread"),
         create: mutation("mira_conversations_create"),

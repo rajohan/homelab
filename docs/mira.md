@@ -481,9 +481,16 @@ isolated synthetic preview before production deployment.
   ordinary text, `@Mira` names Mira only when she leads, and an agent can pass the
   thread only to one of them. The composer's `@` menu offers them alone. A run in a
   thread is told the channel's name, purpose, members and leader.
-- Chat opens on the conversation last active, the newest in the conversation list,
-  and on a new chat only when there is none. New chat and a group's add button ask for
-  a new one, which the address marks with `new`.
+- Chat remembers the last conversation viewed in the foreground on this device
+  for each account. Only its ID is stored locally. The server checks ownership
+  and skips archived or deleted conversations. With no usable ID, Chat opens
+  the newest conversation in history or a blank chat if history is empty.
+  Direct links and explicit new chats take precedence.
+- For an operator chat still named `New conversation`, the answering agent
+  can include a short title in the operator's language once the topic is clear.
+  The title travels with the answer, without a second model request. Only a
+  completed answer can set it. A different title saved while the answer is
+  streaming wins. Renaming a chat back to the placeholder makes it eligible again.
 - The chat sidebar has three sections. Channels lists each channel with its threads.
   Agents lists Mira first, as Team lead with her own picture, with the conversations
   in no channel and with no agent, a deleted agent's included; then each agent with

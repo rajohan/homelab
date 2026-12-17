@@ -399,6 +399,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_chatgpt_login"
             | "mira_chatgpt_cancel"
             | "mira_conversations_list"
+            | "mira_conversations_resume"
             | "mira_conversations_count"
             | "mira_conversations_unread"
             | "mira_conversations_mark_read"

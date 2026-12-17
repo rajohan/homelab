@@ -389,6 +389,13 @@ pub(in crate::mira) async fn dispatch_allowed(
     .await?)
 }
 impl Claim {
+    pub(in crate::mira) fn needs_title(&self) -> bool {
+        self.kind == "chat"
+            && !self.delegated
+            && self.sender.is_none()
+            && self.title == "New conversation"
+    }
+
     /// Return a run whose turn never started to the queue at once, instead of waiting for
     /// its lease to expire. Nothing reached the provider, so there is no outcome to record.
     /// A cancelled or already lost run is left to `finish`. If this fails, `reconcile` does
@@ -444,11 +451,10 @@ impl Claim {
         &self,
         pool: &PgPool,
         outcome: Outcome,
-        reply: &str,
-        parts: &Value,
-        published: &str,
-        suggestion: Option<String>,
+        answer: &crate::mira::runtime::Reply,
     ) -> Result<(), Error> {
+        let (reply, parts) = answer.snapshot();
+        let published = answer.published_text();
         let mut tx = pool.begin().await?;
         crate::mira::automations::controls(&mut tx, &self.owner).await?;
         sqlx::query(
@@ -544,7 +550,8 @@ impl Claim {
         crate::browser::grants::hand_back(&mut tx, &self.owner, self.id).await?;
         // Only the operator's own conversation offers what to send next. An automation, a
         // task's turn and a delegated assignment answer no one who writes back.
-        let suggestion = suggestion
+        let suggestion = answer
+            .suggestion()
             .filter(|_| state == "completed" && self.kind == "chat" && !self.delegated);
         sqlx::query(
             "UPDATE mira_messages SET state=$2,content=$3,parts=$4,suggestion=$5 WHERE id=$1",
@@ -560,12 +567,21 @@ impl Claim {
         .bind(suggestion)
         .execute(&mut *tx)
         .await?;
+        // An operator may have renamed the chat while the answer was streaming.
+        let title = answer
+            .title()
+            .filter(|_| state == "completed" && self.needs_title());
         sqlx::query(
-            "UPDATE mira_conversations SET updated_at=clock_timestamp(),provider_context_ready=(provider_thread IS NOT NULL AND $2) WHERE id=$1 AND owner=$3",
+            "UPDATE mira_conversations SET updated_at=clock_timestamp(),
+             provider_context_ready=(provider_thread IS NOT NULL AND $2),
+             title=CASE WHEN title='New conversation' THEN COALESCE($4,title) ELSE title END,
+             version=version+CASE WHEN title='New conversation' AND $4::text IS NOT NULL THEN 1 ELSE 0 END
+             WHERE id=$1 AND owner=$3",
         )
         .bind(self.chat)
         .bind(state=="completed")
         .bind(&self.owner)
+        .bind(title)
         .execute(&mut *tx)
         .await?;
         notifications::notify(&mut tx, self.id).await?;

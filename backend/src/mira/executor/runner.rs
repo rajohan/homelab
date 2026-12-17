@@ -25,7 +25,7 @@ async fn execute(
     runtime: &impl Runtime,
     claim: Claim,
 ) -> Result<(), Error> {
-    let mut reply = Reply::default();
+    let mut reply = Reply::new(claim.needs_title());
     const LEASE: Duration = Duration::from_secs(30);
     const EVERY: Duration = Duration::from_secs(8);
     // Claiming can wait on a lock for longer than the lease it sets. Ownership is therefore
@@ -128,17 +128,7 @@ async fn execute(
     } else {
         Outcome::Stopped
     };
-    let (text, parts) = reply.snapshot();
-    claim
-        .finish(
-            pool,
-            outcome,
-            &text,
-            &parts,
-            &reply.published_text(),
-            reply.suggestion(),
-        )
-        .await
+    claim.finish(pool, outcome, &reply).await
 }
 
 /// Run a claim and keep `assignments` at the number of delegated assignments under way.

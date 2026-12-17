@@ -1,5 +1,5 @@
 import { IconButton, LoadingState, Modal } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useParams, useSearch } from "@tanstack/react-router";
 import { History, PanelLeftOpen } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { ChatConnectionsMenu } from "../features/mira/ChatConnectionsMenu";
 import { ChatPanel } from "../features/mira/ChatPanel";
 import { ChatWelcome } from "../features/mira/ChatWelcome";
 import { ConversationList } from "../features/mira/ConversationList";
+import { lastChat } from "../features/mira/lastChat";
 import { MemoryLibrary } from "../features/mira/MemoryLibrary";
 import { useChatgptConnection } from "../features/mira/useChatgptConnection";
 
@@ -58,18 +59,16 @@ export function Mira() {
         v.object({ new: v.literal(true) }),
         useSearch({ strict: false })
     ).success;
-    // The chat opens on the conversation last active, and on a new chat only when there
-    // is none or one was asked for.
+    const client = useQueryClient();
     const resume = !conversationId && !channel && !agent && !fresh;
-    const latest = useQuery({
-        queryKey: ["operations", "mira", "latest-conversation"],
+    const destination = useQuery({
+        queryKey: ["operations", "mira", "resume"],
         queryFn: ({ signal }) =>
-            api.mira.conversations.list.query({ archived: false }, { signal }),
+            api.mira.conversations.resume.query({ id: lastChat(client) }, { signal }),
         enabled: resume,
-        select: (page) => page.rows[0]?.id ?? null,
+        gcTime: 0,
+        select: (result) => result.id,
     });
-    // A refetch after a conversation was deleted must not open the deleted one.
-    const resuming = resume && (latest.isPending || latest.isFetching) && !latest.isError;
     const renderHistoryControl = (workspaceOpen = false) => (
         <>
             <IconButton
@@ -110,12 +109,13 @@ export function Mira() {
                 onMemory={() => setMemory(true)}
             />
         );
-    else if (resuming) chat = <LoadingState label="Opening the latest chat…" />;
-    else if (resume && latest.data)
+    else if (resume && (destination.isPending || destination.isFetching))
+        chat = <LoadingState label="Opening chat…" />;
+    else if (resume && destination.isSuccess && destination.data)
         chat = (
             <Navigate
                 to="/mira/$conversationId"
-                params={{ conversationId: latest.data }}
+                params={{ conversationId: destination.data }}
                 replace
             />
         );

@@ -148,9 +148,11 @@ export function ChatPanel({
         },
     });
     const latest = query.data;
+    const archived = Boolean(latest?.conversation.archivedAt);
     const read = useConversationRead({
         id,
-        ready: query.isFetchedAfterMount,
+        ready: query.isFetchedAfterMount && query.isSuccess,
+        archived,
         readThrough: latest?.conversation.readThrough,
         messages: latest?.messages,
     });
@@ -182,7 +184,6 @@ export function ChatPanel({
     );
     const visible = useSyncExternalStore(onVisibilityChange, pageVisible, () => true);
     const browser = browserQuery.data?.[0];
-    const archived = Boolean(latest?.conversation.archivedAt);
     const onBrowserList = useEffectEvent((latestGrant: typeof browser) => {
         if (
             selectedTab !== "browser" ||
