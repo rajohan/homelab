@@ -2,6 +2,7 @@ import { Badge, Button, Notice, Timestamp } from "@homelab/ui";
 import { RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { RestartImpact } from "./RestartImpact";
 import {
     incompleteRestart,
     reportedRestart,
@@ -129,6 +130,7 @@ export function RestartTargetCard({
                 {reason && reason !== plan.impact && (
                     <p className="text-primary-400">{reason}</p>
                 )}
+                {!stale && <RestartImpact plan={plan} />}
             </div>
         </li>
     );

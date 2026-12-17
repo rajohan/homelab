@@ -2012,6 +2012,11 @@ export interface ToolContracts {
         output: ResourceHistory | Projected;
         unpagedOutput: ResourceHistory;
     };
+    ops_infrastructure_impact: {
+        input: Request7;
+        output: Impact | Projected;
+        unpagedOutput: Impact;
+    };
     ops_infrastructure_inventory: {
         input: OpsAlertsRecurringInput;
         output: Infrastructure | Projected;
@@ -7895,6 +7900,39 @@ export interface OpsInfrastructureHistoryInput {
          */
         path?: string[];
     };
+}
+export interface Request7 {
+    id: string;
+    kind: "host" | "application" | "restart";
+    /**
+     * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
+     */
+    resultPage?: {
+        offset?: number;
+        /**
+         * @maxItems 12
+         */
+        path?: string[];
+    };
+    revision?: string | null;
+}
+export interface Impact {
+    capturedAt: string;
+    dashboardClients: number | null;
+    hostJobs: number | null;
+    links: {
+        basis: string;
+        host: string | null;
+        id: string;
+        name: string;
+        project: string | null;
+        relation: "guest" | "hosted" | "dependent" | "provider" | "peer";
+        state: string;
+        [k: string]: unknown;
+    }[];
+    notes: string[];
+    ownerRuns: number | null;
+    [k: string]: unknown;
 }
 export interface Infrastructure {
     configured: boolean;

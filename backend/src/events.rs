@@ -209,6 +209,28 @@ const STREAMS: &[(&str, &str, Scope, &str)] = &[
 
 pub(crate) const POSITIONS_URI: &str = "homelab://events/positions";
 
+// Aggregate the existing dashboard heartbeat in this process. Background
+// clients can poll for sounds too, so this is reach, never proof of occupancy.
+fn dashboard_clients(caller: Option<&Caller>) -> Option<usize> {
+    use std::{
+        collections::HashMap,
+        sync::{LazyLock, Mutex},
+        time::Instant,
+    };
+    static RECENT: LazyLock<Mutex<HashMap<String, Instant>>> =
+        LazyLock::new(Mutex::default);
+    let mut recent = RECENT.lock().ok()?;
+    recent.retain(|_, at| at.elapsed().as_secs() < 60);
+    if let Some(Caller::Browser(browser)) = caller {
+        recent.insert(crate::ops::sha256(browser.owner.as_bytes()), Instant::now());
+    }
+    Some(recent.len())
+}
+
+pub(crate) fn recent_dashboard_clients() -> Option<usize> {
+    dashboard_clients(None)
+}
+
 /// Allow a client to refresh every view it watches with one read against the event index.
 pub(crate) async fn positions(
     pool: &PgPool,
@@ -223,6 +245,7 @@ pub(crate) async fn positions(
         "SELECT watched.stream, coalesce(h.position,0)::bigint FROM unnest($1::text[],$2::text[]) AS watched(owner,stream)
          LEFT JOIN homelab_event_heads h USING(owner,stream)")
         .bind(owners).bind(names).fetch_all(pool).await.map_err(database)?;
+    dashboard_clients(Some(caller));
     Ok(Value::Object(
         rows.into_iter()
             .map(|(stream, n)| (stream, Value::String(n.to_string())))

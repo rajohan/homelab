@@ -19,6 +19,7 @@ pub(crate) mod dependencies;
 mod history;
 mod host;
 pub(crate) mod http;
+mod impact;
 mod inbox;
 mod inventory;
 mod jobs;
@@ -295,6 +296,12 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "Read measured minute status and uptime for a saved resource over the last day, week, month and year.",
     ),
     (
+        "ops_infrastructure_impact",
+        "infrastructure:read",
+        Access::Read,
+        "Inspect possible dependencies and interruption scope by current host or application id, or a restart target and revision with updates:read. Partial evidence never authorizes a restart.",
+    ),
+    (
         "ops_infrastructure_inventory",
         "infrastructure:read",
         Access::Read,
@@ -536,6 +543,7 @@ pub fn catalog() -> Vec<Tool> {
             op if op.starts_with("ops_schedules_") => schedules::schema(name),
             "ops_alerts_list" | "ops_alerts_occurrence" => alerts::schema(name),
             "ops_infrastructure_history"|"ops_infrastructure_applicationHistory"|"ops_infrastructure_powerHistory"=>history::schema(name),
+            "ops_infrastructure_impact"=>json!(schemars::schema_for!(impact::Request)),
             "ops_infrastructure_availability"=>availability::schema(),
             op if !op.starts_with("ops_notifications_") => snapshots::schema(name),
             _ => inbox::schema(name),
@@ -603,6 +611,7 @@ async fn execute(
         op if op.starts_with("ops_updates_") => {
             updates::call(pool, &actor, op, input).await
         }
+        "ops_infrastructure_impact" => impact::read(pool, owner, input).await,
         "ops_infrastructure_availability" => availability::read(pool, input).await,
         "ops_infrastructure_inventory" => {
             empty(&input)?;

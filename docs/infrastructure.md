@@ -31,6 +31,32 @@ when reported. The directory highlights certificates with less than 14 days
 remaining, in line with the `CertificateExpiresSoon` threshold. These observations
 do not change the result of a probe or the health of its application.
 
+## Restart impact
+
+Open **Dependencies** on a host, monitored application or restart target. Follow
+a linked resource in the same inspector. A restart confirmation reads the
+specific plan revision again. Batch members load independently when expanded.
+The read-only `ops_infrastructure_impact` operation needs `infrastructure:read`
+and, for a restart plan, `updates:read`. A missing, future or older-than-three-
+minutes inventory cannot establish current impact.
+
+- A node includes only guests on the same Proxmox instance and node. A host
+  name without a unique inventory match is insufficient to attach applications.
+  A service restart does not imply a reboot of its host.
+- The Homelab maintenance profile also uses native unit ownership, container
+  services, shared network namespaces, database route names and DNS peers.
+  A configured route suggests a possible dependency. It does not prove a
+  connection. A reachable DNS peer still needs an end-to-end DNS check.
+- Job activity covers running leases that hold an update lock on the selected
+  hosts. Agent activity covers the caller's own running leases. Both require
+  their corresponding read grant. For affected dashboard paths, the operator
+  can also see a count of distinct accounts polling this process within the last
+  minute. Background notifications count, multiple tabs for an account count
+  once, and a process restart clears this in-memory observation.
+
+This advisory view cannot certify service inactivity, predict downtime or grant
+a restart. Keep the [maintenance checks](maintenance.md) and verify recovery.
+
 ## Collection and history
 
 The existing `infrastructure.metrics` job runs every minute. It writes the compact

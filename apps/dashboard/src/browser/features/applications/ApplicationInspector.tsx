@@ -5,6 +5,7 @@ import { useId, useRef } from "react";
 import { ApplicationMeasurements } from "../infrastructure/ApplicationMeasurements";
 import { AvailabilityReadings } from "../infrastructure/AvailabilityReadings";
 import { resourceSections } from "../infrastructure/resourceSections";
+import { ResourceImpact } from "../maintenance/ResourceImpact";
 import { resourceLabel } from "../operations/resourceLabel";
 import { AskMira } from "../operator/AskMira";
 import type { ApplicationEntry } from "./applicationDirectory";
@@ -114,6 +115,12 @@ export function ApplicationInspector({
                     >
                         <AvailabilityReadings kind="application" id={metric.id} />
                     </DetailSection>
+                )}
+                {metric && (
+                    <ResourceImpact
+                        target={{ kind: "application", id: metric.id }}
+                        anchor={prefix + "-impact"}
+                    />
                 )}
                 {container && (
                     <ApplicationMetadata
