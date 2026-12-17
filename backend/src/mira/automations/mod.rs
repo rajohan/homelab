@@ -17,7 +17,10 @@ mod list;
 mod preview;
 pub(super) use list::Schedules;
 pub(super) use preview::Forecast;
+mod conditions;
+mod observations;
 mod schedule;
+mod signals;
 use super::{
     turns::{Turn, Tx},
     *,
@@ -199,7 +202,9 @@ async fn save(
             next_run_at=CASE WHEN schedule=$6 AND next_run_at>statement_timestamp() THEN next_run_at ELSE $8 END,
             version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models) WHERE id=$1")
           .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).execute(&mut *tx).await?;
-        if old["event"] != schedule["event"] {
+        if old["event"] != schedule["event"]
+            || old["conditions"] != schedule["conditions"]
+        {
             sqlx::query("WITH changed AS (UPDATE mira_runs r SET state='interrupted',message='Automation trigger changed before execution.',finished_at=now() WHERE r.owner=$1 AND r.automation_id=$2 AND NOT r.manual AND r.state='queued' AND EXISTS(SELECT 1 FROM mira_event_deliveries d WHERE d.run_id=r.id) RETURNING assistant_message_id) UPDATE mira_messages SET state='interrupted' FROM changed WHERE id=changed.assistant_message_id").bind(owner).bind(id).execute(&mut *tx).await?;
             let key = format!("automation:{id}");
             sqlx::query("DELETE FROM mira_control_windows WHERE owner=$1 AND key=$2")

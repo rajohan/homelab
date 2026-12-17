@@ -439,25 +439,11 @@ impl RunPrincipal {
         let memory = recall
             && row.get::<bool, _>("memory")
             && (!upkeep || row.get::<bool, _>("memory_upkeep"));
-        let mut endpoint = None;
-        let mut dashboard = None;
-        if inspect_dashboard
-            && (manual || report)
-            && std::env::var("HOMELAB_MIRA_DASHBOARD_OWNER")
-                .ok()
-                .as_deref()
-                == Some(owner.as_str())
-            && let (Ok(origin), Ok(token)) = (
-                std::env::var("HOMELAB_MIRA_DASHBOARD_ORIGIN"),
-                std::env::var("HOMELAB_MIRA_DASHBOARD_TOKEN"),
-            )
-            && let Ok(client) = homelab_mcp_client::Dashboard::new(&origin, token.clone())
-            && let Ok(machine) =
-                crate::access::authenticate(pool, &format!("Bearer {token}")).await
-        {
-            endpoint = Some(client);
-            dashboard = Some(machine);
-        }
+        let (endpoint, dashboard) = if inspect_dashboard && (manual || report) {
+            dashboard_access(pool, &owner).await.unzip()
+        } else {
+            (None, None)
+        };
         Ok(Self {
             chat: row.get("conversation_id"),
             recall,
@@ -551,4 +537,25 @@ pub(in crate::mira) fn delegated_read(op: &str) -> bool {
             | "calendar.list"
             | "calendar.get"
     )
+}
+
+/// Keep scheduled observations and tool invocation on the same live account.
+pub(super) async fn dashboard_access(
+    pool: &PgPool,
+    owner: &str,
+) -> Option<(homelab_mcp_client::Dashboard, Machine)> {
+    if std::env::var("HOMELAB_MIRA_DASHBOARD_OWNER")
+        .ok()
+        .as_deref()
+        != Some(owner)
+    {
+        return None;
+    }
+    let origin = std::env::var("HOMELAB_MIRA_DASHBOARD_ORIGIN").ok()?;
+    let token = std::env::var("HOMELAB_MIRA_DASHBOARD_TOKEN").ok()?;
+    let client = homelab_mcp_client::Dashboard::new(&origin, token.clone()).ok()?;
+    let machine = crate::access::authenticate(pool, &format!("Bearer {token}"))
+        .await
+        .ok()?;
+    Some((client, machine))
 }

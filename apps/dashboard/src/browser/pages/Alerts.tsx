@@ -8,6 +8,7 @@ import { IncidentFromLocation } from "../features/alerts/IncidentFromLocation";
 import { incidentLocation } from "../features/alerts/incidentLocation";
 import { RecurringIncidents } from "../features/alerts/RecurringIncidents";
 import { RulesPanel } from "../features/alerts/RulesPanel";
+import { AutomationLink } from "../features/mira/AutomationLink";
 
 /**
  * Keep the alerts integration inside the common dashboard layout.
@@ -17,7 +18,16 @@ export function Alerts() {
     const { view } = v.parse(incidentLocation, useSearch({ from: "/alerts" }));
     return (
         <>
-            <PageHeader icon={BellRing} title="Incidents" />
+            <PageHeader
+                actions={
+                    <AutomationLink
+                        event="incident_opened"
+                        sections={{ resolved: "incident_resolved", rules: null }}
+                    />
+                }
+                icon={BellRing}
+                title="Incidents"
+            />
             <SectionViews
                 label="Incident sections"
                 defaultSection={view === "resolved" ? "resolved" : "incidents"}

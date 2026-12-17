@@ -9,10 +9,13 @@ import {
     SectionViews,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { Clock, Pause, Play } from "lucide-react";
 import { useState } from "react";
+import * as v from "valibot";
 
 import { api } from "../api/client";
+import { isInvestigation } from "../features/mira/automationSchedule";
 import { AutomationSchedules } from "../features/mira/AutomationSchedules";
 import { MiraBrowserControl } from "../features/mira/MiraBrowserControl";
 import { MiraDisableDialog } from "../features/mira/MiraDisableDialog";
@@ -20,6 +23,7 @@ import { MiraIntegrations } from "../features/mira/MiraIntegrations";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
 import { MiraSkills } from "../features/mira/MiraSkills";
 import { pauseDetails, useEnableControl } from "../features/mira/useEnableControl";
+import { automationLocation } from "../features/operations/inventoryLocation";
 
 /**
  * Manage Mira's schedules, deliberate pauses and one-off runs in the shared dashboard.
@@ -27,6 +31,11 @@ import { pauseDetails, useEnableControl } from "../features/mira/useEnableContro
  */
 export function MiraAutomations() {
     const [paused, setPaused] = useState<{ control: MiraSwitch; title: string }>();
+    const { trigger } = v.parse(
+        automationLocation,
+        useSearch({ from: "/mira-automations" })
+    );
+    const preset = trigger && isInvestigation(trigger) ? trigger : undefined;
     const [history, setHistory] = useState<Pick<MiraAutomation, "id" | "title">>();
     const controls = useQuery({
         queryKey: ["operations", "mira", "controls"],
@@ -118,6 +127,8 @@ export function MiraAutomations() {
                         label: "Schedules",
                         content: (
                             <AutomationSchedules
+                                key={preset ?? "all"}
+                                preset={preset}
                                 controls={switches}
                                 onHistory={(automation) => {
                                     setHistory({

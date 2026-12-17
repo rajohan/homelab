@@ -36,6 +36,7 @@ pub(crate) mod runtime;
 pub(crate) mod schedules;
 mod snapshots;
 mod updates;
+pub(crate) use updates::signals::update_signals;
 mod worker;
 mod workspace;
 pub(crate) use runtime::backups::control::{

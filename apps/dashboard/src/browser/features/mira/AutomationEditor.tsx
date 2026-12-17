@@ -38,7 +38,16 @@ import { api } from "../../api/client";
 import { intervalUnit } from "../jobs/scheduleForm";
 import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
+import { AutomationConditions } from "./AutomationConditions";
 import { AutomationPreview } from "./AutomationPreview";
+import {
+    automationEvents,
+    type EventSchedule,
+    type Investigation,
+    investigation,
+    isInvestigation,
+    operationsEvents,
+} from "./automationSchedule";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { FallbackModel } from "./FallbackModel";
 import { RecallSettings } from "./RecallSettings";
@@ -54,6 +63,10 @@ const triggers = [
 ] as const;
 const initial: MiraSchedule = { kind: "daily", time: "07:30" };
 
+const investigatePrompt =
+    "Investigate the affected resource using current dashboard evidence. Report the impact, likely cause, what you verified, and the safest next action. State which checks were unavailable.";
+const investigationTitle = (event: Investigation) =>
+    "Investigate · " + operationsEvents[event].label;
 const updateTitle = "Update report";
 const updatePrompt =
     "Review the latest software inventory and source dependency checks. Use ops_updates_inventory and ops_releases_dependencies. Separate security updates, other host updates and source changes requiring a pull request. Flag missing, stale or unavailable checks. Recommend next steps only. Do not install, restart or publish changes.";
@@ -64,8 +77,10 @@ const updatePrompt =
  */
 export function AutomationEditor({
     automation,
+    preset,
     onClose,
 }: {
+    readonly preset?: Investigation | undefined;
     readonly automation?: MiraAutomation | undefined;
     readonly onClose: () => void;
 }) {
@@ -77,13 +92,17 @@ export function AutomationEditor({
     const [fallbackModels, setFallbackModels] = useState<string[]>(
         automation?.fallbackModels ?? []
     );
-    const [title, setTitle] = useState(automation?.title ?? "");
-    const [prompt, setPrompt] = useState(automation?.prompt ?? "");
+    const [title, setTitle] = useState(
+        automation?.title ?? (preset ? investigationTitle(preset) : "")
+    );
+    const [prompt, setPrompt] = useState(
+        automation?.prompt ?? (preset ? investigatePrompt : "")
+    );
     const [delivery, setDelivery] = useState<MiraAutomation["delivery"]>(
         automation?.delivery ?? "changes"
     );
     const [schedule, setSchedule] = useState<MiraSchedule>(
-        automation?.schedule ?? initial
+        automation?.schedule ?? (preset ? investigation(preset) : initial)
     );
     const [once, setOnce] = useState<DateTimePickerValue>();
     const unit = intervalUnit(
@@ -92,14 +111,33 @@ export function AutomationEditor({
             : 1800
     );
     const [budget, setBudget] = useState(String(automation?.budgetSeconds ?? 900));
+    const active =
+        schedule.kind === "event" && isInvestigation(schedule.event)
+            ? schedule.event
+            : undefined;
+    const chooseEvent = (event: EventSchedule["event"]) => {
+        const next = isInvestigation(event) ? event : undefined;
+        if (!automation) {
+            if (
+                !title ||
+                title === updateTitle ||
+                (active && title === investigationTitle(active))
+            )
+                setTitle(next ? investigationTitle(next) : "");
+            if (!prompt || prompt === updatePrompt || prompt === investigatePrompt)
+                setPrompt(next ? investigatePrompt : "");
+        }
+        if (next) setReport(false);
+        setSchedule(next ? investigation(next) : { kind: "event", event });
+    };
     const invalid = !title.trim() || !prompt.trim();
     const changedSettings =
         JSON.stringify(settings) !==
         JSON.stringify(automation?.settings ?? miraDefaultChatSettings);
     const dirty = () => {
         return (
-            title !== (automation?.title ?? "") ||
-            prompt !== (automation?.prompt ?? "") ||
+            title !== (automation?.title ?? (preset ? investigationTitle(preset) : "")) ||
+            prompt !== (automation?.prompt ?? (preset ? investigatePrompt : "")) ||
             delivery !== (automation?.delivery ?? "changes") ||
             changedSettings ||
             report ||
@@ -107,7 +145,9 @@ export function AutomationEditor({
             JSON.stringify(fallbackModels) !==
                 JSON.stringify(automation?.fallbackModels ?? []) ||
             JSON.stringify(schedule) !==
-                JSON.stringify(automation?.schedule ?? initial) ||
+                JSON.stringify(
+                    automation?.schedule ?? (preset ? investigation(preset) : initial)
+                ) ||
             (schedule.kind === "once" &&
                 !!once &&
                 dateTimePickerTimestamp(once) !== Date.parse(schedule.at))
@@ -132,6 +172,11 @@ export function AutomationEditor({
         timestamp !== undefined && Number.isFinite(timestamp)
             ? { kind: "once", at: new Date(timestamp).toISOString() }
             : schedule;
+    const runKind = (): MiraAutomation["kind"] => {
+        if (active) return "summary";
+        if (schedule.kind === "event" && schedule.event === "chat_idle") return "memory";
+        return automation?.kind ?? (report ? "summary" : "custom");
+    };
     const save = useOperation(() => {
         if (timestamp !== undefined && !Number.isFinite(timestamp))
             throw new Error("Choose a valid local date and time.");
@@ -143,13 +188,7 @@ export function AutomationEditor({
             delivery,
             schedule: selectedSchedule,
             budgetSeconds: Number(budget),
-            // A conversation review reads the conversation, which only a memory
-            // automation may do.
-            kind:
-                schedule.kind === "event" && schedule.event === "chat_idle"
-                    ? ("memory" as const)
-                    : (automation?.kind ??
-                      (report ? ("summary" as const) : ("custom" as const))),
+            kind: runKind(),
         };
         return automation
             ? api.mira.automations.update.mutate({
@@ -171,7 +210,7 @@ export function AutomationEditor({
             onSave={() => save.mutateAsync(undefined)}
             onClose={onClose}
         >
-            {!automation && (
+            {!automation && !active && (
                 <Fieldset
                     legend="Automation type"
                     className="@max-[21rem]/record-editor:[&_button]:px-1 @max-[18rem]/record-editor:[&_button]:text-xs @max-[21rem]/record-editor:[&_svg]:hidden"
@@ -300,30 +339,38 @@ export function AutomationEditor({
                         <Select
                             label="Trigger event"
                             value={schedule.event}
-                            options={[
-                                {
-                                    value: "agentmail",
-                                    label: "AgentMail message",
-                                },
-                                { value: "task_due", label: "Task due" },
-                                ...(!report &&
-                                (!automation ||
-                                    automation.kind === "custom" ||
-                                    automation.kind === "memory")
-                                    ? [
-                                          {
-                                              value: "chat_idle" as const,
-                                              label: "Conversation gone quiet (memory review)",
-                                          },
-                                      ]
-                                    : []),
-                                {
-                                    value: "task_changed",
-                                    label: "Task created or changed",
-                                },
-                            ]}
-                            onChange={(event) => setSchedule({ kind: "event", event })}
+                            options={Object.entries(automationEvents)
+                                .filter(([key]) => {
+                                    if (key === "chat_idle")
+                                        return (
+                                            !report &&
+                                            (!automation ||
+                                                automation.kind === "custom" ||
+                                                automation.kind === "memory")
+                                        );
+                                    return (
+                                        !isInvestigation(key) ||
+                                        !automation ||
+                                        automation.kind === "summary" ||
+                                        automation.kind === "custom"
+                                    );
+                                })
+                                .map(([key, info]) => ({
+                                    value: key as EventSchedule["event"],
+                                    label: info.label,
+                                    icon: info.icon,
+                                }))}
+                            onChange={chooseEvent}
                         />
+                        {active && schedule.conditions && (
+                            <AutomationConditions
+                                event={active}
+                                rule={schedule.conditions}
+                                onChange={(conditions) =>
+                                    setSchedule({ ...schedule, conditions })
+                                }
+                            />
+                        )}
                     </Fieldset>
                 )}
                 <details

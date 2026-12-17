@@ -3,6 +3,9 @@ import * as v from "valibot";
 // Inventory identifiers are opaque and scoped to their resource kind.
 const id = v.optional(v.pipe(v.string(), v.nonEmpty()));
 
+export const automationLocation = v.object({
+    trigger: v.optional(v.pipe(v.string(), v.maxLength(48))),
+});
 export const infrastructureLocation = v.pipe(
     v.object({ host: id, application: id, check: id, storage: id }),
     v.check((target) => Object.keys(target).length <= 1)

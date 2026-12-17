@@ -4,6 +4,7 @@ FROM mira_automations a
 JOIN mira_switches grant_switch ON grant_switch.owner = a.owner
     AND grant_switch.key = 'automation:' || a.id::text AND grant_switch.enabled
 WHERE a.owner = $1 AND a.deleted_at IS NULL
+  AND ($6::uuid IS NULL OR a.id=$6)
     AND a.schedule->>'kind' = 'event' AND a.schedule->>'event' = $2
     AND ($2 <> 'agentmail' OR EXISTS (
         SELECT FROM mira_switches WHERE owner = $1 AND key = 'integration:agentmail' AND enabled

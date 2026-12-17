@@ -160,6 +160,27 @@ async fn stored<'c, 'a>(
         .collect())
 }
 
+fn catalog_match(source: &str, report: &HostFiles) -> Option<bool> {
+    let digest = report.catalog.as_deref()?;
+    CATALOGS
+        .iter()
+        .find(|(host, _)| *host == source)
+        .map(|(_, expected)| *expected == digest)
+}
+pub(super) fn drift(source: &str, value: Value) -> Option<bool> {
+    let r: HostFiles = serde_json::from_value(value).ok()?;
+    Some(
+        catalog_match(source, &r) == Some(false)
+            || r.apply_pending == Some(true)
+            || !r.changed.is_empty()
+            || !r.removed.is_empty()
+            || !r.guarded.is_empty()
+            || !r.missing.is_empty()
+            || !r.not_enabled.is_empty()
+            || !r.retired_accounts.is_empty(),
+    )
+}
+
 pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {
     let plans = RestartPlans::load(&conf.targets)?;
     let mut reports = stored(pool, hosts(&conf.targets)).await?;
@@ -177,13 +198,10 @@ pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {
         }
         rows.push(HostConfiguration {
             desired_version: env!("CARGO_PKG_VERSION"),
-            catalog_match: kept.report.as_ref().and_then(|report| {
-                let digest = report.catalog.as_deref()?;
-                CATALOGS
-                    .iter()
-                    .find(|(host, _)| *host == target.source)
-                    .map(|(_, expected)| *expected == digest)
-            }),
+            catalog_match: kept
+                .report
+                .as_ref()
+                .and_then(|r| catalog_match(&target.source, r)),
             label: conf
                 .sources
                 .iter()

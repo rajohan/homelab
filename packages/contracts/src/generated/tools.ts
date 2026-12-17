@@ -3463,12 +3463,37 @@ export interface Definition {
                     kind: "once";
                 }
               | {
-                    event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
+                    conditions?: Conditions | null;
+                    event:
+                        | (
+                              | "agentmail"
+                              | "task_due"
+                              | "task_changed"
+                              | "incident_opened"
+                              | "incident_resolved"
+                              | "job_failed"
+                              | "application_unhealthy"
+                              | "backup_failed"
+                              | "security_update"
+                              | "storage_threshold"
+                              | "configuration_drift"
+                          )
+                        | "chat_idle";
                     kind: "event";
                 }
           );
     settings?: Settings | null;
     title: string;
+}
+export interface Conditions {
+    cooldownMinutes: number;
+    delayMinutes: number;
+    minimumSeverity?: ("info" | "warning" | "error") | null;
+    /**
+     * Exact host, source or resource name. Empty matches the whole permitted inventory.
+     */
+    target: string;
+    thresholdPercent?: number | null;
 }
 export interface Settings {
     /**
@@ -3571,7 +3596,31 @@ export interface Schedules {
                         kind: "once";
                     }
                   | {
-                        event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
+                        conditions?: {
+                            cooldownMinutes: number;
+                            delayMinutes: number;
+                            minimumSeverity: "info" | "warning" | "error" | null;
+                            /**
+                             * Exact host, source or resource name. Empty matches the whole permitted inventory.
+                             */
+                            target: string;
+                            thresholdPercent: number | null;
+                        } | null;
+                        event:
+                            | (
+                                  | "agentmail"
+                                  | "task_due"
+                                  | "task_changed"
+                                  | "incident_opened"
+                                  | "incident_resolved"
+                                  | "job_failed"
+                                  | "application_unhealthy"
+                                  | "backup_failed"
+                                  | "security_update"
+                                  | "storage_threshold"
+                                  | "configuration_drift"
+                              )
+                            | "chat_idle";
                         kind: "event";
                     }
               );
@@ -3623,8 +3672,23 @@ export interface Preview {
                     kind: "clock";
                 }
               | {
-                    event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
+                    event:
+                        | (
+                              | "agentmail"
+                              | "task_due"
+                              | "task_changed"
+                              | "incident_opened"
+                              | "incident_resolved"
+                              | "job_failed"
+                              | "application_unhealthy"
+                              | "backup_failed"
+                              | "security_update"
+                              | "storage_threshold"
+                              | "configuration_drift"
+                          )
+                        | "chat_idle";
                     kind: "event";
+                    observation?: Probe | null;
                 }
           )
         | null;
@@ -3650,14 +3714,48 @@ export interface Preview {
                     kind: "once";
                 }
               | {
-                    event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
+                    conditions?: Conditions1 | null;
+                    event:
+                        | (
+                              | "agentmail"
+                              | "task_due"
+                              | "task_changed"
+                              | "incident_opened"
+                              | "incident_resolved"
+                              | "job_failed"
+                              | "application_unhealthy"
+                              | "backup_failed"
+                              | "security_update"
+                              | "storage_threshold"
+                              | "configuration_drift"
+                          )
+                        | "chat_idle";
                     kind: "event";
                 }
           );
 }
+export interface Probe {
+    /**
+     * Simulate the condition clearing while waiting for the delay.
+     */
+    cleared: boolean;
+    severity?: ("info" | "warning" | "error") | null;
+    target: string;
+    usedPercent?: number | null;
+}
 export interface Versioned1 {
     id: string;
     version: number;
+}
+export interface Conditions1 {
+    cooldownMinutes: number;
+    delayMinutes: number;
+    minimumSeverity?: ("info" | "warning" | "error") | null;
+    /**
+     * Exact host, source or resource name. Empty matches the whole permitted inventory.
+     */
+    target: string;
+    thresholdPercent?: number | null;
 }
 export interface Forecast {
     blockers: string[];
@@ -3705,7 +3803,22 @@ export interface Update1 {
                     kind: "once";
                 }
               | {
-                    event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
+                    conditions?: Conditions2 | null;
+                    event:
+                        | (
+                              | "agentmail"
+                              | "task_due"
+                              | "task_changed"
+                              | "incident_opened"
+                              | "incident_resolved"
+                              | "job_failed"
+                              | "application_unhealthy"
+                              | "backup_failed"
+                              | "security_update"
+                              | "storage_threshold"
+                              | "configuration_drift"
+                          )
+                        | "chat_idle";
                     kind: "event";
                 }
           );
@@ -3713,6 +3826,16 @@ export interface Update1 {
     title: string;
     version: number;
     [k: string]: unknown;
+}
+export interface Conditions2 {
+    cooldownMinutes: number;
+    delayMinutes: number;
+    minimumSeverity?: ("info" | "warning" | "error") | null;
+    /**
+     * Exact host, source or resource name. Empty matches the whole permitted inventory.
+     */
+    target: string;
+    thresholdPercent?: number | null;
 }
 export interface Settings1 {
     /**

@@ -2,16 +2,125 @@ import type { MiraAutomation, MiraSchedule, MiraSwitch } from "@homelab/contract
 import { describeSchedule } from "@homelab/contracts/operations";
 import { formatDateTime } from "@homelab/ui";
 import {
+    AlarmClockCheck,
+    AppWindow,
+    ArchiveX,
     CalendarCheck,
     CalendarClock,
+    CircleAlert,
     Clock,
+    FileDiff,
+    HardDrive,
+    ListX,
     Mail,
     MessageCircle,
     Repeat,
+    ShieldAlert,
     SquareCheck,
 } from "lucide-react";
 
+export type EventSchedule = Extract<MiraSchedule, { kind: "event" }>;
+export type Rule = NonNullable<EventSchedule["conditions"]>;
+
+export const operationsEvents = {
+    incident_opened: {
+        label: "Incident opened",
+        icon: CircleAlert,
+        sample: "Monitoring opens an active incident.",
+        destination: "/alerts#incidents",
+        area: "Incidents",
+        example: "Sentinel",
+    },
+    incident_resolved: {
+        label: "Incident resolved",
+        icon: AlarmClockCheck,
+        sample: "Monitoring records a resolution.",
+        destination: "/alerts#resolved",
+        area: "Resolved incidents",
+        example: "Main",
+    },
+    job_failed: {
+        label: "Job failed",
+        icon: ListX,
+        sample: "A worker job fails or times out.",
+        destination: "/jobs#history",
+        area: "Job history",
+        example: "updates.check",
+    },
+    application_unhealthy: {
+        label: "Application unhealthy",
+        icon: AppWindow,
+        sample: "A fresh check reports an unhealthy application.",
+        destination: "/infrastructure#applications",
+        area: "Applications",
+        example: "Jackett",
+    },
+    backup_failed: {
+        label: "Backup failed",
+        icon: ArchiveX,
+        sample: "A monitored backup reports a failure.",
+        destination: "/backups",
+        area: "Backups",
+        example: "Main",
+    },
+    security_update: {
+        label: "Security update available",
+        icon: ShieldAlert,
+        sample: "A current inventory has available security updates.",
+        destination: "/updates#software",
+        area: "Software inventory",
+        example: "Main",
+    },
+    storage_threshold: {
+        label: "Storage threshold reached",
+        icon: HardDrive,
+        sample: "A filesystem or Proxmox storage reaches the usage threshold.",
+        destination: "/infrastructure#storage",
+        area: "Storage",
+        example: "PVE",
+    },
+    configuration_drift: {
+        label: "Configuration drift",
+        icon: FileDiff,
+        sample: "A fresh check reports differences from the release.",
+        destination: "/updates#configuration",
+        area: "Configuration",
+        example: "NAS",
+    },
+};
+export type Investigation = keyof typeof operationsEvents;
+
+/** Recognize a supported event before opening a scoped editor.
+ * @param event - Trigger key from the schedule or dashboard location.
+ * @returns Whether this event supports read-only operational conditions. */
+export function isInvestigation(event: string): event is Investigation {
+    return Object.hasOwn(operationsEvents, event);
+}
+
+/** Set defaults for a new read-only investigation, independent of existing triggers.
+ * @param event - The operational event selected by the operator.
+ * @returns An editable condition with no resource restriction. */
+export function investigation(event: Investigation): EventSchedule {
+    return {
+        kind: "event",
+        event,
+        conditions: {
+            target: "",
+            minimumSeverity: event.startsWith("incident_") ? "warning" : null,
+            thresholdPercent: event === "storage_threshold" ? 85 : null,
+            delayMinutes: event === "application_unhealthy" ? 2 : 0,
+            cooldownMinutes: 15,
+        },
+    };
+}
+export const severities = [
+    { value: "info", label: "Info" },
+    { value: "warning", label: "Warning" },
+    { value: "error", label: "Error" },
+] as const;
+
 export const automationEvents = {
+    ...operationsEvents,
     agentmail: {
         label: "AgentMail message",
         icon: Mail,
