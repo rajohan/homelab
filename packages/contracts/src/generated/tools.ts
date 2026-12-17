@@ -8475,7 +8475,7 @@ export interface OpsUpdatesListInput {
         id: "name" | "kind" | "installed" | "available" | "status";
     };
     source: string;
-    state?: "all" | "attention";
+    state?: "all" | "attention" | "available" | "security" | "unknown" | "held";
 }
 export interface Updates {
     items: {
@@ -8641,6 +8641,8 @@ export interface UpdatePlan {
         status: "available" | "current" | "unknown";
         [k: string]: unknown;
     };
+    source: string;
+    sourceLabel: string;
     [k: string]: unknown;
 }
 export interface OpsUpdatesPolicyInput {

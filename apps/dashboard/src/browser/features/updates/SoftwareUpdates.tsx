@@ -1,3 +1,4 @@
+import type { OpsUpdatesListInput } from "@homelab/contracts/generated/tools";
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
     EmptyState,
@@ -20,6 +21,9 @@ import { UpdateAction } from "./UpdateAction";
 import { UpdateStatus } from "./UpdateStatus";
 import { updateVersion } from "./updateVersion";
 
+/** Server-side package filter, applied to the complete source before paging. */
+export type PackageFilter = NonNullable<OpsUpdatesListInput["state"]>;
+
 /**
  * Browse a source's software with bounded network pages and shared virtual scrolling.
  * @param props - Configured source selected by the operator.
@@ -29,13 +33,15 @@ export function SoftwareUpdates({
     source,
     unavailable,
     category,
+    initial,
 }: {
     readonly source: string;
     readonly unavailable: boolean;
-    readonly category: "software" | "toolchains";
+    readonly category: "all" | "software" | "toolchains";
+    readonly initial: PackageFilter;
 }) {
     const [search, setSearch] = useState("");
-    const [state, setState] = useState<"attention" | "all">("attention");
+    const [state, setState] = useState<PackageFilter>(initial);
     const [sort, setSort] = useState<TableSort | null>(null);
     const query = useInfiniteQuery({
         ...sortedListQuery(
@@ -74,6 +80,7 @@ export function SoftwareUpdates({
                         label="Search software"
                         clearLabel="Clear software search"
                         placeholder="Search software…"
+                        maxLength={160}
                         value={search}
                         onChange={setSearch}
                     />
@@ -85,11 +92,20 @@ export function SoftwareUpdates({
                     onChange={setState}
                     options={[
                         { value: "attention", label: "Updates or unknown" },
+                        { value: "available", label: "Available updates" },
+                        { value: "security", label: "Security updates" },
+                        { value: "unknown", label: "Not checked" },
+                        { value: "held", label: "Held packages" },
                         { value: "all", label: "All software" },
                     ]}
                 />
             </FilterBar>
-            {rows.length === 0 && (
+            {stale && rows.length > 0 && !query.isError && (
+                <p className="text-sm text-amber-300">
+                    Showing the last inventory. Check updates before installing.
+                </p>
+            )}
+            {(rows.length === 0 || query.isRefetchError) && (
                 <QueryStatus query={query} label="Loading software inventory…" />
             )}
             {rows.length > 0 && (
@@ -146,6 +162,7 @@ export function SoftwareUpdates({
                                 item.status !== "current" &&
                                 item.control && (
                                     <UpdateAction
+                                        source={source}
                                         key={item.control.target}
                                         item={item}
                                         disabled={stale}
@@ -162,7 +179,11 @@ export function SoftwareUpdates({
                             }
                         />
                     )}
-                    continuation={listContinuation(query, "Loading more software…")}
+                    continuation={listContinuation(
+                        query,
+                        "Loading more software…",
+                        "next"
+                    )}
                 />
             )}
             {query.isSuccess && rows.length === 0 && (

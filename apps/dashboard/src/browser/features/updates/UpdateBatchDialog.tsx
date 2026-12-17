@@ -65,7 +65,9 @@ export function UpdateBatchDialog({
     return (
         <ConfirmDialog
             title={
-                label ? `Review updates on ${label}` : "Review updates across all hosts"
+                label
+                    ? `Review all updates on ${label}`
+                    : "Review updates across all hosts"
             }
             description="Updates run in sequence on each host. If an update fails, the remaining updates on that host stop. Hosts will not restart automatically."
             confirmLabel={

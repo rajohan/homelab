@@ -10,15 +10,26 @@ import {
     Badge,
     Button,
     ConfirmDialog,
+    EmptyState,
     ErrorNotice,
     Notice,
     QueryStatus,
     RefreshButton,
-    SectionPanel,
-    SortedList,
+    ScrollList,
+    SearchInput,
+    SortControl,
+    useInventorySort,
     VersionEntry,
 } from "@homelab/ui";
-import { ExternalLink, GitPullRequest, PackageSearch } from "lucide-react";
+import {
+    ArrowUpCircle,
+    Boxes,
+    CircleCheck,
+    CircleHelp,
+    ExternalLink,
+    GitPullRequest,
+    PackageSearch,
+} from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -27,15 +38,19 @@ import { useJobOperation } from "../jobs/useJobOperation";
 import { hasWorkChoices } from "../mira/modelChoices";
 import { useWorkChoices } from "../mira/useWorkChoices";
 import { WorkSettings } from "../mira/WorkSettings";
+import { InventoryFilters } from "../operations/InventoryFilters";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { useOperation } from "../operations/useOperation";
 import { SourcePreparationResult } from "./SourcePreparationResult";
 import { useSourceDependencies } from "./useSourceDependencies";
 
+type Filter = "all" | "available" | "current" | "unverified";
+
 const statuses = {
-    available: { label: "Update available", tone: "warning" },
+    available: { label: "Available", tone: "warning" },
     current: { label: "Current", tone: "positive" },
-    unknown: { label: "Check unavailable", tone: "warning" },
-    stale: { label: "Outdated check", tone: "warning" },
+    unknown: { label: "Unavailable", tone: "warning" },
+    stale: { label: "Stale", tone: "warning" },
     pending: { label: "Awaiting check", tone: "neutral" },
     disabled: { label: "Not configured", tone: "neutral" },
 } as const;
@@ -45,8 +60,9 @@ const statuses = {
  * @returns Manifest pins, available upstream versions and source-check freshness.
  */
 export function BuildDependencies() {
-    const { query, snapshot, items, fresh, available, unknown, summary } =
-        useSourceDependencies();
+    const { query, snapshot, items, fresh, available, summary } = useSourceDependencies();
+    const [filter, setFilter] = useState<Filter>("all");
+    const [search, setSearch] = useState("");
     const refresh = useJobOperation(
         (input: ToolContracts["ops_jobs_run"]["input"], signal) =>
             api.jobs.run.mutate(input, { signal }),
@@ -85,129 +101,183 @@ export function BuildDependencies() {
     }
     const selectionChanged =
         selection && !matchSourceUpdates(selection.request, available);
-    const freshTone = available.length > 0 ? "info" : "positive";
-    const tone = !fresh || unknown > 0 ? "warning" : freshTone;
+    const needle = search.trim().toLowerCase();
+    const versions = items.map((item) => {
+        const status = statusFor(item);
+        const group =
+            status === "available" || status === "current" ? status : "unverified";
+        return { item, group };
+    });
+    const rows = versions
+        .filter(
+            ({ item, group }) =>
+                (filter === "all" || filter === group) &&
+                [item.name, item.pinned, fresh && item.available]
+                    .filter(Boolean)
+                    .join(" ")
+                    .toLowerCase()
+                    .includes(needle)
+        )
+        .map(({ item }) => item);
+    const count = (group: Filter) => versions.filter((row) => row.group === group).length;
+    const { ordered, control } = useInventorySort(rows, [
+        { label: "Priority", value: (item) => (fresh ? priority(item) : 0) },
+        { label: "Dependency", value: (item) => item.name },
+        { label: "In this release", value: (item) => item.pinned },
+        { label: "Upstream", value: (item) => (fresh ? item.available : null) },
+        { label: "Status", value: (item) => statuses[statusFor(item)].label },
+    ]);
     return (
-        <SectionPanel
-            listSort
-            title="Source dependencies"
-            icon={PackageSearch}
-            badge={
-                !query.isPending &&
-                !query.isError && (
-                    <Badge tone={tone}>
-                        {summary}
-                        {unknown > 0 && ` · ${unknown} unavailable`}
-                    </Badge>
-                )
-            }
-            actions={
-                <ActionGroup>
-                    <RefreshButton
-                        pendingLabel="Checking"
-                        pending={refresh.isPending}
-                        disabled={!query.data?.configured || prepare.isPending}
-                        onClick={() =>
-                            void refresh
-                                .mutateAsync({
-                                    action: "homelab.dependencies",
-                                    requestId: crypto.randomUUID(),
-                                })
-                                .then(() => query.refetch())
-                                .catch(() => {})
+        <>
+            <InventoryToolbar
+                title="Source dependencies"
+                icon={PackageSearch}
+                badge={
+                    query.isSuccess && !fresh && <Badge tone="warning">{summary}</Badge>
+                }
+                order={
+                    items.length > 0 && (
+                        <SortControl label="Source dependencies" {...control} />
+                    )
+                }
+                actions={
+                    query.data?.configured && (
+                        <ActionGroup>
+                            <RefreshButton
+                                pendingLabel="Checking"
+                                pending={refresh.isPending}
+                                disabled={prepare.isPending}
+                                onClick={() =>
+                                    void refresh
+                                        .mutateAsync({
+                                            action: "homelab.dependencies",
+                                            requestId: crypto.randomUUID(),
+                                        })
+                                        .then(() => query.refetch())
+                                        .catch(() => {})
+                                }
+                            >
+                                Check updates
+                            </RefreshButton>
+                            {available.length > 1 && (
+                                <Button
+                                    icon={GitPullRequest}
+                                    disabled={refresh.isPending || prepare.isPending}
+                                    onClick={() => review(available, true)}
+                                >
+                                    Prepare all ({available.length})
+                                </Button>
+                            )}
+                        </ActionGroup>
+                    )
+                }
+            >
+                {prepare.data && <SourcePreparationResult task={prepare.data} />}
+                <QueryStatus query={query} label="Loading dependency updates…" />
+                {refresh.isError && <ErrorNotice error={refresh.error} />}
+                {items.length > 0 && (
+                    <div className="grid min-w-0 items-center gap-3 @min-[64rem]/inventory-tools:grid-cols-[minmax(0,1fr)_15rem]">
+                        <InventoryFilters<Filter>
+                            label="Filter dependencies"
+                            value={filter}
+                            onChange={setFilter}
+                            items={[
+                                {
+                                    id: "all",
+                                    label: "All",
+                                    count: items.length,
+                                    icon: Boxes,
+                                    tone: "info",
+                                },
+                                {
+                                    id: "available",
+                                    label: "Available",
+                                    count: fresh ? count("available") : null,
+                                    icon: ArrowUpCircle,
+                                    tone: "warning",
+                                },
+                                {
+                                    id: "unverified",
+                                    label: "Unverified",
+                                    count: count("unverified"),
+                                    icon: CircleHelp,
+                                    tone: "warning",
+                                },
+                                {
+                                    id: "current",
+                                    label: "Current",
+                                    count: fresh ? count("current") : null,
+                                    icon: CircleCheck,
+                                    tone: "positive",
+                                },
+                            ]}
+                        />
+                        <SearchInput
+                            label="Search dependencies"
+                            placeholder="Name or version…"
+                            value={search}
+                            onChange={setSearch}
+                        />
+                    </div>
+                )}
+                {query.isSuccess && ordered.length === 0 && (
+                    <EmptyState
+                        icon={PackageSearch}
+                        message={
+                            items.length === 0
+                                ? "No source dependencies reported."
+                                : "No dependencies match these filters."
                         }
-                    >
-                        Check updates
-                    </RefreshButton>
-                    {available.length > 1 && (
-                        <Button
-                            icon={GitPullRequest}
-                            disabled={refresh.isPending || prepare.isPending}
-                            onClick={() => review(available, true)}
-                        >
-                            Prepare all ({available.length})
-                        </Button>
-                    )}
-                </ActionGroup>
-            }
-        >
-            {prepare.data && <SourcePreparationResult task={prepare.data} />}
-            <QueryStatus query={query} label="Loading dependency updates…" />
-            {refresh.isError && <ErrorNotice error={refresh.error} />}
-            {items.length > 0 && (
-                <SortedList
-                    label="Source dependencies"
-                    framed
-                    rows={
-                        fresh
-                            ? items.toSorted((a, b) => priority(a) - priority(b))
-                            : items
-                    }
-                    getKey={(item) => item.id}
-                    fields={[
-                        { value: "name", label: "Dependency", by: (item) => item.name },
-                        {
-                            value: "pinned",
-                            label: "In this release",
-                            by: (item) => item.pinned,
-                        },
-                        {
-                            value: "available",
-                            label: "Upstream",
-                            by: (item) => item.available,
-                        },
-                        {
-                            value: "status",
-                            label: "Status",
-                            by: (item) => statuses[statusFor(item)].label,
-                        },
-                    ]}
-                    renderItem={(item) => {
-                        const update = available.find(
-                            (row) => row.dependency === item.id
-                        );
-                        return (
-                            <VersionEntry
-                                name={
-                                    <a
-                                        className="arrow-link inline-block max-w-full rounded-sm font-semibold text-pretty wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
-                                        href={item.url}
-                                        target="_blank"
-                                        rel="noreferrer"
+                    />
+                )}
+            </InventoryToolbar>
+            <ScrollList
+                label="Source dependencies"
+                rows={ordered}
+                getKey={(item) => item.id}
+                framed
+                className="rounded-none border-0 bg-transparent"
+                renderItem={(item) => {
+                    const update = available.find((row) => row.dependency === item.id);
+                    return (
+                        <VersionEntry
+                            name={
+                                <a
+                                    className="arrow-link inline-block max-w-full rounded-sm font-semibold text-pretty wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                                    href={item.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    {item.name}
+                                    <ExternalLink aria-hidden="true" size={16} />
+                                </a>
+                            }
+                            current={{ label: "In this release", value: item.pinned }}
+                            candidate={
+                                fresh && item.available
+                                    ? { label: "Upstream", value: item.available }
+                                    : undefined
+                            }
+                            status={statusBadge(item)}
+                            reserveAction={available.length > 0}
+                            action={
+                                update && (
+                                    <Button
+                                        icon={GitPullRequest}
+                                        disabled={refresh.isPending || prepare.isPending}
+                                        size="sm"
+                                        variant="secondary"
+                                        aria-label={`Prepare ${item.name} ${update.available}`}
+                                        onClick={() => review([update], false)}
                                     >
-                                        {item.name}
-                                        <ExternalLink aria-hidden="true" size={16} />
-                                    </a>
-                                }
-                                current={{ label: "In this release", value: item.pinned }}
-                                candidate={
-                                    fresh && item.available
-                                        ? { label: "Upstream", value: item.available }
-                                        : undefined
-                                }
-                                status={statusBadge(item)}
-                                reserveAction={available.length > 0}
-                                action={
-                                    update && (
-                                        <Button
-                                            icon={GitPullRequest}
-                                            disabled={
-                                                refresh.isPending || prepare.isPending
-                                            }
-                                            size="sm"
-                                            variant="secondary"
-                                            aria-label={`Prepare ${item.name} ${update.available}`}
-                                            onClick={() => review([update], false)}
-                                        >
-                                            Prepare
-                                        </Button>
-                                    )
-                                }
-                            />
-                        );
-                    }}
-                />
-            )}
+                                        Prepare
+                                    </Button>
+                                )
+                            }
+                        />
+                    );
+                }}
+            />
             {selection && (
                 <ConfirmDialog
                     title={
@@ -261,6 +331,6 @@ export function BuildDependencies() {
                     )}
                 </ConfirmDialog>
             )}
-        </SectionPanel>
+        </>
     );
 }

@@ -10,12 +10,12 @@ import { Square } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { InventoryRow } from "../operations/InventoryRow";
 import { useOperation } from "../operations/useOperation";
 import { jobIcon } from "./jobIcon";
 import { formatJobActor, jobFields } from "./jobPresentation";
 import { JobStatus } from "./JobStatus";
 import { WorkDuration } from "./WorkDuration";
-import { WorkRow } from "./WorkRow";
 
 /**
  * Render the same run details and cancellation semantics in every history view.
@@ -71,7 +71,7 @@ export function JobRunList({
                     const active = run.state === "queued" || run.state === "running";
                     const Icon = jobIcon(run.action);
                     return (
-                        <WorkRow
+                        <InventoryRow
                             id={"job-" + run.id}
                             title={run.label}
                             onSelect={() => onSelect(run.id)}
@@ -81,7 +81,7 @@ export function JobRunList({
                             time={run.createdAt}
                             timeLabel="Submitted"
                             description={stale && active ? null : run.message}
-                            reserveStop={active}
+                            reserveAction={active ? "button" : undefined}
                             accessory={
                                 active &&
                                 (run.state === "queued" ||
@@ -120,7 +120,7 @@ export function JobRunList({
                                 </span>
                             )}
                             <WorkDuration run={run} stale={stale} />
-                        </WorkRow>
+                        </InventoryRow>
                     );
                 }}
             />

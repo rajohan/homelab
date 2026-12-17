@@ -10,13 +10,16 @@ export const updateInventoryQuery = queryOptions({
     retry: false,
 });
 
-type Source = Awaited<ReturnType<typeof api.updates.inventory.query>>[number];
+/** One configured source and its latest observation. */
+export type UpdateSource = Awaited<
+    ReturnType<typeof api.updates.inventory.query>
+>[number];
 
 /** Keep coverage and counts consistent between Overview and Updates.
  * @param sources - Last successful inventory, or undefined while unavailable.
  * @returns Current package counts and sources with incomplete coverage.
  */
-export function summarizeUpdates(sources: readonly Source[] = []) {
+export function summarizeUpdates(sources: readonly UpdateSource[] = []) {
     const reports = sources.flatMap((source) =>
         source.report && !source.stale ? [source.report] : []
     );

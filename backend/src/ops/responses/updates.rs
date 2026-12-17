@@ -106,6 +106,8 @@ pub(in crate::ops) struct Control {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct UpdatePlan {
+    source: String,
+    source_label: String,
     item: UpdateItem,
     control: Control,
 }

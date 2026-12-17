@@ -26,7 +26,12 @@ export function Updates() {
             <SectionViews
                 label="Updates sections"
                 sections={[
-                    { id: "software", label: "Software", content: <UpdatesPanel /> },
+                    {
+                        id: "software",
+                        list: true,
+                        label: "Software",
+                        content: <UpdatesPanel />,
+                    },
                     {
                         id: "maintenance",
                         list: true,
@@ -35,6 +40,7 @@ export function Updates() {
                     },
                     {
                         id: "configuration",
+                        list: true,
                         label: "Configuration",
                         content: <ConfigurationPanel />,
                     },

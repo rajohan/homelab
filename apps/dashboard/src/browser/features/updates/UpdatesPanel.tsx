@@ -4,121 +4,121 @@ import {
     Badge,
     EmptyState,
     ErrorNotice,
-    GroupedDirectory,
     QueryStatus,
     RefreshButton,
-    SectionContent,
-    SectionPanel,
-    Select,
-    SummaryStrip,
+    ScrollList,
+    SortControl,
+    useInventorySort,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { PackageCheck } from "lucide-react";
-import { Fragment, useRef, useState } from "react";
+import {
+    ArrowUpCircle,
+    CircleHelp,
+    PackageCheck,
+    Server,
+    ShieldAlert,
+} from "lucide-react";
+import { useState } from "react";
 
 import { api } from "../../api/client";
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { InventoryFilters } from "../operations/InventoryFilters";
+import { InventoryRow } from "../operations/InventoryRow";
+import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { ObservationBadge } from "../operations/ObservationBadge";
-import { AutomaticUpdates } from "./AutomaticUpdates";
-import { RestartStatus } from "./RestartStatus";
-import { SoftwareUpdates } from "./SoftwareUpdates";
+import { SourceInventory, type SourceSelection } from "./SourceInventory";
 import { UpdateBatchAction } from "./UpdateBatchAction";
-import { summarizeUpdates, updateInventoryQuery } from "./updateInventoryQuery";
+import {
+    summarizeUpdates,
+    updateInventoryQuery,
+    type UpdateSource,
+} from "./updateInventoryQuery";
+
+type Filter = "all" | "updates" | "security" | "incomplete";
+
+function priority(source: UpdateSource) {
+    if (source.stale || !source.report) return 1;
+    if (source.report.security > 0) return 0;
+    if (source.report.unknown > 0) return 1;
+    return source.report.available > 0 ? 2 : 3;
+}
+
+function initialView(
+    filter: Filter,
+    report: UpdateSource["report"]
+): SourceSelection["show"] {
+    if (!report) return "attention";
+    if (filter === "security") return "security";
+    if (filter === "updates") return "available";
+    if (filter === "incomplete") return "unknown";
+    return report.available || report.unknown ? "attention" : "all";
+}
+
+function sourceStatus(item: UpdateSource, unavailable: boolean) {
+    if (unavailable) return <Badge tone="warning">Stale</Badge>;
+    if (!item.report) return <Badge>No report</Badge>;
+    if (item.stale) return <Badge tone="warning">Stale</Badge>;
+    const { available, security, unknown } = item.report;
+    if (security) return <Badge tone="danger">{security} security</Badge>;
+    if (available) return <Badge tone="warning">{available} available</Badge>;
+    if (unknown) return <Badge tone="warning">Incomplete</Badge>;
+    return <Badge tone="positive">Up to date</Badge>;
+}
 
 /**
- * Present update observations separately from confirmed manual and opt-in automatic installation.
- * @returns Source freshness, software versions and explicitly configured update policies.
+ * Separate the scope of a fleet update from the source and package being inspected.
+ * @returns Fresh totals, independently selectable hosts and confirmation controls.
  */
 export function UpdatesPanel() {
-    const [selection, setSelection] = useState("");
-    const softwareHeading = useRef<HTMLDivElement>(null);
+    const [selection, select] = useInspectorSelection<SourceSelection>();
+    const [filter, setFilter] = useState<Filter>("all");
     const query = useQuery(updateInventoryQuery);
     const check = useJobOperation(
         (requestId: string, signal) =>
             api.updates.check.mutate({ requestId }, { signal }),
         true
     );
-    const sources = query.data ?? [];
-    const groups = [
-        "Security updates",
-        "Incomplete checks",
-        "Updates available",
-        "Up to date",
-    ] as const;
-    const priority = (item: (typeof sources)[number]) => {
-        if (query.isError || item.stale || !item.report) return 1;
-        if (item.report.security > 0) return 0;
-        if (item.report.unknown > 0) return 1;
-        return item.report.available > 0 ? 2 : 3;
-    };
-    const ordered = sources.toSorted(
-        (a, b) =>
-            priority(a) - priority(b) || compareTableValues(a.label, b.label, "ascending")
+    const sources = (query.data ?? []).toSorted((a, b) =>
+        compareTableValues(a.label, b.label, "ascending")
     );
     const { reports, security, available, incompleteSources } = summarizeUpdates(
         query.isError ? [] : sources
     );
-    const options = ordered.flatMap((item) => {
-        const categories = item.report?.coveredKinds.includes("runtime")
-            ? (["software", "toolchains"] as const)
-            : (["software"] as const);
-        return categories.map((category) => ({
-            value: JSON.stringify([item.id, category]),
-            label: category === "toolchains" ? `${item.label} · Toolchains` : item.label,
-            source: item.id,
-            observation: item,
-            category,
-        }));
+    const current = (item: UpdateSource) =>
+        !query.isError && !item.stale ? item.report : null;
+    const rows = sources.filter((item) => {
+        const report = current(item);
+        if (filter === "updates") return Boolean(report?.available);
+        if (filter === "security") return Boolean(report?.security);
+        if (filter === "incomplete") return !report || report.unknown > 0;
+        return true;
     });
-    const selected = options.find((item) => item.value === selection) ?? options[0];
-    // Keep the first selection stable when a background check reorders sources.
-    if (selected && selected.value !== selection) setSelection(selected.value);
-    const inspectSource = (item: (typeof sources)[number]) => {
-        setSelection(JSON.stringify([item.id, "software"]));
-        softwareHeading.current?.focus({
-            preventScroll: true,
-        });
-        softwareHeading.current?.scrollIntoView({
-            block: "start",
-        });
-    };
-    const canReview = (item: (typeof sources)[number]) =>
-        !query.isError && !item.stale && (item.report?.available ?? 0) > 0;
-    const sourceAction = (item: (typeof sources)[number]) =>
-        canReview(item) ? (
-            <UpdateBatchAction
-                source={item.id}
-                label={item.label}
-                disabled={check.isPending}
-            />
-        ) : null;
-    if (query.isSuccess && sources.length === 0) {
-        return (
-            <SectionPanel
-                title="Update sources"
-                icon={PackageCheck}
-                badge={
-                    <ObservationBadge
-                        configured={false}
-                        available={false}
-                        stale={false}
-                    />
-                }
-                description="Configure update sources on the server to see available packages and security updates."
-            >
-                {check.error && <ErrorNotice error={check.error} />}
-            </SectionPanel>
-        );
-    }
+    const { ordered, control } = useInventorySort(rows, [
+        { label: "Priority", value: (item) => (query.isError ? 1 : priority(item)) },
+        { label: "Source", value: (item) => item.label },
+        { label: "Updates", value: (item) => current(item)?.available },
+        { label: "Security", value: (item) => current(item)?.security },
+        { label: "Reported", value: (item) => item.report?.capturedAt },
+    ]);
+    const missing = query.isSuccess && sources.length === 0;
     return (
         <>
-            <SectionPanel
+            <InventoryToolbar
                 title="Update sources"
                 icon={PackageCheck}
                 badge={
-                    query.isSuccess &&
-                    incompleteSources > 0 && (
-                        <Badge tone="warning">Incomplete coverage</Badge>
+                    missing && (
+                        <ObservationBadge
+                            configured={false}
+                            available={false}
+                            stale={false}
+                        />
+                    )
+                }
+                order={
+                    sources.length > 0 && (
+                        <SortControl label="Update sources" {...control} />
                     )
                 }
                 actions={
@@ -132,7 +132,7 @@ export function UpdatesPanel() {
                             >
                                 Check updates
                             </RefreshButton>
-                            {sources.some((item) => canReview(item)) && (
+                            {available > 0 && (
                                 <UpdateBatchAction disabled={check.isPending} />
                             )}
                         </ActionGroup>
@@ -141,141 +141,136 @@ export function UpdatesPanel() {
             >
                 <QueryStatus query={query} label="Loading update inventory…" />
                 {check.isError && <ErrorNotice error={check.error} />}
-                {sources.length > 0 && (
-                    <>
-                        <SummaryStrip
-                            label="Update inventory counts"
-                            items={[
-                                {
-                                    label: "Available",
-                                    value: reports.length > 0 ? available : "—",
-                                },
-                                {
-                                    label: "Security",
-                                    attention: !query.isError && security > 0,
-                                    value: reports.length > 0 ? security : "—",
-                                },
-                                {
-                                    label: "Incomplete sources",
-                                    attention: !query.isError && incompleteSources > 0,
-                                    value: query.isError ? "—" : incompleteSources,
-                                },
-                            ]}
-                        />
-                        <GroupedDirectory
-                            ordered
-                            items={ordered}
-                            group={(item) => groups[priority(item)]}
-                            getKey={(item) => item.id}
-                            name={(item) => item.label}
-                            detail={(item) =>
-                                item.report?.coveredKinds
-                                    .map((k) => (k === "os" ? "OS" : k))
-                                    .join(" · ")
-                            }
-                            status={(item) => (
-                                <span className="flex flex-wrap items-center gap-2">
-                                    {!query.isError &&
-                                        !item.stale &&
-                                        item.report &&
-                                        item.report.available > item.report.security && (
-                                            <span className="whitespace-nowrap tabular-nums">
-                                                {item.report.available} available
-                                            </span>
-                                        )}
-                                    {item.report &&
-                                        !item.stale &&
-                                        !query.isError &&
-                                        item.report.security > 0 && (
-                                            <Badge tone="danger">
-                                                {item.report.security} security
-                                            </Badge>
-                                        )}
-                                    {item.report &&
-                                        !item.stale &&
-                                        !query.isError &&
-                                        item.report.unknown > 0 && (
-                                            <Badge tone="warning">
-                                                {item.report.unknown} not checked
-                                            </Badge>
-                                        )}
-                                    {!query.isError && item.stale && (
-                                        <Badge tone="warning">
-                                            {item.report ? "Stale check" : "No report"}
-                                        </Badge>
-                                    )}
-                                    {item.restart?.required &&
-                                        !item.restart.stale &&
-                                        !query.isError && (
-                                            <RestartStatus
-                                                observation={item.restart}
-                                                unavailable={false}
-                                            />
-                                        )}
-                                </span>
-                            )}
-                            onSelect={inspectSource}
-                            actions={sourceAction}
-                        />
-                    </>
+                {missing && (
+                    <EmptyState
+                        icon={PackageCheck}
+                        message="Configure update sources on the server to see available packages and security updates."
+                    />
                 )}
-            </SectionPanel>
-            {selected && (
-                <div
-                    ref={softwareHeading}
-                    tabIndex={-1}
-                    className="min-w-0 scroll-mt-18 focus-visible:-outline-offset-2"
-                >
-                    <SectionContent label="Software inventory" embedded>
-                        <SectionPanel
-                            icon={PackageCheck}
-                            title="Software inventory"
-                            listSort
-                            badge={
-                                <RestartStatus
-                                    observation={selected.observation.restart}
-                                    unavailable={query.isError}
-                                />
+                {sources.length > 0 && (
+                    <InventoryFilters<Filter>
+                        label="Filter update sources"
+                        value={filter}
+                        onChange={setFilter}
+                        items={[
+                            {
+                                id: "all",
+                                label: "All sources",
+                                count: sources.length,
+                                icon: Server,
+                                tone: "info",
+                            },
+                            {
+                                id: "updates",
+                                label: "Available",
+                                count: reports.length > 0 ? available : null,
+                                icon: ArrowUpCircle,
+                                tone: "warning",
+                                hint: "Sources with available package updates",
+                            },
+                            {
+                                id: "security",
+                                label: "Security",
+                                count: reports.length > 0 ? security : null,
+                                icon: ShieldAlert,
+                                tone: "danger",
+                                hint: "Sources with security updates",
+                            },
+                            {
+                                id: "incomplete",
+                                label: "Incomplete",
+                                count: query.isError ? null : incompleteSources,
+                                icon: CircleHelp,
+                                tone: "warning",
+                                hint: "Sources with missing or incomplete checks",
+                            },
+                        ]}
+                    />
+                )}
+                {sources.length > 0 && rows.length === 0 && (
+                    <EmptyState message="No update sources match this filter." />
+                )}
+            </InventoryToolbar>
+            <ScrollList
+                label="Update sources"
+                rows={ordered}
+                triggerPrefix="update-source"
+                framed
+                className="rounded-none border-0 bg-transparent"
+                getKey={(item) => item.id}
+                renderItem={(item) => {
+                    const report = current(item);
+                    return (
+                        <InventoryRow
+                            id={"update-source-" + item.id}
+                            title={item.label}
+                            icon={<Server size={18} />}
+                            selected={selection?.source === item.id}
+                            onSelect={() =>
+                                select({
+                                    source: item.id,
+                                    category: "all",
+                                    show: initialView(filter, report),
+                                })
                             }
-                            actions={
-                                <Select
-                                    label="Software source"
-                                    className="@max-3xl/section-header:w-full"
-                                    compact
-                                    icon={PackageCheck}
-                                    value={selected.value}
-                                    onChange={setSelection}
-                                    options={options}
-                                />
+                            status={sourceStatus(item, query.isError)}
+                            time={item.report?.capturedAt ?? null}
+                            timeLabel={item.report ? "Reported" : ""}
+                            reserveAction={available > 0 ? "icon" : undefined}
+                            accessory={
+                                !!report?.available && (
+                                    <UpdateBatchAction
+                                        source={item.id}
+                                        label={item.label}
+                                        disabled={check.isPending}
+                                    />
+                                )
                             }
                         >
-                            <Fragment key={selected.value}>
-                                {selected.category === "toolchains" && (
-                                    <p className="mt-1 text-sm text-primary-400">
-                                        Update shared runtimes separately. Version-pinned
-                                        projects keep their existing runtime.
-                                    </p>
+                            {item.report && (
+                                <span>
+                                    {item.report.coveredKinds
+                                        .map((kind) => (kind === "os" ? "OS" : kind))
+                                        .join(" · ")}
+                                </span>
+                            )}
+                            {report && (
+                                <span>
+                                    {report.total}{" "}
+                                    {report.total === 1 ? "package" : "packages"}
+                                </span>
+                            )}
+                            {report &&
+                                report.security > 0 &&
+                                report.available > report.security && (
+                                    <span className="text-amber-300">
+                                        {report.available} available
+                                    </span>
                                 )}
-                                {selected.observation.report ? (
-                                    <SoftwareUpdates
-                                        source={selected.source}
-                                        category={selected.category}
-                                        unavailable={
-                                            query.isError || selected.observation.stale
-                                        }
-                                    />
-                                ) : (
-                                    <EmptyState message="Waiting for this source to report its first package inventory." />
+                            {!!report?.unknown && (
+                                <span className="text-amber-300">
+                                    {report.unknown} not checked
+                                </span>
+                            )}
+                            {!query.isError &&
+                                item.restart?.required &&
+                                !item.restart.stale && (
+                                    <span className="text-amber-300">
+                                        Restart required
+                                    </span>
                                 )}
-                                <AutomaticUpdates
-                                    sourceLabel={selected.observation.label}
-                                    source={selected.source}
-                                    category={selected.category}
-                                />
-                            </Fragment>
-                        </SectionPanel>
-                    </SectionContent>
-                </div>
+                        </InventoryRow>
+                    );
+                }}
+            />
+            {selection && (
+                <SourceInventory
+                    sources={sources}
+                    selection={selection}
+                    unavailable={query.isError}
+                    onSelect={select}
+                    onClose={() => select(undefined)}
+                />
             )}
         </>
     );

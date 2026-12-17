@@ -18,13 +18,13 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import { InventoryRow } from "../operations/InventoryRow";
 import { InventoryToolbar } from "../operations/InventoryToolbar";
 import { jobIcon } from "./jobIcon";
 import { jobStateLabels } from "./jobPresentation";
 import { ScheduleActions } from "./ScheduleActions";
 import { ScheduleDialog } from "./ScheduleDialog";
 import { ScheduleHistory } from "./ScheduleHistory";
-import { WorkRow } from "./WorkRow";
 
 const next = (row: ScheduleSummary) => (row.enabled ? row.nextRunAt : row.disabledUntil);
 
@@ -116,7 +116,7 @@ export function SchedulesPanel() {
                     const when = next(row);
                     const disabled = when ? "Resumes" : "Disabled indefinitely";
                     return (
-                        <WorkRow
+                        <InventoryRow
                             title={row.label}
                             id={"schedule-" + row.id}
                             selected={selected?.schedule.id === row.id}
@@ -170,7 +170,7 @@ export function SchedulesPanel() {
                                     {jobStateLabels[row.activeRun.state]}
                                 </span>
                             )}
-                        </WorkRow>
+                        </InventoryRow>
                     );
                 }}
             />
