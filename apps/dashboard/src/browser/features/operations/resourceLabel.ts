@@ -7,3 +7,15 @@ export function resourceLabel(value: string | null | undefined) {
     if (/^(db|dns|nas|pbs|pve|ups)$/i.test(value)) return value.toUpperCase();
     return value.charAt(0).toUpperCase() + value.slice(1);
 }
+
+/** Give pool types their familiar short names without changing exporter labels.
+ * @param type - The plug-in name returned by Proxmox.
+ * @returns The same display name in inventory, history and forecasts.
+ */
+export function storageTypeLabel(type: string) {
+    if (/^(nfs|pbs|zfs|lvm|cifs|rbd|iscsi)$/i.test(type)) return type.toUpperCase();
+    if (type === "zfspool") return "ZFS";
+    if (type === "dir") return "Directory";
+    if (type === "lvmthin") return "LVM thin";
+    return resourceLabel(type);
+}

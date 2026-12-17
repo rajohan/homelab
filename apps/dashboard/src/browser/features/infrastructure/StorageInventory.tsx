@@ -14,7 +14,9 @@ import {
 import { Database, HardDrive, HeartPulse, Thermometer } from "lucide-react";
 import { useState } from "react";
 
+import { useInspectorRoute } from "../../layout/useInspectorSelection";
 import { resourceLabel } from "../operations/resourceLabel";
+import { CapacityButton } from "./CapacityButton";
 import { CapacityStrip } from "./CapacityStrip";
 import { ResourceEntry } from "./ResourceEntry";
 import { ResourceStatus } from "./ResourceStatus";
@@ -37,6 +39,7 @@ export function StorageInventory({
     readonly disks: readonly DiskHealthMetric[];
 }) {
     const selection = useInfrastructureSelection("storage");
+    useInspectorRoute(selection.id, selection.close);
     const [poolSearch, setPoolSearch] = useState("");
     const [diskSearch, setDiskSearch] = useState("");
     const storage = useInventorySort(
@@ -82,6 +85,7 @@ export function StorageInventory({
         <>
             <InventoryToolbar
                 title="Storage pools"
+                primary={<CapacityButton />}
                 icon={Database}
                 order={
                     pools.length > 1 && (

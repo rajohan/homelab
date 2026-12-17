@@ -72,6 +72,8 @@ struct Data<T> {
 }
 #[derive(Deserialize)]
 struct MatrixSample {
+    #[serde(default)]
+    metric: Labels,
     values: Vec<(f64, String)>,
 }
 fn query_url(
@@ -251,4 +253,49 @@ impl Samples {
             *value
         }
     }
+}
+
+/// Evaluate all selected gauges on one daily grid. A bounded rollup is important:
+/// the implicit lookback for a one-day step can carry yesterday's gauge across a gap.
+pub(super) async fn daily<const N: usize>(
+    source: &Endpoint,
+    selector: &str,
+    end: i64,
+) -> Result<[Samples; N], Error> {
+    const DAY: i64 = 86_400;
+    let start = end - (N as i64 - 1) * DAY;
+    let query = format!("(last_over_time({selector}[3m]))[{}d:1d]", N - 1);
+    let mut url = query_url(source, &query, false, Some(end))?;
+    url.query_pairs_mut()
+        .append_pair("deny_partial_response", "1");
+    let response: Response<MatrixSample> = source.read(url).await?;
+    if response.status != "success"
+        || response.data.result_type != "matrix"
+        || response.data.result.len() > 2000
+    {
+        return Err(failed());
+    }
+    let mut days = std::array::from_fn(|_| Samples::default());
+    for series in response.data.result {
+        if series.values.len() > N || !series.metric.contains_key("__name__") {
+            return Err(failed());
+        }
+        for (at, raw) in series.values {
+            if !(start as f64..=end as f64).contains(&at)
+                || (at - start as f64) % DAY as f64 != 0.0
+            {
+                return Err(failed());
+            }
+            let day = ((at as i64 - start) / DAY) as usize;
+            days[day].record(
+                None,
+                Sample {
+                    metric: series.metric.clone(),
+                    value: (at, raw),
+                },
+                at,
+            );
+        }
+    }
+    Ok(days)
 }

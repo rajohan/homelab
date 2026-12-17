@@ -15,6 +15,7 @@ mod activity;
 mod alerts;
 mod applications;
 mod availability;
+mod capacity;
 pub(crate) mod dependencies;
 mod history;
 mod host;
@@ -297,6 +298,12 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "Read measured minute status and uptime for a saved resource over the last day, week, month and year.",
     ),
     (
+        "ops_infrastructure_capacity",
+        "infrastructure:read",
+        Access::Read,
+        "Estimate capacity from measured storage pools (including PBS), filesystems, database sizes or logical dumps. Dumps also require backups:read. Estimates are conditional, never a cleanup request.",
+    ),
+    (
         "ops_infrastructure_impact",
         "infrastructure:read",
         Access::Read,
@@ -550,6 +557,7 @@ pub fn catalog() -> Vec<Tool> {
             op if op.starts_with("ops_schedules_") => schedules::schema(name),
             "ops_alerts_list" | "ops_alerts_occurrence" => alerts::schema(name),
             "ops_infrastructure_history"|"ops_infrastructure_applicationHistory"|"ops_infrastructure_powerHistory"=>history::schema(name),
+            "ops_infrastructure_capacity"=>json!(schemars::schema_for!(capacity::Request)),
             "ops_infrastructure_impact"=>json!(schemars::schema_for!(impact::Request)),
             "ops_infrastructure_availability"=>availability::schema(),
             op if !op.starts_with("ops_notifications_") => snapshots::schema(name),
@@ -619,6 +627,7 @@ async fn execute(
         op if op.starts_with("ops_updates_") => {
             updates::call(pool, &actor, op, input).await
         }
+        "ops_infrastructure_capacity" => capacity::read(input).await,
         "ops_infrastructure_impact" => impact::read(pool, owner, input).await,
         "ops_infrastructure_availability" => availability::read(pool, input).await,
         "ops_infrastructure_inventory" => {

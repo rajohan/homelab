@@ -90,7 +90,7 @@ export function availabilityResources(inventory: InfrastructureInventory) {
             "Storage pools",
             Database,
             pool.id,
-            pool.name,
+            resourceLabel(pool.name),
             resourceLabel(pool.node)
         );
     for (const disk of inventory.diskHealth)
