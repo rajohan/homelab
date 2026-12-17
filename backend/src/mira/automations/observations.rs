@@ -108,6 +108,20 @@ pub(super) async fn read(
     let mut reading = Reading::default();
     match event {
         Event::IncidentOpened | Event::IncidentResolved | Event::JobFailed => {
+            // Active incidents survive collection failures. Without a fresh
+            // complete observation we can neither start work nor infer recovery.
+            if event == Event::IncidentOpened
+                && !sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT FROM operation_snapshots WHERE key='alerts'
+                     AND captured_at BETWEEN $1::timestamptz-interval '3 minutes'
+                     AND $1+interval '1 minute')",
+                )
+                .bind(now)
+                .fetch_one(&mut **tx)
+                .await?
+            {
+                return Ok(reading);
+            }
             let query = match event {
                 Event::IncidentOpened => {
                     "SELECT id,started_at,name,host,service,severity FROM operational_incidents WHERE state='active' AND started_at BETWEEN $1 AND $2 ORDER BY started_at,id"
