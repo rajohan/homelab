@@ -1,4 +1,36 @@
-import { httpOperations } from "@homelab/contracts/generated/http";
+import { type HttpContracts, httpOperations } from "@homelab/contracts/generated/http";
+import type { MiraAttachment } from "@homelab/contracts/mira";
+
+export type ReadableFile = Pick<MiraAttachment, "id" | "name" | "mediaType" | "bytes"> & {
+    readonly mail?: Pick<
+        HttpContracts["mailAttachment"]["query"],
+        "inboxId" | "messageId"
+    >;
+};
+
+/** Resolve a stored file or a transient attachment to the correct authenticated reader.
+ * @param file - The selected file and, for mail, the originating message.
+ * @param action - Which representation to request.
+ * @returns A same-origin URL with no provider tokens or external download links.
+ */
+export function fileUrl(
+    file: Pick<ReadableFile, "id" | "mail">,
+    action: "download" | "text" | "inline" = "download"
+): string {
+    if (!file.mail) return attachmentUrl(file.id, action);
+    const route = httpOperations.mailAttachment;
+    const query = new URLSearchParams({
+        inboxId: file.mail.inboxId,
+        messageId: file.mail.messageId,
+        attachmentId: file.id,
+    });
+    if (action !== "download")
+        query.set(
+            "preview",
+            action === "inline" ? route.inlinePreview : route.textPreview
+        );
+    return route.path + "?" + query.toString();
+}
 
 /** Build the dashboard file route using the selected representation.
  * @param id - Stored file identifier.

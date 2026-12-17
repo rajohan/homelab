@@ -26,8 +26,7 @@ pub(super) const DRAWING_LIMIT: usize = 5 * 1024 * 1024;
 /// The most pixels a picture embedded in a drawing may have.
 const EMBEDDED_PIXELS: u64 = 16_000_000;
 
-/// Run the helper for `kind`: `raster`, `svg` or `pdf` for a thumbnail, or `still` for a
-/// first frame. A file it cannot read makes it fail.
+/// Run the helper for `kind`: `raster`, `svg` or `pdf` for a thumbnail, a full-size PDF page preview or a still frame. A file it cannot read makes it fail.
 pub(crate) fn helper(kind: &str) -> Result<(), Box<dyn Error>> {
     super::helper::confine()?;
     let mut original = Vec::new();
@@ -41,7 +40,8 @@ pub(crate) fn helper(kind: &str) -> Result<(), Box<dyn Error>> {
     let body = match kind {
         "raster" => encode(raster(&original, EDGE)?)?,
         "svg" => encode(drawing(&original)?)?,
-        "pdf" => encode(page(original)?)?,
+        "pdf" => encode(page(original, EDGE)?)?,
+        "pdf-preview" => encode(page(original, 1600)?)?,
         "still" => {
             let mut body = Vec::new();
             raster(&original, STILL_EDGE)?
@@ -161,8 +161,8 @@ fn embedded(data: Arc<Vec<u8>>) -> Option<usvg::ImageKind> {
     }
 }
 
-/// Draw the first page of a PDF on white at `EDGE` pixels on its longer side.
-fn page(original: Vec<u8>) -> Result<DynamicImage, Box<dyn Error>> {
+/// Draw the first page of a PDF on white at the requested size.
+fn page(original: Vec<u8>, edge: u32) -> Result<DynamicImage, Box<dyn Error>> {
     let document = hayro::hayro_syntax::Pdf::new(original)
         .map_err(|_| "The document could not be read.")?;
     let page = document
@@ -170,7 +170,7 @@ fn page(original: Vec<u8>) -> Result<DynamicImage, Box<dyn Error>> {
         .first()
         .ok_or("The document has no pages.")?;
     let (width, height) = page.render_dimensions();
-    let scale = EDGE as f32 / width.max(height);
+    let scale = edge as f32 / width.max(height);
     if !(scale.is_finite() && width * scale >= 1.0 && height * scale >= 1.0) {
         return Err("The page has no usable size.".into());
     }

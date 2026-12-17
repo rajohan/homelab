@@ -172,6 +172,20 @@ pub(crate) async fn still(original: &[u8]) -> Option<Vec<u8>> {
         .filter(|body| media(body).is_ok_and(|kind| kind == "image/png"))
 }
 
+/// Render the first page of a transient PDF without saving a library thumbnail.
+/// Use the same concurrency and output limits as stored files.
+pub(crate) async fn pdf_preview(
+    original: &[u8],
+) -> Result<(&'static str, Vec<u8>), Error> {
+    let _permit = DECODING
+        .try_acquire()
+        .map_err(|_| Error::precondition("The preview service is busy. Try again."))?;
+    let image = helper::run(&["picture", "pdf-preview"], original, CACHED as usize)
+        .await?
+        .ok_or_else(unsupported)?;
+    served(image)
+}
+
 fn served(body: Vec<u8>) -> Result<(&'static str, Vec<u8>), Error> {
     match media(&body) {
         Ok(kind @ ("image/jpeg" | "image/png")) => Ok((kind, body)),

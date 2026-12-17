@@ -5,6 +5,7 @@ use crate::{mail, ops::http};
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use sqlx::PgConnection;
+pub(in crate::mira) mod attachment;
 pub(in crate::mira) mod client;
 pub(in crate::mira) mod organize;
 

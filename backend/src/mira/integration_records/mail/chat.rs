@@ -2,10 +2,9 @@
 use super::{content::Fields, inbox::Detail, provider::Provider, *};
 use crate::{
     attachments::{self, FileIdentity, PendingFile},
-    mira::{authority::RunPrincipal, text_page::Page},
+    mira::authority::RunPrincipal,
     ops::http,
 };
-use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
@@ -100,69 +99,8 @@ async fn download(
     run: &RunPrincipal,
     q: Import,
 ) -> Result<Imported, Error> {
-    if !crate::mail::valid_id(&q.attachment_id) {
-        return Err(Error::bad("Invalid attachment identifier."));
-    }
     let original = Detail::get(p, &q.message_id).await?;
-    let listed = original
-        .attachments
-        .iter()
-        .find(|f| f.id == q.attachment_id && (1..=attachments::LIMIT).contains(&f.bytes))
-        .ok_or_else(|| Error::missing("Eligible message attachment not found."))?;
-    #[derive(Deserialize)]
-    struct Download {
-        attachment_id: String,
-        size: usize,
-        filename: Option<String>,
-        download_url: String,
-        expires_at: DateTime<Utc>,
-    }
-    let meta: Download = p
-        .get(
-            &["messages", &q.message_id, "attachments", &q.attachment_id],
-            &[],
-            false,
-        )
-        .await?
-        .ok_or_else(http::failed)?;
-    let url = reqwest::Url::parse(&meta.download_url).map_err(|_| http::failed())?;
-    if meta.attachment_id != listed.id
-        || meta.size != listed.bytes
-        || meta.expires_at <= Utc::now()
-        || meta.download_url.len() > 16000
-        || url.scheme() != "https"
-        || url.host_str() != Some("cdn.agentmail.to")
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(http::failed());
-    }
-    let response = http::client()?
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| http::failed())?;
-    if response.status() != reqwest::StatusCode::OK {
-        return Err(http::failed());
-    }
-    let bytes = http::body(response, listed.bytes).await?;
-    if bytes.len() != listed.bytes {
-        return Err(http::failed());
-    }
-    let raw = meta
-        .filename
-        .as_deref()
-        .unwrap_or(&listed.name)
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("");
-    let safe = raw
-        .chars()
-        .filter(|&c| c >= ' ' && c != '\x7f')
-        .collect::<String>();
-    let safe = Page::prefix(safe.trim(), 200).0;
+    let (name, bytes) = original.attachment(p, &q.attachment_id).await?;
     let hash = Sha256::digest(serde_json::to_vec(&(
         run.id(),
         &p.hash,
@@ -173,7 +111,7 @@ async fn download(
     id.copy_from_slice(&hash[..16]);
     Ok(Imported {
         id: uuid::Builder::from_custom_bytes(id).into_uuid(),
-        name: if safe.is_empty() { "attachment" } else { safe }.into(),
+        name,
         bytes,
         source: q,
     })

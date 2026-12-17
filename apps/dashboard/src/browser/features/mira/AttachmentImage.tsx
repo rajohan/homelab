@@ -1,8 +1,7 @@
-import type { MiraAttachment } from "@homelab/contracts/mira";
 import { LoadingState, Notice, RetryNotice } from "@homelab/ui";
 import { useState } from "react";
 
-import { attachmentUrl } from "./attachmentUrl";
+import { attachmentUrl, fileUrl, type ReadableFile } from "./attachmentUrl";
 
 /** Decode the authenticated file as a passive image, including drawings.
  * @param props - The selected attachment and the room available in its viewer.
@@ -11,9 +10,11 @@ import { attachmentUrl } from "./attachmentUrl";
 export function AttachmentImage({
     file,
     large,
+    src,
 }: {
-    readonly file: Pick<MiraAttachment, "id" | "name">;
+    readonly file: ReadableFile;
     readonly large: boolean;
+    readonly src?: string | undefined;
 }) {
     const [state, setState] = useState<"loading" | "ready" | "failed" | "retrying">(
         "loading"
@@ -34,7 +35,12 @@ export function AttachmentImage({
             )}
             {state !== "failed" && (
                 <img
-                    src={attachmentUrl(file.id, "inline")}
+                    src={
+                        src ??
+                        (file.mediaType === "application/pdf" && !file.mail
+                            ? attachmentUrl(file.id, "thumbnail")
+                            : fileUrl(file, "inline"))
+                    }
                     alt={file.name}
                     hidden={state !== "ready"}
                     onLoad={() => setState("ready")}

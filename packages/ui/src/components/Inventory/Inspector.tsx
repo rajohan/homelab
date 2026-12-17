@@ -111,8 +111,9 @@ export function Inspector({
     children,
 }: {
     readonly title: string;
-    /** Short context for the toolbar when the full name moves into the scrolling content. */
-    readonly compactTitle?: string;
+    /** Short label when the full name moves into the body. Use null when the view
+     * already exposes the full text, e.g. in the message envelope. */
+    readonly compactTitle?: string | null;
     readonly returnTo?: string;
     /** The current row when one panel can show several records without remounting. */
     readonly triggerId?: string | undefined;
@@ -135,23 +136,23 @@ export function Inspector({
     const section = useRef<HTMLElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
     const label = useRef<HTMLSpanElement>(null);
-    const [titleInBody, setTitleInBody] = useState(false);
+    const [overflows, setOverflows] = useState(false);
+    const titleInBody = compactTitle !== null && overflows;
     const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
     const [expanded, setExpanded] = useState(false);
     const id = useId();
     useLayoutEffect(() => {
         const node = label.current;
-        if (!node) return;
+        if (!node || compactTitle === null) return;
         // Measure the same available space even while showing the short toolbar label.
         const measure = () => {
-            if (node.clientWidth)
-                setTitleInBody(node.scrollHeight > node.clientHeight + 1);
+            if (node.clientWidth) setOverflows(node.scrollHeight > node.clientHeight + 1);
         };
         const observer = new ResizeObserver(measure);
         observer.observe(node);
         measure();
         return () => observer.disconnect();
-    }, [title, host]);
+    }, [title, host, compactTitle]);
     const escape = useEffectEvent((event: KeyboardEvent) => {
         if (
             event.key !== "Escape" ||
@@ -163,6 +164,7 @@ export function Inspector({
         if (
             !(event.target instanceof Element) ||
             event.target.closest("dialog,[popover],[contenteditable=true]") ||
+            section.current?.querySelector(":popover-open") ||
             event.target.closest('[data-ui="inspector"]') !== section.current
         )
             return;
@@ -256,6 +258,7 @@ export function Inspector({
                                 id={id}
                                 tabIndex={-1}
                                 aria-label={title}
+                                title={compactTitle === null ? title : undefined}
                                 className={`relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none @max-[26rem]/inspector:w-full @max-[26rem]/inspector:flex-none ${titleInBody ? "flex-1 overflow-hidden" : ""}`}
                             >
                                 <span

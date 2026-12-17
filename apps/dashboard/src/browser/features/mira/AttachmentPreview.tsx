@@ -1,9 +1,8 @@
 import { describeFile } from "@homelab/contracts/files";
-import { attachmentText } from "@homelab/contracts/generated/httpValidators";
-import type { MiraAttachment } from "@homelab/contracts/mira";
 import {
     ActionGroup,
     buttonStyles,
+    ChoiceBar,
     ErrorNotice,
     IconButton,
     Inspector,
@@ -13,23 +12,32 @@ import {
     TextFilePreview,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, RotateCw } from "lucide-react";
+import {
+    ChevronLeft,
+    ChevronRight,
+    Download,
+    FileText,
+    Image,
+    RotateCw,
+} from "lucide-react";
 import {
     type ReactNode,
     useEffect,
     useEffectEvent,
     useLayoutEffect,
     useRef,
+    useState,
 } from "react";
 
 import { AttachmentImage } from "./AttachmentImage";
-import { attachmentUrl } from "./attachmentUrl";
+import { fileUrl, type ReadableFile } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
 import { isDrawing } from "./libraryFile";
+import { readFilePreview } from "./readFilePreview";
 
 /**
  * Show images and SVG drawings as passive images in the library or a chat,
- * PDFs in the browser's own viewer, and other documents as bounded extracted text.
+ * PDFs as a passive page or in the native viewer, and documents as bounded text.
  * With navigation it becomes a large viewer that steps through a list of files with its
  * buttons and the left and right arrow keys.
  * @returns A safe preview and a direct authenticated download of the original file.
@@ -40,7 +48,7 @@ export function AttachmentPreview({
     navigation,
     actions,
 }: {
-    readonly file: Pick<MiraAttachment, "id" | "name" | "mediaType" | "bytes">;
+    readonly file: ReadableFile;
     readonly onClose: () => void;
     /** The file's place in a list, and the steps to its neighbours when there are any. */
     readonly navigation?:
@@ -62,23 +70,35 @@ export function AttachmentPreview({
         body.current?.focus({ preventScroll: true });
         body.current?.scrollTo(0, 0);
     }, [file.id]);
-    const image = describeFile(file).kind === "image" || isDrawing(file);
-    const pdf = file.mediaType === "application/pdf";
-    const text = useQuery({
-        queryKey: ["operations", "mira", "file-text", file.id],
-        enabled: !image && !pdf,
-        queryFn: async ({ signal }) => {
-            const response = await fetch(attachmentUrl(file.id, "text"), { signal });
-            if (!response.ok)
-                throw new Error(
-                    "The document preview is unavailable. You can download the original file."
-                );
-            const preview: unknown = await response.json();
-            if (!attachmentText.checkOutput(preview))
-                throw new Error("The document preview could not be verified.");
-            return preview;
-        },
+    // Only stored files have byte-verified metadata. For mail, let the
+    // server choose a representation during the first download.
+    const mail = useQuery({
+        queryKey: ["operations", "mail", "file-preview", file.mail, file.id],
+        enabled: !!file.mail,
+        gcTime: 0,
+        retry: false,
+        staleTime: Infinity,
+        queryFn: ({ signal }) => readFilePreview(file, "inline", signal),
     });
+    const detected = file.mail ? mail.data : undefined;
+    const kind = file.mail ? detected?.kind : describeFile(file).kind;
+    const image = kind === "image" || (!file.mail && isDrawing(file));
+    const pdf = kind === "pdf";
+    const [textFile, setTextFile] = useState<string>();
+    const asText = pdf && textFile === file.id;
+    const nativePDF = pdf && !file.mail && navigator.pdfViewerEnabled;
+    const requestText = asText || (!file.mail && !image && !pdf);
+    const text = useQuery({
+        queryKey: file.mail
+            ? ["operations", "mail", "file-text", file.mail, file.id]
+            : ["operations", "mira", "file-text", file.id],
+        ...(file.mail && { gcTime: 0, retry: false }),
+        enabled: requestText,
+        queryFn: ({ signal }) => readFilePreview(file, "text", signal),
+    });
+    const preview = requestText ? text.data : detected;
+    const mailMedia = pdf ? "application/pdf" : "text/plain";
+    const doc = preview?.kind === "text" ? preview.content : undefined;
     const step = useEffectEvent((event: KeyboardEvent) => {
         const target = event.target;
         if (
@@ -122,37 +142,59 @@ export function AttachmentPreview({
                     <ErrorNotice source="Next file" error={navigation.nextError} />
                 </RetryNotice>
             )}
-            {image && <AttachmentImage file={file} large={!!navigation} />}
             {pdf && (
+                <ChoiceBar
+                    label="PDF view"
+                    value={asText ? "text" : "page"}
+                    options={[
+                        {
+                            value: "page",
+                            label: nativePDF ? "Document" : "First page",
+                            icon: Image,
+                        },
+                        { value: "text", label: "Text", icon: FileText },
+                    ]}
+                    onChange={(view) =>
+                        setTextFile(view === "text" ? file.id : undefined)
+                    }
+                />
+            )}
+            {(image || (pdf && !nativePDF && !asText)) && (
+                <AttachmentImage
+                    file={file}
+                    large={!!navigation}
+                    src={detected?.kind === "text" ? undefined : detected?.src}
+                />
+            )}
+            {nativePDF && !asText && (
                 <iframe
-                    src={attachmentUrl(file.id, "inline")}
+                    src={fileUrl(file, "inline")}
                     title={file.name}
                     className={`w-full rounded-lg bg-white ${navigation ? "h-[70dvh]" : "h-[60dvh]"}`}
                 />
             )}
-            {!image && !pdf && (
+            {(file.mail || requestText) && (
                 <QueryStatus
-                    query={text}
+                    query={requestText ? text : mail}
                     label="Reading document…"
                     source="File preview"
                 />
             )}
-            {text.data?.text.startsWith("diff --git ") ? (
-                <ChatDiffPreview text={text.data.text} truncated={text.data.truncated} />
-            ) : (
-                text.data && (
+            {doc &&
+                (doc.text.startsWith("diff --git ") ? (
+                    <ChatDiffPreview text={doc.text} truncated={doc.truncated} />
+                ) : (
                     <TextFilePreview
                         name={file.name}
-                        mediaType={file.mediaType}
-                        text={text.data.text}
-                        truncated={text.data.truncated}
+                        mediaType={file.mail ? mailMedia : file.mediaType}
+                        text={doc.text}
+                        truncated={doc.truncated}
                     />
-                )
-            )}
+                ))}
             <ActionGroup className={actions ? "ml-auto max-w-lg" : "ml-auto max-w-xs"}>
                 <a
-                    href={attachmentUrl(file.id)}
-                    download={file.name}
+                    href={fileUrl(file)}
+                    download={file.mail ? "" : file.name}
                     className={buttonStyles({
                         variant: "secondary",
                         fullWidth: true,

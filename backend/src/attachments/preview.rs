@@ -1,4 +1,4 @@
-use super::{LIMIT, Metadata};
+use super::LIMIT;
 use crate::{Error, mira::TextPage};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -112,8 +112,12 @@ fn formatted_json(input: &str) -> Option<String> {
     Some(output)
 }
 
-pub(crate) async fn text(file: &Metadata, body: &[u8]) -> Result<Text, Error> {
-    if file.media_type.starts_with("image/") {
+pub(crate) async fn text(
+    name: &str,
+    media_type: &str,
+    body: &[u8],
+) -> Result<Text, Error> {
+    if media_type.starts_with("image/") {
         return Err(Error::bad("Use the image preview for this file."));
     }
     let bounded = |source: &str, truncated: bool| {
@@ -123,19 +127,18 @@ pub(crate) async fn text(file: &Metadata, body: &[u8]) -> Result<Text, Error> {
             truncated: truncated || shortened,
         }
     };
-    if file.media_type == "application/pdf" {
+    if media_type == "application/pdf" {
         let document = pdf(body).await?;
         return Ok(bounded(&document.text, document.truncated));
     }
     let raw = std::str::from_utf8(body)
         .map_err(|_| failed())?
         .trim_start_matches('\u{feff}');
-    let json = file
-        .name
+    let json = name
         .rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("json"))
-        || file.media_type == "application/json"
-        || file.media_type.ends_with("+json");
+        || media_type == "application/json"
+        || media_type.ends_with("+json");
     let formatted = if json { formatted_json(raw) } else { None };
     Ok(bounded(formatted.as_deref().unwrap_or(raw), false))
 }

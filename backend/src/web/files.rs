@@ -17,6 +17,7 @@ use uuid::Uuid;
 type Web = (Arc<App>, Arc<Identity>);
 const COLLECTION: &str = "/api/mira/files";
 const ITEM: &str = "/api/mira/files/{id}";
+const MAIL: &str = "/api/mira/mail/attachment";
 const FILE_ID: &str = "x-file-id";
 const FILE_NAME: &str = "x-file-name";
 const TEXT_PREVIEW: &str = "text";
@@ -24,6 +25,15 @@ const INLINE_PREVIEW: &str = "1";
 const THUMBNAIL_PREVIEW: &str = "thumbnail";
 /// Thumbnails never change: a file's id names the same content for its whole life.
 const THUMBNAIL_CACHE: &str = "private, max-age=31536000, immutable";
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MailFile {
+    inbox_id: String,
+    message_id: String,
+    attachment_id: String,
+    preview: Option<String>,
+}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct FileId {
@@ -47,6 +57,9 @@ pub(crate) fn transports() -> Vec<serde_json::Value> {
             "requestMediaType":"application/octet-stream", "maxBytes":attachments::LIMIT,
             "maxPerMessage": attachments::MAX_PER_MESSAGE, "idHeader":FILE_ID, "nameHeader":FILE_NAME,
             "responseStatus":StatusCode::CREATED.as_u16(), "outputSchema":serialized_schema::<attachments::Metadata>()}),
+        json!({"name":"mailAttachment", "transport":"http", "method":Method::GET.as_str(), "path":MAIL,
+            "querySchema":schemars::schema_for!(MailFile), "maxBytes":attachments::LIMIT,
+            "inlinePreview":INLINE_PREVIEW, "textPreview":TEXT_PREVIEW, "responseBody":"bytes"}),
         json!({"name":"attachmentDownload", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
             "paramsSchema":item, "inlinePreview":INLINE_PREVIEW, "responseBody":"bytes"}),
         json!({"name":"attachmentText", "transport":"http", "method":Method::GET.as_str(), "path":ITEM, "paramsSchema":item,
@@ -107,9 +120,16 @@ async fn authorize(
             .headers()
             .get("x-homelab-passive")
             .is_none_or(|v| v != "1");
-    let owner = principal(identity.endpoint(), &session.token, false, activity).await?;
-    request.extensions_mut().insert(Owner(owner));
+    let mail = request.uri().path() == MAIL;
+    let owner = principal(identity.endpoint(), &session.token, mail, activity).await?;
+    request.extensions_mut().insert(Owner(owner.clone()));
     let mut response = next.run(request).await;
+    if mail
+        && response.status().is_success()
+        && principal(identity.endpoint(), &session.token, true, false).await? != owner
+    {
+        return Err(Failure::forbidden());
+    }
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
@@ -200,27 +220,88 @@ async fn read(
             .into_response());
     }
     let (file, bytes) = attachments::read(&app.pool, &owner, id).await?;
-    if opts.preview.as_deref() == Some(TEXT_PREVIEW) {
-        return Ok(Json(attachments::preview::text(&file, &bytes).await?).into_response());
+    serve(file.name, file.media_type, bytes, opts.preview.as_deref()).await
+}
+
+async fn read_mail(
+    State((app, _)): State<Web>,
+    axum::Extension(Owner(owner)): axum::Extension<Owner>,
+    Query(q): Query<MailFile>,
+) -> Result<Response, crate::Error> {
+    let preview = q.preview.as_deref();
+    if !matches!(preview, None | Some(TEXT_PREVIEW | INLINE_PREVIEW)) {
+        return Err(crate::Error::bad("Unknown mail preview."));
     }
-    let preview = opts.preview.as_deref() == Some(INLINE_PREVIEW);
-    let drawing = attachments::drawing(&file.media_type, &file.name);
+    let (name, bytes) = crate::mira::mail_attachment(
+        &app.pool,
+        &owner,
+        &q.inbox_id,
+        &q.message_id,
+        &q.attachment_id,
+    )
+    .await?;
+    // The sender controls the declared MIME type. Only verified bytes can be
+    // previewed. Unknown formats can only be explicitly downloaded as binary.
+    let media = match attachments::media(&bytes) {
+        Ok(media) => media,
+        Err(_) if preview.is_none() => "application/octet-stream",
+        Err(e) => return Err(e),
+    };
+    // Detect the representation once, without requiring a second provider
+    // download or relying on the sender's MIME declaration.
+    if preview == Some(INLINE_PREVIEW)
+        && media.starts_with("text/plain")
+        && !attachments::drawing(media, &name)
+    {
+        return serve(name, media.to_owned(), bytes, Some(TEXT_PREVIEW)).await;
+    }
+    // Show an inert page even in clients without a PDF viewer. The original
+    // PDF is only served as a download, never embedded in a mail conversation.
+    if preview == Some(INLINE_PREVIEW) && media == "application/pdf" {
+        let (kind, page) = attachments::thumbnail::pdf_preview(&bytes).await?;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, kind),
+                (header::HeaderName::from_static("x-homelab-preview"), "pdf"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            page,
+        )
+            .into_response());
+    }
+    serve(name, media.to_owned(), bytes, preview).await
+}
+
+async fn serve(
+    name: String,
+    media: String,
+    bytes: Vec<u8>,
+    representation: Option<&str>,
+) -> Result<Response, crate::Error> {
+    if representation == Some(TEXT_PREVIEW) {
+        return Ok(
+            Json(attachments::preview::text(&name, &media, &bytes).await?)
+                .into_response(),
+        );
+    }
+    let preview = representation == Some(INLINE_PREVIEW);
+    let drawing = attachments::drawing(&media, &name);
     let inline = preview
         && (matches!(
-            file.media_type.as_str(),
+            media.as_str(),
             "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf"
-        ) || file.media_type.starts_with("text/plain") && !drawing);
+        ) || media.starts_with("text/plain") && !drawing);
     let disposition = format!(
         "{}; filename*=UTF-8''{}",
         if inline { "inline" } else { "attachment" },
-        utf8_percent_encode(&file.name, NON_ALPHANUMERIC)
+        utf8_percent_encode(&name, NON_ALPHANUMERIC)
     );
     // The viewer shows a drawing in an image element, where it runs no script and loads
     // nothing. Opened on its own it stays a download, and the sandbox applies either way.
     let media_type = if preview && drawing {
         "image/svg+xml".to_owned()
     } else {
-        file.media_type
+        media
     };
     Ok((
         [
@@ -255,6 +336,7 @@ pub(super) fn router(app: Arc<App>, identity: Arc<Identity>) -> Router {
     Router::new()
         .route(COLLECTION, post(upload).delete(delete_many))
         .route(ITEM, get(read).delete(delete))
+        .route(MAIL, get(read_mail))
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
         .with_state(state)
 }
