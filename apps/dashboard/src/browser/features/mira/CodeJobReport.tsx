@@ -11,6 +11,10 @@ import { MessageAttachments } from "./MessageAttachments";
  * @returns Status and retained results without execution controls.
  */
 export function CodeJobReport({ job }: { readonly job: MiraCodeJob }) {
+    const pending = ["draft", "queued", "running"].includes(job.state);
+    const outstanding = job.content.outputs.filter(
+        (name) => !job.files.some((file) => file.name === name)
+    );
     return (
         <>
             <Card className="@container/job space-y-4">
@@ -64,23 +68,36 @@ export function CodeJobReport({ job }: { readonly job: MiraCodeJob }) {
                     {job.content.command}
                 </pre>
             </Card>
-            {(job.content.inputs.length > 0 || job.content.outputs.length > 0) && (
-                <Card className="space-y-3">
+            {(job.content.inputs.length > 0 ||
+                job.content.outputs.length > 0 ||
+                job.files.length > 0) && (
+                <Card className="space-y-4">
                     <SectionHeader title="Selected files" icon={File} />
-                    <p className="text-sm wrap-anywhere text-primary-300">
-                        Inputs:{" "}
-                        {job.content.inputs.map((file) => file.name).join(", ") || "None"}
-                    </p>
                     {job.content.inputs.length > 0 && (
-                        <MessageAttachments
-                            ids={job.content.inputs.map((file) => file.id)}
-                        />
+                        <div className="space-y-1">
+                            <h3 className="text-sm font-semibold text-primary-300">
+                                Inputs
+                            </h3>
+                            <MessageAttachments records={job.content.inputs} />
+                        </div>
                     )}
-                    <p className="text-sm wrap-anywhere text-primary-300">
-                        Results: {job.content.outputs.join(", ") || "None"}
-                    </p>
                     {job.files.length > 0 && (
-                        <MessageAttachments ids={job.files.map((file) => file.id)} />
+                        <div className="space-y-1">
+                            <h3 className="text-sm font-semibold text-primary-300">
+                                Results
+                            </h3>
+                            <MessageAttachments records={job.files} />
+                        </div>
+                    )}
+                    {outstanding.length > 0 && (
+                        <div className="space-y-1">
+                            <h3 className="text-sm font-semibold text-primary-300">
+                                {pending ? "Expected results" : "Not collected"}
+                            </h3>
+                            <p className="text-sm wrap-anywhere text-primary-300">
+                                {outstanding.join(", ")}
+                            </p>
+                        </div>
                     )}
                 </Card>
             )}
