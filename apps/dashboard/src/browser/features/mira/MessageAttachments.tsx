@@ -1,10 +1,9 @@
-import type { MiraAttachment } from "@homelab/contracts/mira";
 import { Button, ErrorNotice, fileTypeIcon, InfiniteScrollTrigger } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { AttachmentPreview } from "./AttachmentPreview";
+import { useAttachmentViewer } from "./useAttachmentViewer";
 
 /**
  * Resolve message attachment names without revealing deleted or foreign files.
@@ -12,7 +11,7 @@ import { AttachmentPreview } from "./AttachmentPreview";
  */
 export function MessageAttachments({ ids }: { readonly ids: string[] }) {
     const [visible, setVisible] = useState(8);
-    const [selected, setSelected] = useState<MiraAttachment>();
+    const viewer = useAttachmentViewer("chat");
     const files = useQuery({
         queryKey: ["operations", "mira", "message-files", ids],
         queryFn: () => api.mira.files.metadata.query({ ids }),
@@ -29,7 +28,7 @@ export function MessageAttachments({ ids }: { readonly ids: string[] }) {
                             variant="secondary"
                             size="sm"
                             aria-label={`Preview ${file.name}`}
-                            onClick={() => setSelected(file)}
+                            onClick={() => viewer.open(file, files.data)}
                         >
                             <Icon size={14} aria-hidden="true" />
                             <span className="max-w-48 truncate">{file.name}</span>
@@ -49,12 +48,7 @@ export function MessageAttachments({ ids }: { readonly ids: string[] }) {
                     Some attachments are no longer available.
                 </p>
             )}
-            {selected && (
-                <AttachmentPreview
-                    file={selected}
-                    onClose={() => setSelected(undefined)}
-                />
-            )}
+            {viewer.preview}
         </div>
     );
 }

@@ -3,7 +3,7 @@ import type {
     MiraBrowserFileRequest,
     MiraBrowserPreview,
 } from "@homelab/contracts/miraBrowser";
-import { FormField, Modal, RefreshButton, Select } from "@homelab/ui";
+import { FormField, Inspector, RefreshButton, Select } from "@homelab/ui";
 import { Download, Upload } from "lucide-react";
 import { useState } from "react";
 
@@ -77,7 +77,8 @@ export function BrowserFileDialog({
         onCommand({ method: "observe" });
     }
     return (
-        <Modal
+        <Inspector
+            returnTo="browser"
             title={upload ? "Upload a file" : "Save file to chat"}
             {...(displayedOrigin ? { description: displayedOrigin } : {})}
             icon={upload ? Upload : Download}
@@ -180,6 +181,6 @@ export function BrowserFileDialog({
                     />
                 )}
             </div>
-        </Modal>
+        </Inspector>
     );
 }
