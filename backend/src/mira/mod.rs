@@ -456,6 +456,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_reports_change"
             | "mira_runs_list"
             | "mira_runs_read"
+            | "mira_runs_usage"
             | "mira_runs_cancel"
             | "mira_runtime_models"
             | "mira_runtime_status"

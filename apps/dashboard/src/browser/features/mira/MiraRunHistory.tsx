@@ -12,6 +12,7 @@ import {
 import { Bot, History, X } from "lucide-react";
 import { useDeferredValue, useLayoutEffect, useRef, useState } from "react";
 
+import { AgentUsageButton } from "./AgentUsageButton";
 import { MiraRunList } from "./MiraRunList";
 import { useAgentRuns } from "./useAgentRuns";
 
@@ -60,6 +61,7 @@ export function MiraRunHistory({
             <InventoryToolbar
                 icon={onClear ? History : Bot}
                 title={onClear ? "Run history" : "Agent runs"}
+                primary={onClear ? undefined : <AgentUsageButton from="runs" />}
                 filter={
                     <Select
                         label={onClear ? "Automation run filter" : "Agent run filter"}

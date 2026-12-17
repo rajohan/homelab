@@ -12,6 +12,7 @@ import { useId, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentPicture } from "./AgentPicture";
+import { AgentUsageButton } from "./AgentUsageButton";
 import { type MiraDefaultChoice, MiraDefaults } from "./MiraDefaults";
 import { ownThinking, thinkingName } from "./modelChoices";
 import type { WorkChoices } from "./useWorkChoices";
@@ -109,31 +110,34 @@ export function DefaultModelsPanel({ choices }: { readonly choices: WorkChoices 
                         ))}
                     </dl>
                 )}
-                {catalog && (
-                    <Button
-                        ref={editButton}
-                        variant="secondary"
-                        size="sm"
-                        icon={SlidersHorizontal}
-                        aria-label="Edit model defaults"
-                        aria-expanded={!!draft}
-                        aria-controls={body}
-                        className="col-start-2 row-start-1 @max-[18rem]/defaults:size-11 @max-[18rem]/defaults:px-0 @min-[50rem]/defaults:col-start-3"
-                        disabled={!fresh || !!draft}
-                        onClick={() => {
-                            setDraft(saved);
-                            requestAnimationFrame(() =>
-                                editor.current
-                                    ?.querySelector<HTMLElement>(
-                                        "button[aria-haspopup=listbox]"
-                                    )
-                                    ?.focus()
-                            );
-                        }}
-                    >
-                        <span className="@max-[18rem]/defaults:sr-only">Edit</span>
-                    </Button>
-                )}
+                <div className="col-start-2 row-start-1 flex items-center gap-2 @min-[50rem]/defaults:col-start-3">
+                    <AgentUsageButton from="agents" />
+                    {catalog && (
+                        <Button
+                            ref={editButton}
+                            variant="secondary"
+                            size="sm"
+                            icon={SlidersHorizontal}
+                            aria-label="Edit model defaults"
+                            aria-expanded={!!draft}
+                            aria-controls={body}
+                            className="@max-[28rem]/defaults:size-11 @max-[28rem]/defaults:px-0"
+                            disabled={!fresh || !!draft}
+                            onClick={() => {
+                                setDraft(saved);
+                                requestAnimationFrame(() =>
+                                    editor.current
+                                        ?.querySelector<HTMLElement>(
+                                            "button[aria-haspopup=listbox]"
+                                        )
+                                        ?.focus()
+                                );
+                            }}
+                        >
+                            <span className="@max-[28rem]/defaults:sr-only">Edit</span>
+                        </Button>
+                    )}
+                </div>
             </div>
             <div id={body} ref={editor} className="mt-3 space-y-3 empty:hidden">
                 <QueryStatus query={query} label="Loading models…" source="Models" />

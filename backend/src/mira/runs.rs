@@ -1,3 +1,5 @@
+pub(super) mod usage;
+
 use super::conversations::output::{Receipt, RunActivity, RunState};
 use super::*;
 use crate::ops::page::{self, Cursor, Field, Kind, Sort};
@@ -6,6 +8,10 @@ use sqlx::{Postgres, QueryBuilder};
 
 const READ: &str = "mira:runs:read";
 pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<usage::Window>(
+        "mira_runs_usage",
+        "Summarize the operator's recorded agent and model usage.",
+    ),
     Operation::new::<List>("mira_runs_list", "List and sort run history.", READ),
     Operation::new::<Read>(
         "mira_runs_read",
@@ -266,6 +272,7 @@ pub(super) async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     match op {
+        "mira_runs_usage" => usage::read(pool, owner, input).await,
         "mira_runs_list" => {
             list(
                 pool,
