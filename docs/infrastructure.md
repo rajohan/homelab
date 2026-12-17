@@ -101,6 +101,10 @@ If the historical monitor is unavailable, saved daily observations remain readab
   usage when no native filesystem metrics exist. Both sensors and their exporter
   must be available; reported capacity is the sum of their rounded used/free values.
 - SMART exporter: physical disk health, temperature and reported endurance used.
+  On PVE a rise in the HDD command timeout attribute over an hour raises
+  a warning after five minutes. The raw value combines several counters.
+  Check `storage-kernel` for failed ATA reads, writes, flushes and link
+  resets. A recovered timeout can leave both SMART health and ZFS green.
 - UPS collector: the host tool on the UPS host reads NUT and exports line state,
   battery charge and runtime, load, input and battery voltage, and the limits the UPS
   reports itself (rated power, low-battery thresholds, transfer voltages). Infrastructure

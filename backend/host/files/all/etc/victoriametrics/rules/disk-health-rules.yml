@@ -118,6 +118,21 @@ groups:
       summary: HDD interface error count increased
       description: Inspect SATA cabling and connections; CRC errors do not by themselves
         establish a damaged disk.
+  # These drives pack several counters into attribute 188. Signal a rise
+  # per disk without presenting the packed integer as a count of failures.
+  - alert: HDDCommandTimeoutsIncreasing
+    expr: count by (host, device) (
+      delta(smartctl_device_attribute{job="smartctl",host="pve",device=~"hdd-[12]",attribute_id="188",attribute_name="Command_Timeout",attribute_value_type="raw"}[1h]) > 0)
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: Disk {{ $labels.device }} reported a command timeout
+      description: Check storage-kernel for failed commands and SATA link resets.
+        Compare SMART and ZFS results before diagnosing a disk fault.
   - alert: NVMeMediaErrors
     expr: smartctl_device_media_errors{job="smartctl"} > 0
     for: 5m
