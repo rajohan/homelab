@@ -13,7 +13,8 @@ import {
     LoadingState,
     Modal,
     Notice,
-    RefreshButton,
+    readFailed,
+    RetryNotice,
     SectionHeader,
     Select,
     Timestamp,
@@ -73,6 +74,11 @@ export function ComputerAccessDialog({
     const running = run?.state === "running" && !run.cancelRequested && !run.automationId;
     const current = access && ["pending", "active"].includes(access.state);
     const stoppable = access && !["stopped", "expired"].includes(access.state);
+    const failed = [computers, accessQuery].find((query) => readFailed(query));
+    const separateAccessError =
+        computers.error &&
+        accessQuery.error &&
+        computers.error.message !== accessQuery.error.message;
     const status = computerAccessLabel(access, run, fresh);
     const inventory = computers.data ?? [];
     const pc = inventory.find((item) => item.id === access?.computerId);
@@ -198,24 +204,22 @@ export function ComputerAccessDialog({
                         stays open between replies.
                     </p>
                 )}
-                {(computers.isPending || (run && accessQuery.isPending)) && (
-                    <LoadingState label="Loading computer access…" />
+                {separateAccessError && (
+                    <ErrorNotice error={accessQuery.error} source="Access status" />
                 )}
-                {computers.error && <ErrorNotice error={computers.error} />}
-                {accessQuery.error && <ErrorNotice error={accessQuery.error} />}
-                {(computers.error || accessQuery.error) && (
-                    <RefreshButton
-                        pending={
-                            computers.isFetching || Boolean(run && accessQuery.isFetching)
-                        }
-                        fullWidth
-                        onClick={() => {
-                            void computers.refetch();
-                            void accessQuery.refetch();
+                {failed ? (
+                    <RetryNotice
+                        query={failed}
+                        source={separateAccessError ? "Computers" : undefined}
+                        onRetry={() => {
+                            void computers.refetch({ cancelRefetch: false });
+                            if (run) void accessQuery.refetch({ cancelRefetch: false });
                         }}
-                    >
-                        Refresh status
-                    </RefreshButton>
+                    />
+                ) : (
+                    (computers.isPending || (run && accessQuery.isPending)) && (
+                        <LoadingState label="Loading computer access…" />
+                    )
                 )}
                 {running && !supportsImages && (
                     <p className="text-sm text-primary-300">
