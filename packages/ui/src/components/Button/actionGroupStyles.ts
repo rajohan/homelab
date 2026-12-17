@@ -29,6 +29,12 @@ export function actionGroupStyles(
             "@max-[29rem]/actions:[&>:nth-child(1_of_button,a,span):nth-last-child(n+3_of_button,a,span)]:basis-full",
             "@max-[29rem]/actions:[&>:nth-child(1_of_button,a,span):nth-last-child(n+3_of_button,a,span)~*]:basis-full",
         ],
+        // Keep four actions in balanced pairs until their labels fit on one line.
+        !stacked &&
+            stretch && [
+                "@min-[29rem]/actions:@max-[40rem]/actions:[&>:first-child:nth-last-child(4)]:basis-2/5",
+                "@min-[29rem]/actions:@max-[40rem]/actions:[&>:first-child:nth-last-child(4)~*]:basis-2/5",
+            ],
         "[&>:is(button,a)]:min-h-form-control [&>:is(button,a)]:max-w-full [&>:is(button,a)]:min-w-0 [&>:is(button,a)]:px-3 [&>:is(button,a)]:py-2 [&>:is(button,a)]:text-sm [&>:is(button,a)]:leading-5 [&>:is(button,a)]:wrap-anywhere [&>:is(button,a)]:whitespace-normal",
         !stacked &&
             (stretch

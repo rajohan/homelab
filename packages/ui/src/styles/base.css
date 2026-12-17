@@ -267,7 +267,7 @@
 @utility inspector-header {
     & button[aria-haspopup="listbox"],
     & [data-sorted] > button {
-        @apply min-h-form-control min-w-form-control;
+        @apply min-w-form-control;
 
         & > svg:first-child {
             @apply size-5;

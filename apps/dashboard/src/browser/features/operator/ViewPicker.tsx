@@ -124,6 +124,7 @@ export function ViewPicker({
                                                 </button>
                                                 <IconButton
                                                     icon={Pencil}
+                                                    className="mt-1.5"
                                                     label={"Edit view " + item.name}
                                                     onClick={() =>
                                                         setEdit({ list: data, index })

@@ -63,7 +63,7 @@ export function MiraSkills() {
                                 <button
                                     type="button"
                                     aria-label={`View ${skill.title} skill`}
-                                    className="title-link -my-1 block py-1"
+                                    className="title-link -my-1 block py-1 @max-[19rem]/catalog-row:text-sm"
                                     onClick={() => setSelected(skill)}
                                 >
                                     <BreakableName>{skill.title}</BreakableName>

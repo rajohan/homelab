@@ -38,7 +38,7 @@ export function MailAgentAccess({
         <Popover
             anchor="bottom start"
             triggerStyle="label"
-            triggerClassName="min-h-11 min-w-0 justify-start gap-2 -mx-1 px-1 text-sm"
+            triggerClassName="min-w-0 justify-start gap-2 -mx-1 px-1 text-sm"
             panelClassName="w-[min(23rem,calc(100vw-1rem))]"
             label={"Agent permissions for " + inboxId}
             trigger={
