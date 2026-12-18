@@ -147,6 +147,7 @@ export function Inspector({
     const heading = useRef<HTMLHeadingElement>(null);
     const close = useRef<HTMLButtonElement>(null);
     const label = useRef<HTMLSpanElement>(null);
+    const accessory = useRef<HTMLDivElement>(null);
     const subtitle = useRef<HTMLSpanElement>(null);
     const [overflow, setOverflow] = useState<"title" | "description">();
     const titleInBody = compactTitle !== null && overflow === "title";
@@ -154,13 +155,20 @@ export function Inspector({
     const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
     const [expanded, setExpanded] = useState(false);
     const id = useId();
+    const hasAccessory = Boolean(titleAccessory);
     useLayoutEffect(() => {
         const node = label.current;
         const detail = subtitle.current;
         if (!node) return;
-        // Keep measuring the space beside the status after shortening the title
-        // so it can return to the header when the panel expands.
+        const status = accessory.current;
+        // Only the hidden full name uses the available row width. The visible
+        // title keeps its natural width so the status always follows it.
         const measure = () => {
+            if (status)
+                node.style.setProperty(
+                    "--status-width",
+                    status.getBoundingClientRect().width + "px"
+                );
             if (!node.clientWidth) return;
             if (compactTitle !== null && node.scrollHeight > node.clientHeight + 1)
                 setOverflow("title");
@@ -170,10 +178,11 @@ export function Inspector({
         };
         const observer = new ResizeObserver(measure);
         observer.observe(node);
+        if (status) observer.observe(status);
         if (detail) observer.observe(detail);
         measure();
         return () => observer.disconnect();
-    }, [title, description, host, compactTitle]);
+    }, [title, description, host, compactTitle, hasAccessory]);
     // Editors sit beside their source list. A click in the list must
     // never replace an unsaved form or switch the target of an in-flight save.
     useLayoutEffect(() => {
@@ -317,23 +326,23 @@ export function Inspector({
                             </span>
                         )}
                         <div className="min-w-0 flex-1 @max-[26rem]/inspector:contents">
-                            <div className="flex min-w-0 flex-1 items-start gap-2 self-center">
+                            <div className="relative flex min-w-0 flex-1 items-start gap-2 self-center overflow-clip">
                                 <h2
                                     ref={heading}
                                     id={id}
                                     tabIndex={-1}
                                     aria-label={title}
                                     title={compactTitle === null ? title : undefined}
-                                    className={
-                                        "relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none" +
-                                        (titleInBody ? " flex-1 overflow-hidden" : "")
-                                    }
+                                    className="min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none"
                                 >
                                     <span
                                         ref={label}
                                         className={
                                             titleInBody
-                                                ? "invisible absolute inset-x-0 top-0 line-clamp-2"
+                                                ? "invisible absolute inset-x-0 top-0 line-clamp-2" +
+                                                  (hasAccessory
+                                                      ? " me-[calc(var(--status-width,0px)+--spacing(2))]"
+                                                      : "")
                                                 : "line-clamp-2"
                                         }
                                     >
@@ -341,8 +350,11 @@ export function Inspector({
                                     </span>
                                     {titleInBody && compactTitle}
                                 </h2>
-                                {titleAccessory && (
-                                    <div className="flex max-w-1/2 shrink-0 flex-wrap items-start gap-1">
+                                {hasAccessory && (
+                                    <div
+                                        ref={accessory}
+                                        className="flex max-w-1/2 shrink-0 flex-wrap items-start gap-1"
+                                    >
                                         {titleAccessory}
                                     </div>
                                 )}
