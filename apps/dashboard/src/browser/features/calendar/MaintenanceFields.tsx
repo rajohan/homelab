@@ -1,101 +1,120 @@
-import type { CalendarInput } from "@homelab/contracts/miraCalendar";
-import { Fieldset, FormField, Notice, Select } from "@homelab/ui";
+import { calendarFields } from "@homelab/contracts/generated/tools";
+import { Fieldset, MultiSelect, Notice } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { BellRing, Box, Server } from "lucide-react";
+import { BellRing, Server } from "lucide-react";
 
 import { monitoringRules } from "../alerts/incidentQueries";
 import { incidentTitle } from "../alerts/incidentTitle";
 import { useInfrastructure } from "../infrastructure/useInfrastructure";
 import { resourceLabel } from "../operations/resourceLabel";
+import type { MaintenanceDraft } from "./maintenanceScope";
+import { MaintenanceTarget } from "./MaintenanceTarget";
 
-export type MaintenanceScope = NonNullable<CalendarInput["maintenance"]>;
-
-function choices(
-    items: string[],
-    saved: string | undefined,
-    label: (name: string) => string
-) {
-    return [...new Set([...items, ...(saved ? [saved] : [])])]
-        .filter(
-            (item) =>
-                item.trim() === item &&
-                item.length > 0 &&
-                item.length <= 160 &&
-                !/[*?]/.test(item)
+function choices(items: string[], saved: string[], label: (name: string) => string) {
+    const current = new Set(
+        items.filter(
+            (value) =>
+                value.trim() === value &&
+                value.length > 0 &&
+                value.length <=
+                    calendarFields.maintenance.properties.targets.items.properties.host
+                        .maxLength &&
+                !/[*?\p{Cc}]/u.test(value)
         )
-        .toSorted((a, b) => a.localeCompare(b))
-        .map((value) => ({ value, label: label(value) }));
+    );
+    const names = [...new Set([...current, ...saved])].toSorted((a, b) =>
+        a.localeCompare(b)
+    );
+    const groups = Map.groupBy(names, label);
+    return names.map((value) => {
+        const title = label(value);
+        // A readable title can stand for more than one case-sensitive identifier.
+        const distinct = (groups.get(title)?.length ?? 0) > 1;
+        return {
+            value,
+            label: distinct ? value : title,
+            alias: distinct ? title : value,
+            ...(current.has(value)
+                ? {}
+                : { detail: "Saved selection · Not currently listed" }),
+        };
+    });
 }
 
-/** Select a precise target and optionally delay a single incident automation.
- * @param props - A timed calendar draft and the scope selected by the operator.
- * @returns The current inventory with an existing choice preserved during refresh. */
+/** Choose host-specific services and the alert rules whose investigations can wait.
+ * @param props - Selection in the current calendar draft and its update handler.
+ * @returns Host, service and rule pickers that preserve exact names across refreshes.
+ */
 export function MaintenanceFields({
-    value,
+    value: { targets, deferRules },
     onChange,
 }: {
-    readonly value: MaintenanceScope;
-    readonly onChange: (next: MaintenanceScope) => void;
+    readonly value: MaintenanceDraft;
+    readonly onChange: (next: MaintenanceDraft) => void;
 }) {
     const { inventory, stale, query } = useInfrastructure();
     const rules = useQuery(monitoringRules);
-    const applications = [
+    // Probes may identify a grouping such as "dns" as their display host.
+    // A check name is not an incident's service label.
+    const services = [
         ...(inventory?.applications ?? []),
-        ...(inventory?.services ?? []),
+        ...(inventory?.services ?? []).filter((item) => item.kind !== "probe"),
     ];
+    const selected = targets.map(({ host }) => host);
     const hosts = choices(
         [
-            ...(inventory?.hosts ?? []).map((h) => h.host || h.name),
-            ...applications.map((app) => app.host),
+            ...(inventory?.hosts ?? []).flatMap((item) => (item.host ? [item.host] : [])),
+            ...services.map((item) => item.host),
         ],
-        value.host,
-        resourceLabel
-    );
-    const services = choices(
-        applications.filter((app) => app.host === value.host).map((app) => app.name),
-        value.service ?? undefined,
+        selected,
         resourceLabel
     );
     const alerts = choices(
-        (rules.data?.inventory?.rules ?? []).map((rule) => rule.name),
-        value.deferRule ?? undefined,
+        (rules.data?.inventory?.rules ?? [])
+            .filter((rule) => rule.deferralCandidate)
+            .map((rule) => rule.name),
+        deferRules,
         incidentTitle
     );
+    const ready =
+        !rules.isPending && rules.data?.configured && !rules.data.stale && !rules.isError;
+    const placeholder =
+        ready && alerts.length === 0 ? "No eligible rules" : "No deferral";
+    const savedMissing =
+        hosts.some((host) => host.detail) ||
+        alerts.some((rule) => rule.detail) ||
+        targets.some(
+            ({ host, services: scope }) =>
+                scope !== "all" &&
+                scope.only.some(
+                    (name) =>
+                        !services.some((item) => item.host === host && item.name === name)
+                )
+        );
     return (
-        <Fieldset legend="Expected interruption">
-            <div className="grid gap-3 @min-[34rem]/inspector:grid-cols-2">
-                <FormField label="Host">
-                    <Select
-                        icon={Server}
-                        className="w-full"
-                        value={value.host}
-                        options={[
-                            {
-                                value: "",
-                                label: query.isPending ? "Reading hosts…" : "Choose host",
-                                disabled: true,
-                            },
-                            ...hosts,
-                        ]}
-                        onChange={(host) => onChange({ host })}
-                    />
-                </FormField>
-                <FormField label="Service">
-                    <Select
-                        icon={Box}
-                        className="w-full"
-                        disabled={!value.host || services.length === 0}
-                        value={value.service ?? ""}
-                        options={[{ value: "", label: "All services" }, ...services]}
-                        onChange={(service) =>
-                            onChange({
-                                host: value.host,
-                                ...(service ? { service } : {}),
-                            })
-                        }
-                    />
-                </FormField>
-            </div>
+        <Fieldset legend="Expected interruption" hideLegend>
+            <MultiSelect
+                icon={Server}
+                label="Hosts"
+                placeholder={query.isPending ? "Reading hosts…" : "Choose hosts"}
+                options={hosts}
+                value={selected}
+                disabled={hosts.length === 0}
+                bulk
+                onChange={(names) =>
+                    onChange({
+                        targets: names.map(
+                            (host) =>
+                                targets.find((item) => item.host === host) ?? {
+                                    host,
+                                    services:
+                                        deferRules.length > 0 ? { only: [] } : "all",
+                                }
+                        ),
+                        deferRules: names.length > 0 ? deferRules : [],
+                    })
+                }
+            />
             {stale && !query.isPending && (
                 <Notice tone="warning">
                     {inventory
@@ -103,35 +122,62 @@ export function MaintenanceFields({
                         : "Host inventory is unavailable."}
                 </Notice>
             )}
-            <FormField
+            {targets.length > 0 && (
+                <div className="divide-y divide-primary-700 rounded-xl border border-primary-700 bg-surface-panel">
+                    {targets.map(({ host, services: selection }) => {
+                        const name =
+                            hosts.find((item) => item.value === host)?.label ??
+                            resourceLabel(host);
+                        const setServices = (next: typeof selection) =>
+                            onChange({
+                                targets: targets.map((item) =>
+                                    item.host === host ? { host, services: next } : item
+                                ),
+                                deferRules,
+                            });
+                        const chosen = selection === "all" ? [] : selection.only;
+                        const options = choices(
+                            services
+                                .filter((item) => item.host === host)
+                                .map((item) => item.name),
+                            chosen,
+                            resourceLabel
+                        );
+                        return (
+                            <MaintenanceTarget
+                                key={host}
+                                name={name}
+                                options={options}
+                                value={selection}
+                                onChange={setServices}
+                            />
+                        );
+                    })}
+                </div>
+            )}
+            <MultiSelect
                 label="Defer investigation"
+                icon={BellRing}
+                disabled={targets.length === 0 || alerts.length === 0}
+                options={alerts}
+                placeholder={rules.isPending ? "Reading rules…" : placeholder}
+                value={deferRules}
+                onChange={(next) => onChange({ targets, deferRules: next })}
                 description={
-                    value.deferRule
-                        ? "Only new warnings and informational incidents for this rule wait until the window ends. Alerts and critical investigations stay on."
+                    deferRules.length > 0
+                        ? "Only new matching warnings and info wait. Critical investigations and alerts stay on."
                         : "All investigations and alerts stay on."
                 }
-            >
-                <Select
-                    icon={BellRing}
-                    className="w-full"
-                    disabled={!value.host || alerts.length === 0}
-                    value={value.deferRule ?? ""}
-                    options={[{ value: "", label: "No deferral" }, ...alerts]}
-                    onChange={(deferRule) =>
-                        onChange({
-                            host: value.host,
-                            ...(value.service ? { service: value.service } : {}),
-                            ...(deferRule ? { deferRule } : {}),
-                        })
-                    }
-                />
-            </FormField>
-            {!rules.isPending &&
-                (!rules.data?.configured || rules.data.stale || rules.isError) && (
-                    <Notice tone="warning">
-                        Current monitoring rules are unavailable.
-                    </Notice>
-                )}
+            />
+            {ready && !stale && savedMissing && (
+                <Notice tone="warning">
+                    Some saved choices are no longer listed. Review the selected hosts,
+                    services and rules.
+                </Notice>
+            )}
+            {!ready && !rules.isPending && (
+                <Notice tone="warning">Current monitoring rules are unavailable.</Notice>
+            )}
         </Fieldset>
     );
 }

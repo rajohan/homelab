@@ -67,11 +67,49 @@ export type Nullable_Event = {
     location: string;
     maintenance?: {
         /**
-         * Exact incident name. Only the operator can set this in the dashboard.
+         * Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+         *
+         * @maxItems 256
          */
-        deferRule?: string | null;
-        host: string;
-        service?: string | null;
+        deferRules: string[];
+        /**
+         * Choose the services separately on each host. A host may appear only once.
+         *
+         * @minItems 1
+         * @maxItems 128
+         */
+        targets: [
+            {
+                host: string;
+                /**
+                 * Explicitly include all services on this host or supply a non-empty list of exact names.
+                 */
+                services:
+                    | "all"
+                    | {
+                          /**
+                           * @minItems 1
+                           * @maxItems 256
+                           */
+                          only: [string, ...string[]];
+                      };
+            },
+            ...{
+                host: string;
+                /**
+                 * Explicitly include all services on this host or supply a non-empty list of exact names.
+                 */
+                services:
+                    | "all"
+                    | {
+                          /**
+                           * @minItems 1
+                           * @maxItems 256
+                           */
+                          only: [string, ...string[]];
+                      };
+            }[],
+        ];
     } | null;
     miraReminderAt: string | null;
     notes: string;
@@ -2930,15 +2968,53 @@ export interface Appointment {
     endsAt: string;
     location: string;
     /**
-     * Timed planned maintenance on one host, optionally restricted to a service.
+     * Timed maintenance with independent service selections for each host.
      */
     maintenance?: {
         /**
-         * Exact incident name. Only the operator can set this in the dashboard.
+         * Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+         *
+         * @maxItems 256
          */
-        deferRule?: string | null;
-        host: string;
-        service?: string | null;
+        deferRules?: string[];
+        /**
+         * Choose the services separately on each host. A host may appear only once.
+         *
+         * @minItems 1
+         * @maxItems 128
+         */
+        targets: [
+            {
+                host: string;
+                /**
+                 * Explicitly include all services on this host or supply a non-empty list of exact names.
+                 */
+                services:
+                    | "all"
+                    | {
+                          /**
+                           * @minItems 1
+                           * @maxItems 256
+                           */
+                          only: [string, ...string[]];
+                      };
+            },
+            ...{
+                host: string;
+                /**
+                 * Explicitly include all services on this host or supply a non-empty list of exact names.
+                 */
+                services:
+                    | "all"
+                    | {
+                          /**
+                           * @minItems 1
+                           * @maxItems 256
+                           */
+                          only: [string, ...string[]];
+                      };
+            }[],
+        ];
     } | null;
     /**
      * Changing a Mira wake time requires the signed-in operator.
@@ -2989,9 +3065,11 @@ export interface Page1 {
         | {
               at: string;
               eligible: boolean;
+              host: string;
               id: string;
               name: string;
               observedAt: string;
+              service: string | null;
               severity: string;
               state: string;
               total: number;
@@ -3017,11 +3095,49 @@ export interface Page1 {
         location: string;
         maintenance?: {
             /**
-             * Exact incident name. Only the operator can set this in the dashboard.
+             * Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+             *
+             * @maxItems 256
              */
-            deferRule?: string | null;
-            host: string;
-            service?: string | null;
+            deferRules: string[];
+            /**
+             * Choose the services separately on each host. A host may appear only once.
+             *
+             * @minItems 1
+             * @maxItems 128
+             */
+            targets: [
+                {
+                    host: string;
+                    /**
+                     * Explicitly include all services on this host or supply a non-empty list of exact names.
+                     */
+                    services:
+                        | "all"
+                        | {
+                              /**
+                               * @minItems 1
+                               * @maxItems 256
+                               */
+                              only: [string, ...string[]];
+                          };
+                },
+                ...{
+                    host: string;
+                    /**
+                     * Explicitly include all services on this host or supply a non-empty list of exact names.
+                     */
+                    services:
+                        | "all"
+                        | {
+                              /**
+                               * @minItems 1
+                               * @maxItems 256
+                               */
+                              only: [string, ...string[]];
+                          };
+                }[],
+            ];
         } | null;
         miraReminderAt: string | null;
         notes: string;
@@ -3045,15 +3161,53 @@ export interface Update {
     id: string;
     location: string;
     /**
-     * Timed planned maintenance on one host, optionally restricted to a service.
+     * Timed maintenance with independent service selections for each host.
      */
     maintenance?: {
         /**
-         * Exact incident name. Only the operator can set this in the dashboard.
+         * Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+         *
+         * @maxItems 256
          */
-        deferRule?: string | null;
-        host: string;
-        service?: string | null;
+        deferRules?: string[];
+        /**
+         * Choose the services separately on each host. A host may appear only once.
+         *
+         * @minItems 1
+         * @maxItems 128
+         */
+        targets: [
+            {
+                host: string;
+                /**
+                 * Explicitly include all services on this host or supply a non-empty list of exact names.
+                 */
+                services:
+                    | "all"
+                    | {
+                          /**
+                           * @minItems 1
+                           * @maxItems 256
+                           */
+                          only: [string, ...string[]];
+                      };
+            },
+            ...{
+                host: string;
+                /**
+                 * Explicitly include all services on this host or supply a non-empty list of exact names.
+                 */
+                services:
+                    | "all"
+                    | {
+                          /**
+                           * @minItems 1
+                           * @maxItems 256
+                           */
+                          only: [string, ...string[]];
+                      };
+            }[],
+        ];
     } | null;
     /**
      * Changing a Mira wake time requires the signed-in operator.
@@ -7748,6 +7902,11 @@ export interface Snapshot1 {
     inventory: {
         capturedAt: string;
         rules: {
+            /**
+             * Excludes known critical and ignored rules from the maintenance picker.
+             * The incident severity at dispatch is authoritative.
+             */
+            deferralCandidate?: boolean;
             durationSeconds: number;
             group: string;
             health: "error" | "healthy" | "unknown";
@@ -10087,19 +10246,62 @@ export const calendarFields = {
     maintenance: {
         additionalProperties: false,
         description:
-            "Timed planned maintenance on one host, optionally restricted to a service.",
+            "Timed maintenance with independent service selections for each host.",
         properties: {
-            deferRule: {
+            deferRules: {
+                default: [],
                 description:
-                    "Exact incident name. Only the operator can set this in the dashboard.",
-                maxLength: 160,
-                minLength: 1,
-                type: ["string", "null"],
+                    "Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.",
+                items: { maxLength: 200, minLength: 1, type: "string" },
+                maxItems: 256,
+                type: "array",
             },
-            host: { maxLength: 160, minLength: 1, type: "string" },
-            service: { maxLength: 160, minLength: 1, type: ["string", "null"] },
+            targets: {
+                description:
+                    "Choose the services separately on each host. A host may appear only once.",
+                items: {
+                    additionalProperties: false,
+                    properties: {
+                        host: {
+                            maxLength: 200,
+                            minLength: 1,
+                            type: "string",
+                            "x-maxUtf16Length": 200,
+                        },
+                        services: {
+                            description:
+                                "Explicitly include all services on this host or supply a non-empty list of exact names.",
+                            oneOf: [
+                                { enum: ["all"], type: "string" },
+                                {
+                                    additionalProperties: false,
+                                    properties: {
+                                        only: {
+                                            items: {
+                                                maxLength: 200,
+                                                minLength: 1,
+                                                type: "string",
+                                            },
+                                            maxItems: 256,
+                                            minItems: 1,
+                                            type: "array",
+                                        },
+                                    },
+                                    required: ["only"],
+                                    type: "object",
+                                },
+                            ],
+                        },
+                    },
+                    required: ["host", "services"],
+                    type: "object",
+                },
+                maxItems: 128,
+                minItems: 1,
+                type: "array",
+            },
         },
-        required: ["host"],
+        required: ["targets"],
         type: ["object", "null"],
     },
     miraReminderAt: {

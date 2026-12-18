@@ -40,9 +40,24 @@ struct Rule {
     state: Option<String>,
     health: Option<String>,
     last_evaluation: Option<String>,
+    labels: Option<RuleLabels>,
     #[serde(default)]
     duration: f64,
 }
+// Read just the severity. Do not persist the label set or infer a host from a rule group.
+#[derive(Deserialize)]
+struct RuleLabels {
+    severity: Option<String>,
+}
+
+fn severity(label: Option<&str>) -> &'static str {
+    match label {
+        Some("critical" | "error") => "error",
+        Some("warning" | "warn") => "warning",
+        _ => "info",
+    }
+}
+
 fn bounded(s: &str, max: usize) -> bool {
     s.encode_utf16().count() <= max
 }
@@ -53,6 +68,8 @@ pub(super) async fn rules(source: &Endpoint) -> Result<Value, Error> {
     if response.status != "success" || response.data.groups.len() > 200 {
         return Err(failed());
     }
+    // A bad incident configuration must not hide the rule inventory.
+    let excluded = excluded_names().ok();
     let mut rows = Vec::new();
     let mut ids = HashSet::new();
     for g in response.data.groups {
@@ -103,7 +120,20 @@ pub(super) async fn rules(source: &Endpoint) -> Result<Value, Error> {
             if !ids.insert(id.clone()) || ids.len() > 2000 {
                 return Err(failed());
             }
-            rows.push(json!({"id":id,"name":r.name,"group":g.name,"state":state,"health":health,"lastEvaluationAt":at.map(|t|t.to_rfc3339_opts(SecondsFormat::Millis,true)),"intervalSeconds":g.interval,"durationSeconds":r.duration}));
+            let candidate = excluded
+                .as_ref()
+                .is_some_and(|names| !names.contains(&r.name))
+                && severity(
+                    r.labels
+                        .as_ref()
+                        .and_then(|labels| labels.severity.as_deref()),
+                ) != "error";
+            rows.push(json!({
+                "id":id,"name":r.name,"group":g.name,"state":state,"health":health,
+                "lastEvaluationAt":at.map(|t|t.to_rfc3339_opts(SecondsFormat::Millis,true)),
+                "intervalSeconds":g.interval,"durationSeconds":r.duration,
+                "deferralCandidate":candidate,
+            }));
         }
     }
     rows.sort_by(|a, b| {
@@ -150,7 +180,7 @@ pub(super) async fn check_alerts(source: &Endpoint) -> Result<(), Error> {
     read_alerts(source).await.map(|_| ())
 }
 
-async fn read_alerts(source: &Endpoint) -> Result<Vec<Incident>, Error> {
+fn excluded_names() -> Result<Vec<String>, Error> {
     let excluded: Vec<String> = serde_json::from_str(
         &std::env::var("HOMELAB_DASHBOARD_ALERT_EXCLUDED_NAMES")
             .unwrap_or_else(|_| r#"["Watchdog"]"#.into()),
@@ -158,6 +188,11 @@ async fn read_alerts(source: &Endpoint) -> Result<Vec<Incident>, Error> {
     if excluded.len() > 100 || excluded.iter().any(|s| s.is_empty() || !bounded(s, 200)) {
         return Err(Error::bad("Invalid excluded alert names."));
     }
+    Ok(excluded)
+}
+
+async fn read_alerts(source: &Endpoint) -> Result<Vec<Incident>, Error> {
+    let excluded = excluded_names()?;
     let mut url = source.url("/api/v2/alerts")?;
     url.query_pairs_mut().extend_pairs([
         ("active", "true"),
@@ -206,17 +241,12 @@ async fn read_alerts(source: &Endpoint) -> Result<Vec<Incident>, Error> {
         if !seen.insert(key.clone()) {
             return Err(failed());
         }
-        let severity = match l.severity.as_deref() {
-            Some("critical" | "error") => "error",
-            Some("warning" | "warn") => "warning",
-            _ => "info",
-        };
         alerts.push(Incident {
             key,
             name: l.alertname,
             host: l.host,
             service: l.service.or(l.component),
-            severity,
+            severity: severity(l.severity.as_deref()),
             state: if alert.status.state == "suppressed" {
                 "suppressed"
             } else {

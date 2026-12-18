@@ -8,6 +8,7 @@ import { useDetailLink } from "../../layout/detailLink";
 import { incidentTitle } from "../alerts/incidentTitle";
 import { InventoryRow } from "../operations/InventoryRow";
 import { resourceLabel } from "../operations/resourceLabel";
+import { maintenanceSummary } from "./maintenanceScope";
 
 type Matches = NonNullable<ToolContracts["calendar_list"]["output"]["incidents"]>;
 
@@ -71,13 +72,7 @@ export function MaintenanceRow({
                         {live ? "Active" : phase}
                     </Badge>
                 }
-                description={[
-                    ...new Set(
-                        [scope.host, scope.service]
-                            .filter(Boolean)
-                            .map((name) => resourceLabel(name))
-                    ),
-                ].join(" · ")}
+                description={maintenanceSummary(scope)}
                 time={null}
                 timeLabel={
                     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -100,8 +95,12 @@ export function MaintenanceRow({
                     </span>
                 }
             >
-                {scope.deferRule && (
-                    <span>Deferral rule · {incidentTitle(scope.deferRule)}</span>
+                {scope.deferRules.length > 0 && (
+                    <span className="wrap-anywhere">
+                        {scope.deferRules.length === 1
+                            ? "Deferral rule · " + incidentTitle(scope.deferRules[0]!)
+                            : `${scope.deferRules.length} deferral rules`}
+                    </span>
                 )}
             </InventoryRow>
             {incidents.length > 0 && (
@@ -118,6 +117,12 @@ export function MaintenanceRow({
                             >
                                 <span className="min-w-0 wrap-anywhere text-primary-100">
                                     {incidentTitle(item.name)}
+                                    <span className="mt-1 block text-xs text-primary-300">
+                                        {[item.host, item.service]
+                                            .filter(Boolean)
+                                            .map((value) => resourceLabel(value))
+                                            .join(" · ")}
+                                    </span>
                                     {live &&
                                         item.eligible &&
                                         item.state === "active" &&

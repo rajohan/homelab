@@ -15,6 +15,8 @@ interface Option {
     readonly label: string;
     readonly icon?: ReactNode;
     readonly detail?: string;
+    /** Optional searchable alias, independent of private IDs. */
+    readonly alias?: string;
 }
 
 /** Edit a set without closing the picker after each choice.
@@ -30,6 +32,7 @@ export function MultiSelect({
     disabled,
     placeholder,
     bulk = false,
+    hideLabel = false,
     triggerRef,
     description,
 }: {
@@ -41,6 +44,7 @@ export function MultiSelect({
     readonly disabled?: boolean;
     readonly placeholder: string;
     readonly bulk?: boolean;
+    readonly hideLabel?: boolean;
     readonly triggerRef?: RefObject<HTMLButtonElement | null>;
     readonly description?: ReactNode;
 }) {
@@ -49,11 +53,14 @@ export function MultiSelect({
     const [search, setSearch] = useState("");
     const filter = search.trim().toLowerCase();
     const selected = new Set(value);
-    const names = options.filter((o) => selected.has(o.value)).map((o) => o.label);
+    const labels = new Map(options.map((o) => [o.value, o.label]));
+    const names = value.flatMap((choice) => labels.get(choice) ?? []);
     const shown = options.filter(
         (o) =>
             !filter ||
-            [o.label, o.detail].some((part) => part?.toLowerCase().includes(filter))
+            [o.label, o.alias, o.detail].some((part) =>
+                part?.toLowerCase().includes(filter)
+            )
     );
     const all = shown.length > 0 && shown.every((o) => selected.has(o.value));
     const uncheck = filter ? "Clear matches" : "Clear selection";
@@ -71,6 +78,7 @@ export function MultiSelect({
         <>
             <FormField
                 label={label}
+                className={hideLabel ? "[&>label]:sr-only" : ""}
                 controlId={id + "-trigger"}
                 description={description}
             >

@@ -57,6 +57,11 @@ pub(super) struct AlertRule {
     group: String,
     state: RuleState,
     health: RuleHealth,
+    /// Excludes known critical and ignored rules from the maintenance picker.
+    /// The incident severity at dispatch is authoritative.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "bool")]
+    deferral_candidate: Option<bool>,
     last_evaluation_at: Option<String>,
     interval_seconds: i64,
     duration_seconds: i64,
