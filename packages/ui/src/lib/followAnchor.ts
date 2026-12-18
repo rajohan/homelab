@@ -1,4 +1,4 @@
-export type Placement = "bottom end" | "bottom start" | "top start";
+export type Placement = "bottom end" | "bottom start" | "top start" | "auto start";
 
 /** Keep a floating panel beside its trigger or text range, including above the on-screen keyboard.
  * @param button - Stable control or editor to observe for layout changes.
@@ -26,20 +26,22 @@ export function followAnchor(
         const bottom = top + (view?.height ?? document.documentElement.clientHeight) - 16;
         const above = box.top - top - 6;
         const below = bottom - box.bottom - 6;
-        const preferred = anchor.startsWith("top");
         if (!reference) panel.style.setProperty("--button-width", box.width + "px");
-        const up = preferred
-            ? above >= panel.scrollHeight || above > below
-            : below < panel.scrollHeight && above > below;
+        let up = above > below;
+        if (anchor === "top start" && above >= panel.scrollHeight) up = true;
+        if (anchor.startsWith("bottom") && below >= panel.scrollHeight) up = false;
         panel.style.setProperty(
             reference ? "--suggestion-room" : "--popup-room",
-            Math.max(0, up ? above : below) + "px"
+            Math.max(0, Math.min(bottom - top, up ? above : below)) + "px"
         );
+        panel.dataset.side = up ? "top" : "bottom";
         const start = anchor.endsWith("end") ? box.right - panel.offsetWidth : box.left;
         panel.style.left =
             Math.max(left, Math.min(right - panel.offsetWidth, start)) + "px";
-        panel.style.top =
-            Math.max(top, up ? box.top - panel.offsetHeight - 6 : box.bottom + 6) + "px";
+        // The on-screen keyboard can reduce the visual viewport before the
+        // trigger moves. Keep the panel in reach during that transition.
+        const y = up ? box.top - panel.offsetHeight - 6 : box.bottom + 6;
+        panel.style.top = Math.max(top, Math.min(bottom - panel.offsetHeight, y)) + "px";
         if (reference) {
             panel.style.position = "fixed";
             panel.style.visibility =
@@ -47,7 +49,6 @@ export function followAnchor(
                     ? "visible"
                     : "hidden";
         }
-        panel.dataset.side = up ? "top" : "bottom";
     }
     function schedule() {
         if (!frame) frame = requestAnimationFrame(place);

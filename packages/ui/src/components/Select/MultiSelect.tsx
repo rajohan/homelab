@@ -49,8 +49,14 @@ export function MultiSelect({
     readonly description?: ReactNode;
 }) {
     const local = useRef<HTMLButtonElement>(null);
-    const popup = usePopup(triggerRef ?? local, "bottom start", "form");
     const [search, setSearch] = useState("");
+    const searchable = options.length > 8 || search !== "";
+    // Filter without changing sides or moving the search box under the pointer.
+    const popup = usePopup(
+        triggerRef ?? local,
+        searchable ? "auto start" : "bottom start",
+        "form"
+    );
     const filter = search.trim().toLowerCase();
     const selected = new Set(value);
     const labels = new Map(options.map((o) => [o.value, o.label]));
@@ -123,12 +129,23 @@ export function MultiSelect({
                     popup.panel.onToggle();
                     if (event.newState === "closed") setSearch("");
                 }}
-                className="z-70 w-(--button-width) max-w-[calc(100vw-1rem)] min-w-[min(16rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field text-sm text-primary-100 shadow-xl shadow-black/35 outline-none [--popup-limit:24rem]"
+                className={cn(
+                    "z-70 w-(--button-width) max-w-[calc(100vw-1rem)] min-w-[min(16rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field text-sm text-primary-100 shadow-xl shadow-black/35 outline-none [--popup-limit:24rem]",
+                    searchable && "data-[side=top]:h-96"
+                )}
             >
                 {popup.open && (
-                    <fieldset aria-label={label} disabled={disabled} className="min-w-0">
+                    <fieldset
+                        aria-label={label}
+                        disabled={disabled}
+                        className={cn(
+                            "min-w-0",
+                            searchable &&
+                                "grid h-full max-h-[calc(min(var(--popup-room),var(--popup-limit))-2px)] grid-rows-[auto_minmax(4rem,1fr)]"
+                        )}
+                    >
                         <div className="space-y-1 border-b border-primary-700 bg-surface-heading p-1.5">
-                            {(options.length > 8 || search) && (
+                            {searchable && (
                                 <SearchInput
                                     label={`Search ${label.toLowerCase()}`}
                                     placeholder="Search"
@@ -180,7 +197,7 @@ export function MultiSelect({
                                 </Button>
                             </div>
                         </div>
-                        <div className="p-1">
+                        <div className={cn("p-1", searchable && "overflow-y-auto")}>
                             {shown.length === 0 && (
                                 <p className="p-3 text-primary-400">No matches</p>
                             )}
