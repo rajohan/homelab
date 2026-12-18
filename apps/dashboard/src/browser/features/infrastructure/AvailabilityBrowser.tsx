@@ -75,9 +75,11 @@ export function AvailabilityBrowser({
                             variant="secondary"
                             icon={comparing ? X : Columns2}
                             aria-pressed={comparing}
+                            title={comparing ? "End comparison" : "Compare"}
+                            className="max-sm:size-10 max-sm:px-0"
                             onClick={compare}
                         >
-                            <span className="@max-[19rem]/availability:sr-only">
+                            <span className="max-sm:sr-only">
                                 {comparing ? "End comparison" : "Compare"}
                             </span>
                         </Button>

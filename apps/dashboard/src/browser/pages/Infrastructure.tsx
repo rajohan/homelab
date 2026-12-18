@@ -9,7 +9,6 @@ import { Server } from "lucide-react";
 
 import { InfrastructureOverview } from "../features/infrastructure/InfrastructureOverview";
 import { useInfrastructure } from "../features/infrastructure/useInfrastructure";
-import { AutomationLink } from "../features/mira/AutomationLink";
 import { ObservationBadge } from "../features/operations/ObservationBadge";
 
 /**
@@ -21,14 +20,6 @@ export function Infrastructure() {
     return (
         <>
             <PageHeader
-                actions={
-                    <AutomationLink
-                        sections={{
-                            applications: "application_unhealthy",
-                            storage: "storage_threshold",
-                        }}
-                    />
-                }
                 icon={Server}
                 title="Infrastructure"
                 accessory={

@@ -141,7 +141,9 @@ pub(super) fn connect(
             if let Some(host) = data.host(partner) {
                 result.add(host, Relation::Peer, "DNS peer");
             }
-            result.note("Check DNS on the other resolver before restarting. Host health alone does not verify DNS.");
+            if focus.restart {
+                result.note("Check DNS on the other resolver before restarting. Host health alone does not verify DNS.");
+            }
         }
     }
     if on("edge", &["homelab-auth.service", "traefik-edge.service"])

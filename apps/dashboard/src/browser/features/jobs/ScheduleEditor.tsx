@@ -13,7 +13,6 @@ import { scheduleField } from "./scheduleForm";
 const descriptions = {
     cron: "Five fields: minute, hour, day of month, month, day of week. For example, 0 4 * * * runs every day at 04:00.",
     daily: "Runs once a day at the selected time, following the system clock.",
-    interval: "Missed intervals are combined into one run rather than replayed.",
 } as const;
 
 /**
@@ -80,7 +79,9 @@ export function ScheduleEditor({
                     />
                 </FormField>
             )}
-            <p className="text-xs text-primary-400">{descriptions[kind]}</p>
+            {kind !== "interval" && (
+                <p className="text-xs text-primary-400">{descriptions[kind]}</p>
+            )}
         </RecordEditor>
     );
 }

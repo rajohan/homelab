@@ -57,6 +57,8 @@ export function EventTimeline({
         const [date, time] = formatDateTimeParts(event.time);
         const previous = events[index - 1];
         const newDay = !previous || date !== formatDateTimeParts(previous.time)[0];
+        const next = events[index + 1];
+        const lastOfDay = !next || date !== formatDateTimeParts(next.time)[0];
         const marker = feedMarks[event.tone];
         return (
             <>
@@ -76,13 +78,23 @@ export function EventTimeline({
                 <div
                     className={
                         feed
-                            ? "relative ml-2.5 grid min-w-0 grid-cols-1 items-baseline gap-x-3 border-l border-primary-700 py-2 pl-5 @min-[23rem]/events:grid-cols-[auto_minmax(0,1fr)]"
-                            : "relative ml-1 grid min-w-0 grid-cols-1 gap-x-2 border-l border-primary-700 py-2 pl-4 @min-[23rem]/events:grid-cols-[3.8rem_minmax(0,1fr)]"
+                            ? "relative ml-2.5 grid min-w-0 grid-cols-1 items-baseline gap-x-3 py-2 pl-5 @min-[23rem]/events:grid-cols-[auto_minmax(0,1fr)]"
+                            : "relative ml-1 grid min-w-0 grid-cols-1 gap-x-2 py-2 pl-4 @min-[23rem]/events:grid-cols-[3.8rem_minmax(0,1fr)]"
                     }
                 >
+                    {(!newDay || !lastOfDay) && (
+                        <span
+                            aria-hidden="true"
+                            className={
+                                "absolute left-0 w-px bg-primary-700 " +
+                                (newDay ? "top-4.5" : "top-0") +
+                                (lastOfDay ? " h-4.5" : " bottom-0")
+                            }
+                        />
+                    )}
                     <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-2 left-0 grid h-lh -translate-x-1/2 place-items-center text-sm"
+                        className="pointer-events-none absolute top-2 left-0 grid h-5 -translate-x-1/2 place-items-center text-sm"
                     >
                         {feed ? (
                             <span

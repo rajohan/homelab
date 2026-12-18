@@ -138,19 +138,20 @@ export function WorkerDetails({
                                     label: jobStateLabels[state],
                                     value: stale ? "—" : count(state),
                                 }))}
-                            />
-                            {!stale && failures > 0 && (
-                                <RelatedLink
-                                    detail={{
-                                        kind: "failures",
-                                        view: "failures",
-                                    }}
-                                    className="arrow-link inline-block min-h-11 max-w-full rounded py-3 text-sm text-pretty text-accent-300 hover:text-link-hover"
-                                >
-                                    View all failures and timeouts ({failures})
-                                    <OpenArrow />
-                                </RelatedLink>
-                            )}
+                            >
+                                {!stale && failures > 0 && (
+                                    <RelatedLink
+                                        detail={{
+                                            kind: "failures",
+                                            view: "failures",
+                                        }}
+                                        className="record-link inline-block min-h-11 py-3 text-sm"
+                                    >
+                                        View all failures and timeouts ({failures})
+                                        <OpenArrow />
+                                    </RelatedLink>
+                                )}
+                            </SummaryStrip>
                         </DetailSection>
                     </>
                 )}

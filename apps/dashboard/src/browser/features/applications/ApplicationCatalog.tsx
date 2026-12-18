@@ -275,12 +275,7 @@ export function ApplicationCatalog({
                                             target: project.name,
                                         }}
                                         revision={project.revision}
-                                        name={
-                                            "project " +
-                                            project.name +
-                                            " on " +
-                                            project.host
-                                        }
+                                        name={"entire project " + name + " on " + host}
                                         states={(members.get(key) ?? []).map(
                                             (row) => row.state
                                         )}

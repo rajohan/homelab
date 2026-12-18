@@ -1,37 +1,27 @@
-import {
-    type HistoryRange,
-    historyRanges,
-    type InfrastructureHost,
-    type InfrastructureInventory,
+import type {
+    HistoryRange,
+    InfrastructureHost,
+    InfrastructureInventory,
 } from "@homelab/contracts/infrastructure";
-import {
-    DetailSection,
-    ErrorNotice,
-    LoadingState,
-    Select,
-    TimeRangeSelect,
-} from "@homelab/ui";
+import { ErrorNotice, LoadingState, Select } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { ChartNoAxesCombined } from "lucide-react";
 import { useState } from "react";
 
-import { AskMira } from "../operator/AskMira";
 import { hostChartReadings } from "./hostChartReadings";
 import { hostHistoryOptions } from "./hostHistoryOptions";
 import { ResourceHistoryCharts } from "./ResourceHistoryCharts";
-import { useMetricsConfigured } from "./useInfrastructure";
 
 /**
  * Fetch only the selected host's historical series, using bounded server-owned queries.
- * @returns Four responsive charts with explicit device and time-range selection.
+ * @returns Four responsive charts with explicit device selection.
  */
 export function HostHistory({
     host,
     inventory,
-    anchor,
+    range,
 }: {
     readonly host: InfrastructureHost;
-    readonly anchor: string;
+    readonly range: HistoryRange;
     readonly inventory: InfrastructureInventory;
 }) {
     const networks = inventory.networks
@@ -43,7 +33,6 @@ export function HostHistory({
                 left.device.localeCompare(right.device)
         );
     const disks = inventory.disks.filter((row) => row.host === host.host);
-    const [range, setRange] = useState<HistoryRange>("6h");
     const [networkChoice, setNetwork] = useState(networks[0]?.device ?? "");
     const [diskChoice, setDisk] = useState(disks[0]?.device ?? "");
     const network = networks.some((item) => item.device === networkChoice)
@@ -52,47 +41,9 @@ export function HostHistory({
     const disk = disks.some((item) => item.device === diskChoice)
         ? diskChoice
         : (disks[0]?.device ?? null);
-    const configured = useMetricsConfigured();
-    const query = useQuery({
-        ...hostHistoryOptions(host.id, range, network, disk),
-        enabled: configured,
-    });
-    if (!configured)
-        return (
-            <DetailSection
-                anchor={anchor}
-                title="Resource history"
-                icon={ChartNoAxesCombined}
-            >
-                <p className="text-sm text-primary-400">
-                    Metrics history is not configured.
-                </p>
-            </DetailSection>
-        );
+    const query = useQuery(hostHistoryOptions(host.id, range, network, disk));
     return (
-        <DetailSection
-            icon={ChartNoAxesCombined}
-            title="Resource history"
-            anchor={anchor}
-            actions={
-                <div className="flex min-w-0 items-center gap-1">
-                    <AskMira
-                        subject={{
-                            kind: "resource history",
-                            name: host.name,
-                            id: host.id,
-                            host: host.host,
-                            range,
-                        }}
-                    />
-                    <TimeRangeSelect
-                        ranges={historyRanges}
-                        value={range}
-                        onChange={setRange}
-                    />
-                </div>
-            }
-        >
+        <>
             {(host.kind === "vm" || host.kind === "container") &&
                 !(host.guestMetricsConfigured ?? host.guestMetricsAvailable) &&
                 networks.length === 0 &&
@@ -142,6 +93,6 @@ export function HostHistory({
                 networkLabel={`Network${network ? ` · ${network}` : ""}`}
                 diskLabel={`Disk I/O${disk ? ` · ${disk}` : ""}`}
             />
-        </DetailSection>
+        </>
     );
 }
