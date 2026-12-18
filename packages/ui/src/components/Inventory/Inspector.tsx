@@ -353,7 +353,7 @@ export function Inspector({
                                 {hasAccessory && (
                                     <div
                                         ref={accessory}
-                                        className="flex max-w-1/2 shrink-0 flex-wrap items-start gap-1"
+                                        className="flex max-w-1/2 shrink-0 flex-wrap items-start gap-1 has-[>:nth-child(2)]:max-w-4/5"
                                     >
                                         {titleAccessory}
                                     </div>
