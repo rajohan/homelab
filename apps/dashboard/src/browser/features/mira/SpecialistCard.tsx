@@ -44,7 +44,7 @@ export function SpecialistCard({
                     type="button"
                     aria-label={`Edit ${agent.name}`}
                     onClick={onEdit}
-                    className="group/edit flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-accent-300 @max-[17rem]/profile:gap-1"
+                    className="group/edit flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-accent-300 @max-[17rem]/profile:gap-2"
                 >
                     <AgentPicture
                         agent={agent}
@@ -57,7 +57,7 @@ export function SpecialistCard({
                                 <BreakableName>{agent.name}</BreakableName>
                             </span>
                             {agent.title && (
-                                <Badge className="@max-[19rem]/profile:hidden">
+                                <Badge className="@max-[20rem]/profile:hidden">
                                     <span className="min-w-0">
                                         <BreakableName>{agent.title}</BreakableName>
                                     </span>
@@ -121,7 +121,7 @@ export function SpecialistCard({
                 </div>
             </div>
             {agent.title && (
-                <Badge className="self-start @min-[19rem]/profile:hidden">
+                <Badge className="self-start @min-[20rem]/profile:hidden">
                     <span className="min-w-0">
                         <BreakableName>{agent.title}</BreakableName>
                     </span>

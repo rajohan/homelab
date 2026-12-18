@@ -275,6 +275,32 @@
     }
 }
 
+/* Back, a full-page link and the record controls can leave less than
+   one word for the title. Keep those targets together above the name. */
+@container inspector (width < 20rem) {
+    .inspector-header:has(> div > a + .inspector-navigation) {
+        flex-wrap: wrap;
+        & > div {
+            display: contents;
+        }
+        & .inspector-identity {
+            display: block;
+            order: 1;
+            flex-basis: 100%;
+            padding-inline: 0.375rem;
+        }
+        & .inspector-identity p {
+            margin-top: 0.25rem;
+        }
+        & a {
+            margin-inline-start: auto;
+        }
+        & .inspector-navigation {
+            margin-inline-start: 0;
+        }
+    }
+}
+
 /* The trigger retains its accessible name when only its leading icon fits. */
 @utility select-icon-only {
     width: var(--spacing-form-control);

@@ -49,7 +49,7 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
                             <BreakableName>{priority.title}</BreakableName>
                         </h2>
                         <p className="mt-1.5 max-w-prose text-sm leading-relaxed wrap-anywhere text-primary-300">
-                            {priority.detail}
+                            <BreakableName>{priority.detail}</BreakableName>
                             {priority.time && (
                                 <>
                                     {" "}
