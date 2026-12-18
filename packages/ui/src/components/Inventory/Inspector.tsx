@@ -251,7 +251,7 @@ export function Inspector({
             data-editor={editor || undefined}
             className="group/inspector @container/inspector flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-primary-700 bg-surface-panel text-primary-50 data-editor:h-auto data-editor:max-h-full"
         >
-            <header className="@container/section-header relative flex inspector-header max-h-[42dvh] shrink-0 flex-wrap items-start gap-2 overflow-y-auto border-b border-primary-700 bg-surface-heading p-3">
+            <header className="@container/section-header relative flex inspector-header max-h-[42dvh] shrink-0 items-start gap-2 overflow-y-auto border-b border-primary-700 bg-surface-heading p-3 @max-[21rem]/inspector:gap-1 @max-[21rem]/inspector:px-2 @max-[18rem]/inspector:px-1.5">
                 <IconButton
                     icon={ArrowLeft}
                     label={`Back to ${parent ?? returnTo}`}
@@ -260,79 +260,81 @@ export function Inspector({
                     disabled={!dismissible}
                     className={parent || editor ? "" : "inspector-back"}
                 />
-                <div className="flex min-w-0 flex-1 gap-2 self-center">
-                    {Icon && (
-                        <span className="grid h-lh shrink-0 place-items-center text-base leading-snug text-accent-300 @max-[26rem]/inspector:hidden">
-                            <Icon size={19} aria-hidden="true" />
-                        </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                        <div className="flex items-start gap-2 @max-[26rem]/inspector:flex-col @max-[26rem]/inspector:gap-1">
-                            <h2
-                                ref={heading}
-                                id={id}
-                                tabIndex={-1}
-                                aria-label={title}
-                                title={compactTitle === null ? title : undefined}
-                                className={`relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none @max-[26rem]/inspector:w-full @max-[26rem]/inspector:flex-none ${titleInBody ? "flex-1 overflow-hidden" : ""}`}
-                            >
-                                <span
-                                    ref={label}
-                                    className={
-                                        titleInBody
-                                            ? "invisible absolute inset-x-0 line-clamp-2"
-                                            : "line-clamp-2"
-                                    }
+                <div className="flex min-w-0 flex-1 flex-wrap items-start gap-1 self-center @min-[26rem]/inspector:gap-x-2">
+                    <div className="flex min-w-0 flex-1 gap-2 self-center @max-[26rem]/inspector:contents">
+                        {Icon && (
+                            <span className="grid h-lh shrink-0 place-items-center text-base leading-snug text-accent-300 @max-[26rem]/inspector:hidden">
+                                <Icon size={19} aria-hidden="true" />
+                            </span>
+                        )}
+                        <div className="min-w-0 flex-1 @max-[26rem]/inspector:contents">
+                            <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 self-center">
+                                <h2
+                                    ref={heading}
+                                    id={id}
+                                    tabIndex={-1}
+                                    aria-label={title}
+                                    title={compactTitle === null ? title : undefined}
+                                    className={`relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none ${titleInBody ? "w-full overflow-hidden" : ""}`}
                                 >
-                                    <BreakableName>{title}</BreakableName>
-                                </span>
-                                {titleInBody && compactTitle}
-                            </h2>
-                            {titleAccessory && (
-                                <div className="flex max-w-full shrink-0 flex-wrap items-start gap-1 @min-[26rem]/inspector:max-w-[48%]">
-                                    {titleAccessory}
-                                </div>
+                                    <span
+                                        ref={label}
+                                        className={
+                                            titleInBody
+                                                ? "invisible absolute inset-x-0 line-clamp-2"
+                                                : "line-clamp-2"
+                                        }
+                                    >
+                                        <BreakableName>{title}</BreakableName>
+                                    </span>
+                                    {titleInBody && compactTitle}
+                                </h2>
+                                {titleAccessory && (
+                                    <div className="flex max-w-full flex-wrap items-start gap-1">
+                                        {titleAccessory}
+                                    </div>
+                                )}
+                            </div>
+                            {!titleInBody && description && (
+                                <p className="text-sm wrap-anywhere text-primary-400 @max-[26rem]/inspector:order-last @max-[26rem]/inspector:w-full @min-[26rem]/inspector:mt-1">
+                                    {description}
+                                </p>
                             )}
                         </div>
-                        {!titleInBody && description && (
-                            <p className="mt-1 text-sm wrap-anywhere text-primary-400">
-                                {description}
-                            </p>
-                        )}
                     </div>
-                </div>
-                {listSort && (
-                    <div
-                        ref={setSortTarget}
-                        className="shrink-0 empty:hidden @min-[32rem]/inspector:w-48"
-                    />
-                )}
-                {dismissible && page}
-                {navigation && (
-                    <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end">
-                        {navigation}
-                    </div>
-                )}
-                {!editor && (
-                    <div className="inspector-controls flex shrink-0 items-center gap-1">
-                        <IconButton
-                            size="sm"
-                            icon={expanded ? Shrink : Expand}
-                            label={expanded ? `Show ${returnTo}` : "Expand details"}
-                            aria-pressed={expanded}
-                            onClick={() => setExpanded(!expanded)}
+                    {listSort && (
+                        <div
+                            ref={setSortTarget}
+                            className="shrink-0 empty:hidden @min-[32rem]/inspector:w-48"
                         />
-                        {!parent && (
+                    )}
+                    {dismissible && page}
+                    {navigation && (
+                        <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end gap-1">
+                            {navigation}
+                        </div>
+                    )}
+                    {!editor && (
+                        <div className="inspector-controls flex shrink-0 items-center gap-1">
                             <IconButton
                                 size="sm"
-                                icon={X}
-                                label="Close details"
-                                disabled={!dismissible}
-                                onClick={onClose}
+                                icon={expanded ? Shrink : Expand}
+                                label={expanded ? `Show ${returnTo}` : "Expand details"}
+                                aria-pressed={expanded}
+                                onClick={() => setExpanded(!expanded)}
                             />
-                        )}
-                    </div>
-                )}
+                            {!parent && (
+                                <IconButton
+                                    size="sm"
+                                    icon={X}
+                                    label="Close details"
+                                    disabled={!dismissible}
+                                    onClick={onClose}
+                                />
+                            )}
+                        </div>
+                    )}
+                </div>
             </header>
             <section
                 ref={contentRef}

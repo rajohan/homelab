@@ -77,10 +77,10 @@ export function VersionEntry({
                     </p>
                 )}
             </div>
-            <div className="col-span-full grid min-h-11 min-w-0 grid-flow-col grid-cols-[minmax(0,1fr)] items-center gap-2 @2xs:col-span-1 @2xs:col-start-2 @min-[34rem]:col-start-3 @min-[34rem]:w-56 @min-[34rem]:justify-items-end @min-[46rem]:w-64">
+            <div className="col-span-full grid min-h-11 min-w-0 grid-flow-col grid-cols-[minmax(0,1fr)] items-center gap-2 @max-[14rem]:grid-flow-row @2xs:col-span-1 @2xs:col-start-2 @min-[34rem]:col-start-3 @min-[34rem]:w-56 @min-[34rem]:justify-items-end @min-[46rem]:w-64">
                 {status}
                 {(action || reserveAction) && (
-                    <div className="w-25 empty:hidden @3xs:w-27 @min-[34rem]:empty:block [&>button]:w-full @max-3xs:[&>button]:px-1.5">
+                    <div className="w-25 empty:hidden @max-[14rem]:w-full @3xs:w-27 @min-[34rem]:empty:block [&>button]:w-full @max-3xs:[&>button]:px-1.5">
                         {action}
                     </div>
                 )}
