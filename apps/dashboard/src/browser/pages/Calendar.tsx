@@ -38,7 +38,7 @@ export function Calendar() {
     const navigate = useNavigate({ from: "/calendar" });
     const linked = useCalendarEvent(eventId);
     const [creating, setCreating] = useState(false);
-    const event = eventId ? linked.data : null;
+    const event = eventId && !creating ? linked.data : null;
     const today = useClock("day");
     let day = linkedDay ? new Date(linkedDay + "T00:00:00") : today;
     if (!linkedDay && event)
@@ -117,7 +117,6 @@ export function Calendar() {
             </div>
             {eventId && !event && !creating && (
                 <Inspector
-                    editor
                     returnTo="calendar"
                     title="Calendar event"
                     icon={CalendarDays}

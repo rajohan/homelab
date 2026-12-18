@@ -147,28 +147,25 @@ export function AutomationEditor({
     const changedSettings =
         JSON.stringify(settings) !==
         JSON.stringify(automation?.settings ?? miraDefaultChatSettings);
-    const dirty = () => {
-        return (
-            title !== (automation?.title ?? (preset ? investigationTitle(preset) : "")) ||
-            prompt !== (automation?.prompt ?? (preset ? investigatePrompt : "")) ||
-            delivery !== (automation?.delivery ?? "changes") ||
-            changedSettings ||
-            windowEnabled !== !!automation?.maintenance ||
-            (windowEnabled &&
-                JSON.stringify(scope) !== JSON.stringify(automation?.maintenance)) ||
-            report ||
-            budget !== String(automation?.budgetSeconds ?? 900) ||
-            JSON.stringify(fallbackModels) !==
-                JSON.stringify(automation?.fallbackModels ?? []) ||
-            JSON.stringify(schedule) !==
-                JSON.stringify(
-                    automation?.schedule ?? (preset ? investigation(preset) : initial)
-                ) ||
-            (schedule.kind === "once" &&
-                !!once &&
-                dateTimePickerTimestamp(once) !== Date.parse(schedule.at))
-        );
-    };
+    const dirty =
+        title !== (automation?.title ?? (preset ? investigationTitle(preset) : "")) ||
+        prompt !== (automation?.prompt ?? (preset ? investigatePrompt : "")) ||
+        delivery !== (automation?.delivery ?? "changes") ||
+        changedSettings ||
+        windowEnabled !== !!automation?.maintenance ||
+        (windowEnabled &&
+            JSON.stringify(scope) !== JSON.stringify(automation?.maintenance)) ||
+        report ||
+        budget !== String(automation?.budgetSeconds ?? 900) ||
+        JSON.stringify(fallbackModels) !==
+            JSON.stringify(automation?.fallbackModels ?? []) ||
+        JSON.stringify(schedule) !==
+            JSON.stringify(
+                automation?.schedule ?? (preset ? investigation(preset) : initial)
+            ) ||
+        (schedule.kind === "once" &&
+            !!once &&
+            dateTimePickerTimestamp(once) !== Date.parse(schedule.at));
     const changeTrigger = (kind: MiraSchedule["kind"]) => {
         if (kind === schedule.kind) return;
 

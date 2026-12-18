@@ -143,6 +143,7 @@ export function AutomationAccess() {
             )}
             {editor && (
                 <AutomationEditor
+                    key={editor === "new" ? "new" : editor.id + ":" + editor.version}
                     {...(editor === "new" ? {} : { account: editor })}
                     available={inventory.data?.pages[0]?.availableCapabilities ?? []}
                     onClose={() => setEditor(undefined)}
