@@ -83,7 +83,10 @@ export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string
                             </Button>
                         </div>
                     </div>
-                    <DeploymentPolicyControl policy={target.policy} />
+                    <DeploymentPolicyControl
+                        label={target.label}
+                        policy={target.policy}
+                    />
                 </div>
             ))}
             {run && (

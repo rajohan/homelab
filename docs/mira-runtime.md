@@ -503,7 +503,10 @@ only stops audio; the ordinary Stop action still stops Mira's task.
 
 The voice model selector uses the account's current Realtime catalog (initially
 `gpt-realtime-2.1-mini`). Built-in speaking voices are selected separately and can be previewed.
-These preferences belong to the selected conversation in this browser. The selected ChatGPT
+Preview uses a separate playback-only connection. Save settings applies the voice pair
+to the selected conversation in this browser and the two display switches to this browser.
+Cancel discards both. If the conversation also changed, its revision must save first.
+The selected ChatGPT
 conversation model, credentials, permissions and billing still handle all
 reasoning, tools and tasks. OpenAI API usage pays only for voice and transcription; campaign
 credit balance is deliberately not displayed.
