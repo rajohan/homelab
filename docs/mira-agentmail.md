@@ -5,7 +5,9 @@ Open **Mail** to pause or resume access, search across headers and message text,
 compose, reply or inspect delivery history. The shared inbox is bound to the
 operator. The server checks that binding again for subsequent pages and replies.
 Browser access to mailbox contents and the unread total requires a verified session.
-The sidebar counts accessible unread messages up to 100 (displayed as 99+).
+Opening **Mail** requests verification automatically if the server requires it.
+If you cancel, select **Verify to read mail** when ready. Background refreshes
+and the sidebar unread count never open the prompt. The count stops at 100 (shown as 99+).
 Search uses AgentMail's ranked full-text search across senders, recipients,
 subjects and message bodies. It includes Sent and Archive and excludes Trash.
 Clear the query to return to the selected folder.

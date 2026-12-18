@@ -19,7 +19,7 @@ export function SecurityPrompt({ client }: { client: IdentityClient }) {
     return (
         <Modal
             title="Confirm your identity"
-            description="For your security, verify again to make this change. Your action will continue automatically."
+            description="Your request will continue automatically after verification."
             onClose={() => client.cancelActions()}
         >
             <VerificationMethods
