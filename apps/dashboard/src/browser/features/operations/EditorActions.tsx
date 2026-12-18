@@ -1,5 +1,5 @@
 import { ActionGroup, Button, ErrorNotice, RecordActions } from "@homelab/ui";
-import { CircleX, Save } from "lucide-react";
+import { CircleX, type LucideIcon, Save } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
 /** Keep the result of a failed save and the retry controls in view together.
@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef } from "react";
  */
 export function EditorActions({
     label,
+    icon = Save,
     form,
     onClose,
     pending,
@@ -15,6 +16,7 @@ export function EditorActions({
     deleteAction,
 }: {
     readonly label: string;
+    readonly icon?: LucideIcon;
     /** ID of the form when its controls live in a separate footer. */
     readonly form?: string;
     readonly onClose: () => void;
@@ -54,7 +56,7 @@ export function EditorActions({
             </Button>
             <Button
                 form={form}
-                icon={Save}
+                icon={icon}
                 type="submit"
                 busy={pending}
                 disabled={disabled}

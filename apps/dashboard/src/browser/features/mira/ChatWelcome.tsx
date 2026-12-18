@@ -39,12 +39,12 @@ import { chatMessage } from "./chatCommands";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatModelControl } from "./ChatModelControl";
+import { ChatModelForm } from "./ChatModelForm";
 import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
 import { ChatSpeakers } from "./ChatSpeakers";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { chatMessageSource } from "./desktopClient";
-import { DraftChatSettings } from "./DraftChatSettings";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { canSendMessage } from "./messageSend";
 import { shownChoice } from "./modelChoices";
@@ -284,9 +284,8 @@ export function ChatWelcome({
                                 loading={catalog.isPending}
                             >
                                 {({ close }) => (
-                                    <ChatSettings
-                                        modelOnly
-                                        destination={{ saveDraft }}
+                                    <ChatModelForm
+                                        destination={{ id: conversationId, saveDraft }}
                                         settings={begin}
                                         choices={choices}
                                         onClose={close}
@@ -393,13 +392,12 @@ export function ChatWelcome({
                                 />
                             )}
                             {showSettings && (
-                                <DraftChatSettings
+                                <ChatSettings
                                     choices={choices}
                                     key={lead}
-                                    id={conversationId}
+                                    destination={{ id: conversationId, saveDraft }}
                                     settings={begin}
                                     channelThread={Boolean(channel)}
-                                    onSave={saveDraft}
                                     onClose={() => setShowSettings(false)}
                                 />
                             )}

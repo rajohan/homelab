@@ -2,11 +2,18 @@ import { ConfirmDialog, Inspector } from "@homelab/ui";
 import { useBlocker } from "@tanstack/react-router";
 import {
     Bot,
+    Brain,
     Cable,
     CalendarClock,
     CalendarDays,
     GitFork,
+    Hash,
     ListTodo,
+    MailCheck,
+    PenLine,
+    Reply,
+    Save,
+    Settings2,
     Wrench,
 } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -14,6 +21,13 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { EditorActions } from "./EditorActions";
 
 const editors = {
+    message: { icon: PenLine, returnTo: "Mail" },
+    reply: { icon: Reply, returnTo: "Mail" },
+    memory: { icon: Brain, returnTo: "memory" },
+    channel: { icon: Hash, returnTo: "chat history" },
+    chat: { icon: Settings2, returnTo: "chat" },
+    schedule: { icon: CalendarClock, returnTo: "schedules" },
+    "deployment policy": { icon: Settings2, returnTo: "releases" },
     event: { icon: CalendarDays, returnTo: "calendar" },
     window: { icon: Wrench, returnTo: "maintenance windows" },
     task: { icon: ListTodo, returnTo: "tasks" },
@@ -43,6 +57,7 @@ export function RecordEditor({
     error,
     onClose,
     onSave,
+    onReview,
     children,
 }: {
     readonly kind: keyof typeof editors;
@@ -59,10 +74,19 @@ export function RecordEditor({
     readonly invalid: boolean;
     readonly error: Error | null;
     readonly onClose: () => void;
-    /** A final time-sensitive check may keep the form open without a request. */
-    readonly onSave: () => Promise<unknown> | undefined;
     readonly children: ReactNode;
-}) {
+} & (
+    | {
+          /** A final time-sensitive check may keep the form open without a request. */
+          readonly onSave: () => Promise<unknown> | undefined;
+          readonly onReview?: never;
+      }
+    | {
+          /** A successful preparation replaces this form with a separate review. */
+          readonly onReview: () => Promise<unknown>;
+          readonly onSave?: never;
+      }
+)) {
     const form = useId();
     const finishing = useRef(false);
     const [discarding, setDiscarding] = useState(false);
@@ -95,7 +119,8 @@ export function RecordEditor({
                 dismissible={!pending && !discarding}
                 footer={
                     <EditorActions
-                        label={submitLabel}
+                        label={onReview ? "Review" : submitLabel}
+                        icon={onReview ? MailCheck : Save}
                         deleteAction={deleteAction}
                         form={form}
                         onClose={dismiss}
@@ -112,10 +137,14 @@ export function RecordEditor({
                     onSubmit={(event) => {
                         event.preventDefault();
                         if (pending || finishing.current || discarding || invalid) return;
-                        const operation = onSave();
-                        if (!operation) return;
+                        // Saving a local chat draft can navigate synchronously.
                         finishing.current = true;
-                        void operation.then(onClose).catch(() => {
+                        const operation = (onReview ?? onSave)();
+                        if (!operation) {
+                            finishing.current = false;
+                            return;
+                        }
+                        void operation.then(onReview ? undefined : onClose).catch(() => {
                             finishing.current = false;
                         });
                     }}

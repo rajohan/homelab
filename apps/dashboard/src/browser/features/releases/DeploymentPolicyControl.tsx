@@ -1,24 +1,26 @@
 import type { DeploymentPolicySummary } from "@homelab/contracts/deployment";
 import { Badge, Button, ErrorNotice, Timestamp } from "@homelab/ui";
 import { Pause, Play, Settings2 } from "lucide-react";
-import { useState } from "react";
 
 import { api } from "../../api/client";
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useOperation } from "../operations/useOperation";
 import { DeploymentPauseDialog } from "./DeploymentPauseDialog";
-import { DeploymentPolicyDialog } from "./DeploymentPolicyDialog";
+import { DeploymentPolicyEditor } from "./DeploymentPolicyEditor";
 
 /**
  * Show one target's automatic deployment policy and independent pause controls.
- * @param props - Public policy summary from the deployment overview.
+ * @param props - Target label and versioned policy from the deployment overview.
  * @returns Responsive actions and explicit pause or configuration-change status.
  */
 export function DeploymentPolicyControl({
+    label: targetLabel,
     policy,
 }: {
+    readonly label: string;
     readonly policy: DeploymentPolicySummary;
 }) {
-    const [dialog, setDialog] = useState<{
+    const [dialog, setDialog] = useInspectorSelection<{
         kind: "edit" | "pause";
         policy: DeploymentPolicySummary;
     }>();
@@ -118,7 +120,9 @@ export function DeploymentPolicyControl({
             </div>
             {resume.isError && <ErrorNotice error={resume.error} />}
             {dialog?.kind === "edit" && (
-                <DeploymentPolicyDialog
+                <DeploymentPolicyEditor
+                    key={dialog.policy.version + ":" + dialog.policy.revision}
+                    label={targetLabel}
                     policy={dialog.policy}
                     changed={changed}
                     onClose={() => setDialog(undefined)}
