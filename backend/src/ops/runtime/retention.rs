@@ -65,6 +65,12 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), E
                 AND resolved_at < now()-make_interval(days=>$1) ORDER BY id LIMIT $2)",
     )
     .await?;
+    // An operator edit detaches a window from both automatic closing and retention.
+    let windows = drain(pool, claim, days, 1000,
+        "DELETE FROM mira_calendar_events WHERE maintenance_source IS NOT NULL AND id IN (
+                SELECT id FROM mira_calendar_events WHERE maintenance_source IS NOT NULL
+                AND ends_at < now()-make_interval(days=>$1) ORDER BY id LIMIT $2)",
+    ).await?;
     let notices = drain(pool, claim, days, 1000,
         "DELETE FROM dashboard_notifications WHERE id IN (
                 SELECT id FROM dashboard_notifications WHERE created_at < now()-make_interval(days=>$1)
@@ -94,7 +100,7 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), E
         }
     }
     claim.summary(&format!(
-        "Removed {jobs} jobs, {events} events, {audit} audit records, {notices} notifications, {incidents} incidents, {batches} restart batches and {availability} daily availability records."
+        "Removed {jobs} jobs, {events} events, {audit} audit records, {notices} notifications, {incidents} incidents, {batches} restart batches, {windows} automatic maintenance windows and {availability} daily availability records."
     ))
 }
 

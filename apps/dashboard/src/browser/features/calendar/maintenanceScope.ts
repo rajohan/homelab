@@ -62,7 +62,14 @@ export function maintenanceSummary({ targets }: Scope) {
         const names = targets.slice(0, 3).map(({ host }) => resourceLabel(host));
         return names.join(", ") + (targets.length > 3 ? ` +${targets.length - 3}` : "");
     }
-    const services = first.services;
+    return maintenanceTarget(first);
+}
+
+/** Describe one host and the services covered on it.
+ * @param target - A validated host selection.
+ * @returns A compact label with up to two service names.
+ */
+export function maintenanceTarget({ host, services }: Scope["targets"][number]) {
     let selection = "All services";
     if (services !== "all") {
         selection =
@@ -70,5 +77,5 @@ export function maintenanceSummary({ targets }: Scope) {
                 ? `${services.only.length} services`
                 : services.only.map((name) => resourceLabel(name)).join(", ");
     }
-    return resourceLabel(first.host) + " · " + selection;
+    return resourceLabel(host) + " · " + selection;
 }

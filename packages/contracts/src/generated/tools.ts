@@ -53,7 +53,7 @@ export type Nullable_Verification = {
 } | null;
 export type Nullable_Event = {
     allDay: boolean;
-    createdBy: "mira" | "operator";
+    createdBy: "system" | "mira" | "operator";
     endsAt: string;
     id: string;
     localTimes: {
@@ -67,7 +67,7 @@ export type Nullable_Event = {
     location: string;
     maintenance?: {
         /**
-         * Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+         * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
          *
          * @maxItems 256
          */
@@ -2375,7 +2375,7 @@ export interface ToolContracts {
         unpagedOutput: ArrayOf_Match;
     };
     ops_workspace_views: {
-        input: Target;
+        input: Target2;
         output: SavedViews1 | Projected;
         unpagedOutput: SavedViews1;
     };
@@ -2972,7 +2972,7 @@ export interface Appointment {
      */
     maintenance?: {
         /**
-         * Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+         * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
          *
          * @maxItems 256
          */
@@ -3081,7 +3081,7 @@ export interface Page1 {
      */
     items: {
         allDay: boolean;
-        createdBy: "mira" | "operator";
+        createdBy: "system" | "mira" | "operator";
         endsAt: string;
         id: string;
         localTimes: {
@@ -3095,7 +3095,7 @@ export interface Page1 {
         location: string;
         maintenance?: {
             /**
-             * Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+             * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
              *
              * @maxItems 256
              */
@@ -3165,7 +3165,7 @@ export interface Update {
      */
     maintenance?: {
         /**
-         * Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+         * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
          *
          * @maxItems 256
          */
@@ -3768,6 +3768,10 @@ export interface Definition {
     delivery?: "reports" | "changes" | "silent";
     fallbackModels?: Fallbacks1;
     kind: "brief" | "summary" | "improvement" | "memory" | "custom";
+    /**
+     * For timed custom work only. Open the window while the automation runs.
+     */
+    maintenance?: Scope1 | null;
     prompt: string;
     schedule:
         | (
@@ -3811,6 +3815,36 @@ export interface Definition {
           );
     settings?: Settings | null;
     title: string;
+}
+export interface Scope1 {
+    /**
+     * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
+     *
+     * @maxItems 256
+     */
+    deferRules?: string[];
+    /**
+     * Choose the services separately on each host. A host may appear only once.
+     *
+     * @minItems 1
+     * @maxItems 128
+     */
+    targets: [Target, ...Target[]];
+}
+export interface Target {
+    host: string;
+    /**
+     * Explicitly include all services on this host or supply a non-empty list of exact names.
+     */
+    services:
+        | "all"
+        | {
+              /**
+               * @minItems 1
+               * @maxItems 256
+               */
+              only: [string, ...string[]];
+          };
 }
 export interface Conditions {
     cooldownMinutes: number;
@@ -3908,6 +3942,52 @@ export interface Schedules {
         fallbackModels: string[];
         id: string;
         kind: "brief" | "summary" | "improvement" | "memory" | "custom";
+        maintenance?: {
+            /**
+             * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
+             *
+             * @maxItems 256
+             */
+            deferRules: string[];
+            /**
+             * Choose the services separately on each host. A host may appear only once.
+             *
+             * @minItems 1
+             * @maxItems 128
+             */
+            targets: [
+                {
+                    host: string;
+                    /**
+                     * Explicitly include all services on this host or supply a non-empty list of exact names.
+                     */
+                    services:
+                        | "all"
+                        | {
+                              /**
+                               * @minItems 1
+                               * @maxItems 256
+                               */
+                              only: [string, ...string[]];
+                          };
+                },
+                ...{
+                    host: string;
+                    /**
+                     * Explicitly include all services on this host or supply a non-empty list of exact names.
+                     */
+                    services:
+                        | "all"
+                        | {
+                              /**
+                               * @minItems 1
+                               * @maxItems 256
+                               */
+                              only: [string, ...string[]];
+                          };
+                }[],
+            ];
+        } | null;
         nextRunAt: string | null;
         prompt: string;
         schedule:
@@ -4127,6 +4207,10 @@ export interface Update1 {
     fallbackModels?: Fallbacks3;
     id: string;
     kind: "brief" | "summary" | "improvement" | "memory" | "custom";
+    /**
+     * For timed custom work only. Open the window while the automation runs.
+     */
+    maintenance?: Scope2 | null;
     prompt: string;
     schedule:
         | (
@@ -4172,6 +4256,36 @@ export interface Update1 {
     title: string;
     version: number;
     [k: string]: unknown;
+}
+export interface Scope2 {
+    /**
+     * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
+     *
+     * @maxItems 256
+     */
+    deferRules?: string[];
+    /**
+     * Choose the services separately on each host. A host may appear only once.
+     *
+     * @minItems 1
+     * @maxItems 128
+     */
+    targets: [Target1, ...Target1[]];
+}
+export interface Target1 {
+    host: string;
+    /**
+     * Explicitly include all services on this host or supply a non-empty list of exact names.
+     */
+    services:
+        | "all"
+        | {
+              /**
+               * @minItems 1
+               * @maxItems 256
+               */
+              only: [string, ...string[]];
+          };
 }
 export interface Conditions2 {
     cooldownMinutes: number;
@@ -9804,7 +9918,7 @@ export interface OpsWorkspaceSearchInput {
     };
     term: string;
 }
-export interface Target {
+export interface Target2 {
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
      */
@@ -10251,7 +10365,7 @@ export const calendarFields = {
             deferRules: {
                 default: [],
                 description:
-                    "Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.",
+                    "Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.",
                 items: { maxLength: 200, minLength: 1, type: "string" },
                 maxItems: 256,
                 type: "array",

@@ -33,6 +33,7 @@ enum ZoneSource {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Creator {
+    System,
     Mira,
     Operator,
 }
@@ -115,6 +116,7 @@ pub(super) fn item(row: &PgRow, display_zone: Option<Tz>) -> Result<Event, Error
         ends_at: utc(ends_at),
         time_zone: stored_zone,
         created_by: match row.try_get::<&str, _>("created_by")? {
+            "system" => Creator::System,
             "mira" => Creator::Mira,
             "operator" => Creator::Operator,
             _ => return Err(Error::precondition("Unknown calendar event creator.")),

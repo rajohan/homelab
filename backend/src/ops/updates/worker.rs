@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{
     Error,
+    calendar::automatic::Interruption,
     ops::{
         Publication, host,
         maintenance::{RestartPlans, batch},
@@ -19,6 +20,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::{collections::BTreeSet, time::Duration};
+
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(1480);
 
 fn sources(t: &Target, c: &Config) -> Result<BTreeSet<String>, Error> {
     if matches!(t.driver, Driver::Docker { .. }) {
@@ -361,6 +364,48 @@ pub(in crate::ops) async fn install(
     .await
 }
 
+// Derive the impact from the verified recipe, never a client-supplied scope.
+// Staging a tool or bootloader has no running service to disturb. Package
+// scripts, in contrast, can restart services outside the named package.
+fn interruption(target: &Target, item: &str) -> Option<Interruption> {
+    use config::Recipe;
+    let title = format!("Update {}", target.label);
+    let host = config::monitoring_host(target);
+    let seconds = i64::from(super::install::ENTRY_BUDGET) / 1000;
+    let service = match &target.driver {
+        Driver::Apt => return Some(Interruption::host(title, host, seconds)),
+        Driver::Docker {
+            service,
+            namespace_dependents,
+            ..
+        } => {
+            let services = std::iter::once(service.as_str())
+                .chain(namespace_dependents.iter().flatten().map(String::as_str));
+            return Some(Interruption::services(title, host, services, seconds));
+        }
+        Driver::Native { recipe, .. } => match recipe {
+            Recipe::Component { service, .. } | Recipe::Binary { service, .. } => {
+                service.as_deref()?
+            }
+            Recipe::Exporter { service, .. } | Recipe::Package { service, .. } => {
+                service.as_str()
+            }
+            Recipe::Nextcloud { .. } => "nextcloud",
+            Recipe::Tool { .. } | Recipe::Bootloader { .. } => return None,
+        },
+        Driver::HomeAssistant { .. } => {
+            if target.restarts_vm() {
+                return Some(Interruption::host(title, host, seconds));
+            }
+            if item.starts_with("ha:card:") || item.starts_with("ha:program:") {
+                return None;
+            }
+            item
+        }
+    };
+    Some(Interruption::services(title, host, [service], seconds))
+}
+
 async fn apply(
     pool: &PgPool,
     claim: &Claim,
@@ -406,11 +451,23 @@ async fn apply(
         target.source
     );
     claim.progress(pool, &waiting).await?;
+    if let Some(impact) = interruption(target, &input.item) {
+        claim
+            .maintenance(pool, impact.covering(INSTALL_TIMEOUT))
+            .await?;
+    } else if !prefix.is_empty() {
+        // An earlier member of this batch may have changed a running service.
+        let mut tx = claim.transaction(pool).await?;
+        crate::calendar::automatic::Work::Job(claim.id)
+            .finish(&mut tx)
+            .await?;
+        tx.commit().await?;
+    }
     let receipt = claim
         .wait_for_host(
             pool,
             &waiting,
-            host::call(target, operation, &request, Duration::from_secs(1480)),
+            host::call(target, operation, &request, INSTALL_TIMEOUT),
         )
         .await?;
     if let Some(refusal) = receipt.get("refused") {

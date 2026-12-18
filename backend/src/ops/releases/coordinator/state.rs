@@ -1,4 +1,5 @@
 use super::*;
+use crate::calendar::automatic::{Interruption, Work};
 use chrono::{DateTime, Utc};
 use sqlx::Row;
 
@@ -20,6 +21,7 @@ pub(super) struct Transition<'a> {
     pub phase: &'a str,
     pub message: &'a str,
     pub finished: bool,
+    pub interruption: Option<Interruption>,
 }
 impl<'a> Transition<'a> {
     pub fn pending(state: &'a str, phase: &'a str, message: &'a str) -> Self {
@@ -28,6 +30,7 @@ impl<'a> Transition<'a> {
             phase,
             message,
             finished: false,
+            interruption: None,
         }
     }
     pub fn finished(state: &'a str, phase: &'a str, message: &'a str) -> Self {
@@ -36,6 +39,7 @@ impl<'a> Transition<'a> {
             phase,
             message,
             finished: true,
+            interruption: None,
         }
     }
 }
@@ -142,6 +146,12 @@ impl Claim {
             finished_at=CASE WHEN $7 THEN now() END FROM previous p WHERE d.id=p.id RETURNING p.changed")
             .bind(self.id).bind(self.lease).bind(step.state).bind(step.phase).bind(step.message).bind(evidence).bind(step.finished).fetch_optional(&mut *tx).await?;
         let Some(changed) = row else { return Ok(false) };
+        let deployment = Work::Deployment(self.id);
+        if let Some(impact) = step.interruption {
+            deployment.start(&mut tx, impact).await?;
+        } else if step.finished || step.phase == "auth_complete" {
+            deployment.finish(&mut tx).await?;
+        }
         if step.finished {
             let action = format!("releases.{}", step.state);
             sqlx::query("INSERT INTO operation_audit(id,actor,action,target,message) VALUES($1,$2,$3,$4,$5)")

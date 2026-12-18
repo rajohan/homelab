@@ -5,6 +5,7 @@ use super::{
 };
 use crate::{
     Error,
+    calendar::automatic::{Interruption, Work},
     ops::{
         audit, host, lock_queue, releases, sha256,
         updates::{config, configuration},
@@ -95,6 +96,7 @@ impl Restart {
         let removed=sqlx::query("DELETE FROM operation_snapshots a WHERE a.key='maintenance.proxmox.active' AND a.value->>'id'=$1 AND EXISTS (SELECT FROM operation_snapshots j WHERE j.key='maintenance.proxmox.run:'||$1 AND j.value->>'phase'=$2)")
             .bind(self.id.to_string()).bind(&self.phase).execute(&mut *tx).await?;
         if removed.rows_affected() == 1 {
+            Work::Restart(self.id).finish(&mut tx).await?;
             sqlx::query("UPDATE operation_snapshots SET value=jsonb_set(value,'{phase}',to_jsonb($2::text)),captured_at=now() WHERE key='maintenance.proxmox.run:'||$1").bind(self.id.to_string()).bind(state).execute(&mut *tx).await?;
             audit(
                 &mut tx,
@@ -150,6 +152,7 @@ impl Restart {
         intent.sort_all_objects();
         if waiting {
             let needs_runtime = releases::require_mira_drain()?;
+            let mut tx = pool.begin().await?;
             let changed=sqlx::query("UPDATE operation_snapshots SET value=jsonb_set(value,'{phase}','\"submitted\"'::jsonb),captured_at=now()
                 WHERE key='maintenance.proxmox.run:'||$1 AND value->>'phase'='waiting'
                 AND EXISTS(SELECT FROM operation_snapshots WHERE key='maintenance.proxmox.active' AND value->>'id'=$1)
@@ -159,10 +162,26 @@ impl Restart {
                 AND NOT EXISTS(SELECT FROM mira_browser_processes WHERE state<>'removed')
                 AND NOT EXISTS(SELECT FROM mira_code_jobs WHERE (state='running' OR cleanup='pending'))
                 AND floor(extract(epoch FROM clock_timestamp())) < $4")
-                .bind(self.id.to_string()).bind(self.id).bind(needs_runtime).bind(self.started+300).execute(pool).await?;
+                .bind(self.id.to_string()).bind(self.id).bind(needs_runtime).bind(self.started+300).execute(&mut *tx).await?;
             if changed.rows_affected() == 0 {
                 return Ok(());
             }
+            // A command sent through PVE may restart a guest rather than PVE.
+            let target = &binding.target;
+            let connection = connections
+                .iter()
+                .find(|t| t.id == target.connection)
+                .ok_or_else(|| Error::conflict("The restart connection changed."))?;
+            let physical = target.physical_node == Some(true);
+            let impact = Interruption::restart(
+                &target.label,
+                config::monitoring_host(connection),
+                target.service.as_deref(),
+                if physical { 3600 } else { 1000 },
+                physical,
+            );
+            Work::Restart(self.id).start(&mut tx, impact).await?;
+            tx.commit().await?;
             self.phase = "submitted".into();
             // Losing this acknowledgement must never submit the command a second time.
             call(

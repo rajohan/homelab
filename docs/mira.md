@@ -726,6 +726,19 @@ and does not use production credentials.
 
 ## Schedules and integrations
 
+For a timed custom automation, turn on **Maintenance while running** to
+choose hosts, services and optional rules in the same way as in
+[Calendar](monitoring-operations.md#maintenance-windows). This also applies
+to **Run now**. The window starts after the executor confirms its lease
+and ends with the run, within the run limit. Queuing and previewing do
+not create windows. Changing the saved plan before work starts or losing
+the required inventory stops the planned run for review.
+
+The executor opens only the saved scope. The model gains no calendar
+editing or maintenance permissions. Event triggers including incoming mail,
+reports and investigations cannot configure a window through this option.
+Homelab handles its own disruptive jobs independently of this switch.
+
 The [six presets](../backend/src/mira/automations/presets.json) install paused.
 Morning brief and Evening summary save private reports. Heartbeat, Memory upkeep
 and Memory review have their own triggers. Dashboard improvement can submit one

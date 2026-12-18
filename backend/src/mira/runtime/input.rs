@@ -623,7 +623,7 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
     };
     let work = if matches!(claim.kind.as_str(), "chat" | "task") {
         format!(
-            "{work}\nFor multi-step work, use update_plan to share a short checklist in the operator's language. Set one step inProgress, mark verified steps completed and keep future steps pending. Revise the plan as work changes or the operator steers you. Use short public action labels only, without secrets or private reasoning. Skip this for simple answers."
+            "{work}\nFor multi-step work, use update_plan to share a short checklist in the operator's language. Set one step inProgress, mark verified steps completed and keep future steps pending. Revise the plan as work changes or the operator steers you. Use short public action labels only, without secrets or private reasoning. Skip this for simple answers.\nFor authorized work that can interrupt service, check for an existing maintenance window. Homelab opens one at dispatch for disruptive updates, restarts, container stops and releases. Do not duplicate it for queued work or proposals. Before other disruptive work, use calendar_create with the exact affected hosts, services and shortest realistic duration. Defer only named noncritical rules you expect from the interruption. Keep investigations on if unsure. If you cannot arrange a window, tell the requesting agent or operator before proceeding. A window never approves a change. Verify recovery and end your own window early when done."
         )
     } else {
         work

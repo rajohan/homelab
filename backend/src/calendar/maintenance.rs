@@ -1,5 +1,6 @@
 //! Planned outages remain visible to monitoring and notification delivery.
-//! Only a signed-in operator may defer investigations of selected rules.
+//! New agent deferrals require exact targets and current, eligible rules.
+pub(crate) mod automatic;
 use super::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -13,17 +14,17 @@ const NAME_LIMIT: usize = 200;
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Scope {
+pub(crate) struct Scope {
     /// Choose the services separately on each host. A host may appear only once.
     #[schemars(length(min = 1, max = MAX_HOSTS))]
     targets: Vec<Target>,
-    /// Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+    /// Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
     #[serde(default)]
     #[schemars(length(max = MAX_NAMES), inner(length(min = 1, max = NAME_LIMIT)))]
     defer_rules: Vec<String>,
 }
 
-#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Target {
     #[schemars(length(min = 1, max = NAME_LIMIT), extend("x-maxUtf16Length" = NAME_LIMIT))]
@@ -32,7 +33,7 @@ struct Target {
     services: Services,
 }
 
-#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 enum Services {
     All,
@@ -65,7 +66,7 @@ fn validate_names(names: &mut [String]) -> Result<(), Error> {
 
 impl Scope {
     // Keep names in a stable order and reject ambiguous duplicate selections.
-    pub(super) fn validate(&mut self) -> Result<(), Error> {
+    pub(crate) fn validate(&mut self) -> Result<(), Error> {
         if !(1..=MAX_HOSTS).contains(&self.targets.len()) {
             return Err(Error::bad(&format!(
                 "Choose between 1 and {MAX_HOSTS} hosts."
@@ -96,20 +97,23 @@ impl Scope {
         next.defer_rules
             .iter()
             .all(|rule| self.defer_rules.contains(rule))
-            && next.targets.iter().all(|target| {
-                let Some(prior) =
-                    self.targets.iter().find(|item| item.host == target.host)
-                else {
-                    return false;
-                };
-                match (&prior.services, &target.services) {
-                    (Services::All, _) => true,
-                    (Services::Only(_), Services::All) => false,
-                    (Services::Only(allowed), Services::Only(chosen)) => {
-                        chosen.iter().all(|name| allowed.contains(name))
-                    }
+            && self.covers_targets(next)
+    }
+
+    fn covers_targets(&self, next: &Self) -> bool {
+        next.targets.iter().all(|target| {
+            let Some(prior) = self.targets.iter().find(|item| item.host == target.host)
+            else {
+                return false;
+            };
+            match (&prior.services, &target.services) {
+                (Services::All, _) => true,
+                (Services::Only(_), Services::All) => false,
+                (Services::Only(allowed), Services::Only(chosen)) => {
+                    chosen.iter().all(|name| allowed.contains(name))
                 }
-            })
+            }
+        })
     }
 
     fn defers(&self) -> bool {
@@ -117,10 +121,50 @@ impl Scope {
     }
 }
 
-const RESTRICTED: &str =
-    "Use the dashboard to change a window that defers investigations.";
+// Match the same inventory as the calendar picker. A probe's display name
+// does not identify an incident service. Do not guess from a partial label.
+impl Scope {
+    pub(crate) async fn check_inventory(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), Error> {
+        let known: bool = sqlx::query_scalar(include_str!("targets.sql"))
+            .bind(Json(&self.targets))
+            .fetch_one(&mut **tx)
+            .await?;
+        if !known {
+            return Err(Error::precondition(
+                "Choose hosts and services from the current infrastructure inventory.",
+            ));
+        }
+        if self.defers() {
+            let eligible = eligible_rules(tx).await?;
+            if self.defer_rules.iter().any(|name| !eligible.contains(name)) {
+                return Err(Error::precondition(
+                    "Choose current, healthy noncritical monitoring rules or keep investigations on.",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
 
-pub(super) fn check(
+// A rule name can occur in several groups. All definitions have to qualify.
+pub(super) async fn eligible_rules(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<BTreeSet<String>, Error> {
+    Ok(sqlx::query_scalar::<_,String>(
+        "SELECT rule->>'name' FROM operation_snapshots,
+         LATERAL jsonb_array_elements(value->'rules') AS rules(rule)
+         WHERE key='monitoring.rules' AND captured_at BETWEEN clock_timestamp()-interval '3 minutes' AND clock_timestamp()
+           AND rule->>'name' IS NOT NULL
+         GROUP BY rule->>'name'
+         HAVING bool_and((rule->'deferralCandidate'='true'::jsonb AND rule->>'health'='healthy') IS TRUE)"
+    ).fetch_all(&mut **tx).await?.into_iter().collect())
+}
+
+pub(super) async fn check(
+    tx: &mut Transaction<'_, Postgres>,
     event: Option<&Appointment>,
     old: Option<&PgRow>,
     proposed: bool,
@@ -131,10 +175,18 @@ pub(super) fn check(
         .transpose()?
         .flatten();
     let previous = prior.as_deref();
-    if (previous.is_some_and(Scope::defers) || next.is_some_and(Scope::defers))
-        && (proposed || crate::is_external())
+    let deferred = previous.is_some_and(Scope::defers) || next.is_some_and(Scope::defers);
+    let creator = old
+        .map(|row| row.try_get::<&str, _>("created_by"))
+        .transpose()?;
+    if (proposed || crate::is_external())
+        && (creator == Some("system")
+            || deferred
+                && (!proposed || crate::is_machine() || creator == Some("operator")))
     {
-        return Err(Error::forbidden(RESTRICTED));
+        return Err(Error::forbidden(
+            "Use the dashboard to change this maintenance window.",
+        ));
     }
     let (Some(event), Some(scope)) = (event, next) else {
         return Ok(());
@@ -143,6 +195,20 @@ pub(super) fn check(
         return Err(Error::bad(
             "Use a timed maintenance window of up to 12 hours.",
         ));
+    }
+    if proposed && scope.defers() {
+        // Keep an early release possible during an outage, even if the
+        // inventory or the monitoring service has stopped responding.
+        let narrowing = if let Some(row) = old {
+            previous.is_some_and(|prior| prior.covers(scope))
+                && row.try_get::<DateTime<Utc>, _>("starts_at")? == event.starts_at
+                && row.try_get::<DateTime<Utc>, _>("ends_at")? >= event.ends_at
+        } else {
+            false
+        };
+        if !narrowing {
+            scope.check_inventory(tx).await?;
+        }
     }
     // Extending the scope or reactivating an expired window must never sweep up
     // an earlier incident. A live window may still be stopped or shortened.

@@ -43,8 +43,8 @@ window links the latest matching incidents, with active ones first. Their
 timelines link back to the appointment. A matching interval does not prove
 that the work caused the incident.
 
-By default investigations continue. To wait for a known interruption, a signed-in
-operator can select one or more rules under **Defer investigation** before
+In a planned window, investigations continue by default. To wait for a known
+interruption, select one or more rules under **Defer investigation** before
 the window starts. Each selected rule applies to the selected host and service
 pairs. A host added after selecting a rule needs an explicit service choice.
 The calendar matches exact, case-sensitive incident names and host labels.
@@ -71,10 +71,61 @@ start. Changing the order has no effect. Set the end to now to finish early
 and retain links to earlier incidents. Deleting a window releases its hold
 and removes its links.
 
-Calendar grants allow reading the owner's schedule and planning informational
-windows. They cannot enable or edit a deferral. Linked incident records in the
-calendar require the operator dashboard. An appointment cannot start a restart,
-change an update policy or grant a deployment window.
+### Who can plan maintenance
+
+A writable chat or assignment can use the calendar to plan an interruption.
+For a new deferral, hosts and host-specific services must match the current
+infrastructure inventory. All definitions with the chosen rule name must
+be healthy, eligible and noncritical. Snapshots expire after three minutes.
+An agent can narrow or finish its own window when monitoring is unavailable.
+Only the operator can change an operator's deferral or an automatic window.
+An external account with calendar write access can still plan informational
+windows only. Viewing linked incidents requires the operator dashboard.
+
+**Automations** supports [maintenance on timed custom runs](mira.md#schedules-and-integrations).
+A window cannot authorize a restart, change an update policy or grant a
+deployment slot. Alerts and the dashboard's health checks stay on.
+
+### Automatic maintenance
+
+The Main worker reads the same account ID as Mira from
+`HOMELAB_MIRA_DASHBOARD_OWNER`. It does not need Mira's token or a
+connected model. A worker without a configured calendar owner skips the
+calendar integration. Queuing, reviewing, preparing
+or checking a change does not open a window.
+
+Homelab records the expected interruption before dispatch. This includes
+operator, agent and automatic requests. A window records a possible outage,
+not proof that the host accepted a change. Check the job or host receipt
+for the result.
+
+- Service restarts use the exact unit. A host restart covers that host.
+  A physical node restart also includes its running guests identified in
+  a fresh inventory. Sending a guest restart through PVE covers the guest.
+- Container stops and restarts include the affected applications. Docker
+  upgrades include configured network namespace dependents. Starting stopped
+  containers alone opens no window.
+- OS package scripts and applying host files can affect multiple services
+  on one host. Application updates follow their service or component.
+  A batch reuses a window only if its targets still match and there
+  is time for the next host call.
+  Staging tools, a bootloader or static cards does not restart a service.
+- A release uses the services and units of each host at its own submission.
+  Waiting for active jobs, a failed preflight or a rejected policy creates
+  no deployment window. Stopping an unresponsive Mira uses its own window.
+
+Only a host restart automatically selects rules. The candidates are
+`ApplicationHealthReadFailed`, `HostHealthReadFailed`,
+`HomeAssistantHostSensorsUnavailable` and `ResourceScrapeUnavailable`.
+Without current eligible rules, investigation stays on. Other automatic
+operations leave investigation on unless covered by a separate plan.
+
+A matching active calendar plan keeps its original rules and end time.
+Homelab closes its own window as work settles, including on failure.
+A time limit bounds the window even after a lost connection. Editing a
+generated window in the dashboard transfers control to the operator.
+Untouched automatic entries expire with operational history. Manual
+appointments and edited entries are retained.
 
 ## Backups
 

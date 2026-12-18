@@ -194,7 +194,20 @@ async fn advance(
         if !c
             .write(
                 pool,
-                Transition::pending("submitting", "accepted", msg),
+                Transition {
+                    interruption: Some(
+                        crate::calendar::automatic::Interruption::services(
+                            format!("Deploy {}", host.label),
+                            &cfg.connection(host)?.source,
+                            host.services
+                                .iter()
+                                .map(|s| s.name.as_str())
+                                .chain(host.units.iter().map(String::as_str)),
+                            3600,
+                        ),
+                    ),
+                    ..Transition::pending("submitting", "accepted", msg)
+                },
                 progress.as_object().map(|_| &progress),
                 None,
             )
@@ -267,6 +280,7 @@ async fn advance(
                     phase: "failed",
                     message: &message,
                     finished: recovered,
+                    interruption: None,
                 },
                 Some(result),
                 None,

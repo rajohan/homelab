@@ -1,5 +1,5 @@
 import type { CalendarEvent } from "@homelab/contracts/miraCalendar";
-import { isSameDay } from "@homelab/ui";
+import { formatDateTimeParts, isSameDay } from "@homelab/ui";
 
 /** Convert a calendar date to its floating all-day storage instant.
  * @param date - Day in the viewer's local calendar.
@@ -81,6 +81,11 @@ export function calendarEventTime(event: CalendarEvent) {
     if (event.allDay) return "All day";
     const start = new Date(event.startsAt),
         end = new Date(event.endsAt);
+    const duration = end.getTime() - start.getTime();
+    if (event.maintenance && duration < 60_000 && isSameDay(start, end)) {
+        const span = duration < 1000 ? "<1s" : Math.floor(duration / 1000) + "s";
+        return formatDateTimeParts(start)[1] + " · " + span;
+    }
     const clock = isSameDay(start, end) ? time : dateTime;
     return clock.format(start) + " – " + clock.format(end);
 }
