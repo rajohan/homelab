@@ -19,11 +19,13 @@ import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { navigationGroups } from "../../layout/navigation";
+import { incidentTitle } from "../alerts/incidentTitle";
 import { applicationDirectory } from "../applications/applicationDirectory";
 import { useApplicationControl } from "../applications/useApplicationControl";
 import { useBackups } from "../backups/useBackups";
 import { useInfrastructure } from "../infrastructure/useInfrastructure";
 import { logSources } from "../logs/logSources";
+import { taskStates } from "../mira/taskPresentation";
 import { resourceLabel } from "../operations/resourceLabel";
 import { updateInventoryQuery } from "../updates/updateInventoryQuery";
 import { contextualRequest, prepareQuestion } from "./operatorContext";
@@ -202,9 +204,14 @@ export function useWorkspaceSearch(input: string) {
         const [icon, label] = records[kind as keyof typeof records];
         results.push({
             key: kind + "-" + key,
-            title,
+            title: kind === "incident" ? incidentTitle(title) : title,
             icon,
-            detail: [kind === "task" ? "Task #" + key : label, resourceLabel(detail)]
+            detail: [
+                kind === "task" ? "Task #" + key : label,
+                kind === "task" && Object.hasOwn(taskStates, detail)
+                    ? taskStates[detail as keyof typeof taskStates].title
+                    : resourceLabel(detail.replaceAll("_", " ")),
+            ]
                 .filter(Boolean)
                 .join(" · "),
             open: () => {

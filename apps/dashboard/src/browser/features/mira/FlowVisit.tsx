@@ -56,7 +56,7 @@ export function FlowVisit({
                         <Link
                             to="/mira/$conversationId"
                             params={{ conversationId: step.conversationId }}
-                            className="arrow-link inline-block max-w-full rounded text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                            className="record-link inline-block"
                         >
                             {step.agent}
                             <span className="sr-only"> · Open work chat</span>

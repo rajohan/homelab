@@ -20,8 +20,7 @@ import { logLocation } from "../logs/logLocation";
 import { inventorySearch } from "../operations/inventoryLocation";
 import { resourceLabel } from "../operations/resourceLabel";
 
-const action =
-    "arrow-link inline-block max-w-full rounded py-1 font-medium wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300";
+const action = "record-link inline-block py-1 font-medium";
 type Entry = ComponentProps<typeof EventTimeline>["events"][number];
 
 /** Distinguish explicit references to the selected episode from coincident work on its host.
@@ -145,7 +144,7 @@ export function IncidentContext({ incident }: { readonly incident: Incident }) {
                             <ScrollText
                                 aria-hidden="true"
                                 size={15}
-                                className="mr-1.5 inline"
+                                className="mr-1.5 inline text-accent-300"
                             />
                             Logs · last 7 days
                             <OpenArrow />
@@ -163,7 +162,7 @@ export function IncidentContext({ incident }: { readonly incident: Incident }) {
                             <Radio
                                 aria-hidden="true"
                                 size={15}
-                                className="mr-1.5 inline"
+                                className="mr-1.5 inline text-accent-300"
                             />
                             {resourceLabel(host)} metrics
                             <OpenArrow />

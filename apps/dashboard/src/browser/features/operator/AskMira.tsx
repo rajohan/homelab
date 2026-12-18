@@ -1,9 +1,10 @@
-import { DropdownMenu, LoadingState } from "@homelab/ui";
+import { DropdownMenu, LoadingState, Modal } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
     Bot,
     ListPlus,
+    ListTodo,
     MessageCircleQuestion,
     ScanSearch,
     TextSearch,
@@ -24,6 +25,7 @@ export function AskMira({ subject }: { readonly subject: Subject }) {
     const client = useQueryClient();
     const navigate = useNavigate();
     const [seed, setSeed] = useState<ReturnType<typeof contextualRequest>>();
+    const close = () => setSeed(undefined);
     const ask = (kind: "investigate" | "explain" | "ask") =>
         void navigate(
             prepareQuestion(client, contextualRequest(subject, kind).description)
@@ -31,7 +33,11 @@ export function AskMira({ subject }: { readonly subject: Subject }) {
     return (
         <>
             <DropdownMenu
-                label={"Ask Mira about this " + subject.kind}
+                label={
+                    subject.kind === "logs"
+                        ? "Ask Mira about these logs"
+                        : "Ask Mira about this " + subject.kind
+                }
                 icon={Bot}
                 actions={[
                     {
@@ -62,8 +68,19 @@ export function AskMira({ subject }: { readonly subject: Subject }) {
                 ]}
             />
             {seed && (
-                <Suspense fallback={<LoadingState label="Opening task editor…" />}>
-                    <TaskEditor seed={seed} onClose={() => setSeed(undefined)} />
+                <Suspense
+                    fallback={
+                        <Modal
+                            title="New task"
+                            icon={ListTodo}
+                            size="side"
+                            onClose={close}
+                        >
+                            <LoadingState label="Opening task editor…" />
+                        </Modal>
+                    }
+                >
+                    <TaskEditor seed={seed} onClose={close} />
                 </Suspense>
             )}
         </>

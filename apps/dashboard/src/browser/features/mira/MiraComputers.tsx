@@ -127,45 +127,41 @@ export function MiraComputers() {
                             return (
                                 <li
                                     key={computer.id}
-                                    className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-primary-700 bg-surface-card p-3"
+                                    className="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)_auto] content-start items-start gap-x-2.5 gap-y-1.5 rounded-xl border border-primary-700 bg-surface-card p-3"
                                 >
-                                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                                        <Monitor
-                                            size={18}
-                                            className="mt-0.5 w-5 shrink-0 text-primary-400"
-                                            aria-hidden="true"
-                                        />
-                                        <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
-                                            <h3 className="text-sm font-semibold">
-                                                {name}
-                                            </h3>
-                                            <p className="text-xs text-primary-300">
-                                                {computer.platform
-                                                    ? `${platforms[computer.platform]} · ${computer.companionVersion ?? "Unknown version"}`
-                                                    : pairingHint}
-                                            </p>
-                                        </div>
-                                        <IconButton
-                                            icon={Unplug}
-                                            variant="danger"
-                                            label={
-                                                pending
-                                                    ? `Cancel pairing for ${name}`
-                                                    : `Revoke ${name}`
-                                            }
-                                            disabled={!fresh}
-                                            onClick={() =>
-                                                setSelected({ ...computer, label: name })
-                                            }
-                                        />
+                                    <Monitor
+                                        size={18}
+                                        className="mt-0.5 w-5 shrink-0 text-primary-400"
+                                        aria-hidden="true"
+                                    />
+                                    <div className="min-w-0 space-y-1 wrap-anywhere">
+                                        <h3 className="text-sm font-semibold">{name}</h3>
+                                        <p className="text-xs text-primary-300">
+                                            {computer.platform
+                                                ? `${platforms[computer.platform]} · ${computer.companionVersion ?? "Unknown version"}`
+                                                : pairingHint}
+                                        </p>
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-1.5">
+                                    <IconButton
+                                        icon={Unplug}
+                                        variant="danger"
+                                        label={
+                                            pending
+                                                ? `Cancel pairing for ${name}`
+                                                : `Revoke ${name}`
+                                        }
+                                        disabled={!fresh}
+                                        onClick={() =>
+                                            setSelected({ ...computer, label: name })
+                                        }
+                                    />
+                                    <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-1.5">
                                         <Badge tone={state.tone}>{state.label}</Badge>
                                         {update && (
                                             <Badge tone="warning">Update available</Badge>
                                         )}
                                     </div>
-                                    <div className="space-y-1 border-t border-white/10 pt-2 text-xs text-primary-400">
+                                    <div className="col-span-full mt-1 space-y-1 border-t border-white/10 pt-2 text-xs text-primary-400">
                                         {!pending && (
                                             <p>
                                                 {computer.lastSeenAt ? (
