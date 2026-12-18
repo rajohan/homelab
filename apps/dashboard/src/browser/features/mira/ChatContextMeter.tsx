@@ -59,7 +59,7 @@ export function ChatContextMeter({
             label={`Context window · ${number.format(tokens)}${limitLabel} tokens`}
             triggerStyle="label"
             layout="feed"
-            triggerClassName="min-h-11 min-w-11 px-1.5 py-1 sm:min-h-11"
+            triggerClassName="min-w-11 px-1.5 py-1"
             panelClassName="w-[min(21rem,calc(100vw-1rem))]"
             trigger={
                 <span

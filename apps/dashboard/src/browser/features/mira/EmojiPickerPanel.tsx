@@ -100,7 +100,7 @@ export function EmojiPickerPanel({
                         setGroup(e.target.value);
                         setSearch("");
                     }}
-                    className="h-9 min-w-0 flex-1 rounded-lg bg-primary-800 px-2"
+                    className="h-form-control min-w-0 flex-1 rounded-lg bg-primary-800 px-2"
                 >
                     {term && (
                         <option value="" disabled>
@@ -116,7 +116,7 @@ export function EmojiPickerPanel({
                         <select
                             key={String(second)}
                             aria-label={second ? "Second skin tone" : "Skin tone"}
-                            className="h-9 w-14 rounded-lg bg-primary-800 px-1 text-base"
+                            className="h-form-control w-14 rounded-lg bg-primary-800 px-1 text-base"
                             value={second ? other : tone}
                             onChange={(e) => {
                                 if (second) setOther(e.target.value);

@@ -436,7 +436,7 @@ export function BrowserWorkspace({
                     icon={MousePointer2}
                     size="sm"
                     variant={human ? "secondary" : "primary"}
-                    className="min-h-8 px-2.5 py-1 text-xs pointer-coarse:min-h-10"
+                    className="min-h-9 px-2.5 py-1 text-xs pointer-coarse:min-h-10"
                     title={controllerLabel}
                     disabled={Boolean(busy)}
                     busy={transfer.isPending}
@@ -455,7 +455,7 @@ export function BrowserWorkspace({
                 size="sm"
                 icon={PanelRightClose}
                 label="Close browser view and return to chat"
-                className="size-9 min-h-9"
+                className="size-9 min-h-9 pointer-coarse:size-10"
                 onClick={onClose}
             />
         </>

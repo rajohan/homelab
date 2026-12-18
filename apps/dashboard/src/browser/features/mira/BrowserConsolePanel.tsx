@@ -78,6 +78,7 @@ export function BrowserConsolePanel({
                 </div>
                 <div className="hidden @min-[30rem]/console:block">
                     <ChoiceBar
+                        size="field"
                         label="Lines to show"
                         value={filter}
                         options={filters}

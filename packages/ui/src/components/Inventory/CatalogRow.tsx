@@ -28,9 +28,9 @@ export function CatalogRow({
 }) {
     return (
         <li className="@container/catalog-row flex min-w-0 flex-col rounded-xl border border-primary-700 bg-surface-card text-sm wrap-anywhere">
-            <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
-                <div className="flex items-start justify-between gap-2 @max-[15rem]/catalog-row:flex-col [&>[data-ui=badge]]:shrink-0 [&>[data-ui=badge]]:self-start">
-                    <h3 className="min-w-0 text-base font-semibold tracking-tight">
+            <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 @max-[18rem]/catalog-row:p-3">
+                <div className="flex items-start justify-between gap-2 @max-[17rem]/catalog-row:flex-col [&>[data-ui=badge]]:shrink-0 [&>[data-ui=badge]]:self-start">
+                    <h3 className="min-w-0 text-base font-semibold tracking-tight @max-[19rem]/catalog-row:text-sm">
                         <HeadingLabel icon={icon} className="gap-2">
                             {title}
                         </HeadingLabel>
@@ -44,7 +44,7 @@ export function CatalogRow({
                 {feedback && <div className="space-y-2">{feedback}</div>}
             </div>
             {(meta || actions) && (
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-primary-700 bg-surface-heading px-4 py-2">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-primary-700 bg-surface-heading px-4 py-2 @max-[18rem]/catalog-row:px-3">
                     {meta && (
                         <div className="min-w-0 text-xs text-primary-400 tabular-nums">
                             {meta}

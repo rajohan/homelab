@@ -254,9 +254,9 @@ export function DropdownMenu({
                         ? "pointer-events-none fixed size-px opacity-0"
                         : buttonStyles({
                               variant: triggerText ? "secondary" : "ghost",
-                              size: "sm",
+                              size: triggerText ? "field" : "sm",
                               className: cn(
-                                  !triggerText && "size-11 shrink-0 p-0",
+                                  triggerText ? "px-3" : "size-11 shrink-0 p-0",
                                   disabled && "opacity-50",
                                   triggerClassName
                               ),

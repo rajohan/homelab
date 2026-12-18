@@ -70,11 +70,11 @@ export function CalendarMonth({
                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5 @max-[15rem]/period:gap-x-0 @min-[34rem]/period:grid-cols-[minmax(0,1fr)_auto_auto]">
                     <h2
                         aria-live="polite"
-                        className="min-w-0 text-base leading-snug font-semibold tracking-[-0.015em] text-primary-50 @max-[18rem]/period:text-sm"
+                        className="min-w-0 text-base leading-snug font-semibold tracking-[-0.015em] text-primary-50 @max-[20rem]/period:text-sm"
                     >
                         <HeadingLabel
                             icon={week ? CalendarRange : CalendarDays}
-                            className="@max-[18rem]/period:[&>svg]:hidden"
+                            className="@max-[20rem]/period:[&>svg]:hidden"
                         >
                             {title.replace(/\s*–\s*/, "–")}
                         </HeadingLabel>
@@ -90,9 +90,9 @@ export function CalendarMonth({
                             title="Today"
                             aria-label="Today"
                             icon={CalendarCheck}
-                            size="sm"
+                            size="field"
                             variant="secondary"
-                            className="@max-[23rem]/period:size-11 @max-[23rem]/period:p-0"
+                            className="px-3 @max-[23rem]/period:size-11 @max-[23rem]/period:p-0"
                             onClick={() => onSelect(new Date())}
                         >
                             <span className="@max-[23rem]/period:hidden">Today</span>
@@ -107,6 +107,7 @@ export function CalendarMonth({
                     <div className="col-span-full flex min-w-0 items-center gap-1.5 @min-[34rem]/period:col-span-1 @max-[16rem]/period:[&>fieldset_svg]:hidden">
                         <ChoiceBar
                             label="Calendar view"
+                            size="field"
                             fullWidth
                             value={mode}
                             options={modes}

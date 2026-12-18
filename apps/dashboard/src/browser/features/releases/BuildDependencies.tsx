@@ -136,6 +136,27 @@ export function BuildDependencies() {
                 badge={
                     query.isSuccess && !fresh && <Badge tone="warning">{summary}</Badge>
                 }
+                search={
+                    items.length > 0 && (
+                        <ViewSearch
+                            views={{
+                                section: "dependencies",
+                                order: control,
+                                choices: {
+                                    state: choice(
+                                        filter,
+                                        ["all", "available", "current", "unverified"],
+                                        setFilter
+                                    ),
+                                },
+                            }}
+                            label="Search dependencies"
+                            placeholder="Name or version"
+                            value={search}
+                            onChange={setSearch}
+                        />
+                    )
+                }
                 order={
                     items.length > 0 && (
                         <SortControl label="Source dependencies" {...control} />
@@ -177,60 +198,41 @@ export function BuildDependencies() {
                 <QueryStatus query={query} label="Loading dependency updates…" />
                 {refresh.isError && <ErrorNotice error={refresh.error} />}
                 {items.length > 0 && (
-                    <div className="grid min-w-0 items-center gap-3 @min-[64rem]/inventory-tools:grid-cols-[minmax(0,1fr)_15rem]">
-                        <InventoryFilters<Filter>
-                            label="Filter dependencies"
-                            value={filter}
-                            onChange={setFilter}
-                            items={[
-                                {
-                                    id: "all",
-                                    label: "All",
-                                    count: items.length,
-                                    icon: Boxes,
-                                    tone: "info",
-                                },
-                                {
-                                    id: "available",
-                                    label: "Available",
-                                    count: fresh ? count("available") : null,
-                                    icon: ArrowUpCircle,
-                                    tone: "warning",
-                                },
-                                {
-                                    id: "unverified",
-                                    label: "Unverified",
-                                    count: count("unverified"),
-                                    icon: CircleHelp,
-                                    tone: "warning",
-                                },
-                                {
-                                    id: "current",
-                                    label: "Current",
-                                    count: fresh ? count("current") : null,
-                                    icon: CircleCheck,
-                                    tone: "positive",
-                                },
-                            ]}
-                        />
-                        <ViewSearch
-                            views={{
-                                section: "dependencies",
-                                order: control,
-                                choices: {
-                                    state: choice(
-                                        filter,
-                                        ["all", "available", "current", "unverified"],
-                                        setFilter
-                                    ),
-                                },
-                            }}
-                            label="Search dependencies"
-                            placeholder="Name or version"
-                            value={search}
-                            onChange={setSearch}
-                        />
-                    </div>
+                    <InventoryFilters<Filter>
+                        label="Filter dependencies"
+                        value={filter}
+                        onChange={setFilter}
+                        items={[
+                            {
+                                id: "all",
+                                label: "All",
+                                count: items.length,
+                                icon: Boxes,
+                                tone: "info",
+                            },
+                            {
+                                id: "available",
+                                label: "Available",
+                                count: fresh ? count("available") : null,
+                                icon: ArrowUpCircle,
+                                tone: "warning",
+                            },
+                            {
+                                id: "unverified",
+                                label: "Unverified",
+                                count: count("unverified"),
+                                icon: CircleHelp,
+                                tone: "warning",
+                            },
+                            {
+                                id: "current",
+                                label: "Current",
+                                count: fresh ? count("current") : null,
+                                icon: CircleCheck,
+                                tone: "positive",
+                            },
+                        ]}
+                    />
                 )}
                 {query.isSuccess && ordered.length === 0 && (
                     <EmptyState
