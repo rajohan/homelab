@@ -33,7 +33,8 @@ export function MailHeader({
                 label={"Message details from " + message.from}
                 triggerStyle="label"
                 triggerClassName="group/envelope -ms-1.5 min-w-0 justify-start gap-1 px-1.5 py-0.5 text-left text-sm"
-                panelClassName="w-[min(26rem,calc(100vw-3.75rem))]"
+                layout="inset"
+                panelClassName="max-w-[26rem]"
                 trigger={
                     <>
                         <MailStamp message={message} />

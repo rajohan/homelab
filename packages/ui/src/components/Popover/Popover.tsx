@@ -27,7 +27,8 @@ export function Popover({
     focus = false,
 }: {
     readonly anchor?: "top start" | "bottom start" | "bottom end";
-    readonly layout?: "default" | "feed";
+    /** Inset panels center on phones while keeping the anchored side on larger screens. */
+    readonly layout?: "default" | "feed" | "inset";
     readonly triggerStyle?: "icon" | "label";
     readonly panelClassName?: string;
     readonly triggerClassName?: string;
@@ -71,6 +72,8 @@ export function Popover({
                 className={cn(
                     "z-40 flex w-[min(34rem,calc(100vw-1rem))] flex-col overflow-hidden! rounded-xl border border-primary-700 bg-surface-panel p-4 text-primary-50 shadow-2xl shadow-black/50 sm:p-5",
                     layout === "feed" && "w-[min(31rem,calc(100vw-1rem))] p-0 sm:p-0",
+                    layout === "inset" &&
+                        "w-[calc(100%-3.5rem)] max-w-80 max-sm:inset-x-0! max-sm:mx-auto!",
                     panelClassName
                 )}
             >

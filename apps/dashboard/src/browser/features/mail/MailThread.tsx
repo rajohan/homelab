@@ -1,4 +1,3 @@
-import { httpOperations } from "@homelab/contracts/generated/http";
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     Button,
@@ -15,20 +14,16 @@ import { Mail, Reply } from "lucide-react";
 import { useState } from "react";
 
 import { api, requiresStepUp } from "../../api/client";
-import { AttachmentFileActions } from "../mira/AttachmentFileActions";
 import type { ReadableFile } from "../mira/attachmentUrl";
 import { useAttachmentViewer } from "../mira/useAttachmentViewer";
 import type { MailControls } from "./MailActions";
+import { MailAttachments } from "./MailAttachments";
 import { MailBody } from "./MailBody";
 import { MailComposer } from "./MailComposer";
 import { MailHeader } from "./MailHeader";
 import type { MailRowData } from "./MailRow";
 
 export type Letter = ToolContracts["mira_mail_thread"]["output"]["messages"][number];
-
-function withinLimit(file: ReadableFile) {
-    return file.bytes > 0 && file.bytes <= httpOperations.mailAttachment.maxBytes;
-}
 
 /** Open a thread beside the list. Only passive formatting and explicit external links survive.
  * @returns Newest messages first and a reply control only for an eligible current message.
@@ -118,7 +113,6 @@ export function MailThread({
                                     .toLowerCase() || "application/octet-stream",
                             mail: { inboxId, messageId: m.messageId },
                         }));
-                        const available = files.filter((file) => withinLimit(file));
                         return (
                             <Card className="@container/mail-item space-y-3 text-sm wrap-anywhere">
                                 <MailHeader message={m} controls={controls} />
@@ -130,27 +124,7 @@ export function MailThread({
                                     </Notice>
                                 )}
                                 {files.length > 0 && (
-                                    <ul className="divide-y divide-primary-700 border-t border-primary-700 pt-2">
-                                        {files.map((a) => (
-                                            <li key={a.id} className="py-1">
-                                                {withinLimit(a) ? (
-                                                    <AttachmentFileActions
-                                                        file={a}
-                                                        onPreview={() =>
-                                                            viewer.open(a, available)
-                                                        }
-                                                    />
-                                                ) : (
-                                                    <Notice tone="neutral">
-                                                        <bdi>{a.name}</bdi>{" "}
-                                                        {a.bytes
-                                                            ? "exceeds the 25 MiB limit."
-                                                            : "is empty."}
-                                                    </Notice>
-                                                )}
-                                            </li>
-                                        ))}
-                                    </ul>
+                                    <MailAttachments files={files} onOpen={viewer.open} />
                                 )}
                                 {latest?.messageId === m.messageId && (
                                     <div className="flex justify-end">
