@@ -280,10 +280,14 @@
     }
 }
 
-/* Back, a full-page link and the record controls can leave less than
-   one word for the title. Keep those targets together above the name. */
+/* A row of actions can crowd even a short name or status. On narrow
+   inspectors keep those controls together above the identity. */
 @container inspector (width < 20rem) {
-    .inspector-header:has(> div > a + .inspector-navigation) {
+    .inspector-header:has(
+        > div > a + .inspector-navigation,
+        > div > .inspector-navigation > button[aria-haspopup="listbox"],
+        > div [data-sorted]
+    ) {
         flex-wrap: wrap;
         & > div {
             display: contents;
@@ -297,10 +301,12 @@
         & .inspector-identity p {
             margin-top: 0.25rem;
         }
-        & a {
+        & > div > a,
+        & > div > div:has([data-sorted]) {
             margin-inline-start: auto;
         }
-        & .inspector-navigation {
+        & a + .inspector-navigation,
+        & div:has([data-sorted]) + .inspector-navigation {
             margin-inline-start: 0;
         }
     }

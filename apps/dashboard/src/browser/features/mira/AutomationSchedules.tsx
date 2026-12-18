@@ -50,6 +50,8 @@ const orderBy = [
     { value: "trigger", label: "Trigger" },
 ];
 
+const initialSort: TableSort = { id: "next", direction: "ascending" };
+
 /** Browse time and event triggers without loading every saved prompt or running any of them.
  * @returns Live, searchable schedules, one inspector, and the operator's versioned confirmations.
  */
@@ -65,7 +67,7 @@ export function AutomationSchedules({
     const [view, setView] = useState<View>(preset ? "events" : "all");
     const specific = preset?.replaceAll("_", " ") ?? "";
     const [search, setSearch] = useState(specific);
-    const [sort, setSort] = useState<TableSort | null>(null);
+    const [sort, setSort] = useState(initialSort);
     const term = useDeferredValue(search).trim();
     const query = useInfiniteQuery({
         ...sortedListQuery(["operations", "mira", "automations", view, term], sort),
@@ -74,7 +76,7 @@ export function AutomationSchedules({
                 {
                     ...(view !== "all" && { view }),
                     search: term,
-                    ...(sort && { sort }),
+                    sort,
                     ...(pageParam && { cursor: pageParam }),
                 },
                 { signal }
@@ -91,7 +93,7 @@ export function AutomationSchedules({
         sort,
         options: orderBy,
         onChange: setSort,
-        onReset: () => setSort(null),
+        initialSort,
     };
     const browse = term.length > 0 || view !== "all" || (counts?.all ?? 0) > 0;
     const switches = new Map(controls?.map((item) => [item.key, item]));

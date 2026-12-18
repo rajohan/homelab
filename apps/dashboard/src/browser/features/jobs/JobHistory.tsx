@@ -32,6 +32,8 @@ const emptyMessages = {
     failures: "No failures or timeouts in retained history.",
 };
 
+const initialSort: TableSort = { id: "time", direction: "descending" };
+
 /**
  * Reuse independently paginated run views for the queue, recent history and one job.
  * @returns A bounded history view with filters applied on the server before pagination.
@@ -50,12 +52,12 @@ export function JobHistory({
     readonly saved?: ViewOptions["choices"];
 }) {
     const [selected, setSelected] = useInspectorSelection<string>();
-    const [sort, setSort] = useState<TableSort | null>(null);
+    const [sort, setSort] = useState(initialSort);
     const order = {
         sort,
         options: jobFields,
         onChange: setSort,
-        onReset: () => setSort(null),
+        initialSort,
     };
     const [search, setSearch] = useState("");
     const [needle, setNeedle] = useState("");

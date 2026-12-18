@@ -282,6 +282,10 @@ Log and change history ranges move with the clock. Saving a view stores its crit
 literal search text, in the dashboard database and its backups. Keep secrets
 out of search terms and names.
 
+Select a saved view again or choose **Clear view** to restore the search,
+filters and order you had before applying it. Switching between saved views
+keeps that starting point while the list is open.
+
 Opening a view reads the current records with the current permissions. A
 missing filter prevents the whole view from applying. Select the new filters,
 edit the saved view and choose **Use current filters and order**. Renaming

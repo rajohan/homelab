@@ -24,7 +24,13 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { DashboardError } from "../../api/mcp";
-import { sameView, viewLabel, type ViewSettings } from "./savedViews";
+import {
+    type ListControls,
+    resolvedView,
+    sameView,
+    viewLabel,
+    type ViewSettings,
+} from "./savedViews";
 
 type Contract = ToolContracts["ops_workspace_views"];
 type List = Contract["unpagedOutput"];
@@ -38,6 +44,7 @@ export function ViewEditor({
     index,
     list,
     current,
+    order,
     onDone,
     onRefresh,
 }: {
@@ -45,6 +52,7 @@ export function ViewEditor({
     readonly index: number;
     readonly list: List;
     readonly current: ViewSettings;
+    readonly order: ListControls["order"];
     readonly onRefresh: () => Promise<void>;
     readonly onDone: (saved?: List) => void;
 }) {
@@ -59,6 +67,7 @@ export function ViewEditor({
         (view, i) => i !== index && view.name.toLowerCase() === next.toLowerCase()
     );
     const criteria = source && !replace ? source : current;
+    const canReplace = source && !sameView(resolvedView(source, order), current);
     const write = useMutation({
         mutationFn: (views: List["views"]) =>
             api.workspace.saveViews.mutate({ section, revision: list.revision, views }),
@@ -85,7 +94,7 @@ export function ViewEditor({
                 <Badge aria-live="polite" className="min-w-0 gap-1.5 text-xs">
                     <ListFilter size={14} aria-hidden="true" className="shrink-0" />
                     <span className="sr-only">Filters and order</span>
-                    <bdi className="min-w-0">{viewLabel(criteria)}</bdi>
+                    <bdi className="min-w-0">{viewLabel(criteria, order)}</bdi>
                 </Badge>
             )}
         </header>
@@ -148,7 +157,7 @@ export function ViewEditor({
                                 }}
                             />
                         </FormField>
-                        {source && !sameView(source, current) && (
+                        {canReplace && (
                             <Switch
                                 label="Use current filters and order"
                                 className="items-center"
