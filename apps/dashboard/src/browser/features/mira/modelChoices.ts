@@ -20,10 +20,28 @@ function choices(
     saved: string | null | undefined,
     name = saved
 ) {
-    const options = [first, ...available];
-    if (saved && !available.some((item) => item.value === saved))
+    // Provider IDs determine what will be saved. A repeated display name
+    // may still represent two different models.
+    const seen = new Set([first.value]);
+    const options = [first];
+    for (const option of available) {
+        if (seen.has(option.value)) continue;
+        seen.add(option.value);
+        options.push(option);
+    }
+    if (saved && !seen.has(saved))
         options.push({ value: saved, label: `${name} (unavailable)`, disabled: true });
-    return options;
+    const names = new Set<string>();
+    const shared = new Set<string>();
+    for (const { label } of options) {
+        if (names.has(label)) shared.add(label);
+        names.add(label);
+    }
+    return options.map((item) =>
+        item.value && shared.has(item.label) && item.label !== item.value
+            ? { ...item, label: item.label + " · " + item.value }
+            : item
+    );
 }
 
 /**
@@ -76,9 +94,7 @@ export function thinkingOptions(
     saved: string | null | undefined,
     inherit?: Choice
 ) {
-    const own = model.defaultReasoningEffort
-        ? keptChoice(ownThinking(model), "model's own")
-        : { value: "", label: ownThinking(model) };
+    const own = keptChoice(ownThinking(model), "model settings");
     return choices(
         inherit ?? own,
         model.supportedReasoningEfforts.map(({ reasoningEffort: value }) => ({
@@ -102,14 +118,27 @@ export function ownThinking(model: MiraModel | undefined): string {
 }
 
 /**
- * Offer the choice that keeps what another setting decides, showing that value.
- * @param value What the other setting decides, as the picker names it.
- * @param whose Whose choice it is, such as the model's own.
- * @returns A picker option whose closed picker shows the value alone and whose list
- * says whose choice it is.
+ * Name the source once in the menu while showing the effective value when closed.
+ * @param value - What a run inherits without a local override.
+ * @param source - The setting to follow when clearing an explicit choice.
+ * @returns The unpinned option, separate from each selectable provider ID.
  */
-export function keptChoice(value: string, whose: string) {
-    return { value: "", label: `${value} · ${whose}`, selected: value };
+export function keptChoice(value: string, source: string) {
+    return { value: "", label: "Use " + source, selected: value };
+}
+
+/** Keep automatic speed and explicit tiers distinct even when they resolve to the same value.
+ * @param model - Model offering the speed choices.
+ * @param saved - Optional pinned tier, including one the provider has since removed.
+ * @returns One automatic choice followed by the available tiers and any missing selection.
+ */
+export function speedOptions(model: MiraModel, saved: string | null | undefined) {
+    const tiers = model.serviceTiers.map(({ id, name }) => ({ value: id, label: name }));
+    const speed =
+        tiers.find((tier) => tier.value === model.defaultServiceTier)?.label ??
+        model.defaultServiceTier ??
+        "Standard";
+    return choices(keptChoice(speed, "model settings"), tiers, saved);
 }
 
 /** What the model catalog says about the default model. */
@@ -168,7 +197,7 @@ export function inheritedModel(
             model: agent.model,
             modelFrom: `${agent.name}'s model`,
             effort: agent.effort,
-            effortFrom: agent.effort ? `${agent.name}'s level` : "model's own",
+            effortFrom: agent.effort ? `${agent.name}'s level` : "model settings",
         };
     const model =
         settings.model ??
@@ -181,9 +210,9 @@ export function inheritedModel(
             : null;
     return {
         model,
-        modelFrom: "default model",
+        modelFrom: "Mira's model",
         effort: mira,
-        effortFrom: mira ? "Mira's default" : "model's own",
+        effortFrom: mira ? "Mira's default" : "model settings",
     };
 }
 
