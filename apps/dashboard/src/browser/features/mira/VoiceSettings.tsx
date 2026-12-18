@@ -15,8 +15,8 @@ export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }
     const state = useSyncExternalStore(voice.subscribe, voice.snapshot);
     const catalog = useQuery(voiceModels);
     const previewing = state.readingId === "voice-preview";
-    const models = catalog.data?.models ?? [];
-    const available = catalog.data?.configured === true && models.includes(state.model);
+    const models = new Set(catalog.data?.models);
+    const available = catalog.data?.configured === true && models.has(state.model);
     return (
         <div className="space-y-4">
             <FormField label="Voice model">
@@ -25,8 +25,11 @@ export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }
                     onChange={(model) => voice.selectVoice({ model, voice: state.voice })}
                     disabled={!catalog.data?.configured}
                     options={[
-                        ...models.map((model) => ({ value: model, label: model })),
-                        ...(models.includes(state.model)
+                        ...Array.from(models, (model) => ({
+                            value: model,
+                            label: model,
+                        })),
+                        ...(models.has(state.model)
                             ? []
                             : [
                                   {

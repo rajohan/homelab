@@ -9,6 +9,7 @@ import {
     keptChoice,
     keptShown,
     modelOptions,
+    speedOptions,
     thinkingName,
     thinkingOptions,
 } from "./modelChoices";
@@ -56,15 +57,6 @@ export function ModelSettings({
               automaticPair.effortFrom
           )
         : undefined;
-    const speed = selected?.serviceTiers.find(
-        (entry) => entry.id === (draft.serviceTier ?? selected.defaultServiceTier)
-    );
-    // A choice left to another setting shows what that setting chose.
-    const ownSpeed =
-        selected?.serviceTiers.find((entry) => entry.id === selected.defaultServiceTier)
-            ?.name ??
-        selected?.defaultServiceTier ??
-        "Standard";
     const unavailable = open.model ? `${open.model} (unavailable)` : "Unavailable";
     const inherited = keptChoice(
         automatic ? automatic.displayName || automatic.model : unavailable,
@@ -145,24 +137,7 @@ export function ModelSettings({
                                 label="Response speed"
                                 value={draft.serviceTier ?? ""}
                                 disabled={!fresh || disabled || !selected}
-                                options={[
-                                    selected.defaultServiceTier
-                                        ? keptChoice(ownSpeed, "model's own")
-                                        : { value: "", label: ownSpeed },
-                                    ...selected.serviceTiers.map((entry) => ({
-                                        value: entry.id,
-                                        label: entry.name,
-                                    })),
-                                    ...(draft.serviceTier && !speed
-                                        ? [
-                                              {
-                                                  value: draft.serviceTier,
-                                                  label: `${draft.serviceTier} (unavailable)`,
-                                                  disabled: true,
-                                              },
-                                          ]
-                                        : []),
-                                ]}
+                                options={speedOptions(selected, draft.serviceTier)}
                                 onChange={(serviceTier) =>
                                     setDraft(
                                         keptShown(
