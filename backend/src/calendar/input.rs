@@ -9,7 +9,7 @@ use crate::Error;
 pub(super) const MIN_VERSION: i32 = 1;
 pub(super) const MAX_RANGE_DAYS: i64 = 93;
 const TITLE_MIN: usize = 1;
-const TITLE_MAX: usize = 160;
+pub(super) const TITLE_MAX: usize = 160;
 const NOTES_MAX: usize = 8_000;
 const LOCATION_MAX: usize = 240;
 const ZONE_MIN: usize = 1;

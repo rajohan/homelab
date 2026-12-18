@@ -134,6 +134,20 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
     claim
         .progress(pool, "Checking the reviewed executor and in-flight work.")
         .await?;
+    // Publish before taking the writer fence, which must stay held across SSH.
+    // The authoritative confirmation is repeated under that fence below.
+    let mut tx = claim.transaction(pool).await?;
+    confirmed(&mut tx, &cfg, t, &input.revision).await?;
+    let impact = crate::calendar::automatic::Interruption::services(
+        "Stop unresponsive Mira".into(),
+        &cfg.connection(t)?.source,
+        [executor],
+        60,
+    );
+    crate::calendar::automatic::Work::Job(claim.id)
+        .start(&mut tx, impact)
+        .await?;
+    tx.commit().await?;
     let mut tx = claim.queue_transaction(pool).await?;
     // A lost heartbeat alone does not prove that the old executor stopped dispatching.
     // Fence all writers until the scoped host call returns, or leave a busy service alone.

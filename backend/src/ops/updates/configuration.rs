@@ -588,6 +588,31 @@ pub(in crate::ops) async fn apply(
     if planned.is_some() {
         request.insert("action".into(), json!("reload"));
         request.remove("target");
+    } else {
+        use crate::calendar::automatic::Interruption;
+        let seconds = i64::from(claim.timeout_ms) / 1000;
+        match (change.action, change.item.as_deref()) {
+            (Action::Restart, Some(unit)) => {
+                let impact = Interruption::restart(
+                    unit,
+                    &target.source,
+                    Some(unit),
+                    seconds,
+                    false,
+                );
+                claim.maintenance(pool, impact).await?;
+            }
+            // Applying host files can stop retired units and refresh several services.
+            (Action::Apply, _) => {
+                let impact = Interruption::host(
+                    format!("Apply configuration on {}", target.source),
+                    &target.source,
+                    seconds,
+                );
+                claim.maintenance(pool, impact).await?;
+            }
+            _ => {}
+        }
     }
     let mut receipt = claim
         .wait_for_host(

@@ -1,5 +1,6 @@
 mod input;
 pub(crate) mod maintenance;
+pub(crate) use maintenance::automatic;
 mod output;
 
 use crate::mcp::input_schema;
@@ -101,6 +102,21 @@ pub(crate) async fn write_in(
     }
 }
 
+// Keep system-created appointments private even after an operator edit
+// detaches the worker. Apply this predicate before pagination.
+pub(crate) fn can_read_automatic() -> bool {
+    crate::CALLER.with(|caller| caller.allows("ops_infrastructure_inventory"))
+}
+
+pub(crate) fn change_kind(creator: &str, action: &str) -> String {
+    let stream = if creator == "system" {
+        "maintenance"
+    } else {
+        "calendar"
+    };
+    format!("{stream}.{action}")
+}
+
 async fn get(
     pool: &PgPool,
     owner: &str,
@@ -112,8 +128,9 @@ async fn get(
         _ => None,
     });
     let row = sqlx::query("SELECT * FROM mira_calendar_events WHERE owner=$1 AND id=$2
+        AND ($4 OR created_by<>'system' OR ($3::uuid IS NOT NULL AND maintenance_source IS NULL))
         AND ($3::uuid IS NULL OR (mira_reminder_run_id=$3 AND mira_reminder_until>clock_timestamp()))")
-        .bind(owner).bind(reference.id).bind(reminder)
+        .bind(owner).bind(reference.id).bind(reminder).bind(can_read_automatic())
         .fetch_optional(pool)
         .await?;
     row.as_ref().map(|row| item(row, display_zone)).transpose()
@@ -139,7 +156,8 @@ async fn list(pool: &PgPool, owner: &str, range: Range) -> Result<Page, Error> {
         None
     };
     let query = sqlx::query(
-        "SELECT * FROM mira_calendar_events WHERE owner=$1 AND (NOT $8 OR maintenance IS NOT NULL) AND (
+        "SELECT * FROM mira_calendar_events WHERE owner=$1
+        AND ($9 OR created_by<>'system') AND (NOT $8 OR maintenance IS NOT NULL) AND (
         (NOT all_day AND starts_at < $3 AND ends_at > $2) OR
         (all_day AND starts_at < (($3::timestamptz AT TIME ZONE $4) AT TIME ZONE 'UTC')
              AND ends_at > (($2::timestamptz AT TIME ZONE $4) AT TIME ZONE 'UTC')))
@@ -153,7 +171,8 @@ async fn list(pool: &PgPool, owner: &str, range: Range) -> Result<Page, Error> {
     .bind(range.after.as_ref().map(|c| c.starts_at))
     .bind(range.after.as_ref().map(|c| c.id))
     .bind(PAGE as i64 + 1)
-    .bind(range.maintenance_only);
+    .bind(range.maintenance_only)
+    .bind(can_read_automatic());
     let rows = match stable.as_mut() {
         Some(tx) => query.fetch_all(&mut **tx).await,
         None => query.fetch_all(pool).await,
@@ -198,10 +217,34 @@ async fn save(
     current: Option<Revision>,
     proposed_by_mira: bool,
 ) -> Result<Revision, Error> {
-    event.validate()?;
-    let (id, version, kind) = if let Some(Revision { id, version }) = current {
+    let previous = if let Some(Revision { id, version }) = current {
         let old = lock_event(tx, owner, id, version).await?;
-        maintenance::check(Some(&event), Some(&old), proposed_by_mira)?;
+        // The calendar returns milliseconds, PostgreSQL stores microseconds,
+        // and a tool can send nanoseconds. Keep unchanged bounds exact.
+        if event.maintenance.is_some() {
+            for (field, time) in [
+                ("starts_at", &mut event.starts_at),
+                ("ends_at", &mut event.ends_at),
+            ] {
+                let stored = old.try_get::<DateTime<Utc>, _>(field)?;
+                if stored.timestamp_millis() == time.timestamp_millis() {
+                    *time = stored;
+                }
+            }
+        }
+        Some((id, old))
+    } else {
+        None
+    };
+    event.validate()?;
+    maintenance::check(
+        tx,
+        Some(&event),
+        previous.as_ref().map(|(_, row)| row),
+        proposed_by_mira,
+    )
+    .await?;
+    let (id, version, kind) = if let Some((id, old)) = previous {
         let old_mira_at: Option<DateTime<Utc>> = old.try_get("mira_reminder_at")?;
         let mira_at = event.mira_reminder_at.resolve(old_mira_at);
         if crate::is_machine() && mira_at != old_mira_at {
@@ -233,7 +276,7 @@ async fn save(
         let version: i32 = sqlx::query_scalar(
             "UPDATE mira_calendar_events SET
             title=$3, notes=$4, location=$5, all_day=$6, starts_at=$7, ends_at=$8,
-            time_zone=$9, version=version+1,
+            time_zone=$9, version=version+1, maintenance_source=NULL,
             operator_reminded_at=CASE WHEN operator_reminder_at=$10 THEN operator_reminded_at END,
             mira_reminder_run_id=CASE WHEN mira_reminder_at=$11 THEN mira_reminder_run_id END,
             operator_reminder_at=$10, mira_reminder_at=$11, mira_reminder_until=$12, maintenance=$13
@@ -254,9 +297,12 @@ async fn save(
         .bind(event.maintenance.as_ref().map(sqlx::types::Json))
         .fetch_one(&mut **tx)
         .await?;
-        (id, version, "calendar.updated")
+        (
+            id,
+            version,
+            change_kind(old.try_get("created_by")?, "updated"),
+        )
     } else {
-        maintenance::check(Some(&event), None, proposed_by_mira)?;
         let operator_at = event.operator_reminder_at.resolve(None);
         let mira_at = event.mira_reminder_at.resolve(None);
         if crate::is_machine() && mira_at.is_some() {
@@ -290,9 +336,9 @@ async fn save(
         .bind(event.maintenance.as_ref().map(sqlx::types::Json))
         .execute(&mut **tx)
         .await?;
-        (id, 1, "calendar.created")
+        (id, 1, "calendar.created".to_owned())
     };
-    crate::event(tx, owner, kind, &id.to_string()).await?;
+    crate::event(tx, owner, &kind, &id.to_string()).await?;
     Ok(Revision { id, version })
 }
 
@@ -305,7 +351,7 @@ async fn delete(
     crate::mira::lock_proposals(tx, owner).await?;
     let id = reference.id;
     let row = lock_event(tx, owner, id, reference.version).await?;
-    maintenance::check(None, Some(&row), proposed_by_mira)?;
+    maintenance::check(tx, None, Some(&row), proposed_by_mira).await?;
     sqlx::query("DELETE FROM mira_calendar_events WHERE owner=$1 AND id=$2")
         .bind(owner)
         .bind(id)
@@ -332,7 +378,13 @@ async fn delete(
     .bind(id.to_string())
     .execute(&mut **tx)
     .await?;
-    crate::event(tx, owner, "calendar.deleted", &id.to_string()).await?;
+    crate::event(
+        tx,
+        owner,
+        &change_kind(row.try_get("created_by")?, "deleted"),
+        &id.to_string(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -343,13 +395,15 @@ async fn lock_event(
     version: i32,
 ) -> Result<PgRow, Error> {
     let row = sqlx::query(
-        "SELECT time_zone, starts_at, ends_at, maintenance, operator_reminder_at, mira_reminder_at, mira_reminder_run_id, now() AS checked_at,
+        "SELECT created_by, time_zone, starts_at, ends_at, maintenance, operator_reminder_at, mira_reminder_at, mira_reminder_run_id, now() AS checked_at,
              (mira_reminder_at IS NOT NULL AND mira_reminder_until > now()) IS TRUE AS unexpired
-         FROM mira_calendar_events WHERE owner=$1 AND id=$2 AND version=$3 FOR UPDATE",
+         FROM mira_calendar_events WHERE owner=$1 AND id=$2 AND version=$3
+          AND ($4 OR created_by<>'system') FOR UPDATE",
     )
     .bind(owner)
     .bind(id)
     .bind(version)
+    .bind(!crate::is_external())
     .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(|| Error::conflict(STALE))?;

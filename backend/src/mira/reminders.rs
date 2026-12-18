@@ -6,10 +6,10 @@ use chrono::{DateTime, Utc};
 /// Deliver personal reminders independently of the provider, switches and its worker.
 pub(crate) async fn notify(pool: &PgPool) -> Result<usize, Error> {
     let mut tx = pool.begin().await?;
-    let due=sqlx::query_as::<_,(Uuid,String,String,i32)>("SELECT id,owner,title,version FROM mira_calendar_events
+    let due=sqlx::query_as::<_,(Uuid,String,String,i32,String)>("SELECT id,owner,title,version,created_by FROM mira_calendar_events
         WHERE operator_reminder_at<=now() AND operator_reminded_at IS NULL ORDER BY operator_reminder_at,id LIMIT 20 FOR UPDATE SKIP LOCKED")
         .fetch_all(&mut *tx).await?;
-    for (id, owner, title, version) in &due {
+    for (id, owner, title, version, creator) in &due {
         let publication = Publication {
             key: format!("{id}:{version}"),
             title: "Calendar reminder".into(),
@@ -29,7 +29,7 @@ pub(crate) async fn notify(pool: &PgPool) -> Result<usize, Error> {
         crate::events::append(
             &mut tx,
             owner,
-            "calendar.reminder_delivered",
+            &crate::calendar::change_kind(creator, "reminder_delivered"),
             &id.to_string(),
         )
         .await?;
@@ -74,12 +74,12 @@ pub(crate) async fn wake(pool: &PgPool) -> Result<usize, Error> {
         automations::controls(&mut tx, owner).await?;
     }
     let ids: Vec<_> = candidates.into_iter().map(|(id, _)| id).collect();
-    let due=sqlx::query_as::<_,(Uuid,String,String)>("SELECT id,owner,title FROM mira_calendar_events e WHERE id=ANY($1) AND mira_reminder_run_id IS NULL
+    let due=sqlx::query_as::<_,(Uuid,String,String,String)>("SELECT id,owner,title,created_by FROM mira_calendar_events e WHERE id=ANY($1) AND mira_reminder_run_id IS NULL
         AND mira_reminder_at<=$2 AND mira_reminder_until>$2 AND NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=e.owner AND s.key='autonomy' AND NOT s.enabled)
         ORDER BY mira_reminder_at,id LIMIT 20 FOR UPDATE SKIP LOCKED")
         .bind(&ids).bind(now).fetch_all(&mut *tx).await?;
     let mut count = 0;
-    for (id, owner, title) in due {
+    for (id, owner, title, creator) in due {
         if !turns::queue_space(&mut tx, &owner, false).await? {
             continue;
         }
@@ -115,8 +115,13 @@ pub(crate) async fn wake(pool: &PgPool) -> Result<usize, Error> {
         )
         .await?;
         sqlx::query("UPDATE mira_calendar_events SET mira_reminder_run_id=$2 WHERE id=$1 AND owner=$3").bind(id).bind(run).bind(&owner).execute(&mut *tx).await?;
-        crate::events::append(&mut tx, &owner, "calendar.wake_queued", &id.to_string())
-            .await?;
+        crate::events::append(
+            &mut tx,
+            &owner,
+            &crate::calendar::change_kind(&creator, "wake_queued"),
+            &id.to_string(),
+        )
+        .await?;
         count += 1;
     }
     tx.commit().await?;

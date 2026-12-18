@@ -32,6 +32,9 @@ Mira can list the signed-in operator's appointments, add an event, reschedule it
 remove it from chat. Calendar writes follow the task board's existing action
 permissions and [receipt rules](mira-permissions.md). An edit to an older revision requires reopening
 the appointment. Appointments and work items have separate lifecycles.
+For disruptive work see [maintenance windows](monitoring-operations.md#maintenance-windows).
+Check for a planned interruption before creating another one. Homelab jobs
+record their own expected downtime at dispatch.
 
 An appointment can have two independent reminders, both off by default. The
 operator reminder appears in the personal notification inbox and opens the current

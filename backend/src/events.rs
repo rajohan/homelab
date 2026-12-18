@@ -18,13 +18,21 @@ pub(crate) use webhooks::{check_configuration, deliver};
 #[derive(Clone, Copy)]
 enum Scope {
     Operator,
+    Maintenance,
     Operations,
     Inbox,
 }
 impl Scope {
+    // An automatic window belongs to one calendar but describes infrastructure.
+    // Require both grants for discovery, polling, positions and webhook delivery.
+    fn allowed(self, caller: &Caller, operation: &str) -> bool {
+        caller.allows(operation)
+            && (!matches!(self, Self::Maintenance)
+                || caller.allows("ops_infrastructure_inventory"))
+    }
     fn owner(self, caller: &Caller) -> String {
         match self {
-            Self::Operator => caller.owner().to_owned(),
+            Self::Operator | Self::Maintenance => caller.owner().to_owned(),
             Self::Operations => "system:operations".into(),
             Self::Inbox => caller.actor_id(),
         }
@@ -96,6 +104,12 @@ const STREAMS: &[(&str, &str, Scope, &str)] = &[
         "calendar.list",
         Scope::Operator,
         "Changes to your appointments.",
+    ),
+    (
+        "maintenance",
+        "calendar.list",
+        Scope::Maintenance,
+        "Changes to automatic maintenance windows in your calendar.",
     ),
     (
         "conversation",
@@ -238,7 +252,7 @@ pub(crate) async fn positions(
 ) -> Result<Value, ErrorData> {
     let (owners, names): (Vec<_>, Vec<_>) = STREAMS
         .iter()
-        .filter(|item| caller.allows(item.1))
+        .filter(|item| item.2.allowed(caller, item.1))
         .map(|&(name, _, scope, _)| (scope.owner(caller), name))
         .unzip();
     let rows:Vec<(String,i64)>=sqlx::query_as(
@@ -338,7 +352,7 @@ fn access(caller: &Caller, name: &str) -> Result<(&'static str, String), ErrorDa
             Some(json!({"kind":"event"})),
         ));
     };
-    if !caller.allows(op) {
+    if !scope.allowed(caller, op) {
         return Err(ErrorData::new(
             ErrorCode(-32024),
             "Event access is denied.",
@@ -480,7 +494,7 @@ pub async fn request(
             let payload = contracts::payload_schema();
             let events = STREAMS
                 .iter()
-                .filter(|s| caller.allows(s.1))
+                .filter(|item| item.2.allowed(caller, item.1))
                 .map(|(name, _, _, description)| Definition {
                     name,
                     description,

@@ -8,6 +8,7 @@ import { useDetailLink } from "../../layout/detailLink";
 import { incidentTitle } from "../alerts/incidentTitle";
 import { InventoryRow } from "../operations/InventoryRow";
 import { resourceLabel } from "../operations/resourceLabel";
+import { calendarEventTime } from "./calendarDays";
 import { maintenanceSummary } from "./maintenanceScope";
 
 type Matches = NonNullable<ToolContracts["calendar_list"]["output"]["incidents"]>;
@@ -72,15 +73,23 @@ export function MaintenanceRow({
                         {live ? "Active" : phase}
                     </Badge>
                 }
-                description={maintenanceSummary(scope)}
+                description={
+                    (event.createdBy === "system" ? "Automatic · " : "") +
+                    maintenanceSummary(scope)
+                }
                 time={null}
                 timeLabel={
                     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
                         <Clock3 size={13} aria-hidden="true" />
                         <span>{date}</span>
                         <span className="text-primary-200">
-                            {from.slice(0, 5)} – {toDay === date ? "" : toDay + " "}
-                            {to.slice(0, 5)}
+                            {toDay === date ? (
+                                calendarEventTime(event)
+                            ) : (
+                                <>
+                                    {from.slice(0, 5)} – {toDay} {to.slice(0, 5)}
+                                </>
+                            )}
                         </span>
                         {live && (
                             <span className="h-1 w-full rounded-full bg-white/8">

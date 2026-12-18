@@ -276,6 +276,15 @@ fn input_targets() -> Result<Vec<Target>, Error> {
     };
     homelab_versions::targets::parse_registry(&raw).map_err(|_| invalid())
 }
+/// The appliance is reached through a hypervisor. Its registered guest name
+/// is the monitoring label, while the update source identifies the publisher.
+pub(in crate::ops) fn monitoring_host(target: &Target) -> &str {
+    match &target.driver {
+        Driver::HomeAssistant { guest, .. } => guest,
+        _ => &target.source,
+    }
+}
+
 pub(in crate::ops) struct Config {
     pub(in crate::ops) targets: Vec<Target>,
     pub(super) sources: Vec<Source>,

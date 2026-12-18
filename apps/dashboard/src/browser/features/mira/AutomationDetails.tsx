@@ -16,10 +16,21 @@ import {
     QueryStatus,
     Timestamp,
 } from "@homelab/ui";
-import { Bell, BellOff, Clock, History, ListChecks, Pencil, Play } from "lucide-react";
+import {
+    Bell,
+    BellOff,
+    Clock,
+    History,
+    ListChecks,
+    Pencil,
+    Play,
+    Wrench,
+} from "lucide-react";
 import { useState } from "react";
 
 import { DetailPanel } from "../../layout/DetailPanel";
+import { incidentTitle } from "../alerts/incidentTitle";
+import { maintenanceTarget } from "../calendar/maintenanceScope";
 import { WorkDuration } from "../jobs/WorkDuration";
 import { AgentLabel } from "./AgentLabel";
 import { AgentRunStatus } from "./AgentRunStatus";
@@ -60,7 +71,7 @@ export function AutomationDetails({
     });
     const [runId, setRunId] = useState<string>();
     const { icon: Trigger, label, control, state, tone, timeLabel, time } = reading;
-    const { schedule, title, prompt } = automation;
+    const { maintenance, schedule, title, prompt } = automation;
     return (
         <Inspector
             title={title}
@@ -163,6 +174,39 @@ export function AutomationDetails({
                             ]}
                         />
                     </div>
+                    {maintenance && (
+                        <div className="mt-3 flex items-start gap-2 border-t border-primary-700 pt-3">
+                            <Wrench
+                                size={16}
+                                className="mt-0.5 shrink-0 text-accent-300"
+                                aria-hidden="true"
+                            />
+                            <div className="min-w-0">
+                                <p className="font-medium">Maintenance while running</p>
+                                {maintenance.targets.slice(0, 3).map((target) => (
+                                    <p key={target.host} className="text-primary-300">
+                                        {maintenanceTarget(target)}
+                                    </p>
+                                ))}
+                                {maintenance.targets.length > 3 && (
+                                    <p className="text-primary-300">
+                                        +{maintenance.targets.length - 3} more
+                                    </p>
+                                )}
+                                {maintenance.deferRules.length > 0 && (
+                                    <p className="mt-1 text-xs text-primary-300">
+                                        Defer investigation ·{" "}
+                                        {maintenance.deferRules
+                                            .slice(0, 2)
+                                            .map((name) => incidentTitle(name))
+                                            .join(", ")}
+                                        {maintenance.deferRules.length > 2 &&
+                                            " +" + (maintenance.deferRules.length - 2)}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    )}
                 </section>
                 <AutomationPreview
                     key={automation.id + "-" + automation.version}

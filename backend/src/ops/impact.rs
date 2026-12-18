@@ -128,6 +128,31 @@ fn unique<'a>(mut rows: impl Iterator<Item = &'a Asset>) -> Option<&'a Asset> {
     rows.next().is_none().then_some(one)
 }
 
+// Read in the dispatch transaction. A shared node name is not sufficient
+// to assign a guest to a Proxmox instance.
+pub(crate) async fn running_guests(
+    db: &mut sqlx::PgConnection,
+    host: &str,
+) -> Result<Vec<String>, Error> {
+    let hosts = sqlx::query_scalar::<_,sqlx::types::Json<Vec<Asset>>>(
+        "SELECT value->'hosts' FROM operation_snapshots
+         WHERE key='infrastructure.inventory' AND jsonb_typeof(value->'hosts')='array'
+           AND captured_at BETWEEN statement_timestamp()-interval '3 minutes' AND statement_timestamp()"
+    ).fetch_optional(db).await?;
+    let Some(hosts) = hosts else {
+        return Ok(Vec::new());
+    };
+    let Some(parent) = unique(hosts.iter().filter(|h| h.host.as_deref() == Some(host)))
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(hosts
+        .iter()
+        .filter(|guest| guest.state == "healthy" && parent.parent_of(guest))
+        .filter_map(|guest| guest.host.clone())
+        .collect())
+}
+
 impl Inventory {
     fn host(&self, source: &str) -> Option<&Asset> {
         unique(self.hosts.iter().filter(|h| {

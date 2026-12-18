@@ -194,6 +194,7 @@ services:
             NODE_ENV: production
             HOMELAB_DASHBOARD_WORKER_HOST: "::"
             HOMELAB_DASHBOARD_WORKER_PORT: "3112"
+            HOMELAB_MIRA_DASHBOARD_OWNER: ${HOMELAB_MIRA_DASHBOARD_OWNER:?Set the Homelab account ID Mira acts for in the dashboard}
             HOMELAB_DASHBOARD_DATABASE_URL: null
             HOMELAB_DASHBOARD_METRICS_URL: null
             HOMELAB_DASHBOARD_METRICS_TOKEN: null

@@ -17,6 +17,7 @@ import {
     FormField,
     Input,
     Select,
+    Switch,
     TimePicker,
 } from "@homelab/ui";
 import {
@@ -30,11 +31,14 @@ import {
     PenLine,
     Repeat,
     Timer,
+    Wrench,
     Zap,
 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { MaintenanceFields } from "../calendar/MaintenanceFields";
+import { completeScope, type MaintenanceDraft } from "../calendar/maintenanceScope";
 import { intervalUnit } from "../jobs/scheduleForm";
 import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
@@ -130,7 +134,16 @@ export function AutomationEditor({
         if (next) setReport(false);
         setSchedule(next ? investigation(next) : { kind: "event", event });
     };
-    const invalid = !title.trim() || !prompt.trim();
+    const [planned, setPlanned] = useState(!!automation?.maintenance);
+    const [scope, setScope] = useState<MaintenanceDraft>(
+        automation?.maintenance ?? { targets: [], deferRules: [] }
+    );
+    const supportsMaintenance =
+        schedule.kind !== "event" &&
+        (automation ? automation.kind === "custom" : !report);
+    const windowEnabled = supportsMaintenance && planned;
+    const maintenance = windowEnabled && completeScope(scope) ? scope : undefined;
+    const invalid = !title.trim() || !prompt.trim() || (windowEnabled && !maintenance);
     const changedSettings =
         JSON.stringify(settings) !==
         JSON.stringify(automation?.settings ?? miraDefaultChatSettings);
@@ -140,6 +153,9 @@ export function AutomationEditor({
             prompt !== (automation?.prompt ?? (preset ? investigatePrompt : "")) ||
             delivery !== (automation?.delivery ?? "changes") ||
             changedSettings ||
+            windowEnabled !== !!automation?.maintenance ||
+            (windowEnabled &&
+                JSON.stringify(scope) !== JSON.stringify(automation?.maintenance)) ||
             report ||
             budget !== String(automation?.budgetSeconds ?? 900) ||
             JSON.stringify(fallbackModels) !==
@@ -187,6 +203,7 @@ export function AutomationEditor({
             fallbackModels,
             delivery,
             schedule: selectedSchedule,
+            ...(maintenance && { maintenance }),
             budgetSeconds: Number(budget),
             kind: runKind(),
         };
@@ -454,6 +471,24 @@ export function AutomationEditor({
                     Reports stay in the dashboard. Silent also suppresses failure
                     notifications.
                 </p>
+            )}
+            {supportsMaintenance && (
+                <div className="space-y-3 rounded-xl border border-primary-700 bg-surface-card p-3">
+                    <Switch
+                        label={
+                            <span className="inline-flex items-center gap-2">
+                                <Wrench size={15} aria-hidden="true" />
+                                Maintenance while running
+                            </span>
+                        }
+                        checked={planned}
+                        disabled={save.isPending}
+                        onChange={setPlanned}
+                    />
+                    {planned && (
+                        <MaintenanceFields value={scope} onChange={setScope} scheduled />
+                    )}
+                </div>
             )}
             <WorkSettings
                 choices={choices}

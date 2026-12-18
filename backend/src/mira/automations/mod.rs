@@ -25,10 +25,12 @@ use super::{
     turns::{Turn, Tx},
     *,
 };
+use crate::calendar::maintenance::Scope;
 use chrono::{DateTime, Utc};
 pub(crate) use schedule::tick;
 use serde::Serialize;
 use sqlx::Row;
+use sqlx::types::Json;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -56,6 +58,8 @@ struct Definition {
     #[serde(default = "changes")]
     delivery: Delivery,
     schedule: schedule::MiraSchedule,
+    /// For timed custom work only. Open the window while the automation runs.
+    maintenance: Option<Scope>,
     settings: Option<settings::Settings>,
     /// The model the automation moves to when its model cannot run it, as a list of one.
     /// Empty uses the agent's, else the one in Mira's settings. Leave out to keep the
@@ -77,6 +81,8 @@ pub(super) struct Automation {
     kind: Kind,
     delivery: Delivery,
     schedule: schedule::MiraSchedule,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maintenance: Option<Scope>,
     settings: settings::Settings,
     /// The model the automation moves to when its model cannot run it, as a list of one.
     /// Empty uses the agent's, else the one in Mira's settings.
@@ -155,8 +161,8 @@ async fn insert(
     settings: Value,
     reason: &str,
 ) -> Result<(), Error> {
-    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings,fallback_models) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11,'[]'::jsonb))")
-     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).bind(d.fallback_models.as_ref().map(|list| json!(list))).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings,fallback_models,maintenance) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11,'[]'::jsonb),$12)")
+     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).bind(d.fallback_models.as_ref().map(|list| json!(list))).bind(d.maintenance.as_ref().map(Json)).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO mira_switches(owner,key,enabled,reason) VALUES($1,'automation:'||$2,false,$3)").bind(owner).bind(id.to_string()).bind(reason).execute(&mut **tx).await?;
     Ok(())
 }
@@ -166,7 +172,7 @@ fn defaults() -> Value {
 async fn save(
     pool: &PgPool,
     owner: &str,
-    d: Definition,
+    mut d: Definition,
     current: Option<(Uuid, i32)>,
 ) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
@@ -177,6 +183,20 @@ async fn save(
     let now = Utc::now();
     let next = d.schedule.next(now, now)?;
     d.schedule.for_kind(&d.kind)?;
+    if let Some(scope) = &mut d.maintenance {
+        if !matches!(d.kind, Kind::Custom)
+            || matches!(
+                d.schedule,
+                schedule::MiraSchedule::Trigger(schedule::Trigger::Event { .. })
+            )
+        {
+            return Err(Error::bad(
+                "Maintenance requires a timed custom automation.",
+            ));
+        }
+        scope.validate()?;
+        scope.check_inventory(&mut tx).await?;
+    }
     if let Some(pin) = d.schedule.flow() {
         flows::pinned(&mut tx, owner, pin).await?;
     }
@@ -203,8 +223,8 @@ async fn save(
         // Recalculate missed occurrences just as on resume.
         sqlx::query("UPDATE mira_automations SET title=$2,prompt=$3,kind=$4,delivery=$5,schedule=$6,budget_seconds=$7,
             next_run_at=CASE WHEN schedule=$6 AND next_run_at>statement_timestamp() THEN next_run_at ELSE $8 END,
-            version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models) WHERE id=$1")
-          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).execute(&mut *tx).await?;
+            version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models),maintenance=$11 WHERE id=$1")
+          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).bind(d.maintenance.as_ref().map(Json)).execute(&mut *tx).await?;
         if old["event"] != schedule["event"]
             || old["conditions"] != schedule["conditions"]
         {
@@ -259,7 +279,7 @@ async fn launch(
     manual_version: Option<i32>,
 ) -> Result<Value, Error> {
     let config = sqlx::query(
-        "SELECT version,title,prompt,settings,kind,budget_seconds,schedule->>'event' AS event
+        "SELECT version,title,prompt,settings,kind,budget_seconds,schedule->>'event' AS event,maintenance IS NOT NULL AS planned
          FROM mira_automations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(id)
@@ -323,6 +343,15 @@ async fn launch(
         Some((id, &kind, config.get("budget_seconds"))),
     )
     .await?;
+    // Run now and timer ticks use the same pin. Queued runs cannot acquire
+    // permission from a later edit. Event deliveries do not use this path.
+    if config.get::<bool, _>("planned") {
+        sqlx::query("UPDATE mira_runs SET maintenance_version=$2 WHERE id=$1")
+            .bind(run)
+            .bind(config.get::<i32, _>("version"))
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(json!(output::StartedRun {
         id: run,
         conversation_id: chat
