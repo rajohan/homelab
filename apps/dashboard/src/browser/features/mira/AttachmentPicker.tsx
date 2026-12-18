@@ -120,9 +120,8 @@ export function AttachmentPicker({
                     ref={list}
                     aria-label="Selected attachments"
                     className={
-                        open
-                            ? "grid min-w-0 gap-2"
-                            : "chat-input-files grid max-h-36 scroll-frame grid-cols-1 gap-2 p-1 @min-[34rem]/attachment-picker:grid-cols-2"
+                        "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-2" +
+                        (open ? "" : " chat-input-files max-h-36 scroll-frame p-1")
                     }
                 >
                     {rows.map((item, index) => (
@@ -167,11 +166,6 @@ export function AttachmentPicker({
                 </ul>
             )}
             {upload.limit && <Notice tone="warning">{upload.limit}</Notice>}
-            {upload.unresolved && !busy && !upload.limit && (
-                <output className="block px-2 text-xs wrap-anywhere text-primary-300">
-                    Retry or remove failed files before sending.
-                </output>
-            )}
         </>
     );
     return (
@@ -185,7 +179,7 @@ export function AttachmentPicker({
                 (summarize ? " chat-files-ready" : "")
             }
         >
-            {children}
+            {compact && children}
             <input
                 ref={input}
                 type="file"
@@ -204,9 +198,10 @@ export function AttachmentPicker({
                 className={
                     compact
                         ? "chat-input-tools order-last flex min-w-0 flex-wrap items-center gap-1"
-                        : "flex flex-col gap-2 min-[30rem]:flex-row"
+                        : "flex min-w-0 flex-wrap items-center justify-between gap-2"
                 }
             >
+                {!compact && controls}
                 {compact ? (
                     <span className="relative inline-flex">
                         <IconButton
@@ -234,16 +229,17 @@ export function AttachmentPicker({
                 ) : (
                     <Button
                         ref={attach}
+                        icon={Paperclip}
+                        size="sm"
                         variant="secondary"
                         busy={busy}
                         disabled={disabled || preventAdd}
                         onClick={() => setOpen(true)}
                     >
-                        <Paperclip size={16} aria-hidden="true" />
                         Attach files
                     </Button>
                 )}
-                {controls}
+                {compact && controls}
                 {actions && (
                     <div
                         className={
@@ -256,6 +252,7 @@ export function AttachmentPicker({
                     </div>
                 )}
             </div>
+            {!compact && children}
             {!open && files}
             {open && !preview && (
                 <AttachmentDialog

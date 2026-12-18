@@ -39,6 +39,7 @@ export function ChatMessage({
     readonly today: Date;
 }) {
     const user = message.role === "user";
+    const attachmentWidth = user ? "w-184" : "w-full";
     // A message Mira or an agent wrote to another agent shows the writer's picture too.
     const writer = user ? message.sender : (message.agent ?? MIRA.name);
     const mira = user ? writer === MIRA.name : !message.agent;
@@ -182,7 +183,14 @@ export function ChatMessage({
                     </Markdown>
                 )}
                 {message.attachmentIds.length > 0 && (
-                    <div className={user ? "mt-3 w-100 max-w-full" : "mt-3"}>
+                    <div
+                        className={
+                            "mt-3 max-w-full " +
+                            (message.attachmentIds.length === 1
+                                ? "w-100"
+                                : attachmentWidth)
+                        }
+                    >
                         <MessageAttachments ids={message.attachmentIds} />
                     </div>
                 )}

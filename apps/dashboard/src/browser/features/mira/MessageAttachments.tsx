@@ -36,7 +36,13 @@ export function MessageAttachments(
         <div className="space-y-2">
             <QueryStatus query={files} label="Loading attachments…" />
             {available.length > 0 && (
-                <div className="-mx-1.5 divide-y divide-primary-700">
+                <div
+                    className={
+                        records
+                            ? "-mx-1.5 divide-y divide-primary-700"
+                            : "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2"
+                    }
+                >
                     {available.slice(0, visible).map((file) => (
                         <AttachmentFileActions
                             key={file.id}

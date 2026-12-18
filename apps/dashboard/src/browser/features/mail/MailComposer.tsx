@@ -204,9 +204,11 @@ export function MailComposer({
                         onBusyChange={setUploading}
                         onBrowse={() => setLibrary(true)}
                         limits={mailLimits}
+                        controls={<span className="text-sm font-medium">Message</span>}
                     >
                         <MarkdownField
                             label="Message"
+                            hideLabel
                             required
                             focusOnOpen={!!reply}
                             maxLength={48_000}

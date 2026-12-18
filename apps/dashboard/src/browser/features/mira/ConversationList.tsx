@@ -23,9 +23,10 @@ import {
     Trash2,
     Undo2,
 } from "lucide-react";
-import { type Ref, useEffect, useRef, useState } from "react";
+import { Activity, type Ref, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
+import { NavigationDrawer } from "../../layout/NavigationDrawer";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
 import { AgentFaces } from "./AgentFaces";
@@ -73,17 +74,16 @@ function failure(error: unknown) {
  */
 export function ConversationList({
     selected,
-    onSelect,
+    drawer,
     onCollapse,
     collapseRef,
-    embedded = false,
 }: {
-    readonly onCollapse?: () => void;
+    readonly onCollapse: () => void;
     readonly collapseRef?: Ref<HTMLButtonElement>;
-    readonly embedded?: boolean;
-    readonly onSelect?: () => void;
+    readonly drawer: boolean;
     readonly selected?: string | undefined;
 }) {
+    const onSelect = drawer ? onCollapse : undefined;
     const navigate = useNavigate();
     const [search, setSearch] = useState("");
     const searching = search.trim() !== "";
@@ -312,29 +312,22 @@ export function ConversationList({
             (id) => agents.data?.find((agent) => agent.id === id) ?? []
         );
 
-    return (
-        <SidebarContext value={sidebar}>
-            <div
-                className={`relative flex min-h-0 w-full flex-col gap-3 ${embedded ? "" : "bg-surface-heading p-3"}`}
-            >
-                {/* The dialog that embeds the list has its own title. */}
-                {!embedded && (
-                    <div className="flex min-h-10 items-center justify-between gap-1 pl-2">
-                        <h2 className="mr-auto text-sm font-semibold text-primary-100">
-                            Chat history
-                        </h2>
-                        {onCollapse && (
-                            <IconButton
-                                icon={PanelLeftClose}
-                                className="ml-auto"
-                                ref={collapseRef}
-                                label="Hide chat history"
-                                aria-expanded
-                                onClick={onCollapse}
-                            />
-                        )}
-                    </div>
-                )}
+    const history = (
+        <>
+            <div className="relative flex size-full min-h-0 flex-col gap-3 overflow-clip bg-surface-heading p-3">
+                <div className="flex min-h-10 items-center justify-between gap-1 pl-2">
+                    <h2 className="mr-auto text-sm font-semibold text-primary-100">
+                        Chat history
+                    </h2>
+                    <IconButton
+                        icon={PanelLeftClose}
+                        className="ml-auto"
+                        ref={collapseRef}
+                        label="Hide chat history"
+                        aria-expanded
+                        onClick={onCollapse}
+                    />
+                </div>
                 <SearchInput
                     label="Search conversations"
                     maxLength={160}
@@ -391,8 +384,7 @@ export function ConversationList({
                                     : event.currentTarget
                             );
                         }}
-                        // The compact history view scrolls the list; the rail scrolls its own.
-                        className={`space-y-0.5 p-0.5 ${embedded ? "" : "-mr-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-3.5"}`}
+                        className="-mr-3 min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-0.5 pr-3.5"
                     >
                         {unreadOnly && !searching && unread.isPending && (
                             <LoadingState label="Loading unread conversations…" />
@@ -577,7 +569,7 @@ export function ConversationList({
                 <Toast
                     toast={toast}
                     onDismiss={() => setToast(undefined)}
-                    className={`z-10 ${embedded ? "sticky bottom-0 -mt-3" : "absolute inset-x-3 bottom-3"}`}
+                    className="absolute inset-x-3 bottom-3 z-10"
                 />
             </div>
             {menu.point && (
@@ -613,6 +605,22 @@ export function ConversationList({
                         },
                     ]}
                 />
+            )}
+        </>
+    );
+    return (
+        <SidebarContext value={sidebar}>
+            {drawer ? (
+                // The channel editor lives in the dashboard, outside the temporary drawer.
+                <Activity mode={channel ? "hidden" : "visible"}>
+                    <NavigationDrawer label="Chat history" onClose={onCollapse}>
+                        {history}
+                    </NavigationDrawer>
+                </Activity>
+            ) : (
+                <aside className="chat-split:flex hidden w-[clamp(16rem,24%,20rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
+                    {history}
+                </aside>
             )}
             {channel && (
                 <ChannelForm
