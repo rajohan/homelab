@@ -168,10 +168,7 @@
 }
 @container reports (width<26rem) {
     .report-item {
-        grid-template-areas: "icon title title arrow" ". preview preview preview" ". meta meta meta";
-    }
-    .report-item:has(.report-outcome) {
-        grid-template-areas: "icon title title arrow" ". preview preview preview" ". meta status status";
+        grid-template-areas: "icon title status arrow" ". preview preview preview" ". meta meta meta";
     }
     .report-caption {
         gap: 0.125rem 0.375rem;
@@ -179,25 +176,15 @@
     .report-caption > span {
         gap: 0.375rem;
     }
-    .report-outcome {
-        align-self: center;
-    }
 }
 @container reports (width<22rem) {
     .report-views button svg {
         display: none;
     }
-    .report-caption time {
-        width: 100%;
-    }
-    .report-caption > span:first-of-type::before {
-        display: none;
-    }
 }
 @container reports (width<19rem) {
-    .report-item,
     .report-item:has(.report-outcome) {
-        grid-template-areas: "icon title title arrow" "preview preview preview preview" "meta meta meta meta" "status status status status";
+        grid-template-areas: "icon title title arrow" ". status status status" ". preview preview preview" ". meta meta meta";
     }
     .report-outcome {
         justify-self: start;
@@ -206,11 +193,5 @@
     .report-filter,
     .report-day {
         padding-inline: 0.75rem;
-    }
-    .report-caption time {
-        width: auto;
-    }
-    .report-caption > span:first-of-type::before {
-        display: block;
     }
 }

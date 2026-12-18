@@ -72,7 +72,7 @@ export function ApplicationRow({
                 </>
             }
             onSelect={onSelect}
-            controls={
+            menu={
                 container ? (
                     <ContainerActions container={container} available={available} />
                 ) : null

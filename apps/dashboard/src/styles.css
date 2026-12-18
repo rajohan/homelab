@@ -54,13 +54,29 @@
     }
 }
 
+/* When an action takes the edge slot, the arrow follows its own label. */
+:where(.row-control) {
+    position: absolute;
+    inset-inline-end: calc(var(--arrow-inset) - 0.875rem);
+    top: 0.3125rem;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 2.75rem;
+    min-height: 2.75rem;
+}
+
 /* Record titles open details through either a link or a button. */
-@utility title-link {
-    @apply arrow-link max-w-full rounded text-left text-base font-semibold tracking-tight text-pretty wrap-anywhere text-primary-50 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-300;
+@utility record-link {
+    @apply arrow-link max-w-full rounded text-left text-pretty wrap-anywhere text-primary-50 hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-300;
 
     & > [data-ui="open-arrow"] {
         @apply text-accent-300;
     }
+}
+
+@utility title-link {
+    @apply record-link text-base font-semibold tracking-tight;
 }
 
 @custom-variant overview-split {

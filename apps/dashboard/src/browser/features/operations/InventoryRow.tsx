@@ -1,7 +1,7 @@
 import { BreakableName, OpenArrow, Timestamp } from "@homelab/ui";
 import type { ReactNode } from "react";
 
-/** Keep the opener, observation time and state aligned independently of secondary actions.
+/** Keep menus on the outer edge and a separate slot for direct actions such as Stop.
  * @param props - Identity and status, when this item was recorded and the action to inspect it.
  * @returns A keyboard-accessible row shared by inventories, runs and schedules.
  */
@@ -32,6 +32,7 @@ export function InventoryRow({
     readonly description?: ReactNode;
     readonly children?: ReactNode;
 }) {
+    const inlineArrow = Boolean(accessory || reserveAction);
     return (
         <div
             className="action-row inventory-row @container"
@@ -47,9 +48,14 @@ export function InventoryRow({
                 <span aria-hidden="true" className="inventory-icon">
                     {icon}
                 </span>
-                <span className="inventory-name">
+                <span
+                    className={
+                        inlineArrow ? "inventory-name arrow-link" : "inventory-name"
+                    }
+                >
                     <span className="sr-only">Open details for </span>
                     <BreakableName>{title}</BreakableName>
+                    {inlineArrow && <OpenArrow className="text-primary-400" />}
                 </span>
                 {description && (
                     <span className="inventory-message line-clamp-2">{description}</span>
@@ -62,10 +68,13 @@ export function InventoryRow({
                     </span>
                 )}
                 <span className="inventory-state">{status}</span>
-                <OpenArrow className="text-primary-400" />
+                {!inlineArrow && <OpenArrow className="text-primary-400" />}
             </button>
             {(accessory || reserveAction) && (
-                <div data-action-slot={reserveAction} className="inventory-action">
+                <div
+                    data-action-slot={reserveAction}
+                    className="row-control inventory-action"
+                >
                     {accessory}
                 </div>
             )}

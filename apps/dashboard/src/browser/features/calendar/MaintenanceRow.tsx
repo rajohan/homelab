@@ -2,7 +2,7 @@ import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { CalendarEvent } from "@homelab/contracts/miraCalendar";
 import { Badge, formatDateTimeParts, OpenArrow } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
-import { CalendarClock, Check, Clock3, Radio } from "lucide-react";
+import { CalendarClock, Check, Clock3, ListTree, Radio } from "lucide-react";
 
 import { useDetailLink } from "../../layout/detailLink";
 import { incidentTitle } from "../alerts/incidentTitle";
@@ -104,20 +104,26 @@ export function MaintenanceRow({
                 )}
             </InventoryRow>
             {incidents.length > 0 && (
-                <div className="mx-4 mb-4 divide-y divide-white/8 overflow-hidden rounded-lg bg-white/4 sm:mx-5">
-                    {incidents.map((item) => {
-                        const outdated =
-                            stale || now - Date.parse(item.observedAt) >= 180_000;
-                        const [status, tone] = display(item, outdated, finished, end);
-                        return (
-                            <Link
-                                key={item.id}
-                                {...detail({ kind: "incident", id: item.id })}
-                                className="group grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2 p-3 text-sm transition-colors hover:bg-white/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none"
-                            >
-                                <span className="min-w-0 wrap-anywhere text-primary-100">
-                                    {incidentTitle(item.name)}
-                                    <span className="mt-1 block text-xs text-primary-300">
+                <div className="maintenance-incidents @container/incidents">
+                    <h4 className="flex items-center gap-2 pb-2 text-xs font-medium text-primary-300">
+                        <ListTree size={15} aria-hidden="true" />
+                        Related incidents
+                    </h4>
+                    <div className="divide-y divide-white/8 overflow-hidden rounded-lg bg-white/4">
+                        {incidents.map((item) => {
+                            const outdated =
+                                stale || now - Date.parse(item.observedAt) >= 180_000;
+                            const [status, tone] = display(item, outdated, finished, end);
+                            return (
+                                <Link
+                                    key={item.id}
+                                    {...detail({ kind: "incident", id: item.id })}
+                                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-2 gap-y-1 p-3 text-sm transition-colors hover:bg-white/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none @max-[15rem]/incidents:grid-cols-[minmax(0,1fr)_auto] @max-[15rem]/incidents:p-2"
+                                >
+                                    <span className="min-w-0 wrap-anywhere text-primary-100">
+                                        {incidentTitle(item.name)}
+                                    </span>
+                                    <span className="col-span-full row-start-2 text-xs text-primary-300 @max-[15rem]/incidents:row-start-3">
                                         {[item.host, item.service]
                                             .filter(Boolean)
                                             .map((value) => resourceLabel(value))
@@ -127,24 +133,27 @@ export function MaintenanceRow({
                                         item.eligible &&
                                         item.state === "active" &&
                                         !outdated && (
-                                            <span className="mt-1 block text-xs text-primary-300">
+                                            <span className="col-span-full row-start-3 text-xs text-primary-300 @max-[15rem]/incidents:row-start-4">
                                                 New investigations deferred
                                             </span>
                                         )}
-                                </span>
-                                <Badge className="self-start" tone={tone}>
-                                    {status}
-                                </Badge>
-                                <OpenArrow className="mt-0.5 text-primary-400" />
-                            </Link>
-                        );
-                    })}
-                    {remaining > 0 && (
-                        <p className="p-3 text-xs text-primary-300">
-                            Showing {incidents.length} of {incidents.length + remaining}{" "}
-                            incidents · Active first
-                        </p>
-                    )}
+                                    <Badge
+                                        className="self-start @max-[15rem]/incidents:col-start-1 @max-[15rem]/incidents:row-start-2"
+                                        tone={tone}
+                                    >
+                                        {status}
+                                    </Badge>
+                                    <OpenArrow className="mt-0.5 text-primary-400" />
+                                </Link>
+                            );
+                        })}
+                        {remaining > 0 && (
+                            <p className="p-3 text-xs text-primary-300">
+                                Showing {incidents.length} of{" "}
+                                {incidents.length + remaining} incidents · Active first
+                            </p>
+                        )}
+                    </div>
                 </div>
             )}
         </div>
