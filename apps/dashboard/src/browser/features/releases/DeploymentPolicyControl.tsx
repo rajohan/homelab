@@ -130,6 +130,7 @@ export function DeploymentPolicyControl({
             )}
             {dialog?.kind === "pause" && (
                 <DeploymentPauseDialog
+                    label={targetLabel}
                     policy={dialog.policy}
                     changed={changed}
                     onClose={() => setDialog(undefined)}

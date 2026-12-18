@@ -20,6 +20,7 @@ import { api } from "../../api/client";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { InventoryRow } from "../operations/InventoryRow";
 import { ViewSearch } from "../operator/ViewSearch";
+import { DisableScheduleDialog } from "./DisableScheduleDialog";
 import { jobIcon } from "./jobIcon";
 import { jobStateLabels } from "./jobPresentation";
 import { ScheduleActions } from "./ScheduleActions";
@@ -37,7 +38,7 @@ export function SchedulesPanel() {
     const [toast, setToast] = useState<ToastMessage>();
     const [selected, setSelected] = useInspectorSelection<{
         schedule: ScheduleSummary;
-        edit: boolean;
+        kind: "edit" | "pause" | "history";
     }>();
     const query = useQuery({
         queryKey: ["operations", "schedules"],
@@ -47,6 +48,8 @@ export function SchedulesPanel() {
     });
     const needle = search.trim().toLowerCase();
     const stale = query.isRefetchError;
+    const current =
+        selected && query.data?.find((row) => row.id === selected.schedule.id);
 
     const rows = (query.data ?? []).filter((row) =>
         [
@@ -121,7 +124,9 @@ export function SchedulesPanel() {
                             title={row.label}
                             id={"schedule-" + row.id}
                             selected={selected?.schedule.id === row.id}
-                            onSelect={() => setSelected({ schedule: row, edit: false })}
+                            onSelect={() =>
+                                setSelected({ schedule: row, kind: "history" })
+                            }
                             icon={
                                 <Icon
                                     size={18}
@@ -145,7 +150,10 @@ export function SchedulesPanel() {
                                     schedule={row}
                                     stale={stale}
                                     onEdit={() =>
-                                        setSelected({ schedule: row, edit: true })
+                                        setSelected({ schedule: row, kind: "edit" })
+                                    }
+                                    onDisable={() =>
+                                        setSelected({ schedule: row, kind: "pause" })
                                     }
                                     onError={(error) =>
                                         setToast({
@@ -176,23 +184,27 @@ export function SchedulesPanel() {
                 }}
             />
             <Toast toast={toast} onDismiss={() => setToast(undefined)} />
-            {selected?.edit ? (
+            {selected?.kind === "edit" && (
                 <ScheduleEditor
                     key={selected.schedule.id + ":" + selected.schedule.version}
                     schedule={selected.schedule}
                     onClose={() => setSelected(undefined)}
                 />
-            ) : (
-                selected && (
-                    <ScheduleHistory
-                        key={selected.schedule.id}
-                        schedule={
-                            query.data?.find((row) => row.id === selected.schedule.id) ??
-                            selected.schedule
-                        }
-                        onClose={() => setSelected(undefined)}
-                    />
-                )
+            )}
+            {selected?.kind === "pause" && (
+                <DisableScheduleDialog
+                    key={selected.schedule.id + ":" + selected.schedule.version}
+                    schedule={selected.schedule}
+                    changed={current?.version !== selected.schedule.version}
+                    onClose={() => setSelected(undefined)}
+                />
+            )}
+            {selected?.kind === "history" && (
+                <ScheduleHistory
+                    key={selected.schedule.id}
+                    schedule={current ?? selected.schedule}
+                    onClose={() => setSelected(undefined)}
+                />
             )}
         </>
     );
