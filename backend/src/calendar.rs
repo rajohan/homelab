@@ -102,6 +102,21 @@ pub(crate) async fn write_in(
     }
 }
 
+// Keep system-created appointments private even after an operator edit
+// detaches the worker. Apply this predicate before pagination.
+pub(crate) fn can_read_automatic() -> bool {
+    crate::CALLER.with(|caller| caller.allows("ops_infrastructure_inventory"))
+}
+
+pub(crate) fn change_kind(creator: &str, action: &str) -> String {
+    let stream = if creator == "system" {
+        "maintenance"
+    } else {
+        "calendar"
+    };
+    format!("{stream}.{action}")
+}
+
 async fn get(
     pool: &PgPool,
     owner: &str,
@@ -113,8 +128,9 @@ async fn get(
         _ => None,
     });
     let row = sqlx::query("SELECT * FROM mira_calendar_events WHERE owner=$1 AND id=$2
+        AND ($4 OR created_by<>'system' OR ($3::uuid IS NOT NULL AND maintenance_source IS NULL))
         AND ($3::uuid IS NULL OR (mira_reminder_run_id=$3 AND mira_reminder_until>clock_timestamp()))")
-        .bind(owner).bind(reference.id).bind(reminder)
+        .bind(owner).bind(reference.id).bind(reminder).bind(can_read_automatic())
         .fetch_optional(pool)
         .await?;
     row.as_ref().map(|row| item(row, display_zone)).transpose()
@@ -140,7 +156,8 @@ async fn list(pool: &PgPool, owner: &str, range: Range) -> Result<Page, Error> {
         None
     };
     let query = sqlx::query(
-        "SELECT * FROM mira_calendar_events WHERE owner=$1 AND (NOT $8 OR maintenance IS NOT NULL) AND (
+        "SELECT * FROM mira_calendar_events WHERE owner=$1
+        AND ($9 OR created_by<>'system') AND (NOT $8 OR maintenance IS NOT NULL) AND (
         (NOT all_day AND starts_at < $3 AND ends_at > $2) OR
         (all_day AND starts_at < (($3::timestamptz AT TIME ZONE $4) AT TIME ZONE 'UTC')
              AND ends_at > (($2::timestamptz AT TIME ZONE $4) AT TIME ZONE 'UTC')))
@@ -154,7 +171,8 @@ async fn list(pool: &PgPool, owner: &str, range: Range) -> Result<Page, Error> {
     .bind(range.after.as_ref().map(|c| c.starts_at))
     .bind(range.after.as_ref().map(|c| c.id))
     .bind(PAGE as i64 + 1)
-    .bind(range.maintenance_only);
+    .bind(range.maintenance_only)
+    .bind(can_read_automatic());
     let rows = match stable.as_mut() {
         Some(tx) => query.fetch_all(&mut **tx).await,
         None => query.fetch_all(pool).await,
@@ -279,7 +297,11 @@ async fn save(
         .bind(event.maintenance.as_ref().map(sqlx::types::Json))
         .fetch_one(&mut **tx)
         .await?;
-        (id, version, "calendar.updated")
+        (
+            id,
+            version,
+            change_kind(old.try_get("created_by")?, "updated"),
+        )
     } else {
         let operator_at = event.operator_reminder_at.resolve(None);
         let mira_at = event.mira_reminder_at.resolve(None);
@@ -314,9 +336,9 @@ async fn save(
         .bind(event.maintenance.as_ref().map(sqlx::types::Json))
         .execute(&mut **tx)
         .await?;
-        (id, 1, "calendar.created")
+        (id, 1, "calendar.created".to_owned())
     };
-    crate::event(tx, owner, kind, &id.to_string()).await?;
+    crate::event(tx, owner, &kind, &id.to_string()).await?;
     Ok(Revision { id, version })
 }
 
@@ -356,7 +378,13 @@ async fn delete(
     .bind(id.to_string())
     .execute(&mut **tx)
     .await?;
-    crate::event(tx, owner, "calendar.deleted", &id.to_string()).await?;
+    crate::event(
+        tx,
+        owner,
+        &change_kind(row.try_get("created_by")?, "deleted"),
+        &id.to_string(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -369,11 +397,13 @@ async fn lock_event(
     let row = sqlx::query(
         "SELECT created_by, time_zone, starts_at, ends_at, maintenance, operator_reminder_at, mira_reminder_at, mira_reminder_run_id, now() AS checked_at,
              (mira_reminder_at IS NOT NULL AND mira_reminder_until > now()) IS TRUE AS unexpired
-         FROM mira_calendar_events WHERE owner=$1 AND id=$2 AND version=$3 FOR UPDATE",
+         FROM mira_calendar_events WHERE owner=$1 AND id=$2 AND version=$3
+          AND ($4 OR created_by<>'system') FOR UPDATE",
     )
     .bind(owner)
     .bind(id)
     .bind(version)
+    .bind(!crate::is_external())
     .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(|| Error::conflict(STALE))?;

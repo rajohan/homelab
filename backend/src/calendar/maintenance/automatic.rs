@@ -78,16 +78,8 @@ impl Interruption {
 
     async fn resolve(&mut self, tx: &mut Transaction<'_, Postgres>) -> Result<(), Error> {
         if self.physical {
-            // Never infer that every known host runs on this hypervisor.
-            let guests = sqlx::query_scalar::<_, String>(
-                "SELECT DISTINCT guest->>'host' FROM operation_snapshots,
-                 LATERAL jsonb_array_elements(value->'hosts') AS entries(guest)
-                 WHERE key='infrastructure.inventory' AND guest->>'node'=$1
-                   AND guest->>'kind' IN ('vm','container') AND guest->>'host'<>$1
-                   AND guest->>'state'='healthy'
-                   AND captured_at BETWEEN statement_timestamp()-interval '3 minutes' AND statement_timestamp()
-                 ORDER BY 1"
-            ).bind(&self.scope.targets[0].host).fetch_all(&mut **tx).await?;
+            let guests =
+                crate::ops::running_guests(tx, &self.scope.targets[0].host).await?;
             self.scope.targets.extend(
                 guests
                     .into_iter()
@@ -244,7 +236,7 @@ impl Work {
             tx,
             owner,
             "system:maintenance",
-            "calendar.created",
+            "maintenance.created",
             &id.to_string(),
         )
         .await
@@ -267,7 +259,7 @@ impl Work {
                 tx,
                 &owner,
                 "system:maintenance",
-                "calendar.updated",
+                "maintenance.updated",
                 &id.to_string(),
             )
             .await?;

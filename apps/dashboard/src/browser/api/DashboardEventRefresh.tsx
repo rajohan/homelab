@@ -89,6 +89,7 @@ export function DashboardEventRefresh() {
                 (name) => data[name] !== before[name]
             )
         );
+        if (changed.has("maintenance")) changed.add("calendar");
         // The automation list also displays each definition's current switch state.
         if (changed.has("presets") || changed.has("control")) changed.add("automation");
         // Deleting an agent also changes channel membership, leadership and

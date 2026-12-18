@@ -82,6 +82,12 @@ Only the operator can change an operator's deferral or an automatic window.
 An external account with calendar write access can still plan informational
 windows only. Viewing linked incidents requires the operator dashboard.
 
+External calendar readers need `infrastructure:read` for automatic windows,
+including their separate `maintenance` event stream. This also applies after
+a manual edit. Schedule readers need the same infrastructure access to
+see maintenance targets. A reminder explicitly attached by the operator
+can still read its own appointment until that reminder expires.
+
 **Automations** supports [maintenance on timed custom runs](mira.md#schedules-and-integrations).
 A window cannot authorize a restart, change an update policy or grant a
 deployment slot. Alerts and the dashboard's health checks stay on.
@@ -100,8 +106,9 @@ not proof that the host accepted a change. Check the job or host receipt
 for the result.
 
 - Service restarts use the exact unit. A host restart covers that host.
-  A physical node restart also includes its running guests identified in
-  a fresh inventory. Sending a guest restart through PVE covers the guest.
+  A physical node restart includes running guests on the same Proxmox
+  instance and node, using the same parent check as Dependencies and a
+  fresh inventory. Sending a guest restart through PVE covers the guest.
 - Container stops and restarts include the affected applications. Docker
   upgrades include configured network namespace dependents. Starting stopped
   containers alone opens no window.

@@ -1726,6 +1726,7 @@ export interface Event1 {
         | "releases"
         | "task"
         | "calendar"
+        | "maintenance"
         | "conversation"
         | "reply"
         | "attention"
@@ -1770,6 +1771,7 @@ export interface Definitions {
             | "releases"
             | "task"
             | "calendar"
+            | "maintenance"
             | "conversation"
             | "reply"
             | "attention"
@@ -1814,6 +1816,7 @@ export interface Poll {
         | "releases"
         | "task"
         | "calendar"
+        | "maintenance"
         | "conversation"
         | "reply"
         | "attention"
@@ -1855,6 +1858,7 @@ export interface PollResult {
             | "releases"
             | "task"
             | "calendar"
+            | "maintenance"
             | "conversation"
             | "reply"
             | "attention"
@@ -1901,6 +1905,7 @@ export interface TransportEventPositionsOutput {
     infrastructure?: string;
     jobs?: string;
     mail?: string;
+    maintenance?: string;
     memory?: string;
     notifications?: string;
     presets?: string;
@@ -1936,6 +1941,7 @@ export interface Subscribe {
         | "releases"
         | "task"
         | "calendar"
+        | "maintenance"
         | "conversation"
         | "reply"
         | "attention"
@@ -2376,6 +2382,7 @@ export const httpOperations = {
             "releases",
             "task",
             "calendar",
+            "maintenance",
             "conversation",
             "reply",
             "attention",
