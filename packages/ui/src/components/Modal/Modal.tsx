@@ -57,9 +57,7 @@ export function Modal({
         <DialogLayer
             label={title}
             description={description ? hint : undefined}
-            onClose={() => {
-                if (dismissible) onClose();
-            }}
+            onClose={dismissible ? onClose : undefined}
         >
             <div
                 ref={trackVisualViewport}

@@ -14,12 +14,14 @@ import {
     $isRangeSelection,
     $setState,
     COMMAND_PRIORITY_HIGH,
+    COMMAND_PRIORITY_LOW,
     createState,
     DELETE_CHARACTER_COMMAND,
     INDENT_CONTENT_COMMAND,
     INSERT_PARAGRAPH_COMMAND,
     KEY_BACKSPACE_COMMAND,
     KEY_ENTER_COMMAND,
+    KEY_ESCAPE_COMMAND,
     KEY_TAB_COMMAND,
     type LexicalEditor,
     mergeRegister,
@@ -181,6 +183,13 @@ export function registerMarkdownKeys(
             DELETE_CHARACTER_COMMAND,
             (backward) => backward && !editor.isComposing() && $backspaceAtEmptyBlock(),
             COMMAND_PRIORITY_HIGH
+        ),
+        // Suggestions handle Escape first. Inside a dialog, keep the field focused.
+        // The default rich-text handler blurs before a confirmation can save focus.
+        editor.registerCommand(
+            KEY_ESCAPE_COMMAND,
+            () => Boolean(editor.getRootElement()?.closest("dialog[open]")),
+            COMMAND_PRIORITY_LOW
         ),
         editor.registerCommand(
             KEY_BACKSPACE_COMMAND,
