@@ -144,7 +144,7 @@ export function MultiSelect({
                                 "grid h-full max-h-[calc(min(var(--popup-room),var(--popup-limit))-2px)] grid-rows-[auto_minmax(4rem,1fr)]"
                         )}
                     >
-                        <div className="space-y-1 border-b border-primary-700 bg-surface-heading p-1.5">
+                        <div className="space-y-1.5 border-b border-primary-700 bg-surface-heading p-1.5">
                             {searchable && (
                                 <SearchInput
                                     label={`Search ${label.toLowerCase()}`}

@@ -1,10 +1,4 @@
-import {
-    addDays,
-    InfiniteScrollTrigger,
-    Inspector,
-    listContinuation,
-    QueryStatus,
-} from "@homelab/ui";
+import { addDays, Inspector } from "@homelab/ui";
 import { CalendarDays } from "lucide-react";
 import { useState } from "react";
 
@@ -36,17 +30,11 @@ export function LinkedDay({
     const [selected, select] = useState<string>();
     return (
         <Inspector title="Calendar" icon={CalendarDays} onClose={onClose}>
-            {query.isError && <QueryStatus query={query} label="Loading calendar…" />}
             <CalendarAgenda
                 day={day}
                 events={events}
                 onSelect={(item) => select(item.id)}
-                pending={query.isPending || (query.hasNextPage && !query.isError)}
-                failed={query.isError}
-            />
-            <InfiniteScrollTrigger
-                itemCount={query.data?.pages.length ?? 0}
-                {...listContinuation(query, "Loading more events…")}
+                query={query}
             />
             {selected && (
                 <DetailPanel
