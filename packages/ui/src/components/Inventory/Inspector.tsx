@@ -143,23 +143,32 @@ export function Inspector({
     const section = useRef<HTMLElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
     const label = useRef<HTMLSpanElement>(null);
-    const [overflows, setOverflows] = useState(false);
-    const titleInBody = compactTitle !== null && overflows;
+    const subtitle = useRef<HTMLSpanElement>(null);
+    const [overflow, setOverflow] = useState<"title" | "description">();
+    const titleInBody = compactTitle !== null && overflow === "title";
+    const descriptionInBody = titleInBody || overflow === "description";
     const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
     const [expanded, setExpanded] = useState(false);
     const id = useId();
     useLayoutEffect(() => {
         const node = label.current;
-        if (!node || compactTitle === null) return;
-        // Measure the same available space even while showing the short toolbar label.
+        const detail = subtitle.current;
+        if (!node) return;
+        // The same two-line probes keep measuring after the full text moves into the body.
         const measure = () => {
-            if (node.clientWidth) setOverflows(node.scrollHeight > node.clientHeight + 1);
+            if (!node.clientWidth) return;
+            if (compactTitle !== null && node.scrollHeight > node.clientHeight + 1)
+                setOverflow("title");
+            else if (detail && detail.scrollHeight > detail.clientHeight + 1)
+                setOverflow("description");
+            else setOverflow(undefined);
         };
         const observer = new ResizeObserver(measure);
         observer.observe(node);
+        if (detail) observer.observe(detail);
         measure();
         return () => observer.disconnect();
-    }, [title, host, compactTitle]);
+    }, [title, description, host, compactTitle]);
     const escape = useEffectEvent((event: KeyboardEvent) => {
         if (
             event.key !== "Escape" ||
@@ -295,9 +304,13 @@ export function Inspector({
                                     </div>
                                 )}
                             </div>
-                            {!titleInBody && description && (
-                                <p className="text-sm wrap-anywhere text-primary-400 @max-[26rem]/inspector:order-last @max-[26rem]/inspector:w-full @min-[26rem]/inspector:mt-1">
-                                    {description}
+                            {description && (
+                                <p
+                                    className={`text-sm wrap-anywhere text-primary-400 @max-[26rem]/inspector:order-last @max-[26rem]/inspector:w-full ${descriptionInBody ? "invisible h-0 overflow-hidden" : "@min-[26rem]/inspector:mt-1"}`}
+                                >
+                                    <span ref={subtitle} className="line-clamp-2">
+                                        <BreakableName>{description}</BreakableName>
+                                    </span>
                                 </p>
                             )}
                         </div>
@@ -343,13 +356,17 @@ export function Inspector({
                 tabIndex={0}
                 className="relative scroll-anchor-boundary flex-auto overflow-y-auto overscroll-contain p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 @min-[32rem]/inspector:p-5"
             >
-                {titleInBody && (
-                    <div className="mb-4 wrap-anywhere">
-                        <p className="text-base leading-snug font-semibold tracking-tight">
-                            <BreakableName>{title}</BreakableName>
-                        </p>
+                {descriptionInBody && (
+                    <div className="mb-4 space-y-1 wrap-anywhere">
+                        {titleInBody && (
+                            <p className="text-base leading-snug font-semibold tracking-tight">
+                                <BreakableName>{title}</BreakableName>
+                            </p>
+                        )}
                         {description && (
-                            <p className="mt-1 text-sm text-primary-400">{description}</p>
+                            <p className="text-sm text-primary-400">
+                                <BreakableName>{description}</BreakableName>
+                            </p>
                         )}
                     </div>
                 )}

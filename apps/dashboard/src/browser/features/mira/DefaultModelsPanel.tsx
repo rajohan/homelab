@@ -1,4 +1,12 @@
-import { ActionGroup, Badge, Button, Card, ErrorNotice, QueryStatus } from "@homelab/ui";
+import {
+    ActionGroup,
+    Badge,
+    BreakableName,
+    Button,
+    Card,
+    ErrorNotice,
+    QueryStatus,
+} from "@homelab/ui";
 import {
     BrainCircuit,
     CircleX,
@@ -104,7 +112,7 @@ export function DefaultModelsPanel({ choices }: { readonly choices: WorkChoices 
                                     </span>
                                 </dt>
                                 <dd className="min-w-0 text-xs font-medium wrap-anywhere @min-[27rem]/defaults:mt-1 @min-[27rem]/defaults:text-start @min-[27rem]/defaults:text-sm">
-                                    {value}
+                                    <BreakableName>{value}</BreakableName>
                                 </dd>
                             </div>
                         ))}

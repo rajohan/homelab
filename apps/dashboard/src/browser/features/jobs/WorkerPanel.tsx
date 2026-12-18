@@ -92,7 +92,11 @@ export function WorkerPanel() {
                     />
                 </header>
                 <div className="p-4 empty:hidden sm:p-5">
-                    <QueryStatus query={query} label="Loading workers…" />
+                    <QueryStatus
+                        query={query}
+                        label="Loading workers…"
+                        source="Workers"
+                    />
                 </div>
                 {data && (
                     <>

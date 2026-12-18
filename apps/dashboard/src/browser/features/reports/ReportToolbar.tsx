@@ -1,11 +1,4 @@
-import {
-    Button,
-    DatePicker,
-    dayKey,
-    formatDateTimeParts,
-    Select,
-    Switch,
-} from "@homelab/ui";
+import { Button, DatePicker, dayKey, Select, Switch } from "@homelab/ui";
 import {
     Archive,
     CircleAlert,
@@ -18,6 +11,7 @@ import { useId, useRef, useState } from "react";
 import * as v from "valibot";
 
 import { outcomeOptions, reportOutcomes } from "../mira/reportOutcomes";
+import { dateRangeLabel } from "../operator/savedViews";
 import { ViewSearch } from "../operator/ViewSearch";
 import {
     defaultFilters,
@@ -106,12 +100,7 @@ export function ReportToolbar({
     if (source !== "all") applied.push([reportSources[source], { source: "all" }]);
     if (outcome !== "all") applied.push([reportOutcomes[outcome], { outcome: "all" }]);
     if (range)
-        applied.push([
-            formatDateTimeParts(range.from)[0] +
-                " – " +
-                formatDateTimeParts(range.until)[0],
-            { range: undefined },
-        ]);
+        applied.push([dateRangeLabel(range.from, range.until), { range: undefined }]);
     return (
         <div className="report-filter">
             <div className="grid items-center gap-3 @min-[44rem]/reports:grid-cols-[auto_minmax(0,1fr)]">
