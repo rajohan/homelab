@@ -175,9 +175,7 @@ export function Shell() {
                                         />
                                     </main>
                                     {!chatWorkspace && (
-                                        <footer
-                                            className={`mx-auto w-full max-w-400 px-4 text-center text-xs text-primary-500 sm:px-5 ${viewportWorkspace ? "py-3.5" : "pt-2 pb-5"}`}
-                                        >
+                                        <footer className="mx-auto w-full max-w-400 shrink-0 px-4 pt-2 pb-5 text-center text-xs text-primary-500 sm:px-5">
                                             Homelab Dashboard · Rajohan
                                         </footer>
                                     )}

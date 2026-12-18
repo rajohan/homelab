@@ -170,7 +170,7 @@ export function ReportToolbar({
                                 },
                             }}
                             label="Search reports"
-                            placeholder="Search reports…"
+                            placeholder="Search…"
                             value={search}
                             maxLength={160}
                             onChange={(value) => update({ search: value })}
