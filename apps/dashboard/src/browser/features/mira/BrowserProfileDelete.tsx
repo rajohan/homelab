@@ -21,8 +21,7 @@ export function BrowserProfileDelete({
     return (
         <ConfirmDialog
             title="Delete saved sign-ins"
-            description="This removes the saved website sign-ins from this server profile. This cannot be undone."
-            confirmLabel="Delete saved sign-ins"
+            confirmLabel="Delete"
             onConfirm={onConfirm}
             onClose={onClose}
             confirmDisabled={!!blocked}

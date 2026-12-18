@@ -115,15 +115,17 @@ export function AutomationDetails({
             <div className="space-y-4">
                 <section
                     aria-label="Schedule and assignment"
-                    className="rounded-xl border border-primary-700 bg-surface-card p-3 text-sm wrap-anywhere"
+                    className="flex flex-col rounded-xl border border-primary-700 bg-surface-card p-3 text-sm wrap-anywhere"
                 >
-                    <div className="flex items-start gap-2">
-                        <Trigger
-                            className="mt-0.5 shrink-0 text-accent-300"
-                            size={16}
+                    <div className="flex gap-1.5">
+                        <div
                             aria-hidden="true"
-                        />
-                        <div className="min-w-0 space-y-1">
+                            className="flex shrink-0 flex-col items-center gap-1 py-0.5"
+                        >
+                            <Trigger size={16} className="text-accent-300" />
+                            <span className="w-px flex-1 bg-primary-600" />
+                        </div>
+                        <div className="min-w-0 space-y-1 pb-2">
                             <p className="font-medium">{label}</p>
                             {schedule.kind === "cron" &&
                                 !label.includes(schedule.expression) && (
@@ -149,10 +151,6 @@ export function AutomationDetails({
                             )}
                         </div>
                     </div>
-                    <div
-                        className="my-1 ms-2 h-4 border-s border-primary-600"
-                        aria-hidden="true"
-                    />
                     <AgentLabel agent={automation.settings.agent ? agent : "mira"}>
                         {assignment}
                     </AgentLabel>

@@ -36,8 +36,8 @@ export function followAnchor(
         );
         panel.dataset.side = up ? "top" : "bottom";
         const start = anchor.endsWith("end") ? box.right - panel.offsetWidth : box.left;
-        panel.style.left =
-            Math.max(left, Math.min(right - panel.offsetWidth, start)) + "px";
+        const x = Math.max(left, Math.min(right - panel.offsetWidth, start));
+        panel.style.left = `calc(var(--viewport-left, 0px) + ${x}px)`;
         // The on-screen keyboard can reduce the visual viewport before the
         // trigger moves. Keep the panel in reach during that transition.
         const y = up ? box.top - panel.offsetHeight - 6 : box.bottom + 6;

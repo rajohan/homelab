@@ -158,7 +158,8 @@ export function Inspector({
         const node = label.current;
         const detail = subtitle.current;
         if (!node) return;
-        // The same two-line probes keep measuring after the full text moves into the body.
+        // Keep measuring the space beside the status after shortening the title
+        // so it can return to the header when the panel expands.
         const measure = () => {
             if (!node.clientWidth) return;
             if (compactTitle !== null && node.scrollHeight > node.clientHeight + 1)
@@ -316,20 +317,23 @@ export function Inspector({
                             </span>
                         )}
                         <div className="min-w-0 flex-1 @max-[26rem]/inspector:contents">
-                            <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 self-center">
+                            <div className="flex min-w-0 flex-1 items-start gap-2 self-center">
                                 <h2
                                     ref={heading}
                                     id={id}
                                     tabIndex={-1}
                                     aria-label={title}
                                     title={compactTitle === null ? title : undefined}
-                                    className={`relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none ${titleInBody ? "w-full overflow-hidden" : ""}`}
+                                    className={
+                                        "relative min-w-0 text-base leading-snug font-semibold tracking-tight wrap-anywhere outline-none" +
+                                        (titleInBody ? " flex-1 overflow-hidden" : "")
+                                    }
                                 >
                                     <span
                                         ref={label}
                                         className={
                                             titleInBody
-                                                ? "invisible absolute inset-x-0 line-clamp-2"
+                                                ? "invisible absolute inset-x-0 top-0 line-clamp-2"
                                                 : "line-clamp-2"
                                         }
                                     >
@@ -338,7 +342,7 @@ export function Inspector({
                                     {titleInBody && compactTitle}
                                 </h2>
                                 {titleAccessory && (
-                                    <div className="flex max-w-full flex-wrap items-start gap-1">
+                                    <div className="flex max-w-1/2 shrink-0 flex-wrap items-start gap-1">
                                         {titleAccessory}
                                     </div>
                                 )}

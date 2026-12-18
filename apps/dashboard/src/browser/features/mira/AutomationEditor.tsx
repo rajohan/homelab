@@ -253,12 +253,6 @@ export function AutomationEditor({
                                 setPrompt(selected ? updatePrompt : "");
                         }}
                     />
-                    {report && (
-                        <p className="text-xs text-primary-400">
-                            Reads existing checks with the connected account’s
-                            permissions. No installations or restarts.
-                        </p>
-                    )}
                 </Fieldset>
             )}
             <FormField label="Title">

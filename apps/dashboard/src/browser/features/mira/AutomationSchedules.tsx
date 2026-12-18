@@ -353,19 +353,15 @@ export function AutomationSchedules({
             {confirm?.kind === "delete" && (
                 <ConfirmDialog
                     title="Delete automation"
-                    description="Stop future and queued runs. A running invocation can be stopped separately."
-                    confirmLabel="Delete automation"
+                    description={confirm.automation.title}
+                    confirmLabel="Delete"
                     onClose={dismiss}
                     onConfirm={async () => {
                         await remove.mutateAsync(confirm.automation);
                         if (confirm.automation.id === inspecting) close();
                         dismiss();
                     }}
-                >
-                    <p className="text-sm font-semibold wrap-anywhere">
-                        {confirm.automation.title}
-                    </p>
-                </ConfirmDialog>
+                />
             )}
         </>
     );
