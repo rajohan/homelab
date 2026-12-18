@@ -186,6 +186,11 @@
     outline-offset: -2px;
 }
 
+/* With no fields or feedback, the header and footer meet. Use one divider. */
+.dialog-content:has(> section > form:only-child:empty) + footer {
+    border-top-width: 0;
+}
+
 .dialog-content > * {
     max-height: none;
     overflow: visible;

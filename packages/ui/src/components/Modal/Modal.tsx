@@ -136,7 +136,7 @@ export function Modal({
                             <section
                                 ref={contentRef}
                                 {...(!footer && scrollArea)}
-                                className="min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-surface-panel p-4 has-[>form:empty]:hidden sm:px-6 sm:py-5"
+                                className="min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-surface-panel p-4 has-[>form:only-child:empty]:hidden sm:px-6 sm:py-5"
                             >
                                 {children}
                             </section>

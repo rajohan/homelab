@@ -1,7 +1,15 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { Button, ErrorNotice, IconButton, Input, Notice, Switch } from "@homelab/ui";
+import {
+    Button,
+    ErrorNotice,
+    FormField,
+    IconButton,
+    Input,
+    Notice,
+    Switch,
+} from "@homelab/ui";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, Check, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, CircleX, ListFilter, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -80,60 +88,64 @@ export function ViewEditor({
         );
     }
     return (
-        <div className="@container/view-editor space-y-3 p-3 text-sm sm:p-4">
-            {remove ? (
-                <Notice tone="warning">
-                    Delete the saved view “{source?.name}”? This keeps the underlying
-                    records.
-                </Notice>
-            ) : (
-                <>
-                    <Input
-                        ref={field}
-                        aria-label="View name"
-                        placeholder="View name"
-                        maxLength={48}
-                        value={name}
-                        invalid={taken}
-                        disabled={write.isPending}
-                        onChange={(e) => setName(e.currentTarget.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                                e.preventDefault();
-                                save();
-                            }
-                        }}
-                    />
-                    {taken && (
-                        <Notice tone="warning">That name is already in use.</Notice>
-                    )}
-                    {source && !sameView(source, current) && (
-                        <Switch
-                            label="Use current filters and order"
-                            checked={replace}
-                            onChange={setReplace}
-                            disabled={write.isPending}
-                        />
-                    )}
-                    <p className="rounded-lg border border-primary-700 bg-primary-950 px-3 py-2 text-xs leading-5 wrap-anywhere text-primary-300">
-                        {viewLabel(criteria)}
-                    </p>
-                    {!source && (
-                        <p className="text-xs leading-5 text-primary-400">
-                            Saved to your account across devices.
+        <div className="@container/view-editor text-sm">
+            <div className="space-y-3 p-4">
+                {remove ? (
+                    <Notice tone="warning">
+                        Delete the saved view “{source?.name}”? This keeps the underlying
+                        records.
+                    </Notice>
+                ) : (
+                    <>
+                        <FormField
+                            label="View name"
+                            error={taken ? "That name is already in use." : undefined}
+                        >
+                            <Input
+                                ref={field}
+                                maxLength={48}
+                                value={name}
+                                disabled={write.isPending}
+                                onChange={(e) => setName(e.currentTarget.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                                        e.preventDefault();
+                                        save();
+                                    }
+                                }}
+                            />
+                        </FormField>
+                        <p
+                            className="flex items-start gap-2 text-sm leading-5 wrap-anywhere text-primary-300"
+                            aria-live="polite"
+                        >
+                            <ListFilter
+                                size={16}
+                                aria-hidden="true"
+                                className="mt-0.5 shrink-0 text-primary-400"
+                            />
+                            <bdi>{viewLabel(criteria)}</bdi>
                         </p>
-                    )}
-                </>
-            )}
-            {write.isError && <ErrorNotice error={write.error} />}
+                        {source && !sameView(source, current) && (
+                            <Switch
+                                label="Use current filters and order"
+                                className="items-center"
+                                checked={replace}
+                                onChange={setReplace}
+                                disabled={write.isPending}
+                            />
+                        )}
+                    </>
+                )}
+                {write.isError && <ErrorNotice error={write.error} />}
+            </div>
             <div
                 data-ui="action-group"
-                className="flex flex-wrap items-center justify-end gap-2 @max-[15rem]/view-editor:gap-1.5 @max-[15rem]/view-editor:[&>button]:gap-1 @max-[15rem]/view-editor:[&>button]:px-1.5"
+                className="flex items-center gap-2 border-t border-primary-700 p-3 @max-[17rem]/view-editor:gap-1.5 [&>button]:min-h-form-control @max-[17rem]/view-editor:[&>button]:gap-1 @max-[17rem]/view-editor:[&>button]:px-1 @max-[14rem]/view-editor:[&>button.flex-1>svg]:hidden"
             >
                 {source && !remove && (
                     <IconButton
                         variant="danger"
-                        className="mr-auto sm:size-9"
                         label="Delete view"
                         icon={Trash2}
                         disabled={write.isPending}
@@ -145,8 +157,8 @@ export function ViewEditor({
                 )}
                 <Button
                     ref={back}
-                    size="sm"
-                    icon={X}
+                    className="min-w-0 flex-1"
+                    icon={CircleX}
                     variant="secondary"
                     disabled={write.isPending}
                     onClick={() => {
@@ -160,7 +172,7 @@ export function ViewEditor({
                 </Button>
                 {remove ? (
                     <Button
-                        size="sm"
+                        className="min-w-0 flex-1"
                         variant="danger"
                         icon={Trash2}
                         busy={write.isPending}
@@ -172,7 +184,7 @@ export function ViewEditor({
                     </Button>
                 ) : (
                     <Button
-                        size="sm"
+                        className="min-w-0 flex-1"
                         icon={Check}
                         disabled={invalid}
                         busy={write.isPending}
