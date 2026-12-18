@@ -1,49 +1,67 @@
-import { Button, ErrorNotice, fileTypeIcon, InfiniteScrollTrigger } from "@homelab/ui";
+import { InfiniteScrollTrigger, QueryStatus } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { AttachmentFileActions } from "./AttachmentFileActions";
 import { useAttachmentViewer } from "./useAttachmentViewer";
 
 /**
- * Resolve message attachment names without revealing deleted or foreign files.
- * @returns Preview actions for owned files and an honest unavailable-file indicator.
+ * Resolve readable files for a message or a job without granting access through its record.
+ * @param props - Message IDs or the file names recorded separately by a code job.
+ * @returns File actions for available attachments and a fallback for missing files.
  */
-export function MessageAttachments({ ids }: { readonly ids: string[] }) {
+export function MessageAttachments(
+    props:
+        | {
+              readonly ids: string[];
+          }
+        | {
+              readonly records: readonly { id: string; name: string }[];
+          }
+) {
     const [visible, setVisible] = useState(8);
     const viewer = useAttachmentViewer("chat");
+    const ids = "ids" in props ? props.ids : props.records.map((file) => file.id);
     const files = useQuery({
         queryKey: ["operations", "mira", "message-files", ids],
-        queryFn: () => api.mira.files.metadata.query({ ids }),
+        queryFn: ({ signal }) => api.mira.files.metadata.query({ ids }, { signal }),
     });
+    const records = "records" in props ? props.records : undefined;
+    const available = files.data ?? [];
+    const unresolved = records?.filter(
+        (item) => !available.some((file) => file.id === item.id)
+    );
     return (
-        <div className="mt-3 space-y-2">
-            {files.error && <ErrorNotice error={files.error} />}
-            <div className="flex flex-wrap gap-2">
-                {files.data?.slice(0, visible).map((file) => {
-                    const Icon = fileTypeIcon(file);
-                    return (
-                        <Button
+        <div className="space-y-2">
+            <QueryStatus query={files} label="Loading attachments…" />
+            {available.length > 0 && (
+                <div className="-mx-1.5 divide-y divide-primary-700">
+                    {available.slice(0, visible).map((file) => (
+                        <AttachmentFileActions
                             key={file.id}
-                            variant="secondary"
-                            size="sm"
-                            aria-label={`Preview ${file.name}`}
-                            onClick={() => viewer.open(file, files.data)}
-                        >
-                            <Icon size={14} aria-hidden="true" />
-                            <span className="max-w-48 truncate">{file.name}</span>
-                        </Button>
-                    );
-                })}
-            </div>
+                            file={file}
+                            path={records?.find((item) => item.id === file.id)?.name}
+                            compact={!records}
+                            onPreview={() => viewer.open(file, available)}
+                        />
+                    ))}
+                </div>
+            )}
             <InfiniteScrollTrigger
                 itemCount={visible}
-                hasMore={(files.data?.length ?? 0) > visible}
+                hasMore={available.length > visible}
                 loading={false}
                 onLoadMore={() => setVisible((count) => count + 8)}
                 loadingLabel="Loading more attachments…"
             />
-            {files.data && files.data.length < ids.length && (
+            {!!unresolved?.length && (
+                <p className="text-sm wrap-anywhere text-primary-300">
+                    {files.isSuccess ? "Unavailable" : "Recorded"} ·{" "}
+                    {unresolved.map((item) => item.name).join(", ")}
+                </p>
+            )}
+            {!records && files.isSuccess && available.length < ids.length && (
                 <p className="text-xs text-primary-400">
                     Some attachments are no longer available.
                 </p>
