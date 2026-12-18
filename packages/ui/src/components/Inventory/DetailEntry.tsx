@@ -28,13 +28,15 @@ export function DetailEntry({
                     : "@min-[38rem]/entries:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
             )}
         >
-            <div className="min-w-0">
-                <div className="flex items-start gap-2">
+            <div className="@container/identity min-w-0">
+                <div className="flex items-start gap-2 @max-[13rem]/identity:flex-col @max-[13rem]/identity:gap-0.5 @min-[13rem]/identity:items-baseline">
                     <div className="min-w-0 py-0.5 text-sm font-semibold wrap-anywhere">
                         <BreakableName>{name}</BreakableName>
                     </div>
                     {accessory && (
-                        <div className="max-w-1/2 min-w-0 shrink-0">{accessory}</div>
+                        <div className="max-w-full min-w-0 shrink-0 @min-[13rem]/identity:max-w-1/2">
+                            {accessory}
+                        </div>
                     )}
                 </div>
                 {description && (
