@@ -22,7 +22,7 @@ export function DeploymentPauseDialog({
     return (
         <PauseForm
             title="Pause deployment"
-            description={`Automatic updates to ${label} will pause. A deployment already in progress will finish.`}
+            description={label}
             submitLabel="Pause"
             reason={policy.reason}
             until={policy.until}

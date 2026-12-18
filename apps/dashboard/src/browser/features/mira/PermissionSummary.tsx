@@ -118,10 +118,6 @@ export function PermissionSummary({ selection }: { readonly selection: Selection
                             )}
                         </div>
                     ))}
-                    <p className="text-xs leading-relaxed text-primary-400">
-                        Tools still check availability and scope at use. Review steps have
-                        read access only. Proposals require your confirmation.
-                    </p>
                 </div>
             )}
         </DetailSection>

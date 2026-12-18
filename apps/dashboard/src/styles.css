@@ -232,10 +232,20 @@ button[data-inspected] {
         }
     }
 }
-/* Keep the header, section links and footer aligned across scrolling pages
-   and workspaces that scroll inside a panel. Overlay scrollbars use no gutter. */
+/* Keep the header and footer aligned across page and panel scrolling. */
 :root:has(#main-content) {
     scrollbar-gutter: stable;
+    @media (width < 64rem) {
+        /* Center the single column under dialogs. Fixed elements start inside
+           the left gutter, but pointer and anchor coordinates start at the
+           viewport edge. The offset is zero for overlay scrollbars. */
+        scrollbar-gutter: stable both-edges;
+        --viewport-left: calc(50% - 50vw);
+
+        & .dialog-layer {
+            left: var(--viewport-left);
+        }
+    }
 }
 /* Reserve the available height for a single list. Ordinary cards use document scrolling. */
 .document-page:has(

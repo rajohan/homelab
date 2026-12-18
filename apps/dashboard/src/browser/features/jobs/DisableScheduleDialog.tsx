@@ -20,11 +20,7 @@ export function DisableScheduleDialog({
         <PauseForm
             editing={!schedule.enabled}
             title={schedule.enabled ? "Disable schedule" : "Edit disable reason"}
-            description={
-                schedule.enabled
-                    ? `Future runs of “${schedule.label}” will pause. Running and queued jobs will continue.`
-                    : schedule.label
-            }
+            description={schedule.label}
             submitLabel={schedule.enabled ? "Disable" : "Save changes"}
             reason={schedule.disableReason}
             until={schedule.disabledUntil}

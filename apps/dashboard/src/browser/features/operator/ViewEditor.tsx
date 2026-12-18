@@ -1,15 +1,25 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
+    Badge,
     Button,
     ErrorNotice,
     FormField,
+    HeadingLabel,
     IconButton,
     Input,
     Notice,
     Switch,
 } from "@homelab/ui";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, Check, CircleX, ListFilter, Trash2 } from "lucide-react";
+import {
+    ArrowLeft,
+    BookmarkPlus,
+    Check,
+    CircleX,
+    ListFilter,
+    Pencil,
+    Trash2,
+} from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -61,21 +71,43 @@ export function ViewEditor({
         if (remove || write.isError) back.current?.focus();
         else field.current?.focus();
     }, [remove, write.isError]);
+    const action = source
+        ? { icon: Pencil, title: "Edit view" }
+        : { icon: BookmarkPlus, title: "Save view" };
+    const heading = (
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-700 bg-surface-heading px-4 py-3 @max-[18rem]/view-editor:px-3 @max-[18rem]/view-editor:py-2">
+            <h3 className="text-sm font-semibold">
+                <HeadingLabel icon={remove ? Trash2 : action.icon} size={17}>
+                    {remove ? "Delete view" : action.title}
+                </HeadingLabel>
+            </h3>
+            {!remove && !conflict && (
+                <Badge aria-live="polite" className="min-w-0 gap-1.5 text-xs">
+                    <ListFilter size={14} aria-hidden="true" className="shrink-0" />
+                    <span className="sr-only">Filters and order</span>
+                    <bdi className="min-w-0">{viewLabel(criteria)}</bdi>
+                </Badge>
+            )}
+        </header>
+    );
     if (conflict)
         return (
-            <div className="space-y-3 p-4 text-sm">
-                <ErrorNotice error={write.error} />
-                <Button
-                    ref={back}
-                    fullWidth
-                    size="sm"
-                    variant="secondary"
-                    icon={ArrowLeft}
-                    onClick={() => onDone()}
-                >
-                    Back to saved views
-                </Button>
-            </div>
+            <>
+                {heading}
+                <div className="space-y-3 p-4 text-sm">
+                    <ErrorNotice error={write.error} />
+                    <Button
+                        ref={back}
+                        fullWidth
+                        size="sm"
+                        variant="secondary"
+                        icon={ArrowLeft}
+                        onClick={() => onDone()}
+                    >
+                        Back to saved views
+                    </Button>
+                </div>
+            </>
         );
     const invalid = !next || taken || (source?.name === next && !replace);
     function save() {
@@ -89,7 +121,8 @@ export function ViewEditor({
     }
     return (
         <div className="@container/view-editor text-sm">
-            <div className="space-y-3 p-4">
+            {heading}
+            <div className="space-y-3 p-4 @max-[18rem]/view-editor:space-y-2 @max-[18rem]/view-editor:px-3 @max-[18rem]/view-editor:py-2.5">
                 {remove ? (
                     <Notice tone="warning">
                         Delete the saved view “{source?.name}”? This keeps the underlying
@@ -115,17 +148,6 @@ export function ViewEditor({
                                 }}
                             />
                         </FormField>
-                        <p
-                            className="flex items-start gap-2 text-sm leading-5 wrap-anywhere text-primary-300"
-                            aria-live="polite"
-                        >
-                            <ListFilter
-                                size={16}
-                                aria-hidden="true"
-                                className="mt-0.5 shrink-0 text-primary-400"
-                            />
-                            <bdi>{viewLabel(criteria)}</bdi>
-                        </p>
                         {source && !sameView(source, current) && (
                             <Switch
                                 label="Use current filters and order"
@@ -141,7 +163,7 @@ export function ViewEditor({
             </div>
             <div
                 data-ui="action-group"
-                className="flex items-center gap-2 border-t border-primary-700 p-3 @max-[17rem]/view-editor:gap-1.5 [&>button]:min-h-form-control @max-[17rem]/view-editor:[&>button]:gap-1 @max-[17rem]/view-editor:[&>button]:px-1 @max-[14rem]/view-editor:[&>button.flex-1>svg]:hidden"
+                className="sticky bottom-0 flex items-center gap-2 border-t border-primary-700 bg-surface-panel px-4 py-3 @max-[18rem]/view-editor:px-3 @max-[18rem]/view-editor:py-2 @max-[17rem]/view-editor:gap-1.5 [&>button]:min-h-form-control @max-[17rem]/view-editor:[&>button]:gap-1 @max-[17rem]/view-editor:[&>button]:px-1 @max-[14rem]/view-editor:[&>button.flex-1>svg]:hidden"
             >
                 {source && !remove && (
                     <IconButton
