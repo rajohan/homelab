@@ -103,7 +103,10 @@ export function ServiceInventory({
     const common = control.options.filter(
         (option) => !probes.some((probe) => probe.label === option.value)
     );
-    const withProbes = [...common, ...probes.map(({ label }) => ({ value: label }))];
+    const withProbes = [
+        ...common,
+        ...probes.map(({ label }) => ({ label, value: label })),
+    ];
     const inactive = {
         all: "Not up",
         probe: "Failed",

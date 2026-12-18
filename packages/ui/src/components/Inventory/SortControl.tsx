@@ -12,62 +12,38 @@ export function SortControl({
     options,
     sort,
     onChange,
-    onReset,
 }: {
     readonly label: string;
     readonly options: readonly { label: string; value: string }[];
-    readonly sort: TableSort | null;
-    readonly onReset?: () => void;
+    readonly sort: TableSort;
     readonly onChange: (sort: TableSort) => void;
 }) {
-    const ascending = sort?.direction === "ascending";
+    const ascending = sort.direction === "ascending";
     const next = ascending ? "descending" : "ascending";
-    const name = options.find((option) => option.value === sort?.id)?.label;
+    const name = options.find((option) => option.value === sort.id)?.label;
     return (
-        <div
-            className={`@container/sort-picker flex-1 ${sort ? "min-w-23" : "min-w-11"}`}
-        >
+        <div className="@container/sort-picker min-w-23 flex-1">
             <fieldset
-                data-sorted={sort?.direction}
+                data-sorted={sort.direction}
                 aria-label={`Order ${label}`}
                 className="flex w-full min-w-0 items-center justify-end gap-1"
             >
                 <Select
                     label={name ? `Sort ${label} by ${name}` : `Sort ${label}`}
-                    className={
-                        sort
-                            ? "min-w-0 gap-1 px-1.5 @max-[11.5rem]/sort-picker:select-icon-only"
-                            : "min-w-0 gap-2 px-2 @max-[6.5rem]/sort-picker:select-icon-only"
-                    }
+                    className="min-w-0 gap-1 px-1.5 @max-[11.5rem]/sort-picker:select-icon-only"
                     compact
                     icon={ArrowUpDown}
-                    options={
-                        onReset
-                            ? [
-                                  {
-                                      value: "",
-                                      label: "Default order",
-                                      selected: "Sort by",
-                                  },
-                                  ...options,
-                              ]
-                            : options
-                    }
-                    value={sort?.id ?? ""}
-                    onChange={(id) => {
-                        if (onReset && !id) onReset();
-                        else onChange({ direction: sort?.direction ?? "ascending", id });
-                    }}
+                    options={options}
+                    value={sort.id}
+                    onChange={(id) => onChange({ ...sort, id })}
                 />
-                {sort && (
-                    <IconButton
-                        variant="secondary"
-                        icon={ascending ? ArrowUp : ArrowDown}
-                        label={`Sorted ${sort.direction}. Sort ${label} ${next}`}
-                        onClick={() => onChange({ ...sort, direction: next })}
-                        className="border border-primary-600"
-                    />
-                )}
+                <IconButton
+                    variant="secondary"
+                    icon={ascending ? ArrowUp : ArrowDown}
+                    label={`Sorted ${sort.direction}. Sort ${label} ${next}`}
+                    onClick={() => onChange({ ...sort, direction: next })}
+                    className="border border-primary-600"
+                />
             </fieldset>
         </div>
     );

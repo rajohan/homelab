@@ -30,6 +30,8 @@ const fields = [
     { value: "status", label: "Status" },
 ];
 
+const initialSort: TableSort = { id: "name", direction: "ascending" };
+
 /** Server-side package filter, applied to the complete source before paging. */
 export type PackageFilter = NonNullable<OpsUpdatesListInput["state"]>;
 
@@ -51,7 +53,7 @@ export function SoftwareUpdates({
 }) {
     const [search, setSearch] = useState("");
     const [state, setState] = useState<PackageFilter>(initial);
-    const [sort, setSort] = useState<TableSort | null>(null);
+    const [sort, setSort] = useState(initialSort);
     const query = useInfiniteQuery({
         ...sortedListQuery(
             ["operations", "updates", source, search, state, category],
@@ -92,7 +94,7 @@ export function SoftwareUpdates({
                                 sort,
                                 options: fields,
                                 onChange: setSort,
-                                onReset: () => setSort(null),
+                                initialSort,
                             },
                             choices: {
                                 status: choice(

@@ -35,8 +35,8 @@ export function JobRunList({
     readonly stale: boolean;
     readonly onSelect: (id: string) => void;
     readonly continuation?: InfiniteScrollContinuation;
-    readonly sort?: TableSort | null;
-    readonly onSortChange?: (sort: TableSort | null) => void;
+    readonly sort: TableSort;
+    readonly onSortChange: (sort: TableSort) => void;
 }) {
     const [stopping, setStopping] = useState<JobSummary>();
     const current = stopping && rows.find((row) => row.id === stopping.id);
@@ -62,8 +62,8 @@ export function JobRunList({
                 className="rounded-none border-0 bg-transparent"
                 framed
                 rows={rows}
-                {...(sort === undefined ? {} : { sort })}
-                {...(onSortChange ? { onSortChange } : {})}
+                sort={sort}
+                onSortChange={onSortChange}
                 {...(continuation ? { continuation } : {})}
                 getKey={(run) => run.id}
                 fields={jobFields}
@@ -108,13 +108,13 @@ export function JobRunList({
                                 <span className="sr-only">Requested by </span>
                                 {formatJobActor(run.requestedBy, true)}
                             </span>
-                            {sort?.id === "size" && (
+                            {sort.id === "size" && (
                                 <span className="capitalize">
                                     <span className="sr-only">Work size </span>
                                     {run.resourceClass}
                                 </span>
                             )}
-                            {(run.attempt > 1 || sort?.id === "attempt") && (
+                            {(run.attempt > 1 || sort.id === "attempt") && (
                                 <span>
                                     Attempt {run.attempt}/{run.attemptLimit}
                                 </span>

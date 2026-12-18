@@ -73,7 +73,7 @@ export function ActivityPanel({
     readonly client: IdentityClient;
     readonly accountId: string;
 }) {
-    const [sort, setSort] = useState<TableSort | null>(null);
+    const [sort, setSort] = useState<TableSort>({ id: "time", direction: "descending" });
     const [category, setCategory] = useState<ActivityCategory | "all">("all");
     const query = useInfiniteQuery({
         ...sortedListQuery<string>(["identity", "activity", accountId, category], sort),
@@ -121,7 +121,6 @@ export function ActivityPanel({
                         label="security activity"
                         sort={sort}
                         onChange={setSort}
-                        onReset={() => setSort(null)}
                         options={[
                             { value: "time", label: "Time" },
                             { value: "event", label: "Event code" },

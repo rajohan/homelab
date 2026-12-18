@@ -373,7 +373,7 @@ export function Inspector({
                     {listSort && (
                         <div
                             ref={setSortTarget}
-                            className="shrink-0 empty:hidden @min-[32rem]/inspector:w-48"
+                            className="shrink-0 empty:hidden @min-[30rem]/inspector:max-w-48 @min-[30rem]/inspector:[&>div]:@container-normal"
                         />
                     )}
                     {dismissible && page}
