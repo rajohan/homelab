@@ -1,18 +1,7 @@
 import type { DeploymentPolicySummary } from "@homelab/contracts/deployment";
-import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import {
-    DateTimePicker,
-    dateTimePickerDefault,
-    dateTimePickerTimestamp,
-    FieldsForm,
-    Modal,
-    Notice,
-    Switch,
-} from "@homelab/ui";
-import { useState } from "react";
 
 import { api } from "../../api/client";
-import { useOperation } from "../operations/useOperation";
+import { PauseForm } from "../operations/PauseForm";
 
 /**
  * Pause one deployment policy with a reason and optional explicit resumption time.
@@ -21,94 +10,39 @@ import { useOperation } from "../operations/useOperation";
  */
 export function DeploymentPauseDialog({
     policy,
+    label,
     changed,
     onClose,
 }: {
     readonly policy: DeploymentPolicySummary;
+    readonly label: string;
     readonly changed: boolean;
     readonly onClose: () => void;
 }) {
-    const [timed, setTimed] = useState(policy.until !== null);
-    const [openedAt] = useState(Date.now);
-    const [until, setUntil] = useState(() =>
-        dateTimePickerDefault(policy.until, openedAt + 3_600_000)
-    );
-    const timestamp = dateTimePickerTimestamp(until);
-    const invalidUntil = !Number.isFinite(timestamp) || timestamp <= openedAt;
-    const update = useOperation(
-        (
-            input: Pick<
-                ToolContracts["ops_releases_deployment_pause"]["input"],
-                "reason" | "until"
-            >,
-            signal
-        ) =>
-            api.releases.deployment.pause.mutate(
-                {
-                    ...input,
-                    target: policy.target,
-                    version: policy.version,
-                    paused: true,
-                },
-                { signal }
-            )
-    );
     return (
-        <Modal
+        <PauseForm
             title="Pause deployment"
-            description="A deployment that has already started will finish."
+            description={`Automatic updates to ${label} will pause. A deployment already in progress will finish.`}
+            submitLabel="Pause"
+            reason={policy.reason}
+            until={policy.until}
+            warning={
+                changed
+                    ? "The deployment policy changed. Reopen it before pausing."
+                    : undefined
+            }
             onClose={onClose}
-            dismissible={!update.isPending}
-        >
-            <FieldsForm
-                fields={[
+            onPause={(input, signal) =>
+                api.releases.deployment.pause.mutate(
                     {
-                        name: "reason",
-                        label: "Reason",
-                        initial: policy.reason ?? "",
-                        maximum: 1000,
-                        placeholder: "For example, planned maintenance",
+                        ...input,
+                        target: policy.target,
+                        version: policy.version,
+                        paused: true,
                     },
-                ]}
-                submitLabel="Pause deployment"
-                onCancel={onClose}
-                isSubmitDisabled={() => changed || (timed && invalidUntil)}
-                onSubmit={async (values) => {
-                    await update.mutateAsync({
-                        reason: values.reason ?? "",
-                        until: timed ? timestamp : null,
-                    });
-                    onClose();
-                }}
-            >
-                <div className="space-y-4">
-                    <Switch
-                        label="Resume automatically"
-                        checked={timed}
-                        onChange={setTimed}
-                        description="Otherwise, deployment stays paused until you resume it."
-                    />
-                    {timed && (
-                        <DateTimePicker
-                            label="Resume at"
-                            value={until}
-                            onChange={setUntil}
-                            minimumDate={new Date(openedAt)}
-                            disabled={update.isPending}
-                            error={
-                                invalidUntil
-                                    ? "Choose a valid future date and time."
-                                    : undefined
-                            }
-                        />
-                    )}
-                    {changed && !update.isPending && (
-                        <Notice tone="warning">
-                            The deployment policy changed. Reopen it before pausing.
-                        </Notice>
-                    )}
-                </div>
-            </FieldsForm>
-        </Modal>
+                    { signal }
+                )
+            }
+        />
     );
 }
