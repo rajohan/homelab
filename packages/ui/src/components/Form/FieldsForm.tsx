@@ -5,7 +5,6 @@ import { ErrorNotice } from "../Alert/ErrorNotice";
 import { ActionGroup } from "../Button/ActionGroup";
 import { Button } from "../Button/Button";
 import { Input } from "../Input/Input";
-import { TimePicker } from "../TimePicker/TimePicker";
 import { Form } from "./Form";
 import { FormField } from "./FormField";
 import type { FieldDefinition, FormErrors, FormValues } from "./types";
@@ -81,9 +80,18 @@ export function FieldsForm({
     return (
         <Form onSubmit={submit} className="flex flex-col gap-4">
             {fields.map(
-                ({ name, label, type, autoComplete, placeholder, minimum, maximum }) =>
-                    type === "time" ? (
-                        <TimePicker
+                ({
+                    name,
+                    label,
+                    control: Control,
+                    type,
+                    autoComplete,
+                    placeholder,
+                    minimum,
+                    maximum,
+                }) =>
+                    Control ? (
+                        <Control
                             key={name}
                             label={label}
                             value={values[name] ?? ""}

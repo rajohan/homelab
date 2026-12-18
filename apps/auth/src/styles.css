@@ -1,4 +1,5 @@
 @import "../../../packages/ui/src/styles/index.css";
 @source "./browser";
-/* Sign-in shares the form controls, but never renders dashboard data or documents. */
-@source not "../../../packages/ui/src/components/{Chart,DataTable,DatePicker,DateTimePicker,FileDropZone,Inventory,Markdown,Meter,Virtualizer}/**/*.{ts,tsx}";
+/* Keep dashboard lists, scheduling controls and account management out of sign-in. */
+@source not "../../../packages/ui/src/components/{Chart,DatePicker,DateTimePicker,DropdownMenu,FileDropZone,Inventory,Markdown,Meter,Popover,Select,TimePicker,Virtualizer}/**/*.{ts,tsx}";
+@source not "../../../packages/ui/src/features/identity/components/{dialogs,panels}/**/*.tsx";
