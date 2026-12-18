@@ -3,6 +3,13 @@ import { useContext, useEffectEvent, useLayoutEffect, useState } from "react";
 
 const replaceSelection = "homelab:replace-inspector-selection";
 
+function replacePeer(target: HTMLElement | null | undefined) {
+    // Opening a job from the shell may temporarily cover a draft. Do not
+    // unmount its owner when the new record takes the visible column.
+    if (target && !target.querySelector(":scope > [data-protect-draft]"))
+        target.dispatchEvent(new Event(replaceSelection));
+}
+
 function usePeerTarget() {
     const host = useContext(InspectorTarget);
     return useContext(InspectorParent) === undefined ? host : undefined;
@@ -17,7 +24,7 @@ export function useInspectorRoute(id: string | undefined, onReplace: () => void)
     const clear = useEffectEvent(onReplace);
     useLayoutEffect(() => {
         if (!target || !id) return;
-        target.dispatchEvent(new Event(replaceSelection));
+        replacePeer(target);
         const release = () => clear();
         target.addEventListener(replaceSelection, release);
         return () => target.removeEventListener(replaceSelection, release);
@@ -41,7 +48,7 @@ export function useInspectorSelection<T>() {
     }, [selected, target]);
 
     function select(item: T | undefined) {
-        if (item !== undefined) target?.dispatchEvent(new Event(replaceSelection));
+        if (item !== undefined) replacePeer(target);
         setSelected(item);
     }
     return [selected, select] as const;

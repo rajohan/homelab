@@ -105,6 +105,7 @@ export function Inspector({
     returnTo = "list",
     triggerId,
     editor = false,
+    allowSelection = false,
     icon: Icon,
     titleAccessory,
     description,
@@ -123,8 +124,10 @@ export function Inspector({
     readonly returnTo?: string;
     /** The current row when one panel can show several records without remounting. */
     readonly triggerId?: string | undefined;
-    /** Show the form as the page's main content, without simultaneous selection in the list. */
+    /** Use the same panel for a form, keeping its source visible for reference. */
     readonly editor?: boolean;
+    /** Let a clean form be replaced from its source list until the first edit. */
+    readonly allowSelection?: boolean;
     readonly icon?: LucideIcon | undefined;
     readonly titleAccessory?: ReactNode;
     readonly description?: string | undefined;
@@ -170,6 +173,22 @@ export function Inspector({
         measure();
         return () => observer.disconnect();
     }, [title, description, host, compactTitle]);
+    // Editors sit beside their source list. A click in the list must
+    // never replace an unsaved form or switch the target of an in-flight save.
+    useLayoutEffect(() => {
+        const node = section.current;
+        const source = node?.parentElement?.previousElementSibling;
+        if (!editor || allowSelection || !node || !host || !source) return;
+        node.dataset.protectDraft = "";
+        source.toggleAttribute("inert", true);
+        return () => {
+            delete node.dataset.protectDraft;
+            source.toggleAttribute(
+                "inert",
+                !!host.querySelector(":scope > [data-protect-draft]")
+            );
+        };
+    }, [editor, allowSelection, host]);
     const escape = useEffectEvent((event: KeyboardEvent) => {
         if (
             event.key !== "Escape" ||
@@ -257,8 +276,8 @@ export function Inspector({
         };
     }, [host, parent, triggerId]);
     useLayoutEffect(() => {
-        return host && !parent && !editor && !expanded ? alignInspector(host) : undefined;
-    }, [host, parent, editor, expanded]);
+        return host && !parent && !expanded ? alignInspector(host) : undefined;
+    }, [host, parent, expanded]);
     useLayoutEffect(() => {
         const node = section.current;
         if (!node || !expanded) return;
@@ -271,14 +290,14 @@ export function Inspector({
         };
     }, [expanded]);
     if (host === null) return null;
+    const expandLabel = editor ? "Expand editor" : "Expand details";
     const view = (
         <section
             ref={section}
             aria-labelledby={id}
             data-ui="inspector"
-            data-expanded={editor || undefined}
             data-editor={editor || undefined}
-            className="group/inspector @container/inspector flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-primary-700 bg-surface-panel text-primary-50 data-editor:h-auto data-editor:max-h-full"
+            className="group/inspector @container/inspector flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-primary-700 bg-surface-panel text-primary-50"
         >
             <header className="@container/section-header relative flex inspector-header max-h-[42dvh] shrink-0 items-start gap-2 overflow-y-auto border-b border-primary-700 bg-surface-heading p-3 @max-[21rem]/inspector:gap-1 @max-[21rem]/inspector:px-2 @max-[18rem]/inspector:px-1.5">
                 <IconButton
@@ -287,7 +306,7 @@ export function Inspector({
                     size="sm"
                     onClick={onClose}
                     disabled={!dismissible}
-                    className={parent || editor ? "" : "inspector-back"}
+                    className={parent ? "" : "inspector-back"}
                 />
                 <div className="flex min-w-0 flex-1 flex-wrap items-start gap-1 self-center @min-[26rem]/inspector:gap-x-2">
                     <div className="inspector-identity flex min-w-0 flex-1 gap-2 self-center @max-[26rem]/inspector:contents">
@@ -347,27 +366,25 @@ export function Inspector({
                             {navigation}
                         </div>
                     )}
-                    {!editor && (
-                        <div className="inspector-controls flex shrink-0 items-center gap-1">
+                    <div className="inspector-controls flex shrink-0 items-center gap-1">
+                        <IconButton
+                            size="sm"
+                            icon={expanded ? Shrink : Expand}
+                            label={expanded ? `Show ${returnTo}` : expandLabel}
+                            aria-pressed={expanded}
+                            onClick={() => setExpanded(!expanded)}
+                        />
+                        {!parent && (
                             <IconButton
                                 size="sm"
-                                icon={expanded ? Shrink : Expand}
-                                label={expanded ? `Show ${returnTo}` : "Expand details"}
-                                aria-pressed={expanded}
-                                onClick={() => setExpanded(!expanded)}
+                                icon={X}
+                                ref={close}
+                                label={editor ? "Close editor" : "Close details"}
+                                disabled={!dismissible}
+                                onClick={onClose}
                             />
-                            {!parent && (
-                                <IconButton
-                                    size="sm"
-                                    icon={X}
-                                    ref={close}
-                                    label="Close details"
-                                    disabled={!dismissible}
-                                    onClick={onClose}
-                                />
-                            )}
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
             </header>
             <section

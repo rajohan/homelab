@@ -66,7 +66,7 @@ export function AutomationEditor({
                     <Badge tone="info">{permissions.length} selected</Badge>
                 </output>
             }
-            dirty={() => changed && !missing}
+            dirty={changed && !missing}
             invalid={
                 !!missing || !changed || (!account && !name) || permissions.length === 0
             }

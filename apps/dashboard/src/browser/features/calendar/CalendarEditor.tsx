@@ -15,16 +15,15 @@ import {
     Fieldset,
     FormField,
     Input,
-    Inspector,
     Notice,
     Switch,
     Textarea,
 } from "@homelab/ui";
-import { CalendarDays, ClockArrowDown, Wrench } from "lucide-react";
-import { useId, useState } from "react";
+import { ClockArrowDown } from "lucide-react";
+import { useState } from "react";
 
 import { api } from "../../api/client";
-import { EditorActions } from "../operations/EditorActions";
+import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
 import { floatingDay } from "./calendarDays";
 import { calendarEditorDraft } from "./calendarEditorDraft";
@@ -51,7 +50,6 @@ export function CalendarEditor({
     onClose: () => void;
 }) {
     // Keep the revision the operator opened while background calendar reads refresh.
-    const form = useId();
     const [draft] = useState(() => calendarEditorDraft(day, initialEvent));
     const target = draft.target;
     const [original] = useState(initialEvent);
@@ -139,59 +137,59 @@ export function CalendarEditor({
         !miraError &&
         !invalidWindow &&
         (!windowMode || !!selection);
-    const save = useOperation(
-        (input: CalendarInput, signal) =>
-            target
-                ? api.mira.calendar.update.mutate({ ...input, ...target }, { signal })
-                : api.mira.calendar.create.mutate(input, { signal }),
-        onClose
+    const save = useOperation((input: CalendarInput, signal) =>
+        target
+            ? api.mira.calendar.update.mutate({ ...input, ...target }, { signal })
+            : api.mira.calendar.create.mutate(input, { signal })
     );
     const remove = useOperation((saved: NonNullable<typeof target>, signal) =>
         api.mira.calendar.delete.mutate(saved, { signal })
     );
-    const pending = save.isPending || remove.isPending;
+    const fields = {
+        title,
+        location,
+        notes,
+        floating,
+        start,
+        end,
+        windowMode,
+        scope,
+        operator,
+        mira,
+    };
+    const [initial] = useState(() => JSON.stringify(fields));
+    // Deletion already asks for confirmation before leaving the calendar.
+    const dirty = !confirmDelete && JSON.stringify(fields) !== initial;
     const appointmentTitle = target ? "Edit event" : "New event";
     const windowTitle = target ? "Edit maintenance" : "Plan maintenance";
     const editorTitle = windowMode ? windowTitle : appointmentTitle;
     return (
-        <Inspector
-            editor
-            returnTo={maintenance ? "maintenance windows" : "calendar"}
-            title={editorTitle}
-            icon={windowMode ? Wrench : CalendarDays}
-            description={
-                viewerTimeZone === draft.timeZone
-                    ? `Times shown in ${viewerTimeZone}.`
-                    : `Times shown in ${viewerTimeZone}. Event time zone: ${draft.timeZone}.`
-            }
-            onClose={onClose}
-            dismissible={!pending && !confirmDelete}
-            footer={
-                <EditorActions
-                    form={form}
-                    label={windowMode ? "Save window" : "Save event"}
-                    pending={pending}
-                    disabled={!valid || !title.trim()}
-                    error={save.error}
-                    onClose={onClose}
-                    deleteAction={
-                        target
-                            ? {
-                                  label: windowMode ? "Delete window" : "Delete event",
-                                  onClick: () => setConfirmDelete(true),
-                              }
-                            : undefined
-                    }
-                />
-            }
-        >
-            <form
-                id={form}
-                inert={pending}
-                className="flex flex-col gap-4"
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    if (pending || confirmDelete) return;
+        <>
+            <RecordEditor
+                kind={windowMode ? "window" : "event"}
+                editing={!!target}
+                triggerId={maintenance && target ? "window-" + target.id : undefined}
+                returnTo={maintenance ? "maintenance windows" : "calendar"}
+                title={editorTitle}
+                description={
+                    viewerTimeZone === draft.timeZone
+                        ? `Times shown in ${viewerTimeZone}.`
+                        : `Times shown in ${viewerTimeZone}. Event time zone: ${draft.timeZone}.`
+                }
+                onClose={onClose}
+                dirty={dirty}
+                pending={save.isPending || remove.isPending}
+                invalid={!valid || !title.trim() || confirmDelete}
+                error={save.error}
+                deleteAction={
+                    target
+                        ? {
+                              label: windowMode ? "Delete window" : "Delete event",
+                              onClick: () => setConfirmDelete(true),
+                          }
+                        : undefined
+                }
+                onSave={() => {
                     const now = Date.now();
                     if (
                         reminderError(operatorAt, "operator", now) ||
@@ -201,23 +199,22 @@ export function CalendarEditor({
                         setCheckedAt(now);
                         return;
                     }
-                    if (valid && title.trim())
-                        save.mutate({
-                            title,
-                            location,
-                            notes,
-                            allDay,
-                            ...(selection && { maintenance: selection }),
-                            timeZone: draft.timeZone,
-                            startsAt: new Date(from).toISOString(),
-                            endsAt: new Date(until).toISOString(),
-                            operatorReminderAt:
-                                operatorAt === null
-                                    ? null
-                                    : new Date(operatorAt).toISOString(),
-                            miraReminderAt:
-                                miraAt === null ? null : new Date(miraAt).toISOString(),
-                        });
+                    return save.mutateAsync({
+                        title,
+                        location,
+                        notes,
+                        allDay,
+                        ...(selection && { maintenance: selection }),
+                        timeZone: draft.timeZone,
+                        startsAt: new Date(from).toISOString(),
+                        endsAt: new Date(until).toISOString(),
+                        operatorReminderAt:
+                            operatorAt === null
+                                ? null
+                                : new Date(operatorAt).toISOString(),
+                        miraReminderAt:
+                            miraAt === null ? null : new Date(miraAt).toISOString(),
+                    });
                 }}
             >
                 {original?.createdBy === "system" && (
@@ -361,7 +358,7 @@ export function CalendarEditor({
                         onChange={(e) => setNotes(e.target.value)}
                     />
                 </FormField>
-            </form>
+            </RecordEditor>
             {confirmDelete && target && (
                 <ConfirmDialog
                     title={windowMode ? "Delete window?" : "Delete event?"}
@@ -378,6 +375,6 @@ export function CalendarEditor({
                     }}
                 />
             )}
-        </Inspector>
+        </>
     );
 }

@@ -242,10 +242,20 @@ export function AgentSettings() {
                 <AgentAccess agents={directory} first={editor.first} onClose={close} />
             )}
             {editor?.kind === "agent" && (
-                <AgentEditor choices={choices} agent={editor.agent} onClose={close} />
+                <AgentEditor
+                    key={
+                        editor.agent
+                            ? editor.agent.id + ":" + editor.agent.version
+                            : "new"
+                    }
+                    choices={choices}
+                    agent={editor.agent}
+                    onClose={close}
+                />
             )}
             {editor?.kind === "flow" && (
                 <FlowEditor
+                    key={editor.flow ? editor.flow.id + ":" + editor.flow.version : "new"}
                     agents={directory}
                     flow={editor.flow}
                     lead={editor.lead}

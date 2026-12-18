@@ -45,9 +45,6 @@
     }
 }
 
-.dialog-layer:has([data-drawer="end"])::backdrop {
-    background: rgb(0 0 0 / 40%);
-}
 @media (prefers-reduced-motion: no-preference) {
     [data-ui="open-arrow"] {
         transition: translate var(--motion-panel) var(--ease-panel);
@@ -76,9 +73,6 @@
     [data-ui="section-links"] a[aria-current="location"] {
         animation: reveal var(--motion-fast) ease-out;
     }
-    [data-drawer="end"] {
-        --drawer-origin: 2rem;
-    }
     @keyframes reveal {
         from {
             opacity: 0;
@@ -93,7 +87,7 @@
     }
     @keyframes drawer-in {
         from {
-            translate: var(--drawer-origin, -100%) 0;
+            translate: -100% 0;
         }
     }
 }

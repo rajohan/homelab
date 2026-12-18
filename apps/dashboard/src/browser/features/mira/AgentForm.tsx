@@ -89,7 +89,7 @@ export function AgentForm({
             ((modelChanged && model) || (fallbackChanged && fallbackModels.length > 0)) &&
             !fresh
         );
-    const dirty = () =>
+    const dirty =
         name !== (agent?.name ?? "") ||
         role !== (agent?.role ?? "") ||
         title !== (agent?.title ?? "") ||
