@@ -23,7 +23,9 @@ import { HostHistory } from "./HostHistory";
 import { hostInventorySections } from "./hostInventorySections";
 import { HostReadings } from "./HostReadings";
 import { HostResources } from "./HostResources";
+import { ResourceHistorySection } from "./ResourceHistorySection";
 import { ResourceStatus } from "./ResourceStatus";
+import { useHistoryRange } from "./useInfrastructure";
 
 /**
  * Open one host's resource details without expanding the inventory table or fetching all histories.
@@ -41,6 +43,7 @@ export function HostDetails({
     readonly onClose: () => void;
 }) {
     const prefix = useId();
+    const history = useHistoryRange();
     const scrollRef = useRef<HTMLElement>(null);
     const [application, setApplication] = useState<ApplicationMetric>();
     const latest = inventory?.hosts.find((item) => item.id === selected.id);
@@ -78,6 +81,8 @@ export function HostDetails({
                             id: host.id,
                             name: title,
                             host: host.host,
+                            range:
+                                scoped && history.configured ? history.range : undefined,
                             at: inventory?.capturedAt,
                             status: stale || !latest ? "unknown" : host.state,
                         }}
@@ -115,11 +120,16 @@ export function HostDetails({
                             stale={stale}
                         />
                     </DetailSection>
-                    <HostHistory
-                        host={host}
-                        inventory={inventory}
+                    <ResourceHistorySection
+                        history={history}
                         anchor={scoped.sections.history.value}
-                    />
+                    >
+                        <HostHistory
+                            host={host}
+                            inventory={inventory}
+                            range={history.range}
+                        />
+                    </ResourceHistorySection>
                     <DetailSection
                         icon={History}
                         title="Availability"

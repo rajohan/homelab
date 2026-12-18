@@ -14,7 +14,6 @@ export type Subject = {
         | "storage"
         | "logs"
         | "update"
-        | "resource history"
         | "report"
         | "automation"
         | "search"

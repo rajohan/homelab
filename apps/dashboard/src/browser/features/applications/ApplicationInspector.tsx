@@ -2,9 +2,12 @@ import { DetailSection, EmptyState, Inspector, SectionJumpMenu } from "@homelab/
 import { Boxes, History } from "lucide-react";
 import { useId, useRef } from "react";
 
+import { ApplicationHistory } from "../infrastructure/ApplicationHistory";
 import { ApplicationMeasurements } from "../infrastructure/ApplicationMeasurements";
 import { AvailabilityReadings } from "../infrastructure/AvailabilityReadings";
+import { ResourceHistorySection } from "../infrastructure/ResourceHistorySection";
 import { resourceSections } from "../infrastructure/resourceSections";
+import { useHistoryRange } from "../infrastructure/useInfrastructure";
 import { ResourceImpact } from "../maintenance/ResourceImpact";
 import { resourceLabel } from "../operations/resourceLabel";
 import { AskMira } from "../operator/AskMira";
@@ -37,6 +40,7 @@ export function ApplicationInspector({
     readonly onClose: () => void;
 }) {
     const prefix = useId();
+    const history = useHistoryRange();
     const scrollRef = useRef<HTMLElement>(null);
     const { metric, container } = entry;
     const sections = [
@@ -74,7 +78,11 @@ export function ApplicationInspector({
                     <AskMira
                         subject={{
                             kind: "application",
-                            id: entry.id,
+                            id: metric?.id ?? entry.id,
+                            range:
+                                metric && capturedAt && history.configured
+                                    ? history.range
+                                    : undefined,
                             name: entry.name,
                             host: entry.host,
                             at: capturedAt,
@@ -99,13 +107,25 @@ export function ApplicationInspector({
                     />
                 )}
                 {metric && capturedAt && (
-                    <ApplicationMeasurements
-                        application={metric}
-                        capturedAt={capturedAt}
-                        cores={cores}
-                        stale={stale}
-                        prefix={prefix}
-                    />
+                    <>
+                        <ApplicationMeasurements
+                            application={metric}
+                            capturedAt={capturedAt}
+                            cores={cores}
+                            stale={stale}
+                            prefix={prefix}
+                        />
+                        <ResourceHistorySection
+                            anchor={prefix + "-history"}
+                            history={history}
+                        >
+                            <ApplicationHistory
+                                id={metric.id}
+                                name={metric.name}
+                                range={history.range}
+                            />
+                        </ResourceHistorySection>
+                    </>
                 )}
                 {metric && (
                     <DetailSection

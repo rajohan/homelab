@@ -9,7 +9,6 @@ import { BackupsPanel } from "../features/backups/BackupsPanel";
 import type { BackupTarget } from "../features/backups/backupTargets";
 import { RecoveryPanel } from "../features/backups/RecoveryPanel";
 import { useBackups } from "../features/backups/useBackups";
-import { AutomationLink } from "../features/mira/AutomationLink";
 import { backupLocation } from "../features/operations/inventoryLocation";
 import { useInspectorRoute } from "../layout/useInspectorSelection";
 import { useLinkedDialogFocus } from "../layout/useLinkedDialogFocus";
@@ -43,18 +42,15 @@ export function Backups() {
         <>
             <PageHeader
                 actions={
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                        <Button
-                            icon={ListChecks}
-                            size="sm"
-                            aria-pressed={recovery}
-                            variant={recovery ? "primary" : "secondary"}
-                            onClick={() => setRecovery(!recovery)}
-                        >
-                            Recovery
-                        </Button>
-                        <AutomationLink event="backup_failed" />
-                    </div>
+                    <Button
+                        icon={ListChecks}
+                        size="sm"
+                        aria-pressed={recovery}
+                        variant={recovery ? "primary" : "secondary"}
+                        onClick={() => setRecovery(!recovery)}
+                    >
+                        Recovery
+                    </Button>
                 }
                 icon={Archive}
                 title="Backups"

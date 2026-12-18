@@ -18,10 +18,20 @@ export function TimeRangeSelect<T extends string>({
         <Select
             label="Time range"
             compact
+            className="shrink-0 @max-[17.5rem]/detail-heading:gap-1 @max-[17.5rem]/detail-heading:px-1.5 @max-[16rem]/detail-heading:[&>svg:first-child]:hidden"
             icon={Clock3}
             value={value}
             onChange={onChange}
-            options={ranges.map((range) => ({ value: range, label: `Last ${range}` }))}
+            options={ranges.map((range) => ({
+                value: range,
+                label: "Last " + range,
+                selected: (
+                    <>
+                        <span className="@max-[15rem]/detail-heading:sr-only">Last </span>
+                        {range}
+                    </>
+                ),
+            }))}
         />
     );
 }

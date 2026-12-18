@@ -35,7 +35,7 @@ export function WorkerCapacity({
             aria-describedby={label}
             onClick={onOpen}
         >
-            <span id={label} className="grid min-w-0 gap-2.5">
+            <span id={label} className="@container/capacity grid min-w-0 gap-2.5">
                 <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <span className="inline-flex items-center gap-1.5 font-medium text-primary-100">
                         <Cpu size={15} aria-hidden="true" />
@@ -66,7 +66,7 @@ export function WorkerCapacity({
                     </span>
                 )}
                 {!stale && (reserved > 0 || oldest) && (
-                    <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-primary-400">
+                    <span className="flex flex-col gap-x-3 gap-y-1 text-primary-400 tabular-nums @min-[21rem]/capacity:flex-row @min-[21rem]/capacity:items-center @min-[21rem]/capacity:justify-between">
                         {reserved > 0 && <span>{reserved} reserved for short jobs</span>}
                         {oldest && (
                             <span>

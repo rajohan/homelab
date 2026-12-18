@@ -204,7 +204,7 @@ export function CapacityReading({
                 id={id}
                 hidden={!inline && !expanded}
                 className={
-                    inline ? "" : "border-t border-primary-700 bg-primary-950 p-3.5"
+                    inline ? "" : "border-t border-primary-700 bg-surface-card p-3.5"
                 }
             >
                 {(inline || expanded) && (

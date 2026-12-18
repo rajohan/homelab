@@ -37,13 +37,6 @@ export function HostResources({
     const { filesystems, pools, networks, disks, sections } = scoped;
     return (
         <>
-            {!stale && !host.guestMetricsAvailable && host.state !== "stopped" && (
-                <p className="text-sm leading-relaxed text-primary-400">
-                    {host.guestMetricsConfigured
-                        ? "Node exporter is unavailable. See Service checks for its status."
-                        : "No node exporter reported for this system. Filesystem, network and disk readings may be unavailable."}
-                </p>
-            )}
             {sections.mounts.visible && (
                 <DetailList
                     icon={FolderTree}
