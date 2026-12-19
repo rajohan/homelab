@@ -259,7 +259,9 @@
     /* Keep opposing arc boundaries centered on the same pixel grid. */
     width: round(nearest, min(90%, 7.5rem), 2px);
     aspect-ratio: 1;
-    background: radial-gradient(circle, #161619 40%, transparent 68%);
+    --meter-surface: radial-gradient(circle, #161619 40%, transparent 68%);
+    background: var(--meter-surface);
+    color: white;
     border-radius: 50%;
 }
 .fleet-gauge > * {
@@ -280,15 +282,16 @@
     text-align: center;
 }
 .fleet-total {
-    color: var(--homelab-muted);
     font-variant-numeric: tabular-nums;
     font-size: clamp(0.6875rem, 3.3cqw, 0.9375rem);
 }
 .fleet-total strong {
     font-size: 1.7em;
     letter-spacing: -0.05em;
-    color: white;
     font-weight: 550;
+}
+.fleet-total span {
+    color: var(--homelab-muted);
 }
 .fleet-total[data-large] {
     font-size: 0.625rem;
@@ -312,6 +315,14 @@
 }
 .fleet-name[aria-expanded="true"] {
     color: var(--color-accent-300);
+}
+.fleet-link:is(:hover, :has(:focus-visible)) .fleet-gauge,
+.fleet-name[aria-expanded="true"] + .fleet-gauge {
+    @apply meter-glow;
+
+    .fleet-total span {
+        color: inherit;
+    }
 }
 .fleet-name[aria-expanded="true"] + .fleet-gauge {
     @apply chart-selection;
@@ -391,7 +402,9 @@
 }
 @media (prefers-reduced-motion: no-preference) {
     .fleet-gauge {
-        transition: scale 0.28s var(--ease-panel);
+        transition:
+            scale 0.28s var(--ease-panel),
+            color 160ms;
     }
     .fleet-link:is(:hover, :focus-within) .fleet-gauge {
         scale: 1.045;

@@ -19,12 +19,18 @@
 }
 
 @utility chart-selection {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent-300) 55%, transparent);
+    box-shadow: 0 0 0 1px var(--color-accent-400);
 
     @media (forced-colors: active) {
         outline: 2px solid Highlight;
         outline-offset: 1px;
     }
+}
+
+@utility meter-glow {
+    background-image:
+        radial-gradient(closest-side, #60a5fa22, transparent), var(--meter-surface, none);
+    color: var(--color-accent-300);
 }
 
 @layer components {
