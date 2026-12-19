@@ -25,7 +25,7 @@ pub(in crate::ops) struct Policy {
     source: String,
     pub enabled: bool,
     pub version: i32,
-    configuration_changed: bool,
+    pub(super) configuration_changed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub allow_digest: Option<bool>,

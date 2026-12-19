@@ -171,6 +171,41 @@ fn packaging(before: &str, after: &str) -> &'static str {
         .and_then(|(a, b)| numeric(&a, &b))
         .unwrap_or("unknown")
 }
+/// The first APT planner that can compare Debian's Samba library versions.
+pub const SAMBA_PLANNER: u64 = 4;
+
+/// Scope the planner transition by candidate, never by the installed version.
+/// A partial upgrade must not give the same candidate a different attempt key.
+pub fn samba_candidate(item: &Value) -> bool {
+    if item["kind"] != "os" {
+        return false;
+    }
+    let id = item["id"].as_str().unwrap_or("");
+    let version = item["available"].as_str().unwrap_or("");
+    let embedded =
+        regex!(r"^apt:(?:libtalloc2|libldb2|libtdb1|libtevent0t64)(?::[a-z0-9]+)?$")
+            .is_match(id);
+    (embedded || regex!(r"^apt:(?:samba|samba-common|samba-common-bin|samba-libs|smbclient|libsmbclient0|libwbclient0)(?::[a-z0-9]+)?$").is_match(id))
+        && embedded == version.contains("+samba")
+        && regex!(r"^(?:[0-9]+:)?[0-9]+\.[0-9]+\.[0-9]+(?:\+samba[0-9]+\.[0-9]+\.[0-9]+)?\+dfsg-[0-9]+\+deb[0-9]+u[0-9]+$").is_match(version)
+}
+
+/// A Debian security revision can also advance the bundled library. Compare its
+/// own version only within the exact same Samba release and distribution.
+fn samba_library(before: &str, after: &str) -> Option<&'static str> {
+    let (old, a) = revision(epoch(before).1)?;
+    let (new, b) = revision(epoch(after).1)?;
+    let (left, release) = old.split_once("+samba")?;
+    let (right, candidate) = new.split_once("+samba")?;
+    if release != candidate
+        || compare(a, b) != Ordering::Less
+        || !regex!(r"^[0-9]+\.[0-9]+\.[0-9]+$").is_match(left)
+    {
+        return None;
+    }
+    numeric(&stable(left, false)?, &stable(right, false)?)
+}
+
 pub fn change(item: &Value) -> &'static str {
     let apt = item["kind"] == "os";
     let val = |k: &str| item[k].as_str().unwrap_or("");
@@ -228,6 +263,11 @@ pub fn change(item: &Value) -> &'static str {
         return "patch";
     }
     if apt && item["status"] == "available" && !after.is_empty() {
+        if samba_candidate(item)
+            && let Some(change) = samba_library(before, after)
+        {
+            return change;
+        }
         packaging(before, after)
     } else {
         "unknown"

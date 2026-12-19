@@ -134,6 +134,14 @@ pub(super) fn control(target: &Target, report: &Value, item: &Value) -> Value {
     }
     result
 }
+/// A dashboard deployment can precede the host upgrade. Only the worker's
+/// direct APT observation can confirm support for replanning these packages.
+pub(super) fn waiting_for_planner(report: &Value, item: &Value) -> bool {
+    homelab_versions::samba_candidate(item)
+        && report["aptPlanner"].as_u64().unwrap_or_default()
+            < homelab_versions::SAMBA_PLANNER
+}
+
 pub(super) fn automatic_keys(t: &Target, item: &Value) -> (String, Vec<String>) {
     let target_revision = Value::String(t.revision());
     let mut components = vec![
@@ -159,12 +167,20 @@ pub(super) fn automatic_keys(t: &Target, item: &Value) -> (String, Vec<String>) 
     if matches!(t.driver, Driver::Apt) {
         // Each planner change that admits more gets a new key, so an update the earlier
         // planner refused before dpkg gets one more attempt with the new one.
-        let current = format!("{original}:apt-plan-v3");
         let mut previous = vec![original.clone(), format!("{original}:apt-plan-v2")];
         if rpi {
             previous.push(format!("{original}:rpi-kernel-v1"));
         }
-        (current, previous)
+        let v3 = format!("{original}:apt-plan-v3");
+        if homelab_versions::samba_candidate(item) {
+            previous.push(v3);
+            (
+                format!("{original}:apt-plan-v{}", homelab_versions::SAMBA_PLANNER),
+                previous,
+            )
+        } else {
+            (v3, previous)
+        }
     } else {
         (original, Vec::new())
     }

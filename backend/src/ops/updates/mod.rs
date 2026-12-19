@@ -19,11 +19,10 @@ use crate::{
         registry,
     },
 };
-use config::{Config, Driver};
+use config::Config;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// Check that the source still belongs to this publisher before using its measured capture.
@@ -147,38 +146,7 @@ async fn list(pool: &PgPool, conf: &Config, p: List) -> Result<Value, Error> {
         p.cursor.as_ref(),
         limit,
     )?;
-    let mut review = HashMap::new();
-    let mut items = vec![];
-    for r in rows {
-        let t = selection::owner(&conf.targets, source, r);
-        let mut item = r.clone();
-        if r["status"] == "available"
-            && let Some(target) = t.filter(|t| matches!(t.driver, Driver::Apt))
-        {
-            review.insert(
-                r["id"].as_str().unwrap_or("").to_owned(),
-                selection::automatic_keys(target, r).0,
-            );
-        }
-        item["control"] = t
-            .map(|t| selection::control(t, &report, r))
-            .unwrap_or(Value::Null);
-        items.push(item);
-    }
-    let keys: Vec<_> = review.values().cloned().collect();
-    let failed: HashSet<String> = if keys.is_empty() {
-        HashSet::new()
-    } else {
-        sqlx::query_scalar("SELECT idempotency_key FROM job_runs WHERE state='cancelled' AND message=$1 AND idempotency_key=ANY($2)").bind(REVIEW).bind(keys).fetch_all(pool).await?.into_iter().collect()
-    };
-    for r in &mut items {
-        r["manualReview"] = json!(
-            r["id"]
-                .as_str()
-                .and_then(|id| review.get(id))
-                .is_some_and(|k| failed.contains(k))
-        );
-    }
+    let items = automatic::describe(pool, &conf.targets, source, &report, rows).await?;
     Ok(json!({"items":items,"nextCursor":next,"stale":stale}))
 }
 #[derive(Deserialize)]

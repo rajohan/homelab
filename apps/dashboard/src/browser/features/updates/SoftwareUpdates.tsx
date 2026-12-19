@@ -199,11 +199,7 @@ export function SoftwareUpdates({
                             }
                             reason={
                                 item.status !== "current" &&
-                                (item.control
-                                    ? !item.control.allowed && item.control.reason
-                                    : !stale &&
-                                      item.status === "available" &&
-                                      "No single installer matches this package.")
+                                (item.automaticReason ?? item.control?.reason)
                             }
                         />
                     )}

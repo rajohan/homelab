@@ -206,6 +206,7 @@ async fn live_apt(target: &Target, out: &mut Value) -> Result<(), Error> {
 }
 
 fn merge_apt(out: &mut Value, mut fresh: Value) -> Result<(), Error> {
+    let planner = fresh["planner"].as_u64();
     let metadata = fresh
         .get_mut("repositoryMetadataAt")
         .ok_or_else(invalid)?
@@ -227,6 +228,7 @@ fn merge_apt(out: &mut Value, mut fresh: Value) -> Result<(), Error> {
     rows.retain(|i| i["kind"] != "os");
     rows.append(packages);
     out["aptObservedAt"] = now().into();
+    out["aptPlanner"] = planner.into();
     out["repositoryMetadataAt"] = metadata;
     Ok(())
 }
@@ -330,10 +332,9 @@ impl<'a> Observation<'a> {
                 )
                 .await?;
             if live_apt(target, &mut self.resolved).await.is_err() {
-                self.resolved
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("aptObservedAt");
+                let fields = self.resolved.as_object_mut().unwrap();
+                fields.remove("aptObservedAt");
+                fields.remove("aptPlanner");
                 self.resolved["complete"] = false.into();
                 warning = Some((
                     "update check unavailable",

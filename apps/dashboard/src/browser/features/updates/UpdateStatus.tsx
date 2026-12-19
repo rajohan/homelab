@@ -22,10 +22,7 @@ export function UpdateStatus({
     if (item.status === "available")
         return (
             <Badge tone={item.security ? "danger" : "warning"}>
-                {item.security && "Security update"}
-                {item.security && item.manualReview && " · "}
-                {item.manualReview && "Manual review required"}
-                {!item.security && !item.manualReview && "Update available"}
+                {item.security ? "Security update" : "Update available"}
             </Badge>
         );
     if (item.rollout)
