@@ -13,7 +13,7 @@
                 "gluetun",
                 "gost",
                 "jackett",
-                "mediaflow",
+                "stremthru",
                 "valkey-cache",
                 "valkey-submaker",
                 "submaker"

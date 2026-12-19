@@ -4,7 +4,7 @@ loki.relabel "compose_apps" {
   forward_to = []
   rule {
     source_labels = ["__journal_container_tag"]
-    regex = "homelab:(?:homelab-services|homelab-tools|homelab-dashboard):(dashboard|worker|aiomanager|aiometadata|aiostreams|bitmagnet|comet|crosswatch|flaresolverr|gluetun|gost|jackett|mediaflow|valkey-cache|valkey-submaker|submaker|openspeedtest|it-tools|shlink|shlink-web|valkey-shlink)"
+    regex = "homelab:(?:homelab-services|homelab-tools|homelab-dashboard):(dashboard|worker|aiomanager|aiometadata|aiostreams|bitmagnet|comet|crosswatch|flaresolverr|gluetun|gost|jackett|stremthru|valkey-cache|valkey-submaker|submaker|openspeedtest|it-tools|shlink|shlink-web|valkey-shlink)"
     action = "keep"
   }
   rule {
@@ -14,7 +14,7 @@ loki.relabel "compose_apps" {
   }
   rule {
     source_labels = ["__journal_container_tag"]
-    regex = "homelab:(?:homelab-services|homelab-tools|homelab-dashboard):(dashboard|worker|aiomanager|aiometadata|aiostreams|bitmagnet|comet|crosswatch|flaresolverr|gluetun|gost|jackett|mediaflow|valkey-cache|valkey-submaker|submaker|openspeedtest|it-tools|shlink|shlink-web|valkey-shlink)"
+    regex = "homelab:(?:homelab-services|homelab-tools|homelab-dashboard):(dashboard|worker|aiomanager|aiometadata|aiostreams|bitmagnet|comet|crosswatch|flaresolverr|gluetun|gost|jackett|stremthru|valkey-cache|valkey-submaker|submaker|openspeedtest|it-tools|shlink|shlink-web|valkey-shlink)"
     target_label = "service"
     replacement = "app-$1"
   }
