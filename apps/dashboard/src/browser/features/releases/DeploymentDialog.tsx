@@ -17,18 +17,20 @@ export function DeploymentDialog({
     target,
     onClose,
 }: {
-    readonly target: { id: string; label: string };
+    readonly target: { id: string; label: string; prerelease?: string };
     readonly onClose: () => void;
 }) {
     const [requestId] = useState(() => crypto.randomUUID());
     const preparationId = useRef(requestId);
+    const selection = target.prerelease ? { prerelease: target.prerelease } : {};
     const query = useQuery({
-        queryKey: ["release-preparation", target.id, requestId],
+        queryKey: ["release-preparation", target.id, target.prerelease, requestId],
         queryFn: async ({ signal }) => {
             const { id } = await api.jobs.run.mutate(
                 {
                     action: `homelab.prepare.${target.id}`,
                     requestId: preparationId.current,
+                    payload: selection,
                 },
                 { signal }
             );
@@ -37,6 +39,16 @@ export function DeploymentDialog({
                 signal,
             });
             const plan = overview.targets.find((entry) => entry.id === target.id);
+            const version = plan?.publication?.version ?? plan?.version;
+            if (
+                version &&
+                (target.prerelease
+                    ? version !== target.prerelease
+                    : version.includes("-"))
+            )
+                throw new Error(
+                    "Another release was prepared. Close this dialog and check your selection again."
+                );
             if (plan?.publication && !overview.history.some((entry) => entry.active)) {
                 // A new read is safe only after the previous check completed.
                 if (plan.publication.state === "publishing")
@@ -92,7 +104,8 @@ export function DeploymentDialog({
             await waitForJob(id, signal);
         }
     );
-    const deployTitle = plan ? `Deploy ${plan.version}?` : "Deploy release";
+    const action = target.prerelease ? "Deploy pre-release" : "Deploy release";
+    const deployTitle = plan ? `Deploy ${plan.version}?` : action;
     const deployDescription = plan
         ? `Update ${target.label} after active work finishes.`
         : "Checking the release and current services before confirmation.";
@@ -104,7 +117,7 @@ export function DeploymentDialog({
                     ? `Restore the deployment workflow for ${target.label}.`
                     : deployDescription
             }
-            confirmLabel={plan?.repair ? "Stop Mira and recheck" : "Deploy release"}
+            confirmLabel={plan?.repair ? "Stop Mira and recheck" : action}
             confirmDisabled={disabled}
             onClose={onClose}
             onConfirm={async () => {
@@ -113,6 +126,7 @@ export function DeploymentDialog({
                 if (plan.repair) {
                     try {
                         await repair.mutateAsync({
+                            ...selection,
                             target: target.id,
                             revision: plan.revision,
                             requestId: preparationId.current,
@@ -124,6 +138,7 @@ export function DeploymentDialog({
                     return;
                 }
                 await operation.mutateAsync({
+                    ...selection,
                     target: target.id,
                     revision: plan.revision,
                     requestId,

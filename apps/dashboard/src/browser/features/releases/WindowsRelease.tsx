@@ -10,21 +10,35 @@ type Overview = Awaited<ReturnType<typeof api.releases.overview.query>>;
 
 /**
  * Show the operator's installed Windows companions beside verified release downloads.
- * @param props - Authorized release overview, current download deadline and passive refresh callback.
+ * @param props - Authorized overview, selected release, verification state, expiry and refresh callback.
  * @returns Version and connection status without pairing or remote installation controls.
  */
 export function WindowsRelease({
     data,
+    release,
+    prerelease,
+    checking,
     expiresAt,
     refresh,
 }: {
     readonly data: Overview;
+    readonly release: Overview["release"];
+    readonly prerelease: string;
+    readonly checking: boolean;
     readonly expiresAt: number | null;
     readonly refresh: () => void;
 }) {
-    const release = data.release;
-    const download = expiresAt && release?.value.verified ? release.value.computer : null;
+    const metadata = release?.value;
+    const download =
+        expiresAt && metadata?.verified && metadata.computer?.version === metadata.version
+            ? metadata.computer
+            : null;
     const computers = data.computers.filter((computer) => computer.platform === "win32");
+    let description = "Refresh release to check the latest Windows download.";
+    if (download) description = `Version ${download.version} · Windows 10 or later · x64`;
+    else if (checking) description = `Checking installer availability for ${prerelease}…`;
+    else if (prerelease)
+        description = `No verified installer available for ${prerelease}. Refresh to check again.`;
     return (
         <section className="@container/windows space-y-3 rounded-xl border border-primary-700 bg-surface-card p-4 text-sm">
             <SectionHeader
@@ -41,11 +55,7 @@ export function WindowsRelease({
                     )
                 }
             />
-            <p className="text-primary-400">
-                {download
-                    ? `Version ${download.version} · Windows 10 or later · x64`
-                    : "Refresh release to check the latest Windows download."}
-            </p>
+            <p className="text-primary-400">{description}</p>
             {computers.length === 0 ? (
                 <EmptyState message="No Windows computers paired yet." />
             ) : (

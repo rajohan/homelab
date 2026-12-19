@@ -199,18 +199,32 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
             super::releases::preparation::run(pool, claim).await
         }
         "homelab.release" => {
-            super::empty(&claim.payload)?;
-            claim
-                .progress(pool, "Read published release images and their test status.")
+            use super::releases::published;
+            if let Some(version) = published::selection(&claim.payload)? {
+                claim
+                    .progress(
+                        pool,
+                        &format!(
+                            "Checking pre-release {version} and its build evidence."
+                        ),
+                    )
+                    .await?;
+                let preview = published::collect(Some(version)).await?;
+                collectors::store(pool, claim, "homelab.prerelease", preview).await?;
+                claim.summary(&format!("Checked pre-release {version}."))
+            } else {
+                claim
+                    .progress(pool, "Reading the stable release and recent pre-releases.")
+                    .await?;
+                collectors::store(
+                    pool,
+                    claim,
+                    "homelab.release",
+                    published::overview().await?,
+                )
                 .await?;
-            collectors::store(
-                pool,
-                claim,
-                "homelab.release",
-                super::releases::published::collect().await?,
-            )
-            .await?;
-            claim.summary("Published release inventory refreshed.")
+                claim.summary("Published release inventory refreshed.")
+            }
         }
         action
             if action.starts_with("maintenance.restart.")

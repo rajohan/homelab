@@ -105,7 +105,7 @@ pub(super) async fn store(
     let kind = match key {
         "backups" | "backups.catalog" => "backups.observed",
         "homelab.dependencies" => "updates.dependencies",
-        "homelab.release" => "releases.observed",
+        "homelab.release" | "homelab.prerelease" => "releases.observed",
         "monitoring.rules" => "alerts.rules",
         _ => return Err(Error::bad("Unexpected collector snapshot key.")),
     };

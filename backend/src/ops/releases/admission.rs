@@ -10,11 +10,25 @@ pub(super) struct Confirmation {
     pub target: String,
     pub revision: String,
     pub request_id: Uuid,
+    pub prerelease: Option<String>,
 }
 impl Confirmation {
+    /// An operator checking stable cannot accidentally confirm another session's preview.
+    pub(super) fn matches(&self, plan: &Value) -> bool {
+        let selected = plan["release"]["version"]
+            .as_str()
+            .filter(|v| published::is_prerelease(v));
+        selected == self.prerelease.as_deref()
+    }
     pub fn parse(input: Value) -> Result<Self, Error> {
         let req: Self = serde_json::from_value(input)?;
-        if !config::identifier(&req.target) || !evidence::hash(&json!(req.revision), 64) {
+        if !config::identifier(&req.target)
+            || !evidence::hash(&json!(req.revision), 64)
+            || req
+                .prerelease
+                .as_deref()
+                .is_some_and(|v| !published::is_prerelease(v))
+        {
             return Err(Error::bad("Choose a target and its prepared release."));
         }
         Ok(req)
@@ -26,6 +40,7 @@ pub(super) fn schema() -> Value {
         json!({
             "target":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,49}$"},
             "revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "prerelease":{"type":"string","minLength":7,"maxLength":32},
             "requestId":{"type":"string","format":"uuid"}
         }),
         &["target", "revision", "requestId"],
@@ -106,6 +121,7 @@ pub(super) async fn request(
         .plan
         .filter(|p| {
             p["release"]["repository"] == repo
+                && req.matches(p)
                 && prepared.revision.as_deref() == Some(&req.revision)
         })
         .ok_or_else(|| {
@@ -155,6 +171,15 @@ pub(super) async fn store(
         ));
     }
     let mut plan = input.plan;
+    if input.policy.is_some()
+        && plan["release"]["version"]
+            .as_str()
+            .is_some_and(published::is_prerelease)
+    {
+        return Err(Error::precondition(
+            "Pre-releases require manual confirmation.",
+        ));
+    }
     let configuration = target.revision(&cfg.connections)?;
     if plan["configuration"] != configuration {
         return Err(Error::conflict("Deployment configuration changed."));

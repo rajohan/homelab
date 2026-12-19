@@ -64,7 +64,33 @@ to every read. List cursors do not freeze a changing inventory.
 
 The `native-backend` target in `deploy/Dockerfile` packages the Rust web server, worker, Mira executor, database command, Codex runtime and dashboard assets. Run the same image with `web`, `worker`, `mira` or `code-host` and provide only that service's credentials and mounts. In a PostgreSQL 18 rehearsal the packaged binaries initialized a new database, served the Tasks and Calendar routes and required a credential at the external MCP endpoint. The private code host starts its guest from the pinned `native-code-check` image, which carries the Rust toolchain, Bun for frontend checks, ripgrep and Mira's workspace helper. Use the separate `native-auth` target for Auth. Production routing and service replacement require end-to-end release qualification and operator approval.
 
-Each stable release ships a `homelab-host-VERSION-linux-ARCH.tar.gz` archive for AMD64 and ARM64. Download the archive for the release being deployed and the destination architecture. Extract it to a staging directory and run `sha256sum -c SHA256SUMS` there. Verify that `./homelab-host --version` matches the release, then install the binary as `/usr/local/libexec/homelab-host` (root, 0755). The archive also contains the static `homelab-core-restart` observer for a Home Assistant Core container of the same architecture and the static `homelab-certificate-receive` for its SSH container. The `native-host` Docker target exports the same three executables for a local build. That manual installation is needed once per host. From then on the host tool reports its own version in the host's update inventory as `application:homelab-host`, and the registered `*-homelab-host` update targets let the Updates page install a newer release like any other native application: the tool downloads the archive for its architecture from the GitHub release, verifies it against the release's published digest and replaces `/usr/local/libexec/homelab-host` atomically. It is a command, not a service, so nothing restarts. Enable the target's automatic update policy to keep the tool current without review.
+### Installing the host tool
+
+Stable releases and previews ship `homelab-host-VERSION-linux-ARCH.tar.gz` for
+AMD64 and ARM64. For first setup and every preview, install the matching build
+manually.
+
+1. Download the archive for the exact release and destination architecture.
+   Check its SHA-256 digest against the asset on the GitHub release **before**
+   extracting it.
+2. Extract into a staging directory and run `sha256sum -c SHA256SUMS` there.
+   Verify that `./homelab-host --version` matches the full release version,
+   including any preview suffix.
+3. Install the binary as `/usr/local/libexec/homelab-host` (root, 0755).
+   The command runs on demand. No service needs to restart.
+
+The archive also contains the static `homelab-core-restart` observer for the
+Home Assistant Core container and the static `homelab-certificate-receive`
+for its SSH container. The `native-host` Docker target exports the same three
+executables for local builds. A host can read its matching preview archive to
+identify its Home Assistant programs. Installing programs from that archive
+requires manual approval.
+
+The host reports `application:homelab-host` in its software inventory. The
+`*-homelab-host` targets in Updates download the newer stable archive, check
+its published digest and replace the binary atomically. Automatic updates
+between stable versions follow the target policy. After staging a preview,
+manually approve the upgrade to a newer stable build.
 
 ### Host files
 

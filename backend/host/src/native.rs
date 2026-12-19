@@ -274,6 +274,18 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         if !nextcloud_apps::reviewed(old, new, req.automatic) {
             return Err("native_version_requires_review".into());
         }
+    } else if req.release == "homelab-host" {
+        use homelab_versions::product::{STABLE, parse};
+        let before = parse(old).ok_or("native_version_requires_review")?;
+        let after = parse(new).ok_or("native_version_requires_review")?;
+        // A manually staged host may return to stable, never via automatic changes.
+        if after.build != STABLE
+            || after <= before
+            || req.automatic
+                && (before.build != STABLE || before.core[0] != after.core[0])
+        {
+            return Err("native_version_requires_review".into());
+        }
     } else {
         if old.contains('-') {
             return Err("native_version_requires_review".into());
@@ -375,7 +387,7 @@ impl Archive {
         )
     }
     fn valid(&self) -> bool {
-        stable(&self.version).is_ok()
+        homelab_versions::product::parse(&self.version).is_some()
             && matches!(self.architecture.as_str(), "amd64" | "arm64")
             && software::hex(&self.digest, 64)
             && (1..=512 << 20).contains(&self.size)
@@ -416,9 +428,7 @@ pub(crate) async fn archives() -> Result<Vec<Archive>> {
     let fetch = Fetch::new(None)?;
     let url = own.url();
     let asset = url.rsplit('/').next().unwrap_or_default();
-    let (found, digest) = fetch
-        .github("rajohan/homelab", &format!("v{version}"), asset, None)
-        .await?;
+    let (found, digest) = fetch.own_archive(asset).await?;
     if found != url {
         return Err("release_metadata_changed".into());
     }

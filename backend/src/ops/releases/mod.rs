@@ -14,6 +14,7 @@ pub(in crate::ops) mod repair;
 mod transport;
 
 use super::*;
+use homelab_versions::{product, release_image_version};
 use serde::Deserialize;
 
 /// Export the local recipes for one SSH connection at provisioning time.

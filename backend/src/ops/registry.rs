@@ -55,6 +55,10 @@ struct UpdateCheck {
 }
 
 fn encode_payload(job: &Definition, payload: Value) -> Result<String, Error> {
+    if job.key == "homelab.release" || job.key.starts_with("homelab.prepare.") {
+        super::releases::published::selection(&payload)?;
+        return Ok(serde_json::to_string(&payload)?);
+    }
     if job.key == "updates.releases" {
         let parsed: UpdateCheck = serde_json::from_value(payload)?;
         if parsed

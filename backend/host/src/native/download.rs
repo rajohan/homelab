@@ -165,6 +165,30 @@ impl<'a> Fetch<'a> {
         name: &str,
         checksum: Option<&str>,
     ) -> Result<(String, String)> {
+        self.github_asset(repo, tag, name, checksum, false).await
+    }
+    /// The archive supplying this installed binary can be a manually staged preview.
+    pub async fn own_archive(&self, name: &str) -> Result<(String, String)> {
+        let version = env!("CARGO_PKG_VERSION");
+        let parsed = homelab_versions::product::parse(version)
+            .ok_or("release_metadata_changed")?;
+        self.github_asset(
+            "rajohan/homelab",
+            &format!("v{version}"),
+            name,
+            None,
+            parsed.build != homelab_versions::product::STABLE,
+        )
+        .await
+    }
+    async fn github_asset(
+        &self,
+        repo: &str,
+        tag: &str,
+        name: &str,
+        checksum: Option<&str>,
+        prerelease: bool,
+    ) -> Result<(String, String)> {
         let base = format!("https://github.com/{repo}/releases/download/{tag}/");
         let url = format!("{base}{name}");
         let meta = self
@@ -174,7 +198,7 @@ impl<'a> Fetch<'a> {
             .await?;
         if meta["tag_name"] != tag
             || meta["draft"] != false
-            || meta["prerelease"] != false
+            || meta["prerelease"] != prerelease
         {
             return Err("release_metadata_changed".into());
         }

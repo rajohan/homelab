@@ -8,6 +8,7 @@ pub(crate) use files::require_space;
 
 use crate::digest::{bytes_hash, json_hash};
 use crate::{Result, command};
+use homelab_versions::{product, release_image_version};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::{
@@ -72,34 +73,10 @@ fn hex(s: &str, len: usize) -> bool {
 fn image_id(s: &str) -> bool {
     s.strip_prefix("sha256:").is_some_and(|s| hex(s, 64))
 }
-fn version(s: &str) -> Option<[u64; 3]> {
-    let parts = s
-        .split('.')
-        .map(|p| {
-            if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) {
-                p.parse().ok()
-            } else {
-                None
-            }
-        })
-        .collect::<Option<Vec<_>>>()?;
-    parts.try_into().ok()
-}
-fn image_version(repo: &str, role: &str, image: &str) -> Option<[u64; 3]> {
-    let package = homelab_versions::release_package(role);
-    let (tag, digest) = image
-        .strip_prefix(&format!("ghcr.io/{}/{package}:", repo.to_ascii_lowercase()))?
-        .split_once('@')?;
-    if !image_id(digest) {
-        return None;
-    }
-    version(tag)
-}
-
 struct Release<'a> {
     value: &'a Value,
     repo: &'a str,
-    version: [u64; 3],
+    version: product::Version,
     images: BTreeMap<&'a str, &'a str>,
 }
 impl<'a> Release<'a> {
@@ -108,10 +85,8 @@ impl<'a> Release<'a> {
             .as_str()
             .filter(|s| *s == repository)
             .ok_or("release_invalid")?;
-        let version = value["version"]
-            .as_str()
-            .and_then(version)
-            .ok_or("release_invalid")?;
+        let tag = value["version"].as_str().ok_or("release_invalid")?;
+        let version = product::parse(tag).ok_or("release_invalid")?;
         if !value["revision"].as_str().is_some_and(|s| hex(s, 40))
             || ["authSchema", "dashboardSchema"].iter().any(|k| {
                 value
@@ -133,7 +108,7 @@ impl<'a> Release<'a> {
                     | "mira-browser"
                     | "mira-browser-proxy"
                     | "code-check"
-            ) || image_version(repo, role, reference) != Some(version)
+            ) || release_image_version(repo, role, reference) != Some(tag)
                 || images.insert(role, reference).is_some()
             {
                 return Err("release_invalid".into());
@@ -252,8 +227,9 @@ pub async fn inspect(req: Request) -> Result<Value> {
         if config["services"][&s.name]["image"] != image {
             return Err("configuration_changed".into());
         }
-        let before =
-            image_version(release.repo, &s.app, image).ok_or("release_not_newer")?;
+        let before = release_image_version(release.repo, &s.app, image)
+            .and_then(product::parse)
+            .ok_or("release_not_newer")?;
         let exact = image == *candidate;
         if !req.allow_current && !exact && before >= release.version {
             return Err("release_not_newer".into());

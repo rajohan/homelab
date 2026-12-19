@@ -102,7 +102,10 @@ pub(super) async fn request(
             "Refresh the worker's release configuration.",
         ));
     }
-    confirmed(&mut tx, &cfg, target, &req.revision).await?;
+    let plan = confirmed(&mut tx, &cfg, target, &req.revision).await?;
+    if !req.matches(&plan) {
+        return Err(changed());
+    }
     let id = registry::enqueue_integration(
         &mut tx,
         &def,

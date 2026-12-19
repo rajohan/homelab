@@ -1,10 +1,33 @@
 use super::*;
-use crate::ops::{http::failed, updates::regex};
+use crate::ops::http::failed;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, future::Future};
 use url::Url;
 
 pub(in crate::ops) const DEFINITION: &str = r#"{"key":"homelab.release","label":"Check Homelab release","description":"Read published release images and their test status.","capability":"updates:refresh","intervalSeconds":600,"resourceClass":"network","resourceKeys":["snapshot:homelab.release"],"timeoutMs":30000,"attemptLimit":3,"retrySafe":true}"#;
+
+const RECENT: &str = "/releases?per_page=10";
+pub(super) fn is_prerelease(version: &str) -> bool {
+    product::parse(version).is_some_and(|v| v.build != product::STABLE)
+}
+
+/// Empty jobs always check the latest stable release. Reject a malformed manual
+/// selection instead of interpreting it as permission to check another version.
+pub(in crate::ops) fn selection(payload: &Value) -> Result<Option<&str>, Error> {
+    if let Some(fields) = payload.as_object() {
+        if fields.is_empty() {
+            return Ok(None);
+        }
+        if fields.len() == 1
+            && let Some(version) = fields.get("prerelease").and_then(Value::as_str)
+            && is_prerelease(version)
+        {
+            return Ok(Some(version));
+        }
+    }
+    Err(Error::bad("Choose a valid Homelab pre-release."))
+}
+
 trait Api {
     fn json(&self, path: &str) -> impl Future<Output = Result<Value, Error>> + Send;
     fn asset(
@@ -26,7 +49,8 @@ impl Api for GitHub {
         .send()
         .await
         .map_err(|_| failed())?;
-        http::decode(response, 262144).await
+        let limit = if path == RECENT { 2_000_000 } else { 262144 };
+        http::decode(response, limit).await
     }
     async fn asset(&self, id: u64, limit: usize) -> Result<Vec<u8>, Error> {
         let base = Url::parse(&self.base).map_err(|_| failed())?;
@@ -123,21 +147,8 @@ struct Image {
     app: String,
     reference: String,
 }
-fn tag_version(v: &str) -> bool {
-    regex!(r"^[0-9]+\.[0-9]+\.[0-9]+\z").is_match(v)
-}
 fn image_matches(repo: &str, role: &str, image: &str, version: &str) -> bool {
-    let name = homelab_versions::release_package(role);
-    image
-        .strip_prefix(&format!(
-            "ghcr.io/{}/{name}:{version}@sha256:",
-            repo.to_ascii_lowercase()
-        ))
-        .is_some_and(|s| {
-            s.len() == 64
-                && s.bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        })
+    release_image_version(repo, role, image) == Some(version)
 }
 #[derive(Deserialize, Serialize)]
 struct Manifest {
@@ -227,7 +238,6 @@ impl<A: Api> Candidate<'_, A> {
         if m["schemaVersion"] != 1
             || m["platform"] != "windows-x64"
             || m["version"] != version
-            || !regex!(r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\z").is_match(version)
             || m["revision"] != self.commit
             || file["name"] != installer.name
             || installer.state.as_deref() != Some("uploaded")
@@ -245,16 +255,27 @@ impl<A: Api> Candidate<'_, A> {
         )
     }
 }
-async fn read(api: &impl Api, repo: &str) -> Result<Value, Error> {
-    let publication: Publication =
-        serde_json::from_value(api.json("/releases/latest").await?)?;
+async fn read(
+    api: &impl Api,
+    repo: &str,
+    prerelease: Option<&str>,
+) -> Result<Value, Error> {
+    let path = match prerelease {
+        None => "/releases/latest".to_owned(),
+        Some(v) if is_prerelease(v) => format!("/releases/tags/v{v}"),
+        Some(_) => return Err(failed()),
+    };
+    let publication: Publication = serde_json::from_value(api.json(&path).await?)?;
     let tag = &publication.tag_name;
     let version = tag
         .strip_prefix('v')
-        .filter(|v| tag_version(v))
+        .filter(|v| match prerelease {
+            Some(requested) => *v == requested,
+            None => product::parse(v).is_some_and(|p| p.build == product::STABLE),
+        })
         .ok_or_else(failed)?;
     if publication.draft
-        || publication.prerelease
+        || publication.prerelease != prerelease.is_some()
         || publication.assets.len() > 100
         || publication.assets.iter().any(|a| a.id == 0)
     {
@@ -369,13 +390,55 @@ async fn read(api: &impl Api, repo: &str) -> Result<Value, Error> {
     }
     Ok(result)
 }
-pub(in crate::ops) async fn collect() -> Result<Value, Error> {
+fn source() -> Result<(GitHub, String), Error> {
     let repo = inventory::repository()?.ok_or_else(failed)?;
-    read(
-        &GitHub {
+    Ok((
+        GitHub {
             base: format!("https://api.github.com/repos/{repo}"),
         },
-        &repo,
-    )
-    .await
+        repo,
+    ))
+}
+
+pub(in crate::ops) async fn collect(prerelease: Option<&str>) -> Result<Value, Error> {
+    let (api, repo) = source()?;
+    read(&api, &repo, prerelease).await
+}
+
+/// Discovery supplies names only. Selecting one always verifies the exact tag.
+fn previews<'a>(list: &'a Value, stable: &str) -> Option<Vec<&'a str>> {
+    let stable = product::parse(stable)?;
+    let mut versions = list
+        .as_array()?
+        .iter()
+        .filter_map(|item| {
+            let version = item["tag_name"].as_str()?.strip_prefix('v')?;
+            let parsed = product::parse(version)?;
+            (item["draft"] == false
+                && item["prerelease"] == true
+                && parsed.build != product::STABLE
+                && parsed > stable)
+                .then_some((parsed, version))
+        })
+        .collect::<Vec<_>>();
+    versions.sort_unstable_by(|a, b| b.cmp(a));
+    versions.dedup();
+    Some(versions.into_iter().take(10).map(|(_, v)| v).collect())
+}
+
+pub(in crate::ops) async fn overview() -> Result<Value, Error> {
+    let (api, repo) = source()?;
+    // An unavailable index must never invalidate stable publication evidence.
+    let (release, recent) = tokio::join!(
+        read(&api, &repo, None),
+        tokio::time::timeout(std::time::Duration::from_secs(5), api.json(RECENT))
+    );
+    let mut release = release?;
+    if let Ok(Ok(list)) = recent
+        && let Some(versions) =
+            previews(&list, release["version"].as_str().ok_or_else(failed)?)
+    {
+        release["prereleases"] = json!(versions);
+    }
+    Ok(release)
 }

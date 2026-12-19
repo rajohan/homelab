@@ -16,9 +16,11 @@ import { DeploymentPolicyEditor } from "./DeploymentPolicyEditor";
 export function DeploymentPolicyControl({
     label: targetLabel,
     policy,
+    previewSelected = false,
 }: {
     readonly label: string;
     readonly policy: DeploymentPolicySummary;
+    readonly previewSelected?: boolean;
 }) {
     const [dialog, setDialog] = useInspectorSelection<{
         kind: "edit" | "pause";
@@ -55,7 +57,7 @@ export function DeploymentPolicyControl({
                 <div className="min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium text-primary-200">
-                            Deployment policy
+                            {previewSelected ? "Stable releases" : "Deployment policy"}
                         </span>
                         <Badge tone={policy.configurationChanged ? "warning" : "neutral"}>
                             {label}

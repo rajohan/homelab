@@ -145,12 +145,19 @@ pub(super) async fn install(
     let archives = native::archives().await?;
     let own = archives.first().ok_or("ha_program_candidate_changed")?;
     let old = checksum(session, program).await?;
-    let major = |version: &str| version.split('.').next().map(str::to_owned);
+    let stable_major = |s: &str| {
+        homelab_versions::product::parse(s)
+            .filter(|v| v.build == homelab_versions::product::STABLE)
+            .map(|v| v.core[0])
+    };
     if own.version != wanted
         || own.programs.get(program.file).map(String::as_str) != Some(approved)
         || label(&archives, program, &old) != expected
         || old == approved
-        || automatic && major(expected) != major(wanted)
+        || automatic
+            && stable_major(expected)
+                .zip(stable_major(wanted))
+                .is_none_or(|(a, b)| a != b)
     {
         return Err("ha_program_candidate_changed".into());
     }

@@ -5,7 +5,7 @@ use super::{
 use std::time::Duration;
 
 pub(super) trait Transport {
-    async fn publication(&self) -> Result<Value, Error>;
+    async fn publication(&self, prerelease: Option<&str>) -> Result<Value, Error>;
     async fn call(
         &self,
         cfg: &Deployment,
@@ -16,8 +16,8 @@ pub(super) trait Transport {
 }
 pub(super) struct Host;
 impl Transport for Host {
-    async fn publication(&self) -> Result<Value, Error> {
-        published::collect().await
+    async fn publication(&self, prerelease: Option<&str>) -> Result<Value, Error> {
+        published::collect(prerelease).await
     }
     async fn call(
         &self,
