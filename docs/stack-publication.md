@@ -8,8 +8,9 @@ requires the configured project name to match the workspace and its public repos
 
 The public repositories [homelab-services](https://github.com/rajohan/homelab-services)
 and [homelab-tools](https://github.com/rajohan/homelab-tools) contain the complete
-nonsecret projects: Compose files, settings, the Doppler key names, helper scripts
-and the route files for Edge. Application data, tokens and keys stay on main. The
+nonsecret projects: Compose files, settings, the Doppler key names and helper
+scripts. Edge's route files are host files in this repository, under
+`backend/host/files/edge/etc/homelab-edge/dynamic`. Application data, tokens and keys stay on main. The
 live directories are not checkouts and have no Git remote. A change is made on
 main, applied with `homelab-host stack services|tools up`, then committed to the
 repository as Mira so both stay identical.

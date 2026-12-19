@@ -1,0 +1,281 @@
+http:
+  routers:
+    aiostreams:
+      rule: Host(`aiostreams.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: aiostreams
+      middlewares:
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    aiometadata:
+      rule: Host(`aiometadata.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: aiometadata
+      middlewares:
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    comet:
+      rule: Host(`comet.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: comet
+      middlewares:
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    comet-ws:
+      rule: Host(`comet.rajohan.no`) && (Path(`/cometnet/ws`) || PathPrefix(`/cometnet/ws/`))
+      priority: 200
+      entryPoints:
+      - websecure
+      service: comet-ws
+      middlewares:
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    stremthru:
+      rule: Host(`proxy.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: stremthru
+      middlewares:
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    submaker:
+      rule: Host(`submaker.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: submaker
+      middlewares:
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    jackett:
+      rule: Host(`jackett.home.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: jackett
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    bitmagnet:
+      rule: Host(`bitmagnet.home.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: bitmagnet
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    pgadmin:
+      rule: Host(`pgadmin.home.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: pgadmin
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    traefik:
+      rule: Host(`traefik.home.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: api@internal
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls:
+        certResolver: homelab
+        domains:
+        - main: home.rajohan.no
+          sans:
+          - '*.home.rajohan.no'
+    aiostreams-private-admin:
+      rule: Host(`aiostreams.rajohan.no`) && PathRegexp(`(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$`)
+      priority: 400
+      entryPoints:
+      - websecure
+      service: aiostreams
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    aiometadata-private-admin:
+      rule: Host(`aiometadata.rajohan.no`) && PathRegexp(`(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$`)
+      priority: 400
+      entryPoints:
+      - websecure
+      service: aiometadata
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    comet-private-admin:
+      rule: Host(`comet.rajohan.no`) && PathRegexp(`(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$`)
+      priority: 400
+      entryPoints:
+      - websecure
+      service: comet
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    stremthru-private-admin:
+      rule: Host(`proxy.rajohan.no`) && PathRegexp(`(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$`)
+      priority: 400
+      entryPoints:
+      - websecure
+      service: stremthru
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    submaker-private-admin:
+      rule: Host(`submaker.rajohan.no`) && PathRegexp(`(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$`)
+      priority: 400
+      entryPoints:
+      - websecure
+      service: submaker
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    crosswatch:
+      rule: Host(`crosswatch.home.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: crosswatch
+      middlewares:
+      - private-clients
+      - clear-identity
+      - homelab-identity
+      tls: {}
+    homelab-auth:
+      rule: Host(`auth.rajohan.no`)
+      priority: 100
+      entryPoints:
+      - websecure
+      service: homelab-auth
+      middlewares:
+      - homelab-clear-untrusted
+      - homelab-proxy-credential
+      tls:
+        certResolver: homelab
+        domains:
+        - main: rajohan.no
+          sans:
+          - '*.rajohan.no'
+    homelab-dashboard:
+      rule: Host(`dashboard.home.rajohan.no`)
+      entryPoints:
+      - websecure
+      priority: 100
+      middlewares:
+      - private-clients
+      - homelab-clear-untrusted
+      service: homelab-dashboard
+      tls: {}
+  services:
+    aiostreams:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18000
+        passHostHeader: true
+    aiometadata:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18001
+        passHostHeader: true
+    comet:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18002
+        passHostHeader: true
+    comet-ws:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18003
+        passHostHeader: true
+    stremthru:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18006
+        passHostHeader: true
+    submaker:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18005
+        passHostHeader: true
+    jackett:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18008
+        passHostHeader: true
+    bitmagnet:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18009
+        passHostHeader: true
+    pgadmin:
+      loadBalancer:
+        servers:
+        - url: http://db.home.rajohan.no:18080
+        passHostHeader: true
+    crosswatch:
+      loadBalancer:
+        servers:
+        - url: http://main.home.rajohan.no:18007
+        passHostHeader: true
+  middlewares:
+    private-clients:
+      ipAllowList:
+        sourceRange:
+        - 127.0.0.0/8
+        - ::1/128
+        - 10.77.30.0/24
+        - fde7:3c56:e387:30::/64
+        - 10.77.20.2/32
+        - fde7:3c56:e387:20::2/128
+        - 10.77.20.3/32
+        - fde7:3c56:e387:20::3/128
+        - 10.77.10.12/32
+        - fde7:3c56:e387:10::12/128
+        - 10.77.50.3/32
+        - fde7:3c56:e387:50::3/128
+    clear-identity:
+      headers:
+        customRequestHeaders:
+          Remote-User: ''
+          Remote-Groups: ''
+          Remote-Email: ''
+          Remote-Name: ''
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true

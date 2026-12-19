@@ -1,0 +1,34 @@
+http:
+  routers:
+    homelab-nextcloud:
+      rule: Host(`nextcloud.home.rajohan.no`)
+      entryPoints:
+      - websecure
+      priority: 100
+      middlewares:
+      - private-clients
+      - clear-identity
+      service: homelab-nextcloud
+      tls: {}
+    homelab-nextcloud-backchannel:
+      rule: Host(`nextcloud.home.rajohan.no`) && Path(`/apps/user_oidc/backchannel-logout/Homelab`)
+        && Method(`POST`)
+      entryPoints:
+      - websecure
+      priority: 200
+      middlewares:
+      - homelab-auth-callback-only
+      - clear-identity
+      service: homelab-nextcloud
+      tls: {}
+  services:
+    homelab-nextcloud:
+      loadBalancer:
+        servers:
+        - url: http://10.77.20.4:80
+  middlewares:
+    homelab-auth-callback-only:
+      ipAllowList:
+        sourceRange:
+        - 172.20.0.0/16
+        - fd55:d90d:e31e::/64

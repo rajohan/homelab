@@ -1,0 +1,39 @@
+http:
+  routers:
+    homelab-update-publish:
+      rule: Host(`dashboard.home.rajohan.no`) && Path(`/api/automation/updates.publish`)
+        && Method(`POST`)
+      entryPoints:
+      - websecure
+      priority: 600
+      middlewares:
+      - homelab-update-sources
+      - homelab-clear-untrusted
+      service: homelab-dashboard
+      tls: {}
+  middlewares:
+    homelab-update-sources:
+      ipAllowList:
+        sourceRange:
+        - 10.77.10.10/32
+        - fde7:3c56:e387:10::10/128
+        - 10.77.10.11/32
+        - fde7:3c56:e387:10::11/128
+        - 10.77.10.12/32
+        - fde7:3c56:e387:10::12/128
+        - 10.77.10.13/32
+        - fde7:3c56:e387:10::13/128
+        - 10.77.20.2/32
+        - fde7:3c56:e387:20::2/128
+        - 10.77.20.3/32
+        - fde7:3c56:e387:20::3/128
+        - 10.77.20.4/32
+        - fde7:3c56:e387:20::4/128
+        - 10.77.50.2/32
+        - fde7:3c56:e387:50::2/128
+        - 10.77.50.3/32
+        - fde7:3c56:e387:50::3/128
+        - 10.77.60.2/32
+        - fde7:3c56:e387:60::2/128
+        - 10.77.60.3/32
+        - fde7:3c56:e387:60::3/128

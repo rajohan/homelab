@@ -1,0 +1,18 @@
+{
+  "http": {
+    "routers": {
+      "aiostreams-nzb-proxy": {
+        "rule": "Host(`aiostreams.rajohan.no`) && (Method(`GET`) || Method(`HEAD`)) && PathRegexp(`^/api/v1/proxy/u\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+(?:/[^/?#]*)?$`)",
+        "priority": 300,
+        "entryPoints": [
+          "websecure"
+        ],
+        "service": "aiostreams",
+        "middlewares": [
+          "clear-identity"
+        ],
+        "tls": {}
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+# Shared HTTPS response policy for every Edge websecure router.
+# Applies per hostname; subdomain inheritance and preload are disabled.
+http:
+  middlewares:
+    homelab-hsts:
+      headers:
+        stsSeconds: 2592000
+        stsIncludeSubdomains: false
+        stsPreload: false
+        forceSTSHeader: false
