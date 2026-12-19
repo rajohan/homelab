@@ -20,7 +20,6 @@
                             "HOMELAB_WEB_PASSWORD",
                             "HOMELAB_WEB_USERNAME",
                             "JACKETT_LOCAL_HOSTNAME",
-                            "MEDIAFLOW_LOCAL_HOSTNAME",
                             "PGID",
                             "PUID",
                             "HOMELAB_SERVICES_AIOMETADATA_BASE_URL",
@@ -53,7 +52,6 @@
                             "HOMELAB_SERVICES_GLUETUN_OUTBOUND_SUBNETS",
                             "HOMELAB_SERVICES_JACKETT_API_KEY",
                             "HOMELAB_SERVICES_MDBLIST_API_KEY",
-                            "HOMELAB_SERVICES_MEDIAFLOW_BASE_URL",
                             "HOMELAB_SERVICES_NORDVPN_PASSWORD",
                             "HOMELAB_SERVICES_NORDVPN_USERNAME",
                             "HOMELAB_SERVICES_OIDC_AIOMETADATA_CLIENT_ID",
@@ -72,7 +70,6 @@
                             "HOMELAB_SERVICES_PORT_COMETNET",
                             "HOMELAB_SERVICES_PORT_CROSSWATCH",
                             "HOMELAB_SERVICES_PORT_JACKETT",
-                            "HOMELAB_SERVICES_PORT_MEDIAFLOW",
                             "HOMELAB_SERVICES_PORT_SUBMAKER",
                             "HOMELAB_SERVICES_PROJECT_NAME",
                             "HOMELAB_SERVICES_RPDB_API_KEY",
@@ -519,16 +516,16 @@
             }
         },
         {
-            "id": "stremio-mediaflow",
-            "label": "mediaflow",
+            "id": "stremio-stremthru",
+            "label": "stremthru",
             "source": "main",
             "connection": "main",
             "driver": {
                 "kind": "docker",
-                "name": "homelab-services-mediaflow-1",
+                "name": "homelab-services-stremthru-1",
                 "project": "homelab-services",
-                "service": "mediaflow",
-                "imageFile": "/srv/workspaces/homelab-services/apps/mediaflow/compose.yaml"
+                "service": "stremthru",
+                "imageFile": "/srv/workspaces/homelab-services/apps/stremthru/compose.yaml"
             }
         },
         {

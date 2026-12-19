@@ -7,10 +7,12 @@ and automatic-update settings continue to identify each service. The publisher
 requires the configured project name to match the workspace and its public repository.
 
 The public repositories [homelab-services](https://github.com/rajohan/homelab-services)
-and [homelab-tools](https://github.com/rajohan/homelab-tools) contain audited
-Compose bases. Production environments, secret inputs, network settings, mounts
-and local patches stay on main. Neither a checkout nor a Git remote on the live
-directories is needed for publication.
+and [homelab-tools](https://github.com/rajohan/homelab-tools) contain the complete
+nonsecret projects: Compose files, settings, the Doppler key names, helper scripts
+and the route files for Edge. Application data, tokens and keys stay on main. The
+live directories are not checkouts and have no Git remote. A change is made on
+main, applied with `homelab-host stack services|tools up`, then committed to the
+repository as Mira so both stay identical.
 
 After an approved single, batch or automatic container update verifies its new
 image, the host records the previous and new public pins in
@@ -26,7 +28,15 @@ The updater never stages files from the production workspace.
 
 The publisher uses its Rust YAML parser to locate the image scalar
 at `services.<service>.image` regardless of indentation. Each public service
-file must contain one service with a literal image pin.
+file must contain one service with a literal image pin, use no YAML anchors and
+stay within 4096 bytes.
+
+The dashboard updater gives Compose only the variables that
+`apps/dashboard/config/update-targets.json` names for the project, and requires
+every one of them. A new variable name in a Compose or `.env` file on main, or
+the removal of a listed one, fails every container update in that project until
+a release with a matching list is deployed. Add or remove the name here first,
+or use a literal.
 
 Install the matching Linux executable from the [release archive](rust-backend.md#qualification-before-cutover) on Main. To build it from the checked-out release instead, use the source build below. The service and timer are [host files](rust-backend.md#host-files); write them with `homelab-host host-files --apply` as root.
 
@@ -41,7 +51,7 @@ systemctl enable --now homelab-stack-pins.timer
 The service runs without root privileges. Its fixed GitHub CLI wrapper must
 authenticate as Mira and have contents write access to both repositories. New
 projects and images require review of the explicit mapping in
-the Rust host publisher in `backend/host/src/stack_pin.rs` and creation of a matching public Compose base.
+the Rust host publisher in `backend/host/src/stack_pin.rs` and a matching service file in the public repository.
 
 If GitHub is unavailable, the timer retries the verified receipt after a minute.
 A successful push with a lost response is acknowledged when the remote file

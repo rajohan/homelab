@@ -34,7 +34,7 @@ impl Receipt {
             ("homelab-services", "gluetun") => "docker.io/qmcgaw/gluetun",
             ("homelab-services", "gost") => "docker.io/gogost/gost",
             ("homelab-services", "jackett") => "docker.io/linuxserver/jackett",
-            ("homelab-services", "mediaflow") => "docker.io/mhdzumair/mediaflow-proxy",
+            ("homelab-services", "stremthru") => "docker.io/muniftanjim/stremthru",
             ("homelab-services", "submaker") => "docker.io/xtremexq/submaker",
             ("homelab-services", "valkey-cache" | "valkey-submaker")
             | ("homelab-tools", "valkey-shlink") => "docker.io/valkey/valkey",

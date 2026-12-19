@@ -61,5 +61,4 @@ routes:
           - *admin
           - policy: bypass
             resources:
-                - "^/(?:proxy|extractor|playback)/.+$"
-                - "^/_token_[A-Za-z0-9_-]+/(?:proxy|extractor|playback)/.+$"
+                - "^/v0/proxy/.+$"
