@@ -319,13 +319,13 @@ export function Inspector({
                     className={parent ? "" : "inspector-back"}
                 />
                 <div className="flex min-w-0 flex-1 flex-wrap items-start gap-1 self-center @min-[26rem]/inspector:gap-x-2">
-                    <div className="inspector-identity flex min-w-0 flex-1 gap-2 self-center @max-[26rem]/inspector:contents">
+                    <div className="inspector-identity flex min-w-0 flex-1 gap-2 self-center">
                         {Icon && (
                             <span className="grid h-lh shrink-0 place-items-center text-base leading-snug text-accent-300 @max-[26rem]/inspector:hidden">
                                 <Icon size={19} aria-hidden="true" />
                             </span>
                         )}
-                        <div className="min-w-0 flex-1 @max-[26rem]/inspector:contents">
+                        <div className="min-w-0 flex-1">
                             <div className="relative flex min-w-0 flex-1 items-start gap-2 self-center overflow-clip">
                                 <h2
                                     ref={heading}
@@ -361,7 +361,7 @@ export function Inspector({
                             </div>
                             {description && (
                                 <p
-                                    className={`text-sm wrap-anywhere text-primary-400 @max-[26rem]/inspector:order-last @max-[26rem]/inspector:w-full ${descriptionInBody ? "invisible h-0 overflow-hidden" : "@min-[26rem]/inspector:mt-1"}`}
+                                    className={`text-sm wrap-anywhere text-primary-400 ${descriptionInBody ? "invisible h-0 overflow-hidden" : "mt-1"}`}
                                 >
                                     <span ref={subtitle} className="line-clamp-2">
                                         <BreakableName>{description}</BreakableName>

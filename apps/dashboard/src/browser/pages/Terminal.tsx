@@ -4,6 +4,7 @@ import {
     PageHeader,
     readFailed,
     RetryNotice,
+    SectionContent,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ShieldAlert, SquareTerminal } from "lucide-react";
@@ -159,10 +160,16 @@ export function Terminal() {
     // Until a catalog read on this page arrives, the tabs are not known. After that, a
     // failed refresh keeps the last host list, so open shells stay mounted.
     if (synced === undefined)
-        content = readFailed(catalog) ? (
-            <RetryNotice query={catalog} />
-        ) : (
-            <LoadingState label="Loading terminal hosts…" />
+        content = (
+            <SectionContent label="Terminal hosts">
+                <div className="p-3 sm:p-5">
+                    {readFailed(catalog) ? (
+                        <RetryNotice query={catalog} />
+                    ) : (
+                        <LoadingState label="Loading terminal hosts…" />
+                    )}
+                </div>
+            </SectionContent>
         );
     else if (granted || tabs.length > 0)
         content = (

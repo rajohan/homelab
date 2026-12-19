@@ -29,10 +29,12 @@ import type { BackupsSource } from "./useBackups";
 export function BackupDetails({
     source,
     row,
+    triggerId,
     onClose,
 }: {
     readonly source: BackupsSource;
     readonly row: BackupTarget | undefined;
+    readonly triggerId?: string | undefined;
     readonly onClose: () => void;
 }) {
     const { jobs, catalog } = source;
@@ -92,7 +94,7 @@ export function BackupDetails({
                           .join(" / ")
                     : row?.detail
             }
-            triggerId={row && "backup-target-" + row.key}
+            triggerId={triggerId}
         >
             <div className="@container/backup-detail space-y-4">
                 <QueryStatus

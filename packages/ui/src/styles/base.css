@@ -298,9 +298,6 @@
             flex-basis: 100%;
             padding-inline: 0.375rem;
         }
-        & .inspector-identity p {
-            margin-top: 0.25rem;
-        }
         & > div > a,
         & > div > div:has([data-sorted]) {
             margin-inline-start: auto;
