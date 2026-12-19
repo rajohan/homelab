@@ -164,7 +164,7 @@ export function availabilityTimeParts(timestamp: number): readonly [string, stri
         date,
         day.getTimezoneOffset() === offset
             ? time.slice(0, 5)
-            : clockWithZone.format(timestamp),
+            : clockWithZone.format(timestamp).replace(" ", "\u00A0"),
     ];
 }
 

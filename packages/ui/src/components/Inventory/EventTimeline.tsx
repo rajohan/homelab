@@ -82,16 +82,10 @@ export function EventTimeline({
                             : "relative ml-1 grid min-w-0 grid-cols-1 gap-x-2 py-2 pl-4 @min-[23rem]/events:grid-cols-[3.8rem_minmax(0,1fr)]"
                     }
                 >
-                    {(!newDay || !lastOfDay) && (
-                        <span
-                            aria-hidden="true"
-                            className={
-                                "absolute left-0 w-px bg-primary-700 " +
-                                (newDay ? "top-4.5" : "top-0") +
-                                (lastOfDay ? " h-4.5" : " bottom-0")
-                            }
-                        />
-                    )}
+                    <span
+                        aria-hidden="true"
+                        className={`absolute top-0 left-0 w-px bg-primary-700 ${lastOfDay ? "h-4.5" : "bottom-0"}`}
+                    />
                     <span
                         aria-hidden="true"
                         className="pointer-events-none absolute top-2 left-0 grid h-5 -translate-x-1/2 place-items-center text-sm"
