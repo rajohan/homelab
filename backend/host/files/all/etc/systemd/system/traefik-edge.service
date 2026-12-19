@@ -7,6 +7,9 @@ ConditionPathExists=/etc/homelab-edge/traefik.yml
 Type=simple
 User=traefik
 Group=traefik
+# The unit makes its own log directory, so an upgraded host needs no other step. Setgid
+# gives the access log the group Alloy reads it with.
+ExecStartPre=+/usr/bin/install -d -o traefik -g adm -m 2750 /var/log/traefik-edge
 ExecStart=/usr/local/lib/homelab-edge/traefik --configFile=/etc/homelab-edge/traefik.yml
 Restart=on-failure
 RestartSec=5
@@ -27,7 +30,7 @@ LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 AmbientCapabilities=
-ReadWritePaths=/var/lib/homelab-edge /var/log/traefik-edge
+ReadWritePaths=/var/lib/homelab-edge -/var/log/traefik-edge
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock -/etc/homelab-edge/secrets
 # Staging needs only loopback. This is extra service-level defense, not a
 # replacement for the final ingress/backend firewall policy.
