@@ -1,9 +1,11 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { TableSort } from "@homelab/contracts/tableSort";
 import { queryRefresh, sortedListQuery } from "@homelab/ui";
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { queryOptions, useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import { incidentPage } from "../../api/tablePages";
+import { useExpired } from "../operations/useExpired";
 
 /** Keep the summary and detail freshness check independent of previously loaded history pages. */
 export const incidentSummary = queryOptions({
@@ -21,37 +23,54 @@ export const incidentSummary = queryOptions({
     retry: false,
 });
 
-/** Page through the current or resolved incident feed.
- * @param state - Current problems or resolved history.
- * @param sort - Server-side ordering shown by the feed.
- * @param search - Free text matched before pagination across rule, host and service.
- * @param scope - Optional active or suppressed subset of the current feed.
- * @returns React Query options for the selected history.
+type Alerts = ToolContracts["ops_alerts_list"];
+const newest: TableSort = { id: "time", direction: "descending" };
+export type IncidentHour = NonNullable<Alerts["unpagedOutput"]["activity"]>[number];
+export type IncidentTransition = NonNullable<Alerts["input"]["hour"]>;
+
+/** Page retained occurrences by their current state or the transition in a specific chart hour.
+ * @param source - The feed, or an exact, unrounded hour anchor paired with the event kind.
+ * @param sort - Server-side ordering, newest transition first by default.
+ * @param search - Free text matched against rule, host and service.
+ * @param scope - Optional current state filter.
+ * @returns One feed with a shared freshness boundary for its status badges.
  */
-export function incidentOptions(
-    state: "current" | "resolved",
-    sort: TableSort,
-    search: string,
+export function useIncidentFeed(
+    source: "current" | "resolved" | IncidentTransition,
+    sort: TableSort = newest,
+    search = "",
     scope?: "active" | "suppressed"
 ) {
-    const page = sortedListQuery(["operations", "alerts", state, search, scope], sort);
-    return infiniteQueryOptions({
+    const hour = typeof source === "string" ? undefined : source;
+    const page = sortedListQuery(
+        [
+            "operations",
+            "alerts",
+            typeof source === "string" ? source : source.kind,
+            search,
+            scope,
+            hour?.start,
+        ],
+        sort
+    );
+    const query = useInfiniteQuery({
         ...page,
         queryFn: ({ pageParam, signal }) =>
             api.alerts.list.query(
                 {
-                    state,
+                    ...(typeof source === "string"
+                        ? { state: source }
+                        : { hour: source }),
                     ...(scope ? { scope } : {}),
                     ...(search ? { search } : {}),
-                    activity: state === "current" && !pageParam,
+                    activity: source === "current" && !pageParam,
                     ...incidentPage(pageParam, sort),
                 },
                 { signal }
             ),
-        // Global counts do not depend on the search. Keep them in place
-        // during a filter change without showing results from another list.
+        // Only the global summary can be carried across different feed filters.
         placeholderData: (prior, previous) => {
-            if (!prior || !prior.pages[0]) return;
+            if (!prior?.pages[0] || hour) return;
             if (page.placeholderData(prior, previous)) return prior;
             return {
                 pageParams: [undefined],
@@ -61,6 +80,18 @@ export function incidentOptions(
         ...queryRefresh("fast"),
         retry: false,
     });
+    const data = query.data?.pages[0];
+    const rows = query.data?.pages.flatMap((page) => page.incidents) ?? [];
+    const expired = useExpired(
+        Math.min(Date.parse(data?.capturedAt ?? ""), query.dataUpdatedAt || Infinity) +
+            180_000
+    );
+    const unavailable =
+        query.isError ||
+        expired ||
+        !data?.capturedAt ||
+        query.data?.pages.some((page) => !page.configured || page.stale) === true;
+    return { query, data, rows, unavailable, hour };
 }
 
 /** The rule list and incident inspector share a single freshness boundary and cached inventory. */

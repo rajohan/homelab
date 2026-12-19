@@ -87,15 +87,27 @@
         padding-left: 1.25rem;
     }
 }
-/* The row icon shares the header's 20px column, with 8px of hover
-   area on either side outside the content. */
-.overview .feed-row {
-    --feed-gap: 0.75rem;
-    padding-inline: 0.5rem;
+/* Keep the insets on content so dividers and interactive rows reach both edges. */
+.overview-pair > [data-ui="card"] {
+    overflow: clip;
 }
-.overview .overview-feed > li,
-.overview .overview-feed > [data-index] {
-    border-color: #ffffff0f;
+.overview-pair > [data-ui="card"] > header {
+    @apply -mx-4 px-4 sm:-mx-5 sm:px-5;
+}
+.overview-pair div:has(> .overview-feed),
+.overview-operations {
+    @apply -mx-4 -mb-3 sm:-mx-5 sm:-mb-5;
+
+    &:first-child {
+        @apply -mt-3;
+    }
+}
+.overview-feed {
+    max-height: min(15rem, 40dvh);
+}
+.overview-pair .feed-row {
+    --feed-gap: 0.75rem;
+    @apply px-4 sm:px-5;
 }
 .overview [data-priority] {
     background-image:
@@ -302,7 +314,7 @@
     color: var(--color-accent-300);
 }
 .fleet-name[aria-expanded="true"] + .fleet-gauge {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent-300) 55%, transparent);
+    @apply chart-selection;
 }
 .fleet-name:focus-visible + .fleet-gauge {
     outline: 2px solid var(--color-accent-300);

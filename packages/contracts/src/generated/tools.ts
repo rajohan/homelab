@@ -7919,6 +7919,16 @@ export interface OpsAlertsListInput {
         };
         value: number | string | boolean | null;
     };
+    hour?: {
+        /**
+         * Select a transition instead of state or scope. Openings include incidents that have since resolved.
+         */
+        kind: "opened" | "resolved";
+        /**
+         * Exact start from an activity bucket. The next hour is excluded.
+         */
+        start: string;
+    };
     limit?: number;
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.

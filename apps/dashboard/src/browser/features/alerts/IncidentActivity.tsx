@@ -1,37 +1,53 @@
-import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { formatDateTimeParts } from "@homelab/ui";
+import { formatChartInterval, formatDateTimeParts, IntervalTrack } from "@homelab/ui";
 import { ArrowDownLeft, ArrowUpRight, ChartNoAxesColumn } from "lucide-react";
 import { useState } from "react";
 
-const time = (v: string) => formatDateTimeParts(v)[1].slice(0, 5);
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import { IncidentHourPanel } from "./IncidentHourPanel";
+import type { IncidentHour, IncidentTransition } from "./incidentQueries";
 
-type Hours = NonNullable<ToolContracts["ops_alerts_list"]["unpagedOutput"]["activity"]>;
+function interval(hour: IncidentHour, compact = false) {
+    const start = Date.parse(hour.start);
+    const end = start + 3_600_000;
+    if (!compact) return formatChartInterval({ start, end }, "full");
+    // Keep the plot stationary across midnight. Retain the offsets for the repeated hour.
+    const from = formatDateTimeParts(start)[1].slice(0, 5);
+    const to = formatDateTimeParts(end)[1].slice(0, 5);
+    return from === to ? formatChartInterval({ start, end }, "time") : from + "–" + to;
+}
 
-/** Compare openings and resolutions in 24 rolling hours, independently of the filtered list.
- * @param props - Complete oldest-first buckets from one observation. A missing series stays unknown.
- * @returns Paired bars with a single keyboard stop for hourly inspection.
+/** Inspect a rolling hour without changing the search, order or filters on the current feed.
+ * @param props - Openings and resolutions, ordered from oldest to newest.
+ * @returns Hourly bars and a drill-down anchored to the observation the operator picked.
  */
-export function IncidentActivity({ hours }: { readonly hours: Hours }) {
-    const [index, setIndex] = useState<number>();
-    const [focus, setFocus] = useState(false);
-    const last = hours.length - 1;
-    const cursor = index ?? last;
-    const selected = hours[cursor];
-    const current = selected && (index !== undefined || focus) ? selected : undefined;
-    const max = Math.max(1, ...hours.flatMap((h) => [h.opened, h.resolved]));
-    const total = (key: "opened" | "resolved") =>
-        hours.reduce((sum, h) => sum + h[key], 0);
-    const windowLabel = selected
-        ? time(selected.start) +
-          "–" +
-          time(new Date(Date.parse(selected.start) + 3_600_000).toISOString())
-        : "";
+export function IncidentActivity({
+    hours,
+}: {
+    readonly hours: readonly IncidentHour[] | null | undefined;
+}) {
+    const [hovered, setHovered] = useState<number | null>(null);
+    const [selection, select] = useInspectorSelection<{
+        hours: readonly IncidentHour[];
+        index: number;
+        visit: number;
+        kind: IncidentTransition["kind"];
+    }>();
+    // A refresh shifts the boundaries of all 24 hours. Keep the plot and the open panel in sync.
+    const series = selection?.hours ?? hours;
+    if (!series?.length) return null;
+    const current = series[hovered ?? selection?.index ?? -1];
+    const max = Math.max(1, ...series.flatMap((h) => [h.opened, h.resolved]));
+    const total = (key: IncidentTransition["kind"]) =>
+        series.reduce((sum, h) => sum + h[key], 0);
+    const height = (count: number) =>
+        count ? Math.max(10, (count * 100) / max) + "%" : 0;
+    const selected = selection && series[selection.index];
     return (
         <div className="incident-activity">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-primary-300 tabular-nums">
                 <span className="me-auto inline-flex items-center gap-1.5 font-medium text-primary-100">
                     <ChartNoAxesColumn size={15} aria-hidden="true" />
-                    {current ? windowLabel : "Last 24h"}
+                    {current ? interval(current, true) : "Last 24h"}
                 </span>
                 <span className="inline-flex items-center gap-1">
                     <ArrowUpRight
@@ -50,69 +66,50 @@ export function IncidentActivity({ hours }: { readonly hours: Hours }) {
                     Resolved <strong>{current?.resolved ?? total("resolved")}</strong>
                 </span>
             </div>
-            <div className="incident-plot">
-                {hours.map((hour, i) => (
-                    <span
-                        key={i}
-                        aria-hidden="true"
-                        className="incident-hour"
-                        data-current={hour === current || undefined}
-                    >
-                        <span
-                            style={{
-                                height: hour.opened
-                                    ? Math.max(10, (hour.opened * 100) / max) + "%"
-                                    : 0,
-                            }}
-                        />
-                        <span
-                            style={{
-                                height: hour.resolved
-                                    ? Math.max(10, (hour.resolved * 100) / max) + "%"
-                                    : 0,
-                            }}
-                        />
+            <IntervalTrack
+                className="incident-plot"
+                label="Recorded incidents by hour"
+                items={series}
+                selected={selection?.index ?? null}
+                hovered={hovered}
+                onPreview={setHovered}
+                describe={(hour) =>
+                    interval(hour) +
+                    ", " +
+                    hour.opened +
+                    " opened, " +
+                    hour.resolved +
+                    " resolved"
+                }
+                onOpen={(index, lower) => {
+                    const hour = series[index];
+                    if (!hour) return;
+                    const resolved = hour.resolved > 0 && (lower || !hour.opened);
+                    select({
+                        hours: series,
+                        index,
+                        // Reopening the same hour also returns from a nested occurrence.
+                        visit: (selection?.visit ?? 0) + 1,
+                        kind: resolved ? "resolved" : "opened",
+                    });
+                }}
+            >
+                {(hour) => (
+                    <span aria-hidden="true" className="incident-hour">
+                        <span style={{ height: height(hour.opened) }} />
+                        <span style={{ height: height(hour.resolved) }} />
                     </span>
-                ))}
-                {selected && (
-                    <input
-                        type="range"
-                        min="0"
-                        max={last}
-                        value={cursor}
-                        aria-label="Recorded incidents by hour"
-                        aria-valuetext={`${windowLabel}, ${selected.opened} opened, ${selected.resolved} resolved`}
-                        onChange={(e) => setIndex(e.currentTarget.valueAsNumber)}
-                        onPointerMove={(e) => {
-                            if (e.pointerType !== "mouse" || e.buttons) return;
-                            const box = e.currentTarget.getBoundingClientRect();
-                            setIndex(
-                                Math.min(
-                                    last,
-                                    Math.max(
-                                        0,
-                                        Math.floor(
-                                            ((e.clientX - box.left) / box.width) *
-                                                hours.length
-                                        )
-                                    )
-                                )
-                            );
-                        }}
-                        onFocus={() => setFocus(true)}
-                        onBlur={() => {
-                            setIndex(undefined);
-                            setFocus(false);
-                        }}
-                        onPointerLeave={() => {
-                            if (!focus) setIndex(undefined);
-                        }}
-                        onKeyDown={(e) => {
-                            if (e.key === "Escape") e.currentTarget.blur();
-                        }}
-                    />
                 )}
-            </div>
+            </IntervalTrack>
+            {selection && selected && (
+                <IncidentHourPanel
+                    key={selection.visit}
+                    hour={selected}
+                    description={interval(selected)}
+                    initial={selection.kind}
+                    onClose={() => select(undefined)}
+                />
+            )}
         </div>
     );
 }

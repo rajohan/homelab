@@ -36,7 +36,7 @@ export function RecentActivity({
             )}
             {rows.length > 0 && (
                 <div>
-                    <div className="overview-feed overflow-y-auto ps-2">
+                    <div className="overview-feed overflow-y-auto px-4 sm:px-5">
                         <EventTimeline
                             presentation="feed"
                             events={rows.map((n) => {
