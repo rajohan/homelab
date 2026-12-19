@@ -49,7 +49,7 @@ async fn discover(
     http: &Client,
     endpoint: &Url,
     token: &str,
-    installed: [u16; 3],
+    installed: crate::product::Version,
 ) -> Result<Offer> {
     let start = Instant::now();
     let receipt: Receipt = private_post(http, endpoint.clone(), token).await?;
@@ -184,7 +184,8 @@ pub(crate) async fn run(
     out: &mut (impl AsyncWrite + Unpin),
 ) -> Result<()> {
     endpoint.set_path("/api/mira/computers/update");
-    let installed = version(installed)?;
+    let installed =
+        crate::product::parse(installed).ok_or("Invalid installed desktop version.")?;
     let (mut release, asset, expires) =
         match discover(http, &endpoint, token, installed).await? {
             Offer::Status(status) => return line(out, &status).await,

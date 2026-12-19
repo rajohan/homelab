@@ -3,6 +3,9 @@ mod contracts;
 #[cfg(feature = "dev")]
 mod dev;
 mod linux;
+#[cfg(any(feature = "runtime", feature = "windows-build"))]
+#[path = "../../backend/versions/src/product.rs"]
+pub mod product;
 #[cfg(feature = "runtime")]
 mod site;
 #[cfg(feature = "runtime")]
@@ -130,9 +133,10 @@ fn check() -> Result {
         serde_json::from_slice(&fs::read(".release-please-manifest.json")?)?;
     if package["version"] != env!("CARGO_PKG_VERSION")
         || releases["."] != package["version"]
+        || product::parse(env!("CARGO_PKG_VERSION")).is_none()
     {
         return Err(
-            "Cargo, package.json and Release Please must agree on the Homelab version."
+            "Cargo, package.json and Release Please must agree on a supported Homelab version."
                 .into(),
         );
     }

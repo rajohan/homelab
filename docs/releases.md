@@ -28,6 +28,45 @@ GitHub App creates the release PR, changelog, tag and GitHub release.
 application dependency changes. Ordinary chores and GitHub Actions-only changes do
 not independently trigger a release. Never move or reuse a published version tag.
 
+## Choosing a preview
+
+Stable is the default. To start a preview or change stages, put a single
+`Release-As` trailer in the **squash commit on main**. Keep the blank line and
+omit the leading `v`. For example, to start directly at the first release candidate:
+
+```text
+chore(release): start the 2.0 release candidates
+
+Release-As: 2.0.0-rc.1
+```
+
+Check the proposed release PR before merging it. Only the release PR publishes
+the version. Leave it open while testing the previous build.
+
+| Desired next version | How to choose it                                           |
+| -------------------- | ---------------------------------------------------------- |
+| `v2.0.0-alpha.1`     | Set the trailer to `2.0.0-alpha.1`                         |
+| `v2.0.0-alpha.2`     | Merge a fix during alpha                                   |
+| `v2.0.0-beta.1`      | Set the trailer to `2.0.0-beta.1`                          |
+| `v2.0.0-rc.1`        | Set the trailer to `2.0.0-rc.1`                            |
+| `v2.0.0`             | Set the trailer to `2.0.0` and review the final release PR |
+
+The [Release Please prerelease strategy](https://github.com/googleapis/release-please/blob/main/src/versioning-strategies/prerelease.ts)
+continues an existing suffix. We deliberately omit `prerelease-type` so that
+ordinary changes to a stable version stay stable. Use the trailer when changing
+the intended base version or stage. A larger version bump can start a different
+release line. Never promote an existing preview by editing its GitHub flag.
+
+Use `alpha.N`, `beta.N`, `preview.N` or `rc.N` in that order, skipping any
+stages. Start at 1 and use decimal components up to 9999 without leading zeros.
+A bare stage and the compact spelling (`rc1`) also work. Keep the same spelling
+within a stage. The numeric Windows resource sorts each stage before the next,
+with stable last. File names, display versions and installation directories keep
+the exact version. A preview must carry the GitHub pre-release flag and passes
+the full package checks. Its assets are available on that tag only. Windows
+update checks continue to offer stable builds, including the final release to
+a computer running its preview.
+
 ## Release images
 
 | Registry package     | Manifest roles                      | Contents                                                              |

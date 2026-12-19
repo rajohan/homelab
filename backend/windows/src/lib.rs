@@ -12,5 +12,7 @@ pub mod dialog;
 pub mod installation;
 pub mod loader;
 mod package_files;
+#[path = "../../versions/src/product.rs"]
+pub mod product;
 pub mod view;
 pub mod worker;

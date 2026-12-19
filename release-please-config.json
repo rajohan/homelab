@@ -6,6 +6,8 @@
             "package-name": "homelab",
             "changelog-path": "CHANGELOG.md",
             "include-component-in-tag": false,
+            "versioning": "prerelease",
+            "prerelease": true,
             "initial-version": "0.1.0",
             "bump-minor-pre-major": false,
             "changelog-sections": [

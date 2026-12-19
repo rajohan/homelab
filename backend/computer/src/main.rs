@@ -8,6 +8,8 @@ mod installation;
 mod pairing;
 mod presence;
 mod presence_status;
+#[path = "../../versions/src/product.rs"]
+pub mod product;
 mod update;
 
 use std::io::{IsTerminal, Read};
