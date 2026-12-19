@@ -58,7 +58,14 @@
     }
   },
   "accessLog": {
+    "filePath": "/var/log/traefik-edge/access.log",
     "format": "json",
+    "filters": {
+      "statusCodes": [
+        "100-428",
+        "430-599"
+      ]
+    },
     "fields": {
       "defaultMode": "drop",
       "names": {

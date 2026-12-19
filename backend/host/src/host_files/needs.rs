@@ -201,6 +201,8 @@ pub(super) const DIRECTORIES: &[Directory] = &[
         0o700,
         &["edge"],
     ),
+    // Setgid, so Traefik's access log gets the group Alloy reads it with.
+    dir("/var/log/traefik-edge", "traefik", "adm", 0o2750, &["edge"]),
     dir(
         "/var/spool/homelab-stack-pins",
         "rajohan",

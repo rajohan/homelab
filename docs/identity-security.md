@@ -184,9 +184,11 @@ Every router for a public name carries the `edge-sources` allow list: Cloudflare
 the private networks. A direct connection to Edge's address from anywhere else gets 403. The one exception is
 `proxy.rajohan.no`, which is not behind Cloudflare: its `/v0/proxy/` stream links are open to any source and every
 other path there needs a private client. A new public router needs `edge-sources` too.
-Traefik writes an access log to the journal for the public application routers only. It records time, source
-address, host, method, status, size, duration and router, and never the path, query or headers, because
-application paths carry tokens.
+Traefik writes an access log for the public application routers only, to `/var/log/traefik-edge/access.log`.
+It records time, source address, host, method, status, size, duration and router, and never the path, query or
+headers, because application paths carry tokens. The file is separate from the journal so that a flood cannot
+hide Traefik's own warnings; logrotate bounds it and Alloy ships it as `traefik-access`. Stream links are limited
+to 20 requests a second per source address, and the refused requests are not logged.
 
 Public exceptions are exact paths, segment prefixes, or ordered path rules anchored with Rust's `regex` crate.
 Unknown origins are denied; registered origins default to MFA with allowed groups.

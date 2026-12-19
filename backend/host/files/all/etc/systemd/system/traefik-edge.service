@@ -11,7 +11,8 @@ ExecStart=/usr/local/lib/homelab-edge/traefik --configFile=/etc/homelab-edge/tra
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=35
-UMask=0077
+# The access log is created group-readable for Alloy; acme.json keeps its own 0600.
+UMask=0027
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
@@ -26,7 +27,7 @@ LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 AmbientCapabilities=
-ReadWritePaths=/var/lib/homelab-edge
+ReadWritePaths=/var/lib/homelab-edge /var/log/traefik-edge
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock -/etc/homelab-edge/secrets
 # Staging needs only loopback. This is extra service-level defense, not a
 # replacement for the final ingress/backend firewall policy.
