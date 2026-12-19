@@ -13,7 +13,7 @@ Python requirements at 07:20. See the [schedule and groups](../.github/dependabo
 
 The source updater tracks official Bun and Rust releases. The Bun build uses `.bun-version` and `.bun-revision`. The Rust toolchain selected in `rust-toolchain.toml` supplies Cargo, rustfmt and Clippy. Each release pulls the official Rust base image for that toolchain. The build and code-check images receive a newer rustup when that base includes one. A separate Bun installation on a host is maintained from that host's Software inventory.
 
-Both frontend policies live in `bunfig.toml`. Stable Bun formats the source. The linter uses the separately pinned `bun-lint-runtime` npm alias. Dependabot skips this alias, so Homelab checks the official Canary channel for it under Source dependencies. Rust uses rustfmt and Clippy.
+The same stable Bun build installs dependencies, formats, lints and builds the frontend. Keep `.bun-version`, `.bun-revision`, `packageManager` and `engines.bun` in sync. Both frontend policies live in `bunfig.toml`. Rust uses rustfmt and Clippy.
 
 Use `bun outdated` to review pinned packages and `bun add --exact <package>@<version>` for selected updates. For React, Lexical and their types, review the group together. Run a frozen install, `bun audit`, `bun run check` and `bun run build` before submitting the lockfile.
 

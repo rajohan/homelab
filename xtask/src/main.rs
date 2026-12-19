@@ -24,10 +24,10 @@ use std::{
 #[cfg(feature = "runtime")]
 use std::fs;
 
-type Result = std::result::Result<(), Box<dyn Error>>;
+type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 fn bun() -> Command {
-    // Bun scripts prepend node_modules/.bin, which also contains the lint-only Bun.
+    // Use the same executable that launched the package script.
     let launcher = env::var_os("npm_execpath").filter(|value| {
         let path = Path::new(value);
         path.is_absolute() && path.file_stem().is_some_and(|name| name == "bun")
@@ -48,7 +48,7 @@ fn command(command: &mut Command) -> Result {
 }
 
 #[cfg(feature = "runtime")]
-fn check_bun() -> Result {
+fn check_bun() -> Result<String> {
     let version = fs::read_to_string(".bun-version")?;
     let revision = fs::read_to_string(".bun-revision")?;
     let expected = format!("{} {}", version.trim(), revision.trim());
@@ -56,7 +56,7 @@ fn check_bun() -> Result {
         .args(["--no-env-file", "-p", "Bun.version + ' ' + Bun.revision"])
         .output()?;
     if actual.status.success() && String::from_utf8(actual.stdout)?.trim() == expected {
-        Ok(())
+        Ok(version.trim().to_owned())
     } else {
         Err(format!("Install the pinned Bun build {expected}.").into())
     }
@@ -113,66 +113,10 @@ fn hooks(required: bool) -> Result {
     Ok(())
 }
 
-// Stable Bun handles formatting. Only lint needs the pinned Canary until
-// the upstream command ships in stable. Its platform package works without postinstall.
 #[cfg(feature = "runtime")]
 fn lint(args: &[String]) -> Result {
-    use std::path::PathBuf;
-    let platform = match env::consts::OS {
-        "macos" => "darwin",
-        other => other,
-    };
-    let arch = match env::consts::ARCH {
-        "x86_64" => "x64",
-        other => other,
-    };
-    let libc = if cfg!(target_env = "musl") {
-        "-musl"
-    } else {
-        ""
-    };
-    let platform_package = format!("@oven/bun-{platform}-{arch}{libc}");
-    let alias = Path::new("node_modules/bun-lint-runtime");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(alias.join("package.json"))?)?;
-    let project: serde_json::Value = serde_json::from_slice(&fs::read("package.json")?)?;
-    let pin = project["devDependencies"]["bun-lint-runtime"]
-        .as_str()
-        .and_then(|s| s.strip_prefix("npm:bun@"))
-        .filter(|s| source_pin::Source::BunCanary.version_key(s).is_some())
-        .ok_or("Pin bun-lint-runtime to an exact Bun Canary release.")?;
-    let version = manifest["version"]
-        .as_str()
-        .ok_or("Missing Bun linter version.")?;
-    let release = manifest["optionalDependencies"][&platform_package]
-        .as_str()
-        .ok_or("No pinned Bun linter for this platform.")?;
-    if manifest["name"] != "bun"
-        || version.split('+').next() != Some(pin)
-        || release.split('+').next() != Some(pin)
-    {
-        return Err("Install the manifest's pinned Bun Canary with bun install --frozen-lockfile.".into());
-    }
-    let mut binary = None;
-    for modules in [alias.join("node_modules"), PathBuf::from("node_modules")] {
-        let dir = modules.join(&platform_package);
-        if let Ok(bytes) = fs::read(dir.join("package.json")) {
-            let installed: serde_json::Value = serde_json::from_slice(&bytes)?;
-            if installed["version"] == release
-                || installed["version"].as_str() == release.split('+').next()
-            {
-                binary = Some(
-                    dir.join("bin")
-                        .join(format!("bun{}", env::consts::EXE_SUFFIX)),
-                );
-                break;
-            }
-        }
-    }
-    let binary = binary
-        .ok_or("Install the locked Bun linter with bun install --frozen-lockfile.")?;
     command(
-        Command::new(binary)
+        bun()
             .args(["lint", "--no-script", "--deny-warnings"])
             .args(args),
     )
@@ -192,7 +136,14 @@ fn check() -> Result {
                 .into(),
         );
     }
-    check_bun()?;
+    let version = check_bun()?;
+    if package["engines"]["bun"] != version
+        || package["packageManager"] != format!("bun@{version}")
+    {
+        return Err(
+            "Keep engines.bun and packageManager in sync with .bun-version.".into(),
+        );
+    }
     let pins = package["config"]["windows"]
         .as_object()
         .ok_or("Missing Windows source dependency configuration.")?;
@@ -276,7 +227,10 @@ fn run() -> Result {
         #[cfg(feature = "windows-build")]
         "windows" => windows::run(args),
         #[cfg(feature = "runtime")]
-        "lint" => lint(args),
+        "lint" => {
+            check_bun()?;
+            lint(args)
+        }
         #[cfg(feature = "runtime")]
         "contracts" => contracts::run(args),
         #[cfg(feature = "runtime")]
