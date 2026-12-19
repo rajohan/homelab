@@ -10,7 +10,9 @@ import {
     TriangleAlert,
 } from "lucide-react";
 
+import { useDetailLink } from "../../layout/detailLink";
 import { resourceLabel } from "../operations/resourceLabel";
+import type { IncidentTransition } from "./incidentQueries";
 import { IncidentStatus } from "./IncidentStatus";
 import { incidentTitle } from "./incidentTitle";
 
@@ -30,13 +32,17 @@ const states = {
 export function IncidentRow({
     row,
     selected,
+    transition,
     unavailable,
 }: {
     readonly row: Incident;
     readonly selected: boolean;
+    readonly transition?: IncidentTransition["kind"] | undefined;
     readonly unavailable: boolean;
 }) {
+    const detail = useDetailLink();
     const resolved = row.state === "resolved";
+    const showResolution = resolved && transition !== "opened";
     const state = row.state === "active" ? row.severity : row.state;
     const tone = !resolved && unavailable ? "unknown" : state;
     const [Icon, color] = states[tone];
@@ -56,32 +62,45 @@ export function IncidentRow({
     }
     return (
         <Link
-            id={`incident-${row.id}`}
-            to="/alerts"
-            hash={true}
-            hashScrollIntoView={false}
-            resetScroll={false}
-            search={{ view: resolved ? "resolved" : "current", incident: row.id }}
+            {...(transition
+                ? detail({ kind: "incident", id: row.id })
+                : ({
+                      id: `incident-${row.id}`,
+                      to: "/alerts",
+                      hash: true,
+                      hashScrollIntoView: false,
+                      resetScroll: false,
+                      search: {
+                          view: resolved ? "resolved" : "current",
+                          incident: row.id,
+                      },
+                  } as const))}
             aria-current={selected ? "true" : undefined}
             className="incident-line"
         >
             <Icon size={18} aria-hidden="true" className={color} />
             <span className="incident-name">
-                <span className="font-medium">
+                <span className="line-clamp-2 font-medium wrap-anywhere">
                     <BreakableName>{incidentTitle(row.name)}</BreakableName>
                 </span>
-                <span className="text-xs wrap-anywhere text-primary-400">
+                <span className="line-clamp-2 text-xs wrap-anywhere text-primary-400">
                     {[resourceLabel(row.host), resourceLabel(row.service)]
                         .filter(Boolean)
                         .join(" · ") || "Resource not reported"}
                 </span>
             </span>
             <span className="incident-when">
-                <span>{resolved ? "Resolved" : "Started"}</span>
-                {resolved && !row.resolvedAt ? (
+                <span>{showResolution ? "Resolved" : "Started"}</span>
+                {showResolution && !row.resolvedAt ? (
                     "Not reported"
                 ) : (
-                    <Timestamp value={row.resolvedAt ?? row.startedAt} />
+                    <Timestamp
+                        value={
+                            showResolution
+                                ? (row.resolvedAt ?? row.startedAt)
+                                : row.startedAt
+                        }
+                    />
                 )}
             </span>
             <span className="incident-elapsed">

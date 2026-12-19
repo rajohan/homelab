@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import * as v from "valibot";
 
+import { useInspectorRoute } from "../../layout/useInspectorSelection";
 import { incidentLocation } from "./incidentLocation";
 import { LinkedIncident } from "./LinkedIncident";
 
@@ -13,6 +14,16 @@ export function IncidentFromLocation() {
     const focus = params.notice ?? params.incident;
     const kind = params.notice ? "notification" : "incident";
 
+    useInspectorRoute(focus, () => {
+        void navigate({
+            to: "/alerts",
+            search: {},
+            hash: true,
+            replace: true,
+            resetScroll: false,
+            hashScrollIntoView: false,
+        });
+    });
     return (
         <LinkedIncident
             fromFeed

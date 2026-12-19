@@ -14,6 +14,7 @@ import {
     availabilityTimeParts,
 } from "./availability";
 import { AvailabilityGaps } from "./AvailabilityGaps";
+import { IntervalTrack } from "./IntervalTrack";
 
 const states = {
     up: { label: "Up", mark: "h-7 bg-emerald-400" },
@@ -95,22 +96,6 @@ function ratio(value: number, total: number) {
     return percent.format(value / total);
 }
 
-function intervalKey(key: string, index: number, count: number) {
-    const page = Math.max(1, Math.round(count / 10));
-    const positions: Readonly<Record<string, number>> = {
-        Home: 0,
-        End: count - 1,
-        ArrowLeft: index - 1,
-        ArrowDown: index - 1,
-        ArrowRight: index + 1,
-        ArrowUp: index + 1,
-        PageDown: index - page,
-        PageUp: index + page,
-    };
-    const next = positions[key];
-    return typeof next === "number" ? Math.min(count - 1, Math.max(0, next)) : null;
-}
-
 /** Show the selected period’s measured uptime and its chronological intervals together.
  * @param props - Tracking start, timestamp, recent minute checks and long-range counts for one resource.
  * @returns An interactive timeline with a period selector and inspectable intervals.
@@ -127,7 +112,6 @@ export function AvailabilityTimeline({
     const { capturedAt, recentMinutes } = history;
     const trackRef = useRef<HTMLFieldSetElement>(null);
     const detailsId = useId();
-    const [focusIndex, setFocusIndex] = useState<number | null>(null);
     const [localRange, setRange] = useState<AvailabilityPeriod>("day");
     const range = period ?? localRange;
     const [selected, setSelected] = useState<number | null>(null);
@@ -171,26 +155,12 @@ export function AvailabilityTimeline({
     const inspecting = hovered !== null || selected !== null;
     const lastDown = buckets.findLastIndex((bucket) => bucket.down > 0);
     const downInterval = buckets[lastDown];
-    function focusInterval(i: number) {
+    function inspectInterval(i: number) {
         const button = trackRef.current?.elements.item(i);
         if (button instanceof HTMLButtonElement) button.focus({ preventScroll: true });
-    }
-    function inspectInterval(i: number) {
-        focusInterval(i);
-        setFocusIndex(i);
         setHovered(null);
         setSelected(i);
         trackRef.current?.scrollIntoView({ block: "nearest" });
-    }
-    function intervalAt(clientX: number) {
-        const rect = trackRef.current!.getBoundingClientRect();
-        return Math.max(
-            0,
-            Math.min(
-                buckets.length - 1,
-                Math.floor(((clientX - rect.left) / rect.width) * buckets.length)
-            )
-        );
     }
     const axisLabel = (ms: number) =>
         long ? formatDateTimeParts(ms)[0] : timeLabel(ms, showDate);
@@ -246,7 +216,6 @@ export function AvailabilityTimeline({
                             options={availabilityRanges}
                             onChange={(value) => {
                                 setRange(value);
-                                setFocusIndex(null);
                                 setSelected(null);
                                 setHovered(null);
                             }}
@@ -256,113 +225,30 @@ export function AvailabilityTimeline({
             </div>
             {active ? (
                 <>
-                    <fieldset
+                    <IntervalTrack
+                        key={range}
                         ref={trackRef}
-                        aria-label="Inspect status intervals"
-                        className="isolate mt-3 flex h-11 min-w-0"
-                        onPointerLeave={() => setHovered(null)}
-                        onPointerCancel={() => setHovered(null)}
+                        label="Inspect status intervals"
+                        className="mt-3 h-11"
+                        items={buckets}
+                        selected={selected}
+                        hovered={hovered}
+                        onPreview={setHovered}
+                        onSelect={setSelected}
+                        detailsId={detailsId}
+                        describe={(bucket) =>
+                            availabilityInterval(bucket, showDate ? "full" : "time") +
+                            " · " +
+                            stateName(bucket.state)
+                        }
                     >
-                        {buckets.map((bucket, i) => (
-                            <button
-                                key={i}
-                                type="button"
-                                aria-label={
-                                    availabilityInterval(
-                                        bucket,
-                                        showDate ? "full" : "time"
-                                    ) +
-                                    " · " +
-                                    stateName(bucket.state)
-                                }
-                                aria-pressed={selected === i}
-                                aria-describedby={
-                                    inspecting && i === index ? detailsId : undefined
-                                }
-                                tabIndex={
-                                    i === (selected ?? focusIndex ?? buckets.length - 1)
-                                        ? 0
-                                        : -1
-                                }
-                                className={
-                                    "group flex h-full min-w-0 flex-1 cursor-pointer touch-pan-y items-center px-[0.5px] select-none focus-visible:outline-none sm:px-px" +
-                                    (inspecting && i === index ? " z-10" : "")
-                                }
-                                onFocus={(event) => {
-                                    setFocusIndex(i);
-                                    if (event.currentTarget.matches(":focus-visible"))
-                                        setHovered(i);
-                                }}
-                                onBlur={() => setHovered(null)}
-                                onPointerEnter={(event) => {
-                                    if (
-                                        selected === null &&
-                                        event.pointerType === "mouse" &&
-                                        !event.buttons
-                                    )
-                                        setHovered(i);
-                                }}
-                                onPointerDown={(event) => {
-                                    if (event.isPrimary && event.button === 0)
-                                        event.currentTarget.setPointerCapture(
-                                            event.pointerId
-                                        );
-                                }}
-                                onPointerMove={(event) => {
-                                    if (
-                                        event.buttons === 1 &&
-                                        event.currentTarget.hasPointerCapture(
-                                            event.pointerId
-                                        )
-                                    )
-                                        setHovered(intervalAt(event.clientX));
-                                }}
-                                onClick={(event) => {
-                                    const target = event.detail
-                                        ? intervalAt(event.clientX)
-                                        : i;
-                                    if (target !== i) focusInterval(target);
-                                    setFocusIndex(target);
-                                    setSelected((previous) =>
-                                        previous === target && target === i
-                                            ? null
-                                            : target
-                                    );
-                                    setHovered(null);
-                                }}
-                                onKeyDown={(event) => {
-                                    if (event.key === "Escape" && selected !== null) {
-                                        event.preventDefault();
-                                        event.stopPropagation();
-                                        setSelected(null);
-                                        setHovered(null);
-                                        return;
-                                    }
-                                    const next = intervalKey(
-                                        event.key,
-                                        i,
-                                        buckets.length
-                                    );
-                                    if (next === null) return;
-                                    event.preventDefault();
-                                    focusInterval(next);
-                                    setHovered(next);
-                                    if (selected !== null) setSelected(next);
-                                }}
-                            >
-                                <span
-                                    aria-hidden="true"
-                                    className={
-                                        "pointer-events-none w-full rounded-sm group-focus-visible:ring-1 group-focus-visible:ring-primary-400 " +
-                                        bucket.state.mark +
-                                        (inspecting && i === index
-                                            ? " outline-2 outline-offset-1 outline-primary-50"
-                                            : "")
-                                    }
-                                />
-                            </button>
-                        ))}
-                    </fieldset>
+                        {(bucket) => (
+                            <span
+                                aria-hidden="true"
+                                className={"w-full rounded-sm " + bucket.state.mark}
+                            />
+                        )}
+                    </IntervalTrack>
                     <div className="flex flex-wrap justify-between gap-x-2 text-xs text-primary-400 tabular-nums">
                         <time dateTime={new Date(first).toISOString()}>
                             {axisLabel(first)}

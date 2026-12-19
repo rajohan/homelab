@@ -87,15 +87,27 @@
         padding-left: 1.25rem;
     }
 }
-/* The row icon shares the header's 20px column, with 8px of hover
-   area on either side outside the content. */
-.overview .feed-row {
-    --feed-gap: 0.75rem;
-    padding-inline: 0.5rem;
+/* Keep the insets on content so dividers and interactive rows reach both edges. */
+.overview-pair > [data-ui="card"] {
+    overflow: clip;
 }
-.overview .overview-feed > li,
-.overview .overview-feed > [data-index] {
-    border-color: #ffffff0f;
+.overview-pair > [data-ui="card"] > header {
+    @apply -mx-4 px-4 sm:-mx-5 sm:px-5;
+}
+.overview-pair div:has(> .overview-feed),
+.overview-operations {
+    @apply -mx-4 -mb-3 sm:-mx-5 sm:-mb-5;
+
+    &:first-child {
+        @apply -mt-3;
+    }
+}
+.overview-feed {
+    max-height: min(15rem, 40dvh);
+}
+.overview-pair .feed-row {
+    --feed-gap: 0.75rem;
+    @apply px-4 sm:px-5;
 }
 .overview [data-priority] {
     background-image:
@@ -247,7 +259,9 @@
     /* Keep opposing arc boundaries centered on the same pixel grid. */
     width: round(nearest, min(90%, 7.5rem), 2px);
     aspect-ratio: 1;
-    background: radial-gradient(circle, #161619 40%, transparent 68%);
+    --meter-surface: radial-gradient(circle, #161619 40%, transparent 68%);
+    background: var(--meter-surface);
+    color: white;
     border-radius: 50%;
 }
 .fleet-gauge > * {
@@ -268,15 +282,16 @@
     text-align: center;
 }
 .fleet-total {
-    color: var(--homelab-muted);
     font-variant-numeric: tabular-nums;
     font-size: clamp(0.6875rem, 3.3cqw, 0.9375rem);
 }
 .fleet-total strong {
     font-size: 1.7em;
     letter-spacing: -0.05em;
-    color: white;
     font-weight: 550;
+}
+.fleet-total span {
+    color: var(--homelab-muted);
 }
 .fleet-total[data-large] {
     font-size: 0.625rem;
@@ -301,8 +316,16 @@
 .fleet-name[aria-expanded="true"] {
     color: var(--color-accent-300);
 }
+.fleet-link:is(:hover, :has(:focus-visible)) .fleet-gauge,
 .fleet-name[aria-expanded="true"] + .fleet-gauge {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent-300) 55%, transparent);
+    @apply meter-glow;
+
+    .fleet-total span {
+        color: inherit;
+    }
+}
+.fleet-name[aria-expanded="true"] + .fleet-gauge {
+    @apply chart-selection;
 }
 .fleet-name:focus-visible + .fleet-gauge {
     outline: 2px solid var(--color-accent-300);
@@ -379,7 +402,9 @@
 }
 @media (prefers-reduced-motion: no-preference) {
     .fleet-gauge {
-        transition: scale 0.28s var(--ease-panel);
+        transition:
+            scale 0.28s var(--ease-panel),
+            color 160ms;
     }
     .fleet-link:is(:hover, :focus-within) .fleet-gauge {
         scale: 1.045;

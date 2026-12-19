@@ -203,7 +203,7 @@ export function OperationsSummary({
     ] as const;
     return (
         <SectionPanel icon={ListChecks} title="Operations">
-            <ul className="-mx-2 -mt-3 flex flex-1 flex-col divide-y divide-primary-700">
+            <ul className="overview-operations flex flex-1 flex-col divide-y divide-primary-700">
                 {items.map((item) => {
                     const { label, to, icon: Icon, reading, query } = item;
                     return (
@@ -253,7 +253,11 @@ export function OperationsSummary({
                                     {label}
                                 </strong>
                             </FeedRow>
-                            {query.error && <ErrorNotice error={query.error} />}
+                            {query.error && (
+                                <div className="px-4 pb-3 sm:px-5">
+                                    <ErrorNotice error={query.error} />
+                                </div>
+                            )}
                         </li>
                     );
                 })}

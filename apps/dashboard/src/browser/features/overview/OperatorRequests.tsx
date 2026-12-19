@@ -99,7 +99,7 @@ export function OperatorRequests({
                     {items.map((item) => (
                         <li
                             key={item.id}
-                            className="flex flex-wrap items-center gap-3 px-2 py-3 text-sm"
+                            className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm sm:px-5"
                         >
                             {item.picture}
                             <span className="min-w-0 flex-1 basis-40 wrap-anywhere">

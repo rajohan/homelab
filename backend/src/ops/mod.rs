@@ -387,7 +387,7 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "ops_alerts_list",
         "alerts:read",
         Access::Read,
-        "Read current or resolved incidents, counts and freshness.",
+        "Read incidents by state or by opening or resolution hour, with counts and freshness.",
     ),
     (
         "ops_alerts_occurrence",
