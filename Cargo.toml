@@ -84,7 +84,7 @@ resvg = { version = "0.51", default-features = false, features = [
     "system-fonts",
     "text",
 ] }
-rmcp = { version = "3.12", default-features = false }
+rmcp = { version = "3.16", default-features = false }
 roxmltree = "0.21"
 rpassword = "7.5"
 rsa = "0.10"
