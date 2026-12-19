@@ -1514,6 +1514,16 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/homelab-edge/dynamic/edge-sources.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/homelab-edge/dynamic/edge-sources.yml"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/homelab-edge/dynamic/homelab-tools.yml",
         mode: 0o644,
         group: "root",

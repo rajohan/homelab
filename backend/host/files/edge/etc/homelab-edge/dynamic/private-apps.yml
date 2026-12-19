@@ -7,9 +7,13 @@ http:
       - websecure
       service: aiostreams
       middlewares:
+      - edge-sources
       - clear-identity
       - homelab-identity
       tls: {}
+      observability:
+        accessLogs: true
+        metrics: true
     aiometadata:
       rule: Host(`aiometadata.rajohan.no`)
       priority: 100
@@ -17,9 +21,13 @@ http:
       - websecure
       service: aiometadata
       middlewares:
+      - edge-sources
       - clear-identity
       - homelab-identity
       tls: {}
+      observability:
+        accessLogs: true
+        metrics: true
     comet:
       rule: Host(`comet.rajohan.no`)
       priority: 100
@@ -27,9 +35,13 @@ http:
       - websecure
       service: comet
       middlewares:
+      - edge-sources
       - clear-identity
       - homelab-identity
       tls: {}
+      observability:
+        accessLogs: true
+        metrics: true
     comet-ws:
       rule: Host(`comet.rajohan.no`) && (Path(`/cometnet/ws`) || PathPrefix(`/cometnet/ws/`))
       priority: 200
@@ -37,9 +49,13 @@ http:
       - websecure
       service: comet-ws
       middlewares:
+      - edge-sources
       - clear-identity
       - homelab-identity
       tls: {}
+      observability:
+        accessLogs: true
+        metrics: true
     stremthru:
       rule: Host(`proxy.rajohan.no`)
       priority: 100
@@ -47,9 +63,23 @@ http:
       - websecure
       service: stremthru
       middlewares:
+      - private-clients
       - clear-identity
       - homelab-identity
       tls: {}
+    stremthru-links:
+      rule: Host(`proxy.rajohan.no`) && (Method(`GET`) || Method(`HEAD`)) && PathPrefix(`/v0/proxy/`)
+      priority: 200
+      entryPoints:
+      - websecure
+      service: stremthru
+      middlewares:
+      - clear-identity
+      - homelab-identity
+      tls: {}
+      observability:
+        accessLogs: true
+        metrics: true
     submaker:
       rule: Host(`submaker.rajohan.no`)
       priority: 100
@@ -57,9 +87,13 @@ http:
       - websecure
       service: submaker
       middlewares:
+      - edge-sources
       - clear-identity
       - homelab-identity
       tls: {}
+      observability:
+        accessLogs: true
+        metrics: true
     jackett:
       rule: Host(`jackett.home.rajohan.no`)
       priority: 100
@@ -142,17 +176,6 @@ http:
       - clear-identity
       - homelab-identity
       tls: {}
-    stremthru-private-admin:
-      rule: Host(`proxy.rajohan.no`) && PathRegexp(`(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$`)
-      priority: 400
-      entryPoints:
-      - websecure
-      service: stremthru
-      middlewares:
-      - private-clients
-      - clear-identity
-      - homelab-identity
-      tls: {}
     submaker-private-admin:
       rule: Host(`submaker.rajohan.no`) && PathRegexp(`(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$`)
       priority: 400
@@ -182,6 +205,7 @@ http:
       - websecure
       service: homelab-auth
       middlewares:
+      - edge-sources
       - homelab-clear-untrusted
       - homelab-proxy-credential
       tls:

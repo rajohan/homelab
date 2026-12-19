@@ -45,12 +45,34 @@
           "homelab-hsts@file"
         ]
       },
+      "observability": {
+        "accessLogs": false
+      },
       "transport": {
         "respondingTimeouts": {
           "readTimeout": "60s",
           "writeTimeout": "0s",
           "idleTimeout": "180s"
         }
+      }
+    }
+  },
+  "accessLog": {
+    "format": "json",
+    "fields": {
+      "defaultMode": "drop",
+      "names": {
+        "ClientHost": "keep",
+        "DownstreamContentSize": "keep",
+        "DownstreamStatus": "keep",
+        "Duration": "keep",
+        "RequestHost": "keep",
+        "RequestMethod": "keep",
+        "RouterName": "keep",
+        "StartUTC": "keep"
+      },
+      "headers": {
+        "defaultMode": "drop"
       }
     }
   },

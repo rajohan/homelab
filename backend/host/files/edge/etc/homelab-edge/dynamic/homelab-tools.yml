@@ -64,10 +64,15 @@
         ],
         "priority": 100,
         "middlewares": [
+          "edge-sources",
           "homelab-tools-no-cache"
         ],
         "service": "homelab-tools-shlink",
-        "tls": {}
+        "tls": {},
+        "observability": {
+          "accessLogs": true,
+          "metrics": true
+        }
       },
       "homelab-tools-it-worker-update": {
         "rule": "Host(`tools.home.rajohan.no`) && Path(`/sw.js`) && (Method(`GET`) || Method(`HEAD`))",

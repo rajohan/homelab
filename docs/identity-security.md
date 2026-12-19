@@ -179,6 +179,15 @@ Sec-Fetch-Site evidence forwarded by the trusted proxy; sibling or headerless re
 remain authorized but do not extend idle lifetime. A short-lived handoff ticket binds the central session, destination, browser nonce
 and one-time redemption. Spoofed identity headers, unrelated hosts and replayed tickets fail.
 
+Edge's route files are host files under `backend/host/files/edge/etc/homelab-edge/dynamic`.
+Every router for a public name carries the `edge-sources` allow list: Cloudflare, which fronts those names, and
+the private networks. A direct connection to Edge's address from anywhere else gets 403. The one exception is
+`proxy.rajohan.no`, which is not behind Cloudflare: its `/v0/proxy/` stream links are open to any source and every
+other path there needs a private client. A new public router needs `edge-sources` too.
+Traefik writes an access log to the journal for the public application routers only. It records time, source
+address, host, method, status, size, duration and router, and never the path, query or headers, because
+application paths carry tokens.
+
 Public exceptions are exact paths, segment prefixes, or ordered path rules anchored with Rust's `regex` crate.
 Unknown origins are denied; registered origins default to MFA with allowed groups.
 Ambiguous encoded separators, malformed encoding and control characters are denied. Inventory media manifests, catalog/meta/stream/subtitle APIs, StremThru stream links,

@@ -9,9 +9,14 @@
         ],
         "service": "aiostreams",
         "middlewares": [
+          "edge-sources",
           "clear-identity"
         ],
-        "tls": {}
+        "tls": {},
+        "observability": {
+          "accessLogs": true,
+          "metrics": true
+        }
       }
     }
   }

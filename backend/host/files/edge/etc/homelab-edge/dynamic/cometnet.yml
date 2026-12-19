@@ -6,12 +6,17 @@
           "websecure"
         ],
         "middlewares": [
+          "edge-sources",
           "clear-identity"
         ],
         "priority": 200,
         "rule": "Host(`cometnet.rajohan.no`) && Path(`/cometnet/ws`)",
         "service": "comet-ws",
-        "tls": {}
+        "tls": {},
+        "observability": {
+          "accessLogs": true,
+          "metrics": true
+        }
       }
     }
   }
