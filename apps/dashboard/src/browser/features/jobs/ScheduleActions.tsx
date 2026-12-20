@@ -5,7 +5,6 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { DisableScheduleDialog } from "./DisableScheduleDialog";
 import { useJobOperation } from "./useJobOperation";
 
 /**
@@ -17,13 +16,14 @@ export function ScheduleActions({
     stale,
     onError,
     onEdit,
+    onDisable,
 }: {
     readonly stale: boolean;
     readonly schedule: ScheduleSummary;
     readonly onEdit: () => void;
+    readonly onDisable: () => void;
     readonly onError: (error: Error) => void;
 }) {
-    const [disabling, setDisabling] = useState<ScheduleSummary>();
     const [requestId, setRequestId] = useState(() => crypto.randomUUID());
     const run = useJobOperation((id: string, signal) =>
         api.jobs.run.mutate({ action: schedule.action, requestId: id }, { signal })
@@ -35,56 +35,47 @@ export function ScheduleActions({
         )
     );
     return (
-        <>
-            <DropdownMenu
-                label={`Actions for ${schedule.label}`}
-                disabled={stale || run.isPending || enable.isPending}
-                actions={[
-                    {
-                        id: "run",
-                        label: "Run now",
-                        icon: Play,
-                        disabled:
-                            !schedule.manualRunAvailable || Boolean(schedule.activeRun),
-                        onSelect: () =>
-                            run.mutate(requestId, {
-                                onError,
-                                onSuccess: () => setRequestId(crypto.randomUUID()),
-                            }),
+        <DropdownMenu
+            label={`Actions for ${schedule.label}`}
+            disabled={stale || run.isPending || enable.isPending}
+            actions={[
+                {
+                    id: "run",
+                    label: "Run now",
+                    icon: Play,
+                    disabled: !schedule.manualRunAvailable || Boolean(schedule.activeRun),
+                    onSelect: () =>
+                        run.mutate(requestId, {
+                            onError,
+                            onSuccess: () => setRequestId(crypto.randomUUID()),
+                        }),
+                },
+                {
+                    id: "edit",
+                    label: "Edit schedule",
+                    icon: CalendarClock,
+                    onSelect: onEdit,
+                },
+                {
+                    id: "toggle",
+                    label: schedule.enabled ? "Disable schedule" : "Enable schedule",
+                    icon: schedule.enabled ? Pause : Play,
+                    onSelect: () => {
+                        if (schedule.enabled) onDisable();
+                        else enable.mutate(schedule.version, { onError });
                     },
-                    {
-                        id: "edit",
-                        label: "Edit schedule",
-                        icon: CalendarClock,
-                        onSelect: onEdit,
-                    },
-                    {
-                        id: "toggle",
-                        label: schedule.enabled ? "Disable schedule" : "Enable schedule",
-                        icon: schedule.enabled ? Pause : Play,
-                        onSelect: () => {
-                            if (schedule.enabled) setDisabling(schedule);
-                            else enable.mutate(schedule.version, { onError });
-                        },
-                    },
-                    ...(schedule.enabled
-                        ? []
-                        : [
-                              {
-                                  id: "reason",
-                                  label: "Edit disable reason",
-                                  icon: Pencil,
-                                  onSelect: () => setDisabling(schedule),
-                              },
-                          ]),
-                ]}
-            />
-            {disabling && (
-                <DisableScheduleDialog
-                    schedule={disabling}
-                    onClose={() => setDisabling(undefined)}
-                />
-            )}
-        </>
+                },
+                ...(schedule.enabled
+                    ? []
+                    : [
+                          {
+                              id: "reason",
+                              label: "Edit disable reason",
+                              icon: Pencil,
+                              onSelect: onDisable,
+                          },
+                      ]),
+            ]}
+        />
     );
 }
