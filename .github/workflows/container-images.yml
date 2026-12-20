@@ -91,7 +91,15 @@ jobs:
               uses: ./.github/actions/check-mira-image
             - name: Publish immutable image references
               env:
-                  BUILD_METADATA: ${{ steps.bake.outputs.metadata }}
+                  # Bake repeats the release event in each target's provenance. Passing it
+                  # all in one environment variable can exceed Linux's per-string limit.
+                  BUILD_METADATA: >-
+                      {
+                        "auth": { "containerimage.digest": ${{ toJSON(fromJSON(steps.bake.outputs.metadata)['auth']['containerimage.digest']) }} },
+                        "dashboard": { "containerimage.digest": ${{ toJSON(fromJSON(steps.bake.outputs.metadata)['dashboard']['containerimage.digest']) }} },
+                        "code-check": { "containerimage.digest": ${{ toJSON(fromJSON(steps.bake.outputs.metadata)['code-check']['containerimage.digest']) }} },
+                        "proxy": { "containerimage.digest": ${{ toJSON(fromJSON(steps.bake.outputs.metadata)['proxy']['containerimage.digest']) }} }
+                      }
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   GH_REPO: ${{ github.repository }}
                   RELEASE_TAG: ${{ github.event.release.tag_name }}
