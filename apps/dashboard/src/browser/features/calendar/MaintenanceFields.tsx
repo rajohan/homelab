@@ -163,11 +163,6 @@ export function MaintenanceFields({
                 placeholder={rules.isPending ? "Reading rules…" : placeholder}
                 value={deferRules}
                 onChange={(next) => onChange({ targets, deferRules: next })}
-                description={
-                    deferRules.length > 0
-                        ? "Only new matching warnings and info wait. Critical investigations and alerts stay on."
-                        : "All investigations and alerts stay on."
-                }
             />
             {ready && !stale && savedMissing && (
                 <Notice tone="warning">

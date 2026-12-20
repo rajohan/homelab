@@ -110,7 +110,7 @@
     background: var(--color-primary-600);
 }
 .report-request {
-    padding: 0 1.25rem 0.875rem 3.3rem;
+    padding: 0.75rem 1.25rem 0.75rem 3.3rem;
 }
 .report-request a {
     display: inline-flex;

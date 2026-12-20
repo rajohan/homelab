@@ -137,24 +137,11 @@ export function ReportDetail({
             {!deleting && change.error && <ErrorNotice error={change.error} />}
             {report && (
                 <div className="space-y-4">
-                    <ReportContext report={report} />
+                    <ReportContext report={report} pending={pending ?? false} />
                     {report.conversationId && !report.deleted && inbox.isError && (
                         <Notice tone="warning">
                             Could not check for requests in the linked chat.
                         </Notice>
-                    )}
-                    {pending && report.conversationId && (
-                        <Link
-                            to="/mira/$conversationId"
-                            params={{ conversationId: report.conversationId }}
-                            className={buttonStyles({
-                                variant: "primary",
-                                className: "max-w-full whitespace-normal",
-                            })}
-                        >
-                            <MessageSquare size={16} aria-hidden="true" />
-                            Review request in linked chat
-                        </Link>
                     )}
                     {report.deleted ? (
                         <EmptyState
@@ -171,7 +158,7 @@ export function ReportDetail({
             {deleting && (
                 <ConfirmDialog
                     title="Delete report"
-                    description="Remove report content. Its link and execution audit remain available."
+                    description={deleting.title}
                     confirmLabel="Delete report"
                     confirmDisabled={Boolean(changed)}
                     onClose={() => {
@@ -188,9 +175,6 @@ export function ReportDetail({
                         setDeleting(undefined);
                     }}
                 >
-                    <p className="text-sm font-semibold wrap-anywhere">
-                        {deleting.title}
-                    </p>
                     {changed && (
                         <Notice tone="warning">
                             {query.isError

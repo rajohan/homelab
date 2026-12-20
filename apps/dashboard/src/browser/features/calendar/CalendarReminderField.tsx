@@ -8,20 +8,18 @@ import { reminderChoices, type ReminderSelection } from "./calendarReminder";
  */
 export function CalendarReminderField({
     label,
-    description,
     selection,
     onChange,
     error,
 }: {
     label: string;
-    description: string;
     selection: ReminderSelection;
     onChange: (selection: ReminderSelection) => void;
     error?: string | undefined;
 }) {
     return (
         <div className="min-w-0 space-y-2">
-            <FormField label={label} description={description} error={error}>
+            <FormField label={label} error={error}>
                 <Select
                     options={reminderChoices}
                     value={selection.timing}

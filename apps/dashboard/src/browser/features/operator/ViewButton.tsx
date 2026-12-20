@@ -16,7 +16,7 @@ export function ViewButton(controls: ListControls) {
             label={"Saved views for " + label}
             trigger={<Bookmark size={17} aria-hidden="true" />}
             triggerClassName={`size-11 rounded-xl border-[6px] border-transparent bg-clip-padding text-primary-400 aria-expanded:bg-accent-400/15 aria-expanded:text-accent-300 ${controls.onSearch ? "" : "@max-[20rem]/inventory-tools:-me-2"}`}
-            panelClassName="w-[min(23rem,calc(100vw-1rem))] p-0 sm:p-0"
+            panelClassName="w-[min(20rem,calc(100vw-3.75rem))] p-0 sm:p-0"
         >
             {({ close }) => (
                 <ViewPicker key={controls.section} controls={controls} onClose={close} />

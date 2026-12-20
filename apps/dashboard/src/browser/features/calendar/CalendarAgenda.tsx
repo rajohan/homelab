@@ -1,7 +1,9 @@
 import type { CalendarEvent } from "@homelab/contracts/miraCalendar";
 import {
     EmptyState,
+    InfiniteScrollTrigger,
     isSameDay,
+    listContinuation,
     LoadingState,
     OpenArrow,
     SectionPanel,
@@ -10,6 +12,7 @@ import {
 import { Bell, CalendarClock, MapPin, Wrench } from "lucide-react";
 
 import { calendarEventTime } from "./calendarDays";
+import type { useCalendarRange } from "./calendarQueries";
 import { maintenanceSummary } from "./maintenanceScope";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
@@ -40,23 +43,14 @@ export function CalendarAgenda({
     day,
     events,
     onSelect,
-    pending,
-    failed,
+    query,
 }: {
     day: Date;
     events: readonly CalendarEvent[];
     onSelect: (event: CalendarEvent) => void;
-    pending: boolean;
-    failed: boolean;
+    query: ReturnType<typeof useCalendarRange>;
 }) {
     const now = useClock("minute");
-    const empty = pending ? (
-        <LoadingState label="Loading calendar…" />
-    ) : (
-        <EmptyState
-            message={failed ? "Events unavailable." : "No events scheduled for this day."}
-        />
-    );
     const next = isSameDay(day, now)
         ? events.find(
               (event) => !event.allDay && Date.parse(event.startsAt) > now.getTime()
@@ -68,7 +62,7 @@ export function CalendarAgenda({
             icon={CalendarClock}
             className="self-start overflow-clip"
         >
-            {events.length > 0 ? (
+            {events.length > 0 && (
                 <ul className="relative -mx-4 grid min-w-0 gap-2 px-4 motion-safe:animate-[plan-in_0.18s_var(--ease-panel)] sm:-mx-5 sm:px-5 @min-[44rem]/calendar:max-h-[max(15rem,calc(100dvh-19rem))] @min-[44rem]/calendar:overflow-y-auto">
                     {events.map((event) => {
                         const live =
@@ -178,9 +172,15 @@ export function CalendarAgenda({
                         );
                     })}
                 </ul>
-            ) : (
-                empty
             )}
+            {query.isPending && <LoadingState label="Loading calendar…" />}
+            {query.isSuccess && !query.hasNextPage && events.length === 0 && (
+                <EmptyState message="No events scheduled for this day." />
+            )}
+            <InfiniteScrollTrigger
+                itemCount={query.data?.pages.length ?? 0}
+                {...listContinuation(query, "Loading more events…")}
+            />
         </SectionPanel>
     );
 }

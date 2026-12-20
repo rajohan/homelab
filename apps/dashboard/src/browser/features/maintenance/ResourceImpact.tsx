@@ -1,5 +1,5 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
-import { DetailSection, Notice, OpenArrow, queryRefresh, Timestamp } from "@homelab/ui";
+import { DetailSection, Notice, OpenArrow, queryRefresh } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Boxes, ChevronDown, GitFork, Server } from "lucide-react";
 
@@ -18,12 +18,10 @@ const groups = {
 } as const;
 
 type Impact = ToolContracts["ops_infrastructure_impact"];
-const unknown =
-    "Service users and interruption time are unknown. Other dependencies may exist.";
 
 /** Follow known connections from an inventory panel, or inspect a versioned restart without leaving confirmation.
  * @param props - Current resource identity, optional section target and local interaction scope.
- * @returns Measured activity and grouped relationships, with explicit limits on what can be inferred.
+ * @returns Measured activity and known relationships for this resource.
  */
 export function ResourceImpact({
     target,
@@ -89,9 +87,9 @@ export function ResourceImpact({
                             <details
                                 key={key}
                                 open={rows.length <= 4}
-                                className="group/links overflow-clip rounded-lg border border-primary-700"
+                                className="group/links overflow-clip rounded-lg border border-primary-700 bg-surface-card"
                             >
-                                <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 font-medium text-primary-100 transition-colors hover:bg-primary-800 focus-visible:outline-offset-[-3px]">
+                                <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 font-medium text-primary-100 transition-colors hover:bg-white/8 focus-visible:outline-offset-[-3px]">
                                     {label}
                                     <span className="text-xs text-primary-400 tabular-nums">
                                         {rows.length}
@@ -102,7 +100,7 @@ export function ResourceImpact({
                                         className="ml-auto shrink-0 text-primary-400 transition-transform group-open/links:rotate-180"
                                     />
                                 </summary>
-                                <ul className="divide-y divide-primary-800 border-t border-primary-700">
+                                <ul className="divide-y divide-primary-700 border-t border-primary-700">
                                     {rows.map((link) => {
                                         const section = link.project
                                             ? "applications"
@@ -157,7 +155,7 @@ export function ResourceImpact({
                                                                 link.id
                                                             ),
                                                         }}
-                                                        className="flex items-center gap-2.5 px-3 py-2 text-primary-400 transition-colors hover:bg-primary-800 hover:text-primary-100 focus-visible:outline-offset-[-3px]"
+                                                        className="flex items-center gap-2.5 px-3 py-2 text-primary-400 transition-colors hover:bg-white/8 hover:text-primary-100 focus-visible:outline-offset-[-3px]"
                                                     >
                                                         {body}
                                                         <OpenArrow />
@@ -175,9 +173,6 @@ export function ResourceImpact({
                             {note}
                         </p>
                     ))}
-                    <p className="text-xs leading-relaxed text-primary-400">
-                        {unknown} Inventory <Timestamp value={data.capturedAt} />
-                    </p>
                 </div>
             )}
             {!query.isError && !data && (
