@@ -10,6 +10,7 @@ import {
 import { Boxes } from "lucide-react";
 import { useState } from "react";
 
+import { resourceLabel } from "../operations/resourceLabel";
 import { ResourceStatus } from "./ResourceStatus";
 
 /** Show the applications on one host with the service identity and readings together.
@@ -71,15 +72,18 @@ export function HostApplications({
                     name={
                         <button
                             type="button"
-                            aria-label={`Inspect ${row.name}`}
+                            aria-label={`Inspect ${resourceLabel(row.name)}`}
                             onClick={() => onSelect(row)}
                             className="arrow-link min-h-8 max-w-full rounded text-left text-pretty wrap-anywhere text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
                         >
-                            {row.name}
+                            {resourceLabel(row.name)}
                             <OpenArrow />
                         </button>
                     }
-                    description={[row.project, row.host].filter(Boolean).join(" · ")}
+                    description={[row.project, row.host]
+                        .filter(Boolean)
+                        .map((part) => resourceLabel(part))
+                        .join(" · ")}
                     accessory={<ResourceStatus state={stale ? "unknown" : row.state} />}
                 >
                     <DetailFacts
