@@ -1484,6 +1484,91 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/homelab-edge-ddns.json"),
         rollout: Rollout::Plain,
     },
+    // Traefik watches this directory, so a changed route file takes effect without a restart.
+    Entry {
+        path: "/etc/homelab-edge/dynamic/aiostreams-jellyfin.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/homelab-edge/dynamic/aiostreams-jellyfin.yml"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/aiostreams-nzb-proxy.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/homelab-edge/dynamic/aiostreams-nzb-proxy.yml"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/cometnet.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!("../../files/edge/etc/homelab-edge/dynamic/cometnet.yml"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/homelab-tools.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/homelab-edge/dynamic/homelab-tools.yml"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/homelab-update-ingress.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/homelab-edge/dynamic/homelab-update-ingress.yml"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/homelab-update-mcp.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/homelab-edge/dynamic/homelab-update-mcp.yml"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/hsts.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!("../../files/edge/etc/homelab-edge/dynamic/hsts.yml"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/nextcloud.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!("../../files/edge/etc/homelab-edge/dynamic/nextcloud.yml"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/private-apps.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/homelab-edge/dynamic/private-apps.yml"
+        ),
+        rollout: Rollout::Plain,
+    },
     Entry {
         path: "/etc/homelab-edge/private-ingress.nft",
         mode: 0o600,
@@ -2795,6 +2880,8 @@ pub(super) const FILES: &[Entry] = &[
 // replaced. An entry stays until every host it names has run `--apply` with it; the ones
 // up to 1.5.0 are gone from all of them.
 pub(super) const RETIRED: &[(&str, &[&str])] = &[
+    // The interim route for StremThru; `private-apps.yml` carries it now.
+    ("/etc/homelab-edge/dynamic/stremthru-proxy.yml", &["edge"]),
     // `homelab-host stack dashboard compose` delivers the worker's identities.
     ("/etc/homelab-dashboard/compose.py", &["main"]),
     // `homelab-host code-server-gist-bridge` reads the settings Gist.

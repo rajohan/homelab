@@ -1,0 +1,134 @@
+{
+  "http": {
+    "routers": {
+      "homelab-tools-speedtest": {
+        "rule": "Host(`speedtest.home.rajohan.no`)",
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 100,
+        "middlewares": [
+          "private-clients",
+          "clear-identity",
+          "homelab-identity"
+        ],
+        "service": "homelab-tools-speedtest",
+        "tls": {}
+      },
+      "homelab-tools-it": {
+        "rule": "Host(`tools.home.rajohan.no`)",
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 100,
+        "middlewares": [
+          "private-clients",
+          "clear-identity",
+          "homelab-identity"
+        ],
+        "service": "homelab-tools-it",
+        "tls": {}
+      },
+      "homelab-tools-links": {
+        "rule": "Host(`links.home.rajohan.no`)",
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 100,
+        "middlewares": [
+          "private-clients",
+          "clear-identity",
+          "homelab-identity"
+        ],
+        "service": "homelab-tools-links",
+        "tls": {}
+      },
+      "homelab-tools-links-api": {
+        "rule": "Host(`links.home.rajohan.no`) && PathPrefix(`/rest`)",
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "middlewares": [
+          "private-clients",
+          "clear-identity",
+          "homelab-identity"
+        ],
+        "service": "homelab-tools-shlink",
+        "tls": {}
+      },
+      "homelab-tools-short-links": {
+        "rule": "Host(`go.rajohan.no`) && (Method(`GET`) || Method(`HEAD`)) && PathRegexp(`^/[A-Za-z0-9_-]+$`) && !Path(`/rest`) && !Path(`/health`)",
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 100,
+        "middlewares": [
+          "homelab-tools-no-cache"
+        ],
+        "service": "homelab-tools-shlink",
+        "tls": {}
+      },
+      "homelab-tools-it-worker-update": {
+        "rule": "Host(`tools.home.rajohan.no`) && Path(`/sw.js`) && (Method(`GET`) || Method(`HEAD`))",
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "middlewares": [
+          "private-clients",
+          "clear-identity"
+        ],
+        "service": "homelab-tools-it",
+        "tls": {}
+      }
+    },
+    "services": {
+      "homelab-tools-speedtest": {
+        "loadBalancer": {
+          "servers": [
+            {
+              "url": "http://main.home.rajohan.no:18100"
+            }
+          ]
+        }
+      },
+      "homelab-tools-it": {
+        "loadBalancer": {
+          "servers": [
+            {
+              "url": "http://main.home.rajohan.no:18101"
+            }
+          ]
+        }
+      },
+      "homelab-tools-links": {
+        "loadBalancer": {
+          "servers": [
+            {
+              "url": "http://main.home.rajohan.no:18103"
+            }
+          ]
+        }
+      },
+      "homelab-tools-shlink": {
+        "loadBalancer": {
+          "servers": [
+            {
+              "url": "http://main.home.rajohan.no:18102"
+            }
+          ]
+        }
+      }
+    },
+    "middlewares": {
+      "homelab-tools-no-cache": {
+        "headers": {
+          "customResponseHeaders": {
+            "Cache-Control": "no-store"
+          }
+        }
+      }
+    }
+  }
+}

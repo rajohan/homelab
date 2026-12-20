@@ -1,0 +1,18 @@
+{
+  "http": {
+    "routers": {
+      "cometnet-home": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "middlewares": [
+          "clear-identity"
+        ],
+        "priority": 200,
+        "rule": "Host(`cometnet.rajohan.no`) && Path(`/cometnet/ws`)",
+        "service": "comet-ws",
+        "tls": {}
+      }
+    }
+  }
+}

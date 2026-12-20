@@ -1,0 +1,22 @@
+# Native media API and RPDB image redirects. Other API/configuration paths retain SSO.
+http:
+  routers:
+    aiostreams-jellyfin:
+      rule: Host(`aiostreams.rajohan.no`) && (Path(`/jellyfin`) || PathPrefix(`/jellyfin/`))
+      priority: 250
+      entryPoints:
+      - websecure
+      service: aiostreams
+      middlewares:
+      - homelab-clear-untrusted
+      tls: {}
+    aiostreams-rpdb-posters:
+      rule: Host(`aiostreams.rajohan.no`) && (Method(`GET`) || Method(`HEAD`)) &&
+        Path(`/api/v1/posters/rpdb`)
+      priority: 250
+      entryPoints:
+      - websecure
+      service: aiostreams
+      middlewares:
+      - homelab-clear-untrusted
+      tls: {}
