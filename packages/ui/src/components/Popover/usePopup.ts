@@ -73,6 +73,15 @@ export function usePopup(
         }
         reverse.current = false;
         const leave = () => node.hidePopover();
+        // A top-layer menu escapes the scroll container that clips its trigger.
+        // Dismiss it when the trigger leaves that container, without scrolling back.
+        const visibility = new IntersectionObserver(
+            (changes) => {
+                if (changes.at(-1)?.isIntersecting === false) leave();
+            },
+            { root: button.ownerDocument }
+        );
+        visibility.observe(button);
         function focus(event: FocusEvent) {
             if (
                 event.target instanceof Node &&
@@ -84,6 +93,7 @@ export function usePopup(
         document.addEventListener("focusin", focus);
         if (closeOnBlur) window.addEventListener("blur", leave);
         return () => {
+            visibility.disconnect();
             stop();
             document.removeEventListener("focusin", focus);
             window.removeEventListener("blur", leave);
