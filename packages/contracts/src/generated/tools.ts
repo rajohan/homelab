@@ -476,31 +476,6 @@ export type Collection =
           source: string;
           state: "publisher_completed";
       };
-export type Package1 =
-    | {
-          bytes: number;
-          dependency: string;
-          sha256: string;
-          url: string;
-          version: string;
-      }
-    | {
-          packages: {
-              [k: string]: {
-                  bin?: unknown;
-                  cpu?: unknown;
-                  dependencies?: unknown;
-                  hasInstallScript: boolean;
-                  integrity: string;
-                  libc?: unknown;
-                  name: string;
-                  optionalDependencies?: unknown;
-                  os?: unknown;
-                  version: string;
-              };
-          };
-          version: string;
-      };
 export type ArrayOf_Metadata = {
     bytes: number;
     createdAt: string;
@@ -5933,6 +5908,13 @@ export interface Inventory1 {
 }
 export interface Package {
     dependency: string;
+    version: string;
+}
+export interface Package1 {
+    bytes: number;
+    dependency: string;
+    sha256: string;
+    url: string;
     version: string;
 }
 export interface Generated {

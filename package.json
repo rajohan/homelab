@@ -18,8 +18,8 @@
         "dev:services": "cargo xtask dev-services"
     },
     "dependencies": {
-        "@ai-markdown/remark-mark-highlight": "1.0.6",
-        "@anthropic-ai/claude-code": "2.1.346",
+        "@ai-markdown/remark-mark-highlight": "1.0.7",
+        "@anthropic-ai/claude-code": "2.1.353",
         "@date-fns/tz": "1.5.0",
         "@lexical/clipboard": "0.54.0",
         "@lexical/code-core": "0.54.0",
@@ -34,17 +34,17 @@
         "@lexical/rich-text": "0.54.0",
         "@lexical/selection": "0.54.0",
         "@lexical/table": "0.54.0",
-        "@modelcontextprotocol/client": "2.5.0",
-        "@openai/codex": "0.177.4",
+        "@modelcontextprotocol/client": "2.6.0",
+        "@openai/codex": "0.179.0",
         "@simplewebauthn/browser": "14.2.0",
-        "@tanstack/react-query": "5.108.7",
+        "@tanstack/react-query": "5.108.9",
         "@tanstack/react-router": "1.171.0",
-        "@trycua/cua-driver": "0.73.7",
+        "@trycua/cua-driver": "0.77.1",
         "@xterm/addon-fit": "0.11.0",
         "@xterm/xterm": "6.0.0",
         "gemoji": "8.1.0",
         "lexical": "0.54.0",
-        "lucide-react": "1.91.0",
+        "lucide-react": "1.94.0",
         "mdast-util-gfm-footnote": "2.1.0",
         "mdast-util-gfm-strikethrough": "2.0.1",
         "mdast-util-lemmy-supersub": "1.0.1",
@@ -75,18 +75,17 @@
         "@types/hast": "3.0.5",
         "@types/mdast": "4.0.4",
         "@types/node": "26.6.12",
-        "@types/react": "19.3.3",
+        "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",
         "ajv": "8.20.0",
         "ajv-formats": "3.0.1",
-        "bun-lint-runtime": "npm:bun@1.4.5-canary.20261213.1",
-        "eslint-plugin-jsdoc": "65.8.2",
+        "eslint-plugin-jsdoc": "65.8.8",
         "eslint-plugin-react-you-might-not-need-an-effect": "1.4.0",
         "json-schema-to-typescript": "16.0.0",
-        "lefthook": "2.3.2",
-        "oxlint-tailwindcss": "1.17.3",
+        "lefthook": "2.3.3",
+        "oxlint-tailwindcss": "1.17.4",
         "tailwindcss": "4.3.5",
-        "typescript": "7.0.2"
+        "typescript": "7.1.2"
     },
     "overrides": {
         "postcss-selector-parser": "7.2.1"
@@ -94,9 +93,9 @@
     "config": {
         "windows": {
             "browserRuntime": {
-                "version": "159.0.4402.55",
-                "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/23187849-6448-4ddb-a795-f73e2e5381e5/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.55.x64.cab",
-                "sha256": "959cd7b6a485455e48c4434c8a91d41d35d2f46412ab4c9a75def82320be3fe4",
+                "version": "159.0.4402.72",
+                "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/79919857-ef64-47b5-8809-78bb08e2e537/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.72.x64.cab",
+                "sha256": "6b8a580170cdf6e49d984178564ab298d95069d57165627f623da4b5a2d80192",
                 "update": {
                     "kind": "webview2-runtime"
                 }
@@ -114,8 +113,8 @@
                 }
             },
             "webview2": {
-                "version": "1.0.4370.26",
-                "sha256": "1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4",
+                "version": "1.0.4402.50",
+                "sha256": "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b",
                 "publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
                 "update": {
                     "kind": "nuget",
@@ -125,8 +124,8 @@
         }
     },
     "engines": {
-        "bun": "1.4.5"
+        "bun": "1.5.0"
     },
-    "packageManager": "bun@1.4.5",
+    "packageManager": "bun@1.5.0",
     "trustedDependencies": []
 }

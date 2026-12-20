@@ -74,7 +74,7 @@ pub(super) async fn package(input: Value) -> Result<Value, Error> {
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Package>(
         "mira_dependency_package",
-        "Read the official archive URL and SHA-256 for windows:webview2 (NuGet SDK) or windows:browserRuntime (fixed x64 CAB), or npm package records and SHA-512 integrities for tooling:bun-lint. Supply the selected upstream version.",
+        "Read the official archive URL and SHA-256 for windows:webview2 (NuGet SDK) or windows:browserRuntime (fixed x64 CAB). Supply the selected upstream version.",
     ),
     Operation::operator::<Prepare>(
         "mira_source_prepare",
@@ -196,11 +196,8 @@ async fn prepare(
         "In an isolated checkout of {repository}, prepare these source dependency updates together:\n{}\nOpen the Main workspace and use its returned commit as the base for all edits. Verify each upstream release and update its pins. For NuGet and WebView2 Runtime, use mira_dependency_package to obtain the exact archive URL and SHA-256. For the runtime, update config.windows.browserRuntime.version, url and sha256 in package.json. Capture edits with mira_code_workspace_snapshot. Check the edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator with a scoped title such as chore(deps): update source dependencies. Record its URL on the task. Leave merge, release and deployment to the operator.",
         lines(&offered)
     );
-    if offered
-        .iter()
-        .any(|r| r.pin.dependency == "tooling:bun-lint")
-    {
-        description.push_str("\nFor Bun Canary (lint), use mira_dependency_package to obtain the reviewed wrapper and platform npm records. Set devDependencies.bun-lint-runtime to npm:bun@ followed by that exact version. Update the corresponding bun.lock records with those registry versions, platform metadata and SHA-512 integrities. The Main code check verifies the plan with a frozen, scriptless install and bun run check.");
+    if offered.iter().any(|r| r.pin.dependency == "runtime:bun") {
+        description.push_str("\nFor Bun, verify the stable build on Linux and Windows. Update .bun-version, .bun-revision, packageManager and engines.bun together. Use this build for installation, formatting, linting and builds.");
     }
     crate::tasks::prepare_source(tx,owner,key,json!(offered),json!({"title":title(&offered),"description":description,"completionCriteria":"Record the open pull request URL, changed pins and verification results.","assignee":"mira","priority":"normal","status":"todo","autoStart":true,"labels":["dependencies"],"conversationId":null,"startSettings":settings,"dueAt":null})).await
 }
@@ -245,10 +242,10 @@ async fn offer(
         else {
             return Ok(None);
         };
-        let Some(pinned) = current.version_key(&current.pinned) else {
+        let Some(pinned) = dependencies::numeric(&current.pinned) else {
             return Ok(None);
         };
-        let Some(was) = current.version_key(&p.pin.available) else {
+        let Some(was) = dependencies::numeric(&p.pin.available) else {
             return Ok(None);
         };
         if current.status == "current" && pinned >= was {
@@ -257,7 +254,7 @@ async fn offer(
         let Some(new) = available(current) else {
             return Ok(None);
         };
-        let Some(proposed) = current.version_key(&new.pin.available) else {
+        let Some(proposed) = dependencies::numeric(&new.pin.available) else {
             return Ok(None);
         };
         if proposed <= pinned || proposed < was {

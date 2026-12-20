@@ -19,7 +19,6 @@ pub(crate) enum Source {
     },
     Webview2Runtime,
     Bun,
-    BunCanary,
 }
 fn dot() -> String {
     ".".into()
@@ -43,32 +42,9 @@ pub(crate) fn numeric(version: &str) -> Option<[u32; 4]> {
     (count >= 3).then_some(numbers)
 }
 
-impl Source {
-    /// Stable feeds use up to four numeric components. Bun's Canary feed adds a date and build number.
-    pub(crate) fn version_key(&self, version: &str) -> Option<([u32; 4], u32, u32)> {
-        if !matches!(self, Self::BunCanary) {
-            return numeric(version).map(|release| (release, 0, 0));
-        }
-        let (base, suffix) = version.split_once("-canary.")?;
-        let (date, build) = suffix.split_once('.')?;
-        if base.split('.').count() != 3
-            || date.len() != 8
-            || build.is_empty()
-            || build.len() > 9
-            || !date
-                .bytes()
-                .chain(build.bytes())
-                .all(|c| c.is_ascii_digit())
-        {
-            return None;
-        }
-        Some((numeric(base)?, date.parse().ok()?, build.parse().ok()?))
-    }
-}
-
 impl Pin {
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
-        if self.update.version_key(&self.version).is_none() {
+        if numeric(&self.version).is_none() {
             return Err("Invalid release pin.");
         }
         let slug = |s: &str| {

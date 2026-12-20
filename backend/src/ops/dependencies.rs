@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Executor, PgPool, Postgres, Row};
 use std::{
-    cmp::Ordering,
     collections::VecDeque,
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
@@ -14,7 +13,6 @@ use std::{
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-mod bun_canary;
 mod webview2;
 
 pub(super) const DEFINITION: &str = concat!(
@@ -33,10 +31,8 @@ struct Configuration {
     windows: IndexMap<String, Pin>,
 }
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Manifest {
     config: Configuration,
-    dev_dependencies: IndexMap<String, String>,
 }
 #[derive(Serialize)]
 struct Dependency {
@@ -67,7 +63,6 @@ fn build_pins() -> Result<Pins, Error> {
             "webview2" => "WebView2 SDK",
             "browserRuntime" => "WebView2 Runtime",
             "bun" => "Bun",
-            "bun-lint" => "Bun Canary (lint)",
             "rust" => "Rust",
             "docker-seccomp" => "Docker seccomp profile",
             other => other,
@@ -83,19 +78,6 @@ fn build_pins() -> Result<Pins, Error> {
     for (id, pin) in manifest.config.windows {
         add("windows", &id, pin)?;
     }
-    let lint = manifest
-        .dev_dependencies
-        .get("bun-lint-runtime")
-        .and_then(|value| value.strip_prefix("npm:bun@"))
-        .ok_or_else(|| Error::conflict("Missing the pinned Bun Canary linter."))?;
-    add(
-        "tooling",
-        "bun-lint",
-        Pin {
-            version: lint.into(),
-            update: Source::BunCanary,
-        },
-    )?;
     add(
         "runtime",
         "bun",
@@ -137,19 +119,13 @@ fn build_pins() -> Result<Pins, Error> {
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
-#[serde(untagged, deny_unknown_fields)]
-enum Package {
-    Archive {
-        dependency: String,
-        version: String,
-        url: String,
-        bytes: u64,
-        sha256: String,
-    },
-    Bun {
-        version: String,
-        packages: std::collections::BTreeMap<String, bun_canary::Package>,
-    },
+#[serde(deny_unknown_fields)]
+struct Package {
+    dependency: String,
+    version: String,
+    url: String,
+    bytes: u64,
+    sha256: String,
 }
 pub(crate) fn package_schema() -> Value {
     crate::mcp::serialized_schema::<Package>()
@@ -165,7 +141,6 @@ pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Er
         .find(|entry| entry.id == dependency)
         .map(|entry| &entry.source);
     let (url, max, timeout) = match source {
-        Some(Source::BunCanary) => return bun_canary::packages(version).await,
         Some(Source::Nuget { package }) => {
             if numeric(version).is_none() {
                 return Err(Error::bad("Choose a numeric NuGet release version."));
@@ -188,7 +163,7 @@ pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Er
         }
         _ => {
             return Err(Error::bad(
-                "Choose a registered NuGet package, WebView2 Runtime or the Bun Canary linter.",
+                "Choose a registered NuGet package or WebView2 Runtime.",
             ));
         }
     };
@@ -226,7 +201,7 @@ pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Er
     if bytes == 0 || expected.is_some_and(|length| length != bytes) {
         return Err(unavailable());
     }
-    Ok(json!(Package::Archive {
+    Ok(json!(Package {
         dependency: dependency.into(),
         version: version.into(),
         url,
@@ -244,17 +219,6 @@ pub(crate) struct Item {
     pub available: Option<String>,
     pub status: String,
 }
-impl Item {
-    pub(crate) fn version_key(&self, version: &str) -> Option<([u32; 4], u32, u32)> {
-        pins()
-            .ok()?
-            .entries
-            .iter()
-            .find(|dep| dep.id == self.id)?
-            .source
-            .version_key(version)
-    }
-}
 impl Dependency {
     fn item(&self) -> Item {
         let url = match &self.source {
@@ -267,9 +231,7 @@ impl Dependency {
             Source::Webview2Runtime => {
                 "https://developer.microsoft.com/microsoft-edge/webview2/".into()
             }
-            Source::Bun | Source::BunCanary => {
-                "https://www.npmjs.com/package/bun?activeTab=versions".into()
-            }
+            Source::Bun => "https://www.npmjs.com/package/bun?activeTab=versions".into(),
         };
         Item {
             id: self.id.clone(),
@@ -513,11 +475,10 @@ async fn latest(source: &Source) -> Result<String, Error> {
             }
             vec![version.into()]
         }
-        Source::BunCanary => return bun_canary::latest().await,
     };
     versions
         .into_iter()
-        .filter_map(|s| source.version_key(&s).map(|n| (n, s)))
+        .filter_map(|s| numeric(&s).map(|n| (n, s)))
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, s)| s)
         .ok_or_else(failed)
@@ -553,12 +514,7 @@ pub(super) async fn collect(
         let (index, version) = result.map_err(|_| failed())?;
         if let Some(version) = version {
             let row = &mut rows[index];
-            let source = &pins.entries[index].source;
-            row.status = if source
-                .version_key(&version)
-                .cmp(&source.version_key(&row.pinned))
-                == Ordering::Greater
-            {
+            row.status = if numeric(&version) > numeric(&row.pinned) {
                 "available"
             } else {
                 "current"
