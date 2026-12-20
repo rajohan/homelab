@@ -253,8 +253,14 @@ first 24,000 characters of each file, paged as `mira_skills_read` pages it, and 
 from there. Claude Code's own bundled skills stay off, and no skill's bundled scripts
 run. See [Mira skills](mira-skills.md).
 
-Delegated work and waiting for it are Homelab tools, `mira_agents_delegate` and
-`mira_wait`, and work the same as with Codex. So do the screenshot budget and continued
+Both providers get the same delegation instructions when the run may delegate.
+For a named assignment, `mira_agents_delegate` returns the specialist and conversation
+ID. To verify their answer, match that ID to a completed entry from `mira_wait`.
+A wait can also return other results or wake on an operator message. A flow still
+needs its remaining steps and checks. The Assignments panel shows the recorded work
+independently of what the model says in a reply.
+
+Claude Code and Codex also share the screenshot budget and continued
 computer assistance (see below): when a run's images fill the budget, Mira ends the
 Claude Code process and starts a new one in the same session. It gets the run's request
 again, the updates the operator sent while the run worked, what the run has written so

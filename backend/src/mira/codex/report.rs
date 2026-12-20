@@ -98,7 +98,7 @@ impl Runtime {
                 "type": "function", "name": tool.name, "description": tool.description,
                 "inputSchema": tool.input_schema, "deferLoading": true
             })).collect();
-        let mut instructions = crate::mira::runtime::input::task(claim)?;
+        let mut instructions = crate::mira::runtime::input::task(claim, principal)?;
         if let Some(catalog) = skills.catalog {
             instructions.push('\n');
             instructions.push_str(catalog);

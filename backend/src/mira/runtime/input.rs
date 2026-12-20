@@ -611,7 +611,10 @@ pub(in crate::mira) async fn prepare(
 }
 
 /// What a run of this kind is asked to do, after the standing policy.
-pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
+pub(in crate::mira) fn task(
+    claim: &Claim,
+    principal: &RunPrincipal,
+) -> Result<String, Error> {
     let untasked = || Error::precondition("This task run has no task.");
     let work = match claim.kind.as_str() {
             "task" => format!("Read tasks_read and tasks_progress with id {}. Follow its completion criteria. Read the latest versions of comments and disregard removed or superseded wording. You can use tasks_changeProgress only on your own editable comments. Record progress with tasks_addProgress, including work.version from the current task and work.status. Continue through recoverable errors. Keep in_progress while work is advancing, including a check you are following. Set blocked and record the specific reason when no further authorized work can proceed, or done once the criteria are verified. Save the outcome before reporting it to the operator.", claim.task.ok_or_else(untasked)?),
@@ -624,6 +627,13 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
     let work = if matches!(claim.kind.as_str(), "chat" | "task") {
         format!(
             "{work}\nFor multi-step work, use update_plan to share a short checklist in the operator's language. Set one step inProgress, mark verified steps completed and keep future steps pending. Revise the plan as work changes or the operator steers you. Use short public action labels only, without secrets or private reasoning. Skip this for simple answers.\nFor authorized work that can interrupt service, check for an existing maintenance window. Homelab opens one at dispatch for disruptive updates, restarts, container stops and releases. Do not duplicate it for queued work or proposals. Before other disruptive work, use calendar_create with the exact affected hosts, services and shortest realistic duration. Defer only named noncritical rules you expect from the interruption. Keep investigations on if unsure. If you cannot arrange a window, tell the requesting agent or operator before proceeding. A window never approves a change. Verify recovery and end your own window early when done."
+        )
+    } else {
+        work
+    };
+    let work = if principal.allows("mira_agents_delegate") {
+        format!(
+            "{work}\nWhen asked to delegate, discover and call mira_agents_delegate with a self-contained assignment. For a named specialist set agent to their name. Use mira_agents_list to check names when available. If dispatch fails, say so. Never supply your own answer as theirs. The returned conversationId confirms dispatch only. When their result is needed, call mira_wait and match the conversationId in finished. Use the reply only for state completed. If still working, wait again without dispatching twice. For a flow wait for the final outcome, including its checks."
         )
     } else {
         work
@@ -646,7 +656,7 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
             "{records}{code} Anything else that changes, publishes or sends something is for the run that asked: say in your answer what is needed."
         );
         format!(
-            "{work}\nThis request is an assignment delegated to you from another conversation, which you cannot see. {may} You cannot ask the operator. You can give parts of it to an agent or a helper with mira_agents_delegate; wait for them with mira_wait before you answer, because they stop when your turn ends. Your final answer goes back to the run that asked, so make it complete and self-contained, and say what you could not establish and what you changed."
+            "{work}\nThis request is an assignment delegated to you from another conversation, which you cannot see. {may} You cannot ask the operator. Finish waiting for any assignments you give before answering because they stop when your turn ends. Your final answer goes back to the run that asked, so make it complete and self-contained, and say what you could not establish and what you changed."
         )
     } else {
         work
@@ -661,7 +671,7 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
         let agents = if claim.channel.is_some() {
             "The channel's agents take part in this conversation, each in a turn of its own. A message addresses agents with @Name anywhere in it, several when it names several, and everyone who takes part with @all; each answers in a turn of its own, in the order named, and reads the replies before its own. A message that names no one is for the thread's leader. This turn is yours: answer your part and leave the others theirs. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on."
         } else {
-            "This conversation is yours alone: no other agent answers in it, and a name in a message addresses no one."
+            "You write the replies in this direct conversation. Mentioning a specialist does not start an assignment."
         };
         format!(
             "{work}\n{agents} You can react to the operator's or another agent's message with one emoji with mira_message_react, as in a chat app; the operator reacts too, and a reaction never asks for a reply. When an emoji says all you would, such as an acknowledgement or agreement with an answer already given, react and end your turn without a reply. Otherwise reply, and leave out reactions that add nothing.{channel}\n{}",
