@@ -1,0 +1,14 @@
+# Traefik's access log for the public routers. Traefik reopens the file on USR1.
+/var/log/traefik-edge/access.log {
+    daily
+    maxsize 20M
+    rotate 7
+    missingok
+    notifempty
+    compress
+    delaycompress
+    create 0640 traefik adm
+    postrotate
+        /usr/bin/systemctl kill --signal=USR1 traefik-edge.service
+    endscript
+}

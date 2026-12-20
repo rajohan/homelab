@@ -8,8 +8,12 @@ http:
       - websecure
       service: aiostreams
       middlewares:
+      - edge-sources
       - homelab-clear-untrusted
       tls: {}
+      observability:
+        accessLogs: true
+        metrics: true
     aiostreams-rpdb-posters:
       rule: Host(`aiostreams.rajohan.no`) && (Method(`GET`) || Method(`HEAD`)) &&
         Path(`/api/v1/posters/rpdb`)
@@ -18,5 +22,9 @@ http:
       - websecure
       service: aiostreams
       middlewares:
+      - edge-sources
       - homelab-clear-untrusted
       tls: {}
+      observability:
+        accessLogs: true
+        metrics: true

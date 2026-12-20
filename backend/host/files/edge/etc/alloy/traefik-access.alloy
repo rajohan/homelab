@@ -1,0 +1,25 @@
+// Traefik's access log for the public routers. It has its own file and its own limit, so
+// a flood of requests cannot spend the journal budget of traefik-edge.service.
+// Traefik writes no path, query or header to it.
+local.file_match "traefik_access" {
+  path_targets = [{__path__ = "/var/log/traefik-edge/access.log", host = "edge", service = "traefik-access"}]
+}
+loki.source.file "traefik_access" {
+  targets = local.file_match.traefik_access.targets
+  forward_to = [loki.process.traefik_access.receiver]
+  tail_from_end = true
+}
+loki.process "traefik_access" {
+  forward_to = [loki.write.monitor.receiver]
+  stage.static_labels {
+    values = {level = "info"}
+  }
+  stage.limit {
+    rate = 50
+    burst = 200
+    drop = true
+  }
+  stage.label_keep {
+    values = ["host", "service", "level"]
+  }
+}

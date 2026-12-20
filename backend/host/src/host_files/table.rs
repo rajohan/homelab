@@ -29,7 +29,7 @@ const fn apt_network(path: &'static str) -> Entry {
 // Assemble a single file at compile time. Validate the complete configuration
 // on the host before replacing it, including any extra sources.
 macro_rules! alloy {
-    ($host:literal $(, $extra:literal)?) => {
+    ($host:literal $(, $extra:literal)*) => {
         Entry {
             path: "/etc/alloy/config.alloy",
             mode: 0o644,
@@ -42,7 +42,7 @@ macro_rules! alloy {
                 $(
                     "\n",
                     include_str!(concat!("../../files/", $host, "/etc/alloy/", $extra, ".alloy")),
-                )?
+                )*
             ).as_bytes(),
             rollout: Rollout::Checked {
                 check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
@@ -1349,7 +1349,7 @@ pub(super) const FILES: &[Entry] = &[
     alloy!("main", "compose"),
     alloy!("mesh"),
     alloy!("db"),
-    alloy!("edge", "compose"),
+    alloy!("edge", "compose", "traefik-access"),
     alloy!("pve", "storage"),
     alloy!("monitor"),
     alloy!("sentinel", "storage"),
@@ -1511,6 +1511,16 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["edge"],
         body: include_bytes!("../../files/edge/etc/homelab-edge/dynamic/cometnet.yml"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-edge/dynamic/edge-sources.yml",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/homelab-edge/dynamic/edge-sources.yml"
+        ),
         rollout: Rollout::Plain,
     },
     Entry {
@@ -2543,10 +2553,18 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/logrotate.d/homelab-traefik-edge",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!("../../files/edge/etc/logrotate.d/homelab-traefik-edge"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/logrotate.timer.d/30-homelab-size-check.conf",
         mode: 0o644,
         group: "root",
-        hosts: &["main"],
+        hosts: &["edge", "main"],
         body: include_bytes!(
             "../../files/all/etc/systemd/system/logrotate.timer.d/30-homelab-size-check.conf"
         ),
