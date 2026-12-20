@@ -9,6 +9,7 @@ import { DialogLayer } from "./DialogLayer";
 
 const panels = {
     md: "max-w-lg",
+    lg: "max-w-2xl",
     wide: "max-w-5xl",
     side: "h-full max-w-[min(40rem,88vw)] rounded-none border-y-0 border-r-0 max-sm:max-w-none max-sm:border-0",
 };

@@ -4,7 +4,7 @@ import { Download, Paperclip, Trash2, X } from "lucide-react";
 
 /**
  * Act on the files chosen in selection mode: download, delete or, in the composer's
- * picker, attach them. Keep actions together below the count on narrow screens.
+ * picker, attach them. Shorten visible labels before separating the actions.
  * @returns A toolbar with the selection's size and its bulk actions.
  */
 export function FileLibrarySelection({
@@ -30,37 +30,27 @@ export function FileLibrarySelection({
         <div
             role="toolbar"
             aria-label="Selected files"
-            className="@container/selection flex flex-wrap items-center gap-2 rounded-lg border border-accent-400/40 bg-accent-900/30 p-2 sm:px-3"
+            className="@container/selection flex flex-wrap items-center gap-x-1 gap-y-2 rounded-lg border border-accent-400/40 bg-accent-900/30 p-2 sm:px-3"
         >
-            <p
-                className="min-w-0 flex-[1_1_7rem] text-sm text-primary-100"
-                aria-live="polite"
-            >
-                {count === 1 ? "1 file selected" : `${count} files selected`}
-                {tooMany && (
-                    <span className="block text-xs text-primary-400">
-                        {room === 0
-                            ? "The message has no room for more files."
-                            : `The message can carry ${room} more.`}
-                    </span>
-                )}
-                {count > maxItems && (
-                    <span className="block text-xs text-primary-400">
-                        {`Delete up to ${maxItems} files at a time.`}
-                    </span>
-                )}
-            </p>
-            <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
+            <output className="flex min-w-0 items-center gap-1.5 text-sm text-primary-100 @max-[13.5rem]/selection:w-full @max-[13.5rem]/selection:justify-center">
+                <span className="inline-flex min-w-6 justify-center rounded-md bg-accent-400/15 px-1.5 py-0.5 font-medium text-accent-300 tabular-nums">
+                    {count}
+                </span>
+                <span className="@min-[13.5rem]/selection:@max-[20rem]/selection:sr-only">
+                    {count === 1 ? "file selected" : "files selected"}
+                </span>
+            </output>
+            <div className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1 @max-[13.5rem]/selection:mx-auto @min-[16rem]/selection:gap-1.5">
                 {onAttach && (
                     <Button
                         icon={Paperclip}
                         size="sm"
-                        className="px-2 @max-[14.5rem]/selection:size-11 @max-[14.5rem]/selection:p-0"
+                        className="px-2 @max-[17rem]/selection:size-11 @max-[17rem]/selection:p-0 sm:@max-[17rem]/selection:size-9"
                         title="Attach"
                         disabled={count === 0 || tooMany}
                         onClick={onAttach}
                     >
-                        <span className="@max-[14.5rem]/selection:sr-only">Attach</span>
+                        <span className="@max-[17rem]/selection:sr-only">Attach</span>
                     </Button>
                 )}
                 {/* A narrow library shows the shared icon buttons, a wider one names them. */}
@@ -69,7 +59,7 @@ export function FileLibrarySelection({
                     label="Download"
                     size="sm"
                     variant="secondary"
-                    className="sm:size-9 @lg/library:hidden"
+                    className="sm:size-9 @min-[31rem]/selection:hidden"
                     disabled={count === 0}
                     onClick={onDownload}
                 />
@@ -77,7 +67,7 @@ export function FileLibrarySelection({
                     icon={Download}
                     size="sm"
                     variant="secondary"
-                    className="hidden @lg/library:inline-flex"
+                    className="hidden @min-[31rem]/selection:inline-flex"
                     disabled={count === 0}
                     onClick={onDownload}
                 >
@@ -88,7 +78,7 @@ export function FileLibrarySelection({
                     label="Delete"
                     size="sm"
                     variant="danger"
-                    className="sm:size-9 @lg/library:hidden"
+                    className="sm:size-9 @min-[31rem]/selection:hidden"
                     disabled={count === 0 || count > maxItems}
                     onClick={onDelete}
                 />
@@ -96,7 +86,7 @@ export function FileLibrarySelection({
                     icon={Trash2}
                     size="sm"
                     variant="danger"
-                    className="hidden @lg/library:inline-flex"
+                    className="hidden @min-[31rem]/selection:inline-flex"
                     disabled={count === 0 || count > maxItems}
                     onClick={onDelete}
                 >
@@ -111,6 +101,20 @@ export function FileLibrarySelection({
                     onClick={onCancel}
                 />
             </div>
+            {(tooMany || count > maxItems) && (
+                <output className="w-full text-xs text-amber-300">
+                    {tooMany && (
+                        <span className="block">
+                            {room === 0
+                                ? "The message has no room for more files."
+                                : `The message can carry ${room} more.`}
+                        </span>
+                    )}
+                    {count > maxItems && (
+                        <span className="block">{`Delete up to ${maxItems} files at a time.`}</span>
+                    )}
+                </output>
+            )}
         </div>
     );
 }

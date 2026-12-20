@@ -34,6 +34,7 @@ export function AttachmentDialog({
     return (
         <Modal
             title="Attach files"
+            size="lg"
             icon={Paperclip}
             onClose={onClose}
             footer={

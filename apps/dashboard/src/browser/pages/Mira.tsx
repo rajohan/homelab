@@ -1,4 +1,4 @@
-import { Inspector, LoadingState } from "@homelab/ui";
+import { LoadingState } from "@homelab/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useParams, useSearch } from "@tanstack/react-router";
 import { History, PanelLeftOpen } from "lucide-react";
@@ -137,30 +137,20 @@ export function Mira() {
     return (
         <div className="@container/chat-workspace flex min-h-0 flex-1">
             <div className="group/workspace flex min-h-0 min-w-0 flex-1 overflow-clip bg-surface-panel sm:rounded-xl sm:border sm:border-primary-700">
-                {rail && (
-                    <aside className="chat-split:flex hidden w-[clamp(16rem,24%,20rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
-                        <ConversationList
-                            selected={conversationId}
-                            onCollapse={() => setRail(false)}
-                            collapseRef={hideHistory}
-                        />
-                    </aside>
+                {(rail || choosingConversation) && (
+                    <ConversationList
+                        selected={conversationId}
+                        drawer={choosingConversation}
+                        onCollapse={() =>
+                            choosingConversation
+                                ? setChoosingConversation(false)
+                                : setRail(false)
+                        }
+                        collapseRef={hideHistory}
+                    />
                 )}
                 {chat}
             </div>
-            {choosingConversation && (
-                <Inspector
-                    returnTo="chat"
-                    title="Chat history"
-                    onClose={() => setChoosingConversation(false)}
-                >
-                    <ConversationList
-                        selected={conversationId}
-                        embedded
-                        onSelect={() => setChoosingConversation(false)}
-                    />
-                </Inspector>
-            )}
             {memory && <MemoryLibrary onClose={() => setMemory(false)} />}
         </div>
     );
