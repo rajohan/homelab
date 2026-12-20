@@ -54,10 +54,10 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 **Before installation or upgrade**, inspect each database with the tool
 from its current release and back up both databases. The 2.0 tool supports
-identity revision 1 and dashboard revisions 27 and 42. Homelab 1.18.0 and
-1.18.1 use revision 27. A fresh dashboard starts at 42. Maintenance windows
-use the existing calendar with a nullable scope and a partial index for timed
-interruptions. Saved views use one bounded record per operator and list.
+identity revision 1 and dashboard revisions 27 and 43. Homelab 1.18.0 and
+1.18.1 use revision 27. A fresh dashboard starts at 43. [Maintenance windows](monitoring-operations.md#maintenance-windows)
+use the existing calendar. The new fields link windows to job lifetimes
+and pin a timed run to its selected automation version. Saved views use one bounded record per operator and list.
 
 Check the old Moltbook and website publication queues before pausing writes.
 Cancel or finish queued website publications. Active website or social publishing
@@ -65,7 +65,7 @@ and social verification block the upgrade. Review any uncertain outcomes with
 the provider. Save any local drafts or delivery details you still need.
 
 Drain browser sessions and pause writes. For the dashboard, the
-[upgrade from 1.18](../backend/sql/migrations/dashboard/0042-from-1.18.sql)
+[upgrade from 1.18](../backend/sql/migrations/dashboard/0043-from-1.18.sql)
 runs once in a transaction. It retires the conversation model cache, task run
 review table, `reviewed_run_id` and `followup_resolution`. It replaces four
 exact system notices about the former review process. Conversation and run
@@ -82,8 +82,8 @@ If removing these grants leaves an automation account without access, the
 upgrade disables it and revokes its credentials. Accounts with other grants
 keep them and retain their credentials.
 
-Run `inspect` as the respective application roles. Require dashboard 42
-and identity 1 before starting services. Revisions 28–41 were development
+Run `inspect` as the respective application roles. Require dashboard 43
+and identity 1 before starting services. Revisions 28–42 were development
 snapshots. Two preview builds used 38 with different job indexes. Recreate
 disposable previews from the current baseline. Keep a backup of any data
 you need and never relabel a schema by hand.
@@ -233,7 +233,7 @@ PostgreSQL 19 restore. Never run it on a live database.
 4. Commit the repair on the copy. Require a successful 1.18.1
    `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
    again at 27. Compare data and grants as above. For rollback to 1.18.1
-   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 42.
+   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 43.
    Discard the copy and investigate any unexpected result.
 
 ### Extension versions

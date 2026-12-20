@@ -1,5 +1,5 @@
 use super::{fallback, notifications};
-use crate::Error;
+use crate::{Error, calendar::automatic::Work};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -35,6 +35,7 @@ pub(in crate::mira) struct Claim {
     pub channel: Option<String>,
     pub title: String,
     pub kind: String,
+    pub(super) maintenance: bool,
     pub budget: u64,
     /// The models the work falls back to when its model cannot run it.
     pub(super) fallback: fallback::Fallback,
@@ -132,6 +133,7 @@ pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
             .await?;
         sqlx::query("UPDATE mira_conversations SET provider_context_ready=false WHERE id=$1 AND owner=$2")
             .bind(r.get::<Uuid,_>("conversation_id")).bind(&owner).execute(&mut *tx).await?;
+        Work::Automation(id).finish(&mut tx).await?;
         notifications::notify(&mut tx, id).await?;
         crate::event_as(
             &mut tx,
@@ -167,7 +169,7 @@ pub(super) async fn claim(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:claim',0))")
         .execute(&mut *tx)
         .await?;
-    let r=sqlx::query(concat!("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,a.delivery,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,m.work_context,r.budget_seconds,f.fallbacks,
+    let r=sqlx::query(concat!("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,r.maintenance_version IS NOT NULL AS planned,a.delivery,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,m.work_context,r.budget_seconds,f.fallbacks,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
       COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,m.sender,
       CASE WHEN s.model=s.chosen_model THEN s.chosen_effort END AS default_effort FROM mira_runs r
@@ -372,6 +374,7 @@ pub(super) async fn claim(
         chat: r.get("conversation_id"),
         task,
         title: r.get("title"),
+        maintenance: r.get("planned"),
         kind,
         prompt: r.get("content"),
         context,
@@ -430,6 +433,46 @@ impl Claim {
         Ok(sqlx::query("UPDATE mira_runs SET started_at=clock_timestamp(),lease_expires_at=clock_timestamp()+interval '30 seconds' WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp()")
             .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)
     }
+    /// Start the saved window once, after lease confirmation and before the
+    /// first provider attempt. Fallback uses the same run and time budget.
+    pub(super) async fn start_maintenance(
+        &self,
+        pool: &PgPool,
+    ) -> Result<Option<Outcome>, Error> {
+        use crate::calendar::maintenance::Scope;
+        use sqlx::types::Json;
+        let mut tx = pool.begin().await?;
+        crate::mira::automations::controls(&mut tx, &self.owner).await?;
+        if !dispatch_allowed(&mut tx, self.id).await? {
+            return Ok(Some(Outcome::Stopped));
+        }
+        let saved=sqlx::query_as::<_,(String,Json<Scope>,i32)>(
+            "SELECT a.title,a.maintenance,r.budget_seconds FROM mira_runs r
+             JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner
+                AND a.kind=r.automation_kind AND a.version=r.maintenance_version
+             WHERE r.id=$1 AND r.owner=$2 AND r.lease_token=$3 AND r.state='running'
+               AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
+               AND r.started_at+make_interval(secs=>r.budget_seconds)>clock_timestamp()
+               AND r.task_id IS NULL AND a.deleted_at IS NULL AND a.maintenance IS NOT NULL
+               AND a.kind='custom' AND a.schedule->>'kind'<>'event' FOR UPDATE OF r"
+        ).bind(self.id).bind(&self.owner).bind(self.token).fetch_optional(&mut *tx).await?;
+        let Some((title, Json(mut scope), seconds)) = saved else {
+            return Ok(Some(Outcome::NeedsAttention(
+                "The maintenance plan changed or expired before work started.".into(),
+            )));
+        };
+        scope.validate()?;
+        if let Err(error) = scope.check_inventory(&mut tx).await {
+            if error.0 == axum::http::StatusCode::PRECONDITION_FAILED {
+                return Ok(Some(Outcome::NeedsAttention(error.1)));
+            }
+            return Err(error);
+        }
+        Work::scheduled(&mut tx, self.id, &self.owner, title, scope, seconds).await?;
+        tx.commit().await?;
+        Ok(None)
+    }
+
     pub(in crate::mira) async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
         Ok(sqlx::query_scalar::<_,bool>("UPDATE mira_runs SET lease_expires_at=clock_timestamp()+interval '30 seconds' WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_expires_at>clock_timestamp() RETURNING NOT cancel_requested")
             .bind(self.id).bind(self.token).fetch_optional(pool).await?.unwrap_or(false))
@@ -616,6 +659,9 @@ impl Claim {
         .bind(title)
         .execute(&mut *tx)
         .await?;
+        if self.maintenance {
+            Work::Automation(self.id).finish(&mut tx).await?;
+        }
         notifications::notify(&mut tx, self.id).await?;
         if state == "completed" && self.task.is_some() || state == "needs_attention" {
             crate::mira::automations::request_continuation(&mut tx, self.id).await?;

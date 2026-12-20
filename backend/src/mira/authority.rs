@@ -334,8 +334,8 @@ impl RunPrincipal {
         pool: &PgPool,
         operation: &str,
     ) -> Result<Self, Error> {
-        // The runs list names other conversations only under the dashboard's grant to
-        // read them.
+        // Recheck the connected account before returning linked conversation
+        // names, automatic windows or infrastructure targets on schedules.
         let dashboard = super::dashboard::operation(operation)
             || matches!(
                 operation,
@@ -343,6 +343,9 @@ impl RunPrincipal {
                     | super::operations::PROPOSE
                     | super::operations::backup::BACKUP
                     | "mira_runs_list"
+                    | "calendar.list"
+                    | "calendar.get"
+                    | "mira_automations_list"
             );
         self.refresh(pool, dashboard).await
     }

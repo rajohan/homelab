@@ -61,7 +61,10 @@ const TOOLS: &[(&str, &str)] = &[
         "List appointments that overlap a range in an IANA time zone.",
     ),
     ("calendar.get", "Read one appointment by ID."),
-    ("calendar.create", "Create a calendar appointment."),
+    (
+        "calendar.create",
+        "Create a calendar appointment or timed maintenance window. Use exact host and service names. Agent deferrals require current noncritical rule names and a future start. A window never authorizes the work.",
+    ),
     (
         "calendar.update",
         "Update a specific version of an appointment.",

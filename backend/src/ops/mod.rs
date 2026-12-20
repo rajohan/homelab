@@ -21,6 +21,7 @@ mod history;
 mod host;
 pub(crate) mod http;
 mod impact;
+pub(crate) use impact::running_guests;
 mod inbox;
 mod inventory;
 mod jobs;

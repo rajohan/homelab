@@ -263,8 +263,16 @@ CREATE INDEX job_runs_search ON public.job_runs USING btree (label, action, requ
 
 CREATE INDEX job_runs_warnings ON public.job_runs USING btree (created_at, id) WHERE state = 'succeeded' AND results @? '$[*].warnings[*]';
 
+-- Only a timed custom run can inherit its operator-selected scope.
+ALTER TABLE public.mira_automations ADD COLUMN maintenance jsonb;
+ALTER TABLE public.mira_runs ADD COLUMN maintenance_version integer;
+
 -- A scoped maintenance window is a timed appointment. Ordinary appointments keep NULL.
-ALTER TABLE public.mira_calendar_events ADD COLUMN maintenance jsonb;
+ALTER TABLE public.mira_calendar_events ADD COLUMN maintenance jsonb,
+    ADD COLUMN maintenance_source text,
+    DROP CONSTRAINT mira_calendar_creator,
+    ADD CONSTRAINT mira_calendar_creator CHECK ((created_by = ANY (ARRAY['operator'::text, 'mira'::text, 'system'::text])));
+CREATE INDEX mira_calendar_source ON public.mira_calendar_events USING btree (maintenance_source) WHERE (maintenance_source IS NOT NULL);
 CREATE INDEX mira_calendar_maintenance ON public.mira_calendar_events USING btree (owner, starts_at, id) WHERE (maintenance IS NOT NULL);
 
 -- Requests bind the owner to the signed-in user. One bounded revision per section.

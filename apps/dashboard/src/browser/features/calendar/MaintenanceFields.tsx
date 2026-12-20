@@ -48,8 +48,10 @@ function choices(items: string[], saved: string[], label: (name: string) => stri
 export function MaintenanceFields({
     value: { targets, deferRules },
     onChange,
+    scheduled = false,
 }: {
     readonly value: MaintenanceDraft;
+    readonly scheduled?: boolean;
     readonly onChange: (next: MaintenanceDraft) => void;
 }) {
     const { inventory, stale, query } = useInfrastructure();
@@ -69,9 +71,18 @@ export function MaintenanceFields({
         selected,
         resourceLabel
     );
+    const inventoryRules = rules.data?.inventory?.rules ?? [];
+    // Deferrals on recurring work need every rule with this exact name to qualify.
+    const unavailable = scheduled
+        ? new Set(
+              inventoryRules
+                  .filter((rule) => !rule.deferralCandidate || rule.health !== "healthy")
+                  .map((rule) => rule.name)
+          )
+        : undefined;
     const alerts = choices(
-        (rules.data?.inventory?.rules ?? [])
-            .filter((rule) => rule.deferralCandidate)
+        inventoryRules
+            .filter((rule) => rule.deferralCandidate && !unavailable?.has(rule.name))
             .map((rule) => rule.name),
         deferRules,
         incidentTitle
@@ -80,17 +91,21 @@ export function MaintenanceFields({
         !rules.isPending && rules.data?.configured && !rules.data.stale && !rules.isError;
     const placeholder =
         ready && alerts.length === 0 ? "No eligible rules" : "No deferral";
-    const savedMissing =
-        hosts.some((host) => host.detail) ||
-        alerts.some((rule) => rule.detail) ||
-        targets.some(
-            ({ host, services: scope }) =>
-                scope !== "all" &&
-                scope.only.some(
-                    (name) =>
-                        !services.some((item) => item.host === host && item.name === name)
-                )
-        );
+    const missingHost = hosts.find((host) => host.detail);
+    const missingRule = alerts.find((rule) => rule.detail);
+    function missingSelection() {
+        if (missingHost) return missingHost.label;
+        for (const { host, services: selection } of targets) {
+            if (selection === "all") continue;
+            const missing = selection.only.find(
+                (name) =>
+                    !services.some((item) => item.host === host && item.name === name)
+            );
+            if (missing) return resourceLabel(host) + " · " + resourceLabel(missing);
+        }
+        return missingRule?.label;
+    }
+    const missing = missingSelection();
     return (
         <Fieldset legend="Expected interruption" hideLegend>
             <MultiSelect
@@ -164,10 +179,9 @@ export function MaintenanceFields({
                 value={deferRules}
                 onChange={(next) => onChange({ targets, deferRules: next })}
             />
-            {ready && !stale && savedMissing && (
+            {ready && !stale && missing && (
                 <Notice tone="warning">
-                    Some saved choices are no longer listed. Review the selected hosts,
-                    services and rules.
+                    <span className="wrap-anywhere">No longer available · {missing}</span>
                 </Notice>
             )}
             {!ready && !rules.isPending && (

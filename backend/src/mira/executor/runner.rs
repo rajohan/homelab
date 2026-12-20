@@ -45,6 +45,11 @@ async fn execute(
         // of its fallback models within the same budget.
         let turn = crate::mira::github::with_cache(async {
             let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
+            if claim.maintenance
+                && let Some(outcome) = claim.start_maintenance(pool).await?
+            {
+                return Ok(outcome);
+            }
             // Keep one checkout through work, review, corrections and fallback.
             // A delegated editor can join it but cannot issue a publication.
             let tree = workspace::Worktree::for_run(pool, &claim, &principal).await?;

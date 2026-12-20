@@ -260,6 +260,31 @@ impl Action<'_> {
                 ),
             )
             .await?;
+        if self.mutated.is_empty() && op != Operation::Start {
+            let services = self
+                .plan
+                .ordered
+                .iter()
+                .filter(|entry| !self.plan.untouched.contains(entry.container_id()))
+                .map(|entry| entry.app.name.as_str());
+            let action = if self.intent.operation == Operation::Restart {
+                "Restart"
+            } else {
+                "Stop"
+            };
+            let title = if self.plan.ordered.len() == 1 {
+                format!("{action} {}", m.app.name)
+            } else {
+                format!("{action} applications on {}", self.intent.host)
+            };
+            let impact = crate::calendar::automatic::Interruption::services(
+                title,
+                &self.intent.host,
+                services,
+                i64::from(self.claim.timeout_ms) / 1000,
+            );
+            self.claim.maintenance(self.db, impact).await?;
+        }
         self.docker.act(m.container_id(), op).await?;
         self.mutated.insert(m.container_id().to_owned());
         Ok(())

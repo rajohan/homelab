@@ -376,6 +376,7 @@ CREATE TABLE public.mira_automations (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null}'::jsonb NOT NULL,
     fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    maintenance jsonb,
     CONSTRAINT mira_automations_budget CHECK (((budget_seconds >= 30) AND (budget_seconds <= 3600))),
     CONSTRAINT mira_automations_delivery CHECK ((delivery = ANY (ARRAY['reports'::text, 'changes'::text, 'silent'::text]))),
     CONSTRAINT mira_automations_fallback_models CHECK (((jsonb_typeof(fallback_models) = 'array'::text) AND (jsonb_array_length(fallback_models) <= 3)))
@@ -515,7 +516,8 @@ CREATE TABLE public.mira_calendar_events (
     mira_reminder_run_id uuid,
     time_zone text,
     maintenance jsonb,
-    CONSTRAINT mira_calendar_creator CHECK ((created_by = ANY (ARRAY['operator'::text, 'mira'::text]))),
+    maintenance_source text,
+    CONSTRAINT mira_calendar_creator CHECK ((created_by = ANY (ARRAY['operator'::text, 'mira'::text, 'system'::text]))),
     CONSTRAINT mira_calendar_interval CHECK ((ends_at > starts_at))
 );
 
@@ -1067,6 +1069,7 @@ CREATE TABLE public.mira_runs (
     workspace_request jsonb,
     usage jsonb,
     ceiling_conversation_id uuid,
+    maintenance_version integer,
     CONSTRAINT mira_runs_state CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'interrupted'::text, 'failed'::text, 'needs_attention'::text])))
 );
 
@@ -1634,6 +1637,8 @@ CREATE INDEX mira_calendar_mira_due ON public.mira_calendar_events USING btree (
 CREATE INDEX mira_calendar_operator_due ON public.mira_calendar_events USING btree (operator_reminder_at, id) WHERE ((operator_reminder_at IS NOT NULL) AND (operator_reminded_at IS NULL));
 
 CREATE INDEX mira_calendar_owner_start ON public.mira_calendar_events USING btree (owner, starts_at, id);
+
+CREATE INDEX mira_calendar_source ON public.mira_calendar_events USING btree (maintenance_source) WHERE (maintenance_source IS NOT NULL);
 
 CREATE UNIQUE INDEX mira_calendar_reminder_run ON public.mira_calendar_events USING btree (mira_reminder_run_id) WHERE (mira_reminder_run_id IS NOT NULL);
 

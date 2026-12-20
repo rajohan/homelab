@@ -128,7 +128,10 @@ export function CalendarAgenda({
                                                     aria-hidden="true"
                                                 />
                                                 <span>
-                                                    Maintenance ·{" "}
+                                                    {event.createdBy === "system"
+                                                        ? "Automatic maintenance"
+                                                        : "Maintenance"}{" "}
+                                                    ·{" "}
                                                     {maintenanceSummary(
                                                         event.maintenance
                                                     )}

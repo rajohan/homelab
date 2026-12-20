@@ -220,6 +220,13 @@ export function CalendarEditor({
                         });
                 }}
             >
+                {original?.createdBy === "system" && (
+                    <Notice tone="neutral">
+                        {original.version === 1 && Date.parse(original.endsAt) > checkedAt
+                            ? "If you save changes, Homelab will leave this window open until the end time you set."
+                            : "Homelab opened this window."}
+                    </Notice>
+                )}
                 {!target && !maintenance && (
                     <ChoiceBar<"event" | "window">
                         label="Event type"

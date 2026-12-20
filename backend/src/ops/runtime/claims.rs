@@ -1,6 +1,7 @@
 use super::Completion;
 use crate::{
     Error,
+    calendar::automatic::{Interruption, Work},
     ops::{Publication, audit, lock_queue, publish_notification},
 };
 use serde_json::Value;
@@ -131,6 +132,9 @@ async fn recover(tx: &mut Transaction<'_, Postgres>) -> Result<(), Error> {
             Some(message),
         )
         .await?;
+        if !unstarted {
+            Work::Job(id).finish(tx).await?;
+        }
         notify(tx, id).await?;
     }
     Ok(())
@@ -273,6 +277,18 @@ impl Claim {
         }
         Ok(tx)
     }
+    /// Record the affected targets after preflight, while this attempt still owns the job.
+    pub async fn maintenance(
+        &self,
+        pool: &PgPool,
+        impact: Interruption,
+    ) -> Result<(), Error> {
+        let mut tx = self.transaction(pool).await?;
+        Work::Job(self.id).start(&mut tx, impact).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Keep one request in flight. A slow or failed status write must never
     /// cancel, repeat or delay handling an operation already sent to the host.
     pub async fn wait_for_host<T>(
@@ -373,7 +389,7 @@ impl Claim {
         lock_queue(&mut tx).await?;
         let run = sqlx::query(concat!(
             include_str!("live_claim.sql"),
-            " SELECT cancel_requested,attempt,retry_safe AND attempt<attempt_limit
+            " SELECT cancel_requested,attempt,retry_safe,retry_safe AND attempt<attempt_limit
                 AND NOT(action='updates.releases' AND EXISTS(
                     SELECT FROM job_runs q WHERE q.action='updates.releases'
                     AND q.state='queued' AND NOT q.cancel_requested AND q.id!=r.id
@@ -437,6 +453,10 @@ impl Claim {
                 message,
             )
             .await?;
+            // Only non-retryable jobs can submit disruptive changes.
+            if !r.try_get::<bool, _>("retry_safe")? {
+                Work::Job(self.id).finish(&mut tx).await?;
+            }
             notify(&mut tx, self.id).await?;
             Some(state)
         } else {

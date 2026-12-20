@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     Error,
+    calendar::automatic::{Interruption, Work},
     ops::{
         host,
         runtime::claims::Claim,
@@ -79,7 +80,7 @@ impl Run<'_> {
     async fn refuse(&self, message: &str) -> Result<(), Error> {
         refusal(self.pool, self.claim, &self.target.label, message, false).await
     }
-    async fn confirmation(&self) -> Result<(i64, bool, bool), Error> {
+    async fn confirmation(&self, submit: bool) -> Result<(i64, bool, bool), Error> {
         let mut tx = self.claim.transaction(self.pool).await?;
         let row = sqlx::query_as::<_, (i64, bool, bool)>(
             "SELECT floor(extract(epoch FROM created_at))::bigint + 300,
@@ -90,6 +91,16 @@ impl Run<'_> {
         .bind(self.claim.id)
         .fetch_one(&mut *tx)
         .await?;
+        if submit && row.1 {
+            let impact = Interruption::restart(
+                &self.target.label,
+                config::monitoring_host(self.connection),
+                self.target.service.as_deref(),
+                i64::from(self.claim.timeout_ms) / 1000,
+                false,
+            );
+            Work::Job(self.claim.id).start(&mut tx, impact).await?;
+        }
         tx.commit().await?;
         Ok(row)
     }
@@ -115,7 +126,7 @@ impl Run<'_> {
                 .refuse("The confirmed target or its restart policy has changed.")
                 .await;
         }
-        let (expires, fresh, automatic) = self.confirmation().await?;
+        let (expires, fresh, automatic) = self.confirmation(false).await?;
         if automatic
             && (!request.required_only
                 || request.unit.is_some()
@@ -168,7 +179,7 @@ impl Run<'_> {
                 },
             )
             .await?;
-        if !self.confirmation().await?.1 {
+        if !self.confirmation(true).await?.1 {
             return self
                 .refuse("The restart confirmation expired in the queue.")
                 .await;
