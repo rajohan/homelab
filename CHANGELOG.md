@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-alpha.2](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.1...v2.0.0-alpha.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **releases:** bound image metadata and recognize preview-only bumps ([#859](https://github.com/rajohan/homelab/issues/859)) ([79b84f0](https://github.com/rajohan/homelab/commit/79b84f0595636f524060f813be3d81a0192f13ed))
+
 ## [2.0.0-alpha.1](https://github.com/rajohan/homelab/compare/v1.18.1...v2.0.0-alpha.1) (2026-12-20)
 
 
