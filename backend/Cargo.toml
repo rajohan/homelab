@@ -38,7 +38,11 @@ regex.workspace = true
 reqwest = { workspace = true, features = ["json", "multipart"] }
 resvg.workspace = true
 rustls.workspace = true
-rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
+rmcp = { workspace = true, features = [
+    "server",
+    "skill-digest",
+    "transport-streamable-http-server",
+] }
 schemars.workspace = true
 semver.workspace = true
 serde.workspace = true
