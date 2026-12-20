@@ -1,11 +1,14 @@
-import { Popover, queryRefresh } from "@homelab/ui";
+import type { NotificationBulkInput } from "@homelab/contracts/notifications";
+import { ConfirmDialog, Popover, queryRefresh } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
+import { useState } from "react";
 
 import { api } from "../../api/client";
 import { NotificationPanel } from "./NotificationPanel";
 import { notificationQueryKey } from "./queries";
 import { useSoundEvent, useSounds } from "./sounds";
+import { useNotificationActions } from "./useNotificationActions";
 
 /**
  * Keep the notification count current without mounting or fetching full history.
@@ -13,6 +16,8 @@ import { useSoundEvent, useSounds } from "./sounds";
  */
 export function NotificationCenter() {
     const sounds = useSounds();
+    const actions = useNotificationActions();
+    const [clear, setClear] = useState<NotificationBulkInput>();
     const query = useQuery({
         queryKey: [...notificationQueryKey, "count"],
         queryFn: ({ signal }) => api.notifications.list.query({ limit: 0 }, { signal }),
@@ -25,7 +30,7 @@ export function NotificationCenter() {
     const countLabel =
         count === undefined ? "Notifications, loading" : `Notifications, ${count} unread`;
     const label = query.isError ? "Notifications, unread count unavailable" : countLabel;
-    return (
+    const inbox = (
         <Popover
             label={label}
             layout="feed"
@@ -50,7 +55,42 @@ export function NotificationCenter() {
                 </>
             }
         >
-            {({ close }) => <NotificationPanel onClose={close} />}
+            {({ close }) => (
+                <NotificationPanel
+                    actions={actions}
+                    onClose={close}
+                    onClear={(input) => {
+                        close();
+                        setClear(input);
+                    }}
+                />
+            )}
         </Popover>
+    );
+    // A modal closes native auto popovers, unmounting the inbox. Keep its
+    // confirmation and the original publication cursor outside that subtree.
+    return (
+        <>
+            {inbox}
+            {clear && (
+                <ConfirmDialog
+                    title="Clear read notifications?"
+                    description={
+                        clear.severity
+                            ? `Remove read notifications marked “${clear.severity}” from your inbox.`
+                            : "Remove all read notifications from your inbox."
+                    }
+                    confirmLabel="Clear read"
+                    onClose={() => {
+                        actions.bulk.reset();
+                        setClear(undefined);
+                    }}
+                    onConfirm={async () => {
+                        await actions.bulk.mutateAsync(clear);
+                        setClear(undefined);
+                    }}
+                />
+            )}
+        </>
     );
 }
