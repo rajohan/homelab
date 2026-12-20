@@ -138,7 +138,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     const work = restartWorkload(plans);
     for (const plan of work.reboots)
         hostNames.set(plan.source.toLowerCase(), plan.host.label);
-    const services = [...work.dashboard, ...work.manual];
+    const services = [...work.dashboard, ...work.external];
     if (hostNames.size > 0 || services.length > 0) {
         const affectedHosts = [
             ...new Set([
@@ -167,8 +167,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 work.eligible.length > 0 && `${work.eligible.length} in dashboard`,
                 work.awaiting.length > 0 &&
                     `${work.awaiting.length} awaiting a fresh check`,
-                work.manual.length > 0 &&
-                    `${work.manual.length} manual ${work.manual.length === 1 ? "service" : "services"}`,
+                work.external.length > 0 && `${work.external.length} outside dashboard`,
                 work.incompleteHosts.length > 0 &&
                     `Incomplete checks on ${work.incompleteHosts.map((host) => resourceLabel(host)).join(", ")}`,
             ]

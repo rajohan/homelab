@@ -130,12 +130,6 @@ export function SourceInventory({
                             </button>
                         ))}
                     </fieldset>
-                    {selected.category === "toolchains" && (
-                        <p className="text-sm text-primary-400">
-                            Update shared runtimes separately. Version-pinned projects
-                            keep their existing runtime.
-                        </p>
-                    )}
                     {policies && (
                         <AutomaticUpdates
                             key={selected.value}

@@ -4,6 +4,8 @@ export type RestartPlan = Awaited<ReturnType<typeof api.maintenance.plans.query>
 export type RequirementFilter =
     | "attention"
     | "all"
+    | "hosts"
+    | "services"
     | "required"
     | "managed"
     | "manual"
@@ -36,17 +38,26 @@ export function incompleteRestart(plan: RestartPlan): boolean {
     );
 }
 
+/** Remove a redundant host prefix or suffix when the row already sits under its host.
+ * @param plan - The target as labelled by the host or site catalogue.
+ * @returns A display label without changing the unit or the restart target.
+ */
+export function restartLabel(plan: RestartPlan) {
+    const prefix = plan.host.label + " · ";
+    const suffix = " on " + plan.host.label;
+    if (plan.label.startsWith(prefix)) return plan.label.slice(prefix.length);
+    return plan.label.toLowerCase().endsWith(suffix.toLowerCase())
+        ? plan.label.slice(0, -suffix.length)
+        : plan.label;
+}
+
 /** Name the exact service and host at both selection and confirmation.
  * @param plan - The server's service or host plan.
  * @returns The service and host without repeating an existing location suffix.
  */
 export function restartTargetName(plan: RestartPlan) {
     if (plan.kind === "host") return plan.host.label;
-    if (plan.label.startsWith(plan.host.label + " · ")) return plan.label;
-    const located = plan.label
-        .toLowerCase()
-        .endsWith(` on ${plan.host.label.toLowerCase()}`);
-    return located ? plan.label : `${plan.label} on ${plan.host.label}`;
+    return `${restartLabel(plan)} on ${plan.host.label}`;
 }
 
 /** Compare the reviewed fleet with the current server selection regardless of display order.
@@ -65,24 +76,25 @@ export function sameRestartBatch(
 
 /** Describe pending fleet work independently of the operator's current list filters.
  * @param plans - Current plans from the configured hosts and their service reports.
- * @returns Eligible services, outstanding manual items and whole-host reboots.
+ * @returns Required work by location, independent of the automatic restart policy.
  */
 export function restartWorkload(plans: readonly RestartPlan[]) {
     const required = plans.filter((plan) => reportedRestart(plan) === true);
     const services = required.filter((plan) => plan.kind === "service");
     const dashboard = services.filter((plan) => !plan.external);
+    const incomplete = plans.filter((plan) => incompleteRestart(plan));
     const incompleteHosts = new Map(
-        plans
-            .filter((plan) => incompleteRestart(plan))
-            .map((plan) => [plan.host.id, plan.host.label])
+        incomplete.map((plan) => [plan.host.id, plan.host.label])
     );
     return {
+        required,
+        incomplete,
         dashboard,
         eligible: dashboard.filter((plan) => plan.required === true && plan.allowed),
         awaiting: dashboard.filter(
             (plan) => plan.required === null || (!plan.allowed && !plan.observed)
         ),
-        manual: services.filter((plan) => plan.external),
+        external: services.filter((plan) => plan.external),
         unavailable: dashboard.filter(
             (plan) => plan.required === true && !plan.allowed && plan.observed
         ),
@@ -112,11 +124,19 @@ export function restartGroups(
         { host: RestartPlan["host"]; plans: RestartPlan[]; required: number }
     >();
     for (const plan of plans) {
-        const text = [plan.host.label, plan.label, plan.unit].join(" ").toLowerCase();
+        const text = [
+            plan.host.label,
+            plan.kind === "host" ? "Host reboot" : plan.unit,
+            plan.label,
+        ]
+            .join(" ")
+            .toLowerCase();
         const unknown = incompleteRestart(plan);
         const reported = reportedRestart(plan);
         if (
             !words.every((word) => text.includes(word)) ||
+            (requirement === "hosts" && plan.kind !== "host") ||
+            (requirement === "services" && plan.kind !== "service") ||
             (requirement === "attention" && !reported && !unknown) ||
             (requirement === "required" && reported !== true) ||
             (requirement === "managed" &&
@@ -147,6 +167,7 @@ export function restartGroups(
                     Number(b.kind === "host") - Number(a.kind === "host") ||
                     Number(reportedRestart(b) === true) -
                         Number(reportedRestart(a) === true) ||
+                    Number(incompleteRestart(b)) - Number(incompleteRestart(a)) ||
                     a.label.localeCompare(b.label) ||
                     a.target.localeCompare(b.target)
             ),

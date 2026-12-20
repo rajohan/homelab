@@ -6,6 +6,7 @@ import { RestartImpact } from "./RestartImpact";
 import {
     incompleteRestart,
     reportedRestart,
+    restartLabel,
     type RestartPlan,
     restartTargetName,
 } from "./restartNavigation";
@@ -78,43 +79,42 @@ export function RestartTargetCard({
     const tone = reportedRestart(plan) ? "warning" : "neutral";
     const hint = incompleteNote(plan);
     const reason = !plan.observed && hint && !plan.external ? null : plan.reason;
-    const prefix = plan.host.label + " · ";
-    const label = plan.label.startsWith(prefix)
-        ? plan.label.slice(prefix.length)
-        : plan.label;
+    const label = restartLabel(plan);
     return (
-        <li className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-4 gap-y-2 pt-2 pb-3 text-sm wrap-anywhere last:pb-0 @min-[36rem]/restarts:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                    <h4 className="font-medium text-primary-100">
-                        {host ? "Host reboot" : label}
-                    </h4>
+        <li className="@container/target grid min-w-0 grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-2 py-3 text-sm wrap-anywhere first:pt-2 last:pb-0 @min-[39rem]/restarts:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+                <h4 className="font-medium text-primary-100">
+                    {host ? "Host reboot" : label}
+                </h4>
+                <div className="flex flex-wrap items-center gap-1.5">
                     <Badge tone={tone}>{statusLabel(plan)}</Badge>
-                    {plan.external && <Badge tone={tone}>Manual only</Badge>}
+                    {plan.external && <Badge tone={tone}>Outside dashboard</Badge>}
                     {!plan.external && plan.proxmox && (
                         <Badge tone="info">Via Proxmox</Badge>
                     )}
                 </div>
                 {plan.unit && plan.unit !== plan.label && plan.unit !== label && (
-                    <p className="font-mono text-xs text-primary-400">{plan.unit}</p>
+                    <p className="w-full font-mono text-xs text-primary-400">
+                        {plan.unit}
+                    </p>
                 )}
-                <p className="text-primary-300">{plan.impact}</p>
             </div>
-            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden @min-[36rem]/restarts:self-center">
+            <RestartImpact plan={plan} stale={stale}>
                 {refresh}
                 {!plan.external && (
                     <Button
                         icon={RotateCw}
                         size="field"
+                        className="min-w-26 @max-[17rem]/target:min-w-0 @max-[17rem]/target:px-3 @max-[14rem]/target:[&>svg]:hidden"
                         variant="secondary"
                         disabled={!plan.allowed || stale || previous}
                         aria-label={`${host ? "Reboot" : "Restart"} ${name}`}
                         onClick={() => onRestart(plan)}
                     >
-                        {host ? "Reboot host" : "Restart"}
+                        {host ? "Reboot" : "Restart"}
                     </Button>
                 )}
-            </div>
+            </RestartImpact>
             <div className="col-span-full min-w-0 space-y-2 empty:hidden">
                 {hint && (
                     <Notice tone="warning">
@@ -127,10 +127,7 @@ export function RestartTargetCard({
                         )}
                     </Notice>
                 )}
-                {reason && reason !== plan.impact && (
-                    <p className="text-primary-400">{reason}</p>
-                )}
-                {!stale && <RestartImpact plan={plan} />}
+                {reason && <p className="text-primary-400">{reason}</p>}
             </div>
         </li>
     );

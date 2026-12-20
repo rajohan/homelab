@@ -68,12 +68,13 @@ export function DeploymentPanel({
     const run = active ?? query.data?.history[0];
     const previousDeployment =
         run?.state === "succeeded" && !run.active && run.version !== dashboardVersion;
-    if (query.data?.targets.length === 0 && query.data.history.length === 0) return null;
+    const targets = query.data?.targets ?? [];
+    if (targets.length === 0 && query.data?.history.length === 0) return null;
     return (
         <div className="space-y-3">
             <QueryStatus query={query} label="Loading deployment status…" />
             {cancel.isError && <ErrorNotice error={cancel.error} />}
-            {query.data?.targets.map((target) => (
+            {targets.map((target) => (
                 <div
                     key={target.id}
                     className="@container/deployment space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm"
@@ -97,7 +98,7 @@ export function DeploymentPanel({
                         </div>
                     </div>
                     <DeploymentPolicyControl
-                        label={target.label}
+                        label={targets.length > 1 ? target.label : ""}
                         policy={target.policy}
                         previewSelected={Boolean(prerelease)}
                     />

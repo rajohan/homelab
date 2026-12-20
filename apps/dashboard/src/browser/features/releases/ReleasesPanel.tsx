@@ -232,25 +232,27 @@ export function ReleasesPanel() {
                             }
                         >
                             <div className="grid min-w-0 gap-2">
-                                <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2">
-                                    <h3 className="flex min-w-0 items-center gap-2.5 text-xl font-semibold tracking-tight wrap-anywhere text-primary-50 tabular-nums @lg:text-2xl">
-                                        <ReleaseIcon
-                                            className={
-                                                fresh && publishing
-                                                    ? "shrink-0 text-accent-300 motion-safe:animate-spin"
-                                                    : "shrink-0 text-accent-300"
-                                            }
-                                            size={22}
-                                            aria-hidden="true"
-                                        />
-                                        <span>
+                                <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5">
+                                    <ReleaseIcon
+                                        className={
+                                            fresh && publishing
+                                                ? "mt-0.5 text-accent-300 motion-safe:animate-spin @lg:mt-1"
+                                                : "mt-0.5 text-accent-300 @lg:mt-1"
+                                        }
+                                        size={22}
+                                        aria-hidden="true"
+                                    />
+                                    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                                        <h3 className="min-w-0 text-xl font-semibold tracking-tight wrap-anywhere text-primary-50 tabular-nums @lg:text-2xl">
                                             <span className="sr-only">Release </span>
                                             {release.value.version}
-                                        </span>
-                                    </h3>
-                                    <Badge tone={fresh ? tone[publication] : "warning"}>
-                                        {fresh ? verification : "Stale"}
-                                    </Badge>
+                                        </h3>
+                                        <Badge
+                                            tone={fresh ? tone[publication] : "warning"}
+                                        >
+                                            {fresh ? verification : "Stale"}
+                                        </Badge>
+                                    </div>
                                 </div>
                                 <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-primary-300">
                                     {release.value.revision && (

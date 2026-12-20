@@ -106,11 +106,6 @@ export function DeploymentPolicyEditor({
                             ))}
                         </datalist>
                     </FormField>
-                    <p className="text-sm text-primary-300">
-                        Times follow the server clock ({policy.timeZone}). Active work
-                        finishes before deployment. Major releases and database changes
-                        require manual confirmation.
-                    </p>
                 </>
             )}
             {policy.paused && (
