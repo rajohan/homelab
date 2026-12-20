@@ -3,15 +3,15 @@ import type { MiraSwitch } from "@homelab/contracts/mira";
 import {
     Button,
     EmptyState,
-    ErrorNotice,
     IconButton,
+    isCancellation,
     listContinuation,
     QueryStatus,
     ScrollList,
     Select,
     Toast,
 } from "@homelab/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
     Archive,
     Bot,
@@ -28,11 +28,11 @@ import {
     Star,
     Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { api, requiresStepUp } from "../../api/client";
-import { useOperation } from "../operations/useOperation";
+import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { ViewSearch } from "../operator/ViewSearch";
 import { MailAgentAccess } from "./MailAgentAccess";
 import { MailComposer } from "./MailComposer";
@@ -63,6 +63,9 @@ export function MailInbox({
 }: {
     readonly management: MiraSwitch | undefined;
 }) {
+    const identity = useIdentityClient();
+    const client = useQueryClient();
+    const opening = useRef(true);
     const [folder, setFolder] = useState<Folder>("inbox");
     const [search, setSearch] = useState("");
     const [term, setTerm] = useState("");
@@ -78,8 +81,29 @@ export function MailInbox({
         gcTime: 0,
         retry: false,
         initialPageParam: undefined as Cursor | undefined,
-        queryFn: ({ signal, pageParam }) =>
-            api.mira.mail.browse.query({ ...filter, ...pageParam }, { signal }),
+        queryFn: async ({ signal, pageParam }) => {
+            const read = (request: AbortSignal) =>
+                api.mira.mail.browse.query(
+                    { ...filter, ...pageParam },
+                    { signal: request }
+                );
+            // Only opening Mail or an explicit retry may interrupt the operator.
+            // Polling, pagination and focus refreshes never start a new prompt.
+            if (pageParam || !opening.current) return read(signal);
+            try {
+                const page = await identity.verifiedOperation(
+                    (session) => read(AbortSignal.any([signal, session])),
+                    requiresStepUp,
+                    signal
+                );
+                const unread = ["operations", "mail", "unread"];
+                if (requiresStepUp(client.getQueryState(unread)?.error))
+                    void client.invalidateQueries({ queryKey: unread });
+                return page;
+            } finally {
+                if (!signal.aborted) opening.current = false;
+            }
+        },
         getNextPageParam: (page, _pages, _last, params) =>
             page.nextCursor && !params.some((p) => p?.cursor === page.nextCursor)
                 ? { inboxId: page.inboxId, cursor: page.nextCursor }
@@ -89,10 +113,12 @@ export function MailInbox({
                 ? false
                 : 30_000,
     });
-    const verify = useOperation((_: undefined, signal) =>
-        api.mira.mail.browse.query(filter, { signal })
-    );
-    const locked = requiresStepUp(query.error);
+    const locked = requiresStepUp(query.error) || isCancellation(query.error);
+    function refresh() {
+        if (query.isFetching) return;
+        opening.current = true;
+        void query.refetch();
+    }
     const first = locked ? undefined : query.data?.pages[0];
     const mailbox = first?.inboxId;
     const ready = !locked && (query.isSuccess || query.isFetchNextPageError);
@@ -164,7 +190,7 @@ export function MailInbox({
                             icon={RefreshCw}
                             busy={query.isFetching && !query.isFetchingNextPage}
                             disabled={query.isFetchingNextPage}
-                            onClick={() => void query.refetch()}
+                            onClick={refresh}
                         />
                     </div>
                     <Select<Folder>
@@ -233,22 +259,14 @@ export function MailInbox({
                     className="scroll-anchor-boundary flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
                 >
                     {locked ? (
-                        <div className="space-y-3 p-3">
-                            <EmptyState
-                                title="Unlock mail"
+                        <div className="flex justify-center p-4">
+                            <Button
                                 icon={ShieldCheck}
-                                description="Verify your identity to read this mailbox."
-                                action={
-                                    <Button
-                                        icon={ShieldCheck}
-                                        busy={verify.isPending}
-                                        onClick={() => verify.mutate(undefined)}
-                                    >
-                                        Verify
-                                    </Button>
-                                }
-                            />
-                            {verify.error && <ErrorNotice error={verify.error} />}
+                                busy={query.isFetching}
+                                onClick={refresh}
+                            >
+                                Verify to read mail
+                            </Button>
                         </div>
                     ) : (
                         !query.isFetchNextPageError && (
