@@ -23,7 +23,7 @@ import { ViewSearch } from "../operator/ViewSearch";
 import { jobIcon } from "./jobIcon";
 import { jobStateLabels } from "./jobPresentation";
 import { ScheduleActions } from "./ScheduleActions";
-import { ScheduleDialog } from "./ScheduleDialog";
+import { ScheduleEditor } from "./ScheduleEditor";
 import { ScheduleHistory } from "./ScheduleHistory";
 
 const next = (row: ScheduleSummary) => (row.enabled ? row.nextRunAt : row.disabledUntil);
@@ -177,8 +177,8 @@ export function SchedulesPanel() {
             />
             <Toast toast={toast} onDismiss={() => setToast(undefined)} />
             {selected?.edit ? (
-                <ScheduleDialog
-                    key={selected.schedule.id}
+                <ScheduleEditor
+                    key={selected.schedule.id + ":" + selected.schedule.version}
                     schedule={selected.schedule}
                     onClose={() => setSelected(undefined)}
                 />

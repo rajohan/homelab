@@ -624,6 +624,7 @@ export function ConversationList({
             )}
             {channel && (
                 <ChannelForm
+                    key={channel === "new" ? "new" : channel.id + ":" + channel.version}
                     channel={channel === "new" ? undefined : channel}
                     onClose={() => setChannel(undefined)}
                 />

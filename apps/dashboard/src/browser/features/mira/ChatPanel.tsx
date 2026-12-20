@@ -52,9 +52,10 @@ import { BrowserWorkspace } from "./BrowserWorkspace";
 import { chatCommand, chatMessage } from "./chatCommands";
 import { ChatComposer } from "./ChatComposer";
 import { ChatContextMeter } from "./ChatContextMeter";
-import { readChatDisplay, saveChatDisplay } from "./chatDisplay";
+import { readChatDisplay } from "./chatDisplay";
 import { ChatHeader } from "./ChatHeader";
 import { ChatModelControl } from "./ChatModelControl";
+import { ChatModelForm } from "./ChatModelForm";
 import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
 import { ChatSpeakers } from "./ChatSpeakers";
@@ -662,8 +663,7 @@ export function ChatPanel({
                                 loading={catalog.isPending}
                             >
                                 {({ close }) => (
-                                    <ChatSettings
-                                        modelOnly
+                                    <ChatModelForm
                                         destination={{
                                             id,
                                             version: conversation.version,
@@ -962,15 +962,10 @@ export function ChatPanel({
                 )}
                 {!archived && (dialog === "settings" || settingsOpen) && (
                     <ChatSettings
-                        voice={voice}
+                        live={{ voice, display, onDisplayChange: setDisplay }}
                         destination={{ id, version: conversation.version }}
                         settings={stored}
                         choices={choices}
-                        display={display}
-                        onDisplayChange={(next) => {
-                            setDisplay(next);
-                            saveChatDisplay(next);
-                        }}
                         onClose={() => {
                             setDialog(undefined);
                             if (settingsOpen)

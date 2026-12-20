@@ -7,8 +7,9 @@ import { useSyncExternalStore } from "react";
 import type { MiraVoiceConnection } from "./voiceConnection";
 import { voiceModels } from "./voiceModels";
 
-/** Configure the shared audio transport from Chat settings.
- * @returns Voice model, speaking voice and an explicit preview; changes apply immediately.
+/** Try the staged model and speaking voice in a playback-only session.
+ * @param props - Temporary transport owned by the settings panel.
+ * @returns Model and voice selectors with a cancellable preview.
  */
 export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }) {
     const state = useSyncExternalStore(voice.subscribe, voice.snapshot);
@@ -21,7 +22,7 @@ export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }
             <FormField label="Voice model">
                 <Select
                     value={state.model}
-                    onChange={(model) => voice.model(model)}
+                    onChange={(model) => voice.selectVoice({ model, voice: state.voice })}
                     disabled={!catalog.data?.configured}
                     options={[
                         ...models.map((model) => ({ value: model, label: model })),
@@ -43,7 +44,9 @@ export function VoiceSettings({ voice }: { readonly voice: MiraVoiceConnection }
                 <FormField label="Speaking voice">
                     <Select
                         value={state.voice}
-                        onChange={(name) => voice.speakingVoice(name)}
+                        onChange={(name) =>
+                            voice.selectVoice({ model: state.model, voice: name })
+                        }
                         options={miraVoiceNames.map((name) => ({
                             value: name,
                             label: name[0]!.toUpperCase() + name.slice(1),

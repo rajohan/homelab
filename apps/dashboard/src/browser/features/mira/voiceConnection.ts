@@ -37,10 +37,12 @@ const eventSchema = v.object({
 const outboxSchema = v.array(v.object({ id: v.string(), text: v.string() }));
 type Utterance = { id: string; text: string | null; discarded: boolean };
 
+type VoiceChoice = { model: string; voice: MiraVoiceName };
+
 /** Browser-owned audio transport; ordinary Mira messages retain all task authority. */
 export class MiraVoiceConnection {
     private conversationId: string;
-    private readonly draftPreview: boolean;
+    private readonly previewOnly: boolean;
     private changed: () => void;
     private listeners = new Set<() => void>();
     private value = {
@@ -88,17 +90,17 @@ export class MiraVoiceConnection {
      * @param conversationId - Owned conversation; switching conversations destroys this transport.
      * @param identity - The signed-in dashboard session used to verify message submission.
      * @param changed - Refresh visible text after ordinary message admission.
-     * @param draftPreview - Negotiate playback only while trying a voice before the first message.
+     * @param previewOnly - Keep settings previews separate from microphone capture and pending transcripts.
      */
     constructor(
         conversationId: string,
         identity: IdentityClient,
         changed: () => void,
-        draftPreview = false
+        previewOnly = false
     ) {
         this.identity = identity;
         this.conversationId = conversationId;
-        this.draftPreview = draftPreview;
+        this.previewOnly = previewOnly;
         this.changed = changed;
         this.audio.autoplay = true;
         this.audio.muted = true;
@@ -108,6 +110,7 @@ export class MiraVoiceConnection {
             const savedVoice = localStorage.getItem(`mira.voice.name:${conversationId}`);
             if (miraVoiceNames.some((name) => name === savedVoice))
                 this.value.voice = savedVoice as MiraVoiceName;
+            if (previewOnly) return;
             this.outbox = v.parse(
                 outboxSchema,
                 JSON.parse(sessionStorage.getItem(this.outboxKey()) ?? "[]")
@@ -141,6 +144,7 @@ export class MiraVoiceConnection {
         return `mira.voice.pending:${this.conversationId}`;
     }
     private persist() {
+        if (this.previewOnly) return;
         try {
             sessionStorage.setItem(this.outboxKey(), JSON.stringify(this.outbox));
         } catch {
@@ -157,7 +161,7 @@ export class MiraVoiceConnection {
      * @returns Completion of the browser permission/capture operation.
      */
     async microphone(enabled: boolean) {
-        if (this.draftPreview) return;
+        if (this.previewOnly) return;
         const capture = ++this.captureGeneration;
         this.update({ microphone: enabled, paused: false, error: "" });
         if (!enabled) {
@@ -223,33 +227,27 @@ export class MiraVoiceConnection {
         if (!enabled) this.stopSpeaking();
         this.reconcile();
     }
-    /** Change only the audio model and establish a fresh audio session.
-     * @param model - Operator-selected model from the current API catalog.
+    /** Prepare both preferences together, reconnecting only if the pair changed.
+     * @param choice - Audio model and speaking voice for this transport.
      */
-    model(model: string) {
-        this.update({ model, error: "" });
-        try {
-            localStorage.setItem(`mira.voice.model:${this.conversationId}`, model);
-        } catch {
-            /* Optional preference storage. */
-        }
+    selectVoice({ model, voice }: VoiceChoice) {
+        if (this.value.model === model && this.value.voice === voice) return;
+        this.update({ model, voice, error: "" });
         this.closeConnection();
         this.attempts = 0;
         this.reconcile();
     }
-    /** Select the built-in speaking voice for new and historical replies.
-     * @param voice - One supported voice; changing it requires a new OpenAI session.
+    /** Apply the explicit settings save to this conversation in the current browser.
+     * @param choice - Confirmed preferences. Auditioning a voice never saves them.
      */
-    speakingVoice(voice: MiraVoiceName) {
-        this.update({ voice, error: "" });
+    saveVoice(choice: VoiceChoice) {
+        this.selectVoice(choice);
         try {
-            localStorage.setItem(`mira.voice.name:${this.conversationId}`, voice);
+            localStorage.setItem(`mira.voice.model:${this.conversationId}`, choice.model);
+            localStorage.setItem(`mira.voice.name:${this.conversationId}`, choice.voice);
         } catch {
             /* Optional preference storage. */
         }
-        this.closeConnection();
-        this.attempts = 0;
-        this.reconcile();
     }
     /** Stop reading aloud; the Mira task and its queued messages continue. */
     stopSpeaking() {
@@ -442,7 +440,7 @@ export class MiraVoiceConnection {
                 this.sender = pc.addTrack(track, this.stream!);
             } else {
                 this.sender = pc.addTransceiver("audio", {
-                    direction: this.draftPreview ? "recvonly" : "sendrecv",
+                    direction: this.previewOnly ? "recvonly" : "sendrecv",
                 }).sender;
             }
             pc.ontrack = (event) => {
@@ -497,7 +495,7 @@ export class MiraVoiceConnection {
                 voice: this.value.voice,
                 sdp: offer.sdp!,
             };
-            const answer = this.draftPreview
+            const answer = this.previewOnly
                 ? await api.mira.voice.preview.mutate(offerInput)
                 : await api.mira.voice.connect.mutate({
                       ...offerInput,
@@ -544,7 +542,7 @@ export class MiraVoiceConnection {
             event.session
         ) {
             const input = event.session.audio.input;
-            const inputReady = this.draftPreview
+            const inputReady = this.previewOnly
                 ? input.turn_detection === null && input.transcription === null
                 : input.turn_detection?.create_response === false &&
                   input.turn_detection.interrupt_response === false &&
@@ -680,7 +678,7 @@ export class MiraVoiceConnection {
             this.destroyed ||
             this.verificationPaused ||
             this.sendTimer !== undefined ||
-            this.draftPreview
+            this.previewOnly
         )
             return;
         const next = this.outbox[0];

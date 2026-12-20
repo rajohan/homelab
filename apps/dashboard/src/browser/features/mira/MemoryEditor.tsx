@@ -1,17 +1,9 @@
 import type { MiraMemory } from "@homelab/contracts/mira";
-import {
-    ActionGroup,
-    Button,
-    ErrorNotice,
-    FormField,
-    Input,
-    Inspector,
-    Switch,
-} from "@homelab/ui";
-import { CircleX, Save } from "lucide-react";
+import { FormField, Input, Switch } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
 
@@ -41,64 +33,41 @@ export function MemoryEditor({
             : api.mira.memory.create.mutate({ title, content, general })
     );
     return (
-        <Inspector
-            editor
-            returnTo="memory"
-            title={memory ? "Edit memory" : "New memory"}
+        <RecordEditor
+            kind="memory"
+            editing={!!memory}
             onClose={onClose}
-            dismissible={!save.isPending}
+            pending={save.isPending}
+            error={save.error}
+            dirty={
+                title !== (memory?.title ?? "") ||
+                content !== (memory?.content ?? "") ||
+                general !== (memory?.general ?? false)
+            }
+            invalid={!title.trim()}
+            onSave={() => save.mutateAsync(undefined)}
         >
-            <form
-                className="space-y-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    void save
-                        .mutateAsync(undefined)
-                        .then(onClose)
-                        .catch(() => {});
-                }}
-            >
-                <FormField label="Title">
-                    <Input
-                        value={title}
-                        onChange={(event) => setTitle(event.target.value)}
-                        required
-                        maxLength={160}
-                    />
-                </FormField>
-                <DashboardMarkdownField
-                    label="What Mira should remember"
-                    value={content}
-                    onChange={setContent}
-                    maxLength={32_000}
-                    externalImages={memory ? "ask" : "show"}
+            <FormField label="Title">
+                <Input
+                    value={title}
+                    onChange={(event) => setTitle(event.target.value)}
+                    required
+                    maxLength={160}
                 />
-                <Switch
-                    label="Standing preference"
-                    description="Consider this first when memory is on. Standing preferences share 3,000 characters, most recently edited first."
-                    checked={general}
-                    onChange={setGeneral}
-                />
-                {save.error && <ErrorNotice error={save.error} />}
-                <ActionGroup>
-                    <Button
-                        icon={CircleX}
-                        variant="secondary"
-                        disabled={save.isPending}
-                        onClick={onClose}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        icon={Save}
-                        type="submit"
-                        busy={save.isPending}
-                        disabled={!title.trim()}
-                    >
-                        Save memory
-                    </Button>
-                </ActionGroup>
-            </form>
-        </Inspector>
+            </FormField>
+            <DashboardMarkdownField
+                label="What Mira should remember"
+                value={content}
+                onChange={setContent}
+                maxLength={32_000}
+                externalImages={memory ? "ask" : "show"}
+            />
+            <Switch
+                label="Standing preference"
+                description="Consider this first when memory is on. Standing preferences share 3,000 characters, most recently edited first."
+                checked={general}
+                onChange={setGeneral}
+            />
+        </RecordEditor>
     );
 }
