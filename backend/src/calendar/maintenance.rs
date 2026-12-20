@@ -1,23 +1,120 @@
 //! Planned outages remain visible to monitoring and notification delivery.
-//! Only a signed-in operator may defer an owner's investigation of one rule.
+//! Only a signed-in operator may defer investigations of selected rules.
 use super::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use std::collections::BTreeSet;
 
-#[derive(Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+const MAX_HOSTS: usize = 128;
+const MAX_NAMES: usize = 256;
+// Use the same UTF-16 bound as the alert collector and browser.
+const NAME_LIMIT: usize = 200;
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Scope {
-    #[schemars(length(min = 1, max = 160))]
+    /// Choose the services separately on each host. A host may appear only once.
+    #[schemars(length(min = 1, max = MAX_HOSTS))]
+    targets: Vec<Target>,
+    /// Exact incident names. Leave empty to keep investigations on. Only the operator may defer them.
+    #[serde(default)]
+    #[schemars(length(max = MAX_NAMES), inner(length(min = 1, max = NAME_LIMIT)))]
+    defer_rules: Vec<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Target {
+    #[schemars(length(min = 1, max = NAME_LIMIT), extend("x-maxUtf16Length" = NAME_LIMIT))]
     host: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = 160))]
-    service: Option<String>,
-    /// Exact incident name. Only the operator can set this in the dashboard.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = 160))]
-    defer_rule: Option<String>,
+    /// Explicitly include all services on this host or supply a non-empty list of exact names.
+    services: Services,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+enum Services {
+    All,
+    Only(
+        #[schemars(length(min = 1, max = MAX_NAMES), inner(length(min = 1, max = NAME_LIMIT)))]
+         Vec<String>,
+    ),
+}
+
+fn exact(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.encode_utf16().count() <= NAME_LIMIT
+        && !name.contains(['*', '?'])
+        && !name.chars().any(char::is_control)
+}
+
+fn validate_names(names: &mut [String]) -> Result<(), Error> {
+    if names.len() > MAX_NAMES || !names.iter().all(|name| exact(name)) {
+        return Err(Error::bad(
+            "Choose exact service and rule names without wildcards.",
+        ));
+    }
+    names.sort_unstable();
+    if names.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(Error::bad("Choose each service or rule only once."));
+    }
+    Ok(())
+}
+
+impl Scope {
+    // Keep names in a stable order and reject ambiguous duplicate selections.
+    pub(super) fn validate(&mut self) -> Result<(), Error> {
+        if !(1..=MAX_HOSTS).contains(&self.targets.len()) {
+            return Err(Error::bad(&format!(
+                "Choose between 1 and {MAX_HOSTS} hosts."
+            )));
+        }
+        self.targets.sort_unstable_by(|a, b| a.host.cmp(&b.host));
+        let mut last = None;
+        for target in &mut self.targets {
+            if !exact(&target.host) || last == Some(&target.host) {
+                return Err(Error::bad("Choose each host once by its exact name."));
+            }
+            last = Some(&target.host);
+            if let Services::Only(names) = &mut target.services {
+                if names.is_empty() {
+                    return Err(Error::bad(
+                        "Select services or choose all services for this host.",
+                    ));
+                }
+                validate_names(names)?;
+            }
+        }
+        validate_names(&mut self.defer_rules)
+    }
+
+    // Let the operator release individual targets or rules as work finishes.
+    // Adding a host, service or rule requires a new future start.
+    fn covers(&self, next: &Self) -> bool {
+        next.defer_rules
+            .iter()
+            .all(|rule| self.defer_rules.contains(rule))
+            && next.targets.iter().all(|target| {
+                let Some(prior) =
+                    self.targets.iter().find(|item| item.host == target.host)
+                else {
+                    return false;
+                };
+                match (&prior.services, &target.services) {
+                    (Services::All, _) => true,
+                    (Services::Only(_), Services::All) => false,
+                    (Services::Only(allowed), Services::Only(chosen)) => {
+                        chosen.iter().all(|name| allowed.contains(name))
+                    }
+                }
+            })
+    }
+
+    fn defers(&self) -> bool {
+        !self.defer_rules.is_empty()
+    }
 }
 
 const RESTRICTED: &str =
@@ -34,8 +131,7 @@ pub(super) fn check(
         .transpose()?
         .flatten();
     let previous = prior.as_deref();
-    let protected = previous.is_some_and(|scope| scope.defer_rule.is_some());
-    if (protected || next.is_some_and(|scope| scope.defer_rule.is_some()))
+    if (previous.is_some_and(Scope::defers) || next.is_some_and(Scope::defers))
         && (proposed || crate::is_external())
     {
         return Err(Error::forbidden(RESTRICTED));
@@ -43,40 +139,21 @@ pub(super) fn check(
     let (Some(event), Some(scope)) = (event, next) else {
         return Ok(());
     };
-    for name in [
-        Some(&scope.host),
-        scope.service.as_ref(),
-        scope.defer_rule.as_ref(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if name.trim() != name
-            || name.is_empty()
-            || name.chars().count() > 160
-            || name.contains(['*', '?'])
-            || name.chars().any(char::is_control)
-        {
-            return Err(Error::bad(
-                "Choose an exact host, service and rule without wildcards.",
-            ));
-        }
-    }
     if event.all_day || event.ends_at - event.starts_at > Duration::hours(12) {
         return Err(Error::bad(
             "Use a timed maintenance window of up to 12 hours.",
         ));
     }
-    // Changing the scope or reactivating an expired window must never sweep up
+    // Extending the scope or reactivating an expired window must never sweep up
     // an earlier incident. A live window may still be stopped or shortened.
-    if scope.defer_rule.is_some() && event.starts_at < Utc::now() {
+    if scope.defers() && event.starts_at < Utc::now() {
         let Some(old) = old else {
             return Err(Error::bad(
                 "Schedule deferred investigations before the window starts.",
             ));
         };
         let end = old.try_get::<DateTime<Utc>, _>("ends_at")?;
-        if previous != next
+        if !previous.is_some_and(|prior| prior.covers(scope))
             || old.try_get::<DateTime<Utc>, _>("starts_at")? != event.starts_at
             || (end <= Utc::now() && event.ends_at > end)
         {
@@ -138,6 +215,8 @@ pub(super) struct Occurrence {
     window: Uuid,
     id: Uuid,
     name: String,
+    host: String,
+    service: Option<String>,
     at: DateTime<Utc>,
     severity: String,
     state: String,
@@ -158,7 +237,7 @@ pub(super) async fn occurrences(
  " AND w.id=ANY($2)), ranked AS (
  SELECT *,count(*) OVER(PARTITION BY window_id) AS total,
  row_number() OVER(PARTITION BY window_id ORDER BY (state='active') DESC,started_at DESC,incident) AS rank FROM matches)
- SELECT jsonb_build_object('window',window_id,'id',incident,'name',name,'at',started_at,
+ SELECT jsonb_build_object('window',window_id,'id',incident,'name',name,'host',host,'service',service,'at',started_at,
  'state',state,'severity',severity,'eligible',eligible,'observedAt',observed_at,'total',total)
  FROM ranked WHERE rank<=8 ORDER BY window_id,rank"
  )).bind(owner).bind(ids).fetch_all(&mut **tx).await?;

@@ -33,24 +33,43 @@ raw payloads are discarded. Resolved history follows job retention.
 ### Maintenance windows
 
 Open **Automations → Maintenance** or choose **Maintenance** on a new timed
-Calendar entry. Both views edit the same owner-scoped appointment. Choose a host,
-an optional service and up to twelve hours. The list includes the last seven
+Calendar entry. Both views edit the same owner-scoped appointment. Choose up
+to twelve hours and one or more hosts. For each host, keep **All services** or
+select specific services. Clearing the last service leaves an incomplete
+selection. A window for Mira on Main and PostgreSQL on DB cannot match
+PostgreSQL on Main. The list includes the last seven
 days, today and twelve weeks ahead. Calendar still shows other dates. The
 window links the latest matching incidents, with active ones first. Their
 timelines link back to the appointment. A matching interval does not prove
 that the work caused the incident.
 
 By default investigations continue. To wait for a known interruption, a signed-in
-operator can select one **Defer investigation** rule before the window starts.
-Only the owner's **Incident opened** triggers for that exact rule, host and
-optional service wait. The incident must start in the half-open interval from
+operator can select one or more rules under **Defer investigation** before
+the window starts. Each selected rule applies to the selected host and service
+pairs. A host added after selecting a rule needs an explicit service choice.
+The calendar matches exact, case-sensitive incident names and host labels.
+A service selection matches the incident's service label (or its component
+when there is no service label). Only **All services** includes an incident
+with neither. A check grouped by a component such as DNS does not establish
+a host. Incidents without a host never match.
+
+The picker excludes ignored rule names and known critical rules. The worker
+derives a candidate flag from rule configuration without storing raw labels.
+The incident severity at dispatch still decides eligibility. Only the owner's
+**Incident opened** triggers wait. The incident must start in the half-open interval from
 start to end and have warning or informational severity. This leaves critical
 incidents, earlier outages, other triggers, queued work, notifications and
 upstream alerting alone. The next fresh observation at or after the end must
 confirm the incident is still active before the normal delay, cooldown and
 access checks can admit work. A recovery during the window needs no late
-investigation. Set the end to now and save to finish early. Deleting a window
-removes its calendar links and releases its hold.
+investigation.
+
+Remove a host, service or rule and save to release that part early. This also
+removes the corresponding calendar links. Narrowing **All services** to a list
+is allowed. Adding targets or rules to a running deferral requires a future
+start. Changing the order has no effect. Set the end to now to finish early
+and retain links to earlier incidents. Deleting a window releases its hold
+and removes its links.
 
 Calendar grants allow reading the owner's schedule and planning informational
 windows. They cannot enable or edit a deferral. Linked incident records in the

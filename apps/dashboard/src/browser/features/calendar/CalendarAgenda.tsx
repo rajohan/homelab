@@ -9,8 +9,8 @@ import {
 } from "@homelab/ui";
 import { Bell, CalendarClock, MapPin, Wrench } from "lucide-react";
 
-import { resourceLabel } from "../operations/resourceLabel";
 import { calendarEventTime } from "./calendarDays";
+import { maintenanceSummary } from "./maintenanceScope";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
@@ -133,14 +133,12 @@ export function CalendarAgenda({
                                                     className="mt-1 shrink-0"
                                                     aria-hidden="true"
                                                 />
-                                                Maintenance ·{" "}
-                                                {[
-                                                    event.maintenance.host,
-                                                    event.maintenance.service,
-                                                ]
-                                                    .filter(Boolean)
-                                                    .map((name) => resourceLabel(name))
-                                                    .join(" · ")}
+                                                <span>
+                                                    Maintenance ·{" "}
+                                                    {maintenanceSummary(
+                                                        event.maintenance
+                                                    )}
+                                                </span>
                                             </span>
                                         )}
                                         {event.location && (
