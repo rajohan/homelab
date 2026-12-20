@@ -72,52 +72,48 @@ export function AvailabilityGaps({
                             {size === 1440 ? "24-hour totals" : "5-day totals"}
                         </p>
                     )}
+                    {/* Share the status column across visible rows, including mixed interruptions. */}
                     <ScrollList
                         label={label}
                         rows={rows}
                         getKey={(gap) => String(gap.end)}
-                        itemClassName="border-t border-white/9 pb-0 [&:nth-child(2)]:border-0"
+                        className="[&>ul]:grid [&>ul]:grid-cols-[minmax(0,1fr)_fit-content(48%)_auto] @max-[12rem]/timeline:[&>ul]:grid-cols-[minmax(0,1fr)_auto] @min-[34rem]/timeline:[&>ul]:grid-cols-[minmax(0,1fr)_auto_auto] [&>ul>li]:col-span-full"
+                        itemClassName="grid grid-cols-subgrid border-t border-white/9 pb-0 [&:nth-child(2)]:border-0"
                         renderItem={(gap) => (
                             <button
                                 type="button"
                                 onClick={() => onInspect(gap.index)}
-                                className="group grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-2.5 text-left text-xs tabular-nums transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none"
+                                className="group col-span-full grid min-h-11 min-w-0 grid-cols-subgrid items-center gap-x-1.5 gap-y-1 px-1 py-2.5 text-left text-xs tabular-nums transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none @min-[18rem]/timeline:gap-x-2 @min-[18rem]/timeline:px-2"
                             >
-                                <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_min(48%,7.5rem)] items-center gap-2 @min-[34rem]/timeline:grid-cols-[minmax(0,1fr)_auto]">
-                                    <span className="leading-relaxed wrap-anywhere text-primary-200">
-                                        {availabilityInterval(
-                                            gap,
-                                            grouped ? "dates" : "full"
-                                        )}
-                                    </span>
-                                    <span className="flex min-w-0 flex-col gap-x-3 gap-y-1 @min-[34rem]/timeline:flex-row">
-                                        {gap.failed > 0 && (
-                                            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-rose-300 [&>svg]:shrink-0">
-                                                <CircleAlert
-                                                    size={13}
-                                                    aria-hidden="true"
-                                                />
-                                                Failed {availabilityDuration(gap.failed)}
-                                            </span>
-                                        )}
-                                        {gap.missed > 0 && (
-                                            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-amber-300 [&>svg]:shrink-0">
-                                                <Unplug size={13} aria-hidden="true" />
-                                                Missed {availabilityDuration(gap.missed)}
-                                            </span>
-                                        )}
-                                        {gap.unknown > 0 && (
-                                            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-primary-400 [&>svg]:shrink-0">
-                                                <CloudOff size={13} aria-hidden="true" />
-                                                Unknown{" "}
-                                                {availabilityDuration(gap.unknown)}
-                                            </span>
-                                        )}
-                                    </span>
+                                <span className="min-w-0 leading-relaxed text-balance wrap-anywhere text-primary-200">
+                                    {availabilityInterval(
+                                        gap,
+                                        grouped ? "dates" : "full"
+                                    )}
+                                </span>
+                                <span className="flex min-w-0 flex-col gap-x-3 gap-y-1 @max-[12rem]/timeline:col-start-1 @min-[34rem]/timeline:flex-row @min-[34rem]/timeline:justify-end">
+                                    {gap.failed > 0 && (
+                                        <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-rose-300 [&>svg]:shrink-0">
+                                            <CircleAlert size={13} aria-hidden="true" />
+                                            Failed {availabilityDuration(gap.failed)}
+                                        </span>
+                                    )}
+                                    {gap.missed > 0 && (
+                                        <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-amber-300 [&>svg]:shrink-0">
+                                            <Unplug size={13} aria-hidden="true" />
+                                            Missed {availabilityDuration(gap.missed)}
+                                        </span>
+                                    )}
+                                    {gap.unknown > 0 && (
+                                        <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-primary-400 [&>svg]:shrink-0">
+                                            <CloudOff size={13} aria-hidden="true" />
+                                            Unknown {availabilityDuration(gap.unknown)}
+                                        </span>
+                                    )}
                                 </span>
                                 <Locate
                                     size={15}
-                                    className="text-primary-400 group-hover:text-accent-300 group-focus-visible:text-accent-300"
+                                    className="text-primary-400 group-hover:text-accent-300 group-focus-visible:text-accent-300 @max-[12rem]/timeline:col-start-2 @max-[12rem]/timeline:row-span-2 @max-[12rem]/timeline:row-start-1"
                                     aria-hidden="true"
                                 />
                                 <span className="sr-only">Show on timeline</span>
