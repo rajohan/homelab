@@ -45,12 +45,6 @@ export function ViewPicker({
     useLayoutEffect(() => {
         if (!edit) title.current?.focus({ preventScroll: true });
     }, [edit]);
-    let icon = Bookmark;
-    let heading = "Saved views";
-    if (edit) {
-        icon = edit.index === -1 ? BookmarkPlus : Pencil;
-        heading = edit.index === -1 ? "Save view" : "Edit view";
-    }
     const data = query.data;
     const active = currentView(controls);
     const full = data && data.views.length >= 16;
@@ -65,15 +59,17 @@ export function ViewPicker({
     }
     return (
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-            <h3
-                ref={title}
-                tabIndex={-1}
-                className="border-b border-primary-700 bg-surface-heading px-4 py-3 text-sm font-semibold outline-none"
-            >
-                <HeadingLabel icon={icon} size={17}>
-                    {heading}
-                </HeadingLabel>
-            </h3>
+            {!edit && (
+                <h3
+                    ref={title}
+                    tabIndex={-1}
+                    className="border-b border-primary-700 bg-surface-heading px-4 py-3 text-sm font-semibold outline-none"
+                >
+                    <HeadingLabel icon={Bookmark} size={17}>
+                        Saved views
+                    </HeadingLabel>
+                </h3>
+            )}
             {edit ? (
                 <ViewEditor
                     section={section}

@@ -52,11 +52,6 @@ export function AgentField({
                     onChange(agent ? { ...rest, agent } : rest);
                 }}
             />
-            {settings.agent && scope === "Automation" && (
-                <p className="text-xs text-primary-400">
-                    This agent uses the automation’s permissions.
-                </p>
-            )}
         </FormField>
     );
 }

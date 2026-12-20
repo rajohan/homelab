@@ -14,7 +14,7 @@ import { Modal } from "./Modal";
  */
 export function ConfirmDialog({
     title,
-    description,
+    description = "",
     onClose,
     onConfirm,
     confirmLabel = "Confirm",
@@ -24,7 +24,7 @@ export function ConfirmDialog({
     size = "md",
 }: {
     title: string;
-    description: string;
+    description?: string;
     onClose: () => void;
     onConfirm: () => void | Promise<void>;
     confirmLabel?: string;

@@ -25,7 +25,7 @@ type PauseRequest = { reason: string; until: number | null };
  */
 export function PauseForm({
     title,
-    description,
+    description = "",
     submitLabel,
     editing = false,
     reason: previousReason,
@@ -35,7 +35,7 @@ export function PauseForm({
     onClose,
 }: {
     readonly title: string;
-    readonly description: string;
+    readonly description?: string;
     readonly submitLabel: string;
     readonly editing?: boolean;
     readonly reason: string | null;

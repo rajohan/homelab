@@ -6,11 +6,9 @@ import {
     ErrorNotice,
     InventoryToolbar,
     Notice,
-    OpenArrow,
     QueryStatus,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { GitPullRequest, type LucideIcon, Plug, Terminal } from "lucide-react";
 
 import { api } from "../../api/client";
@@ -43,20 +41,7 @@ export function MiraIntegrations({
     );
     return (
         <>
-            <InventoryToolbar
-                icon={Plug}
-                title="Integrations"
-                primary={
-                    <Link
-                        to="/jobs"
-                        search={{ history: "code" }}
-                        hash="history"
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-medium text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300 @max-[17rem]/inventory-tools:text-xs"
-                    >
-                        Code history <OpenArrow />
-                    </Link>
-                }
-            />
+            <InventoryToolbar icon={Plug} title="Integrations" />
             <div className="space-y-3 p-4 sm:p-5">
                 <QueryStatus query={status} label="Loading integrations…" />
                 {status.isSuccess && integrations?.length === 0 && (
