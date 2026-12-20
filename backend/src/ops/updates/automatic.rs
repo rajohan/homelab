@@ -3,6 +3,7 @@ use self::attempts::Keys;
 use super::{
     checker,
     config::{self, Driver, Target},
+    install::{Active, active},
     policies, report, selection,
 };
 use crate::{
@@ -120,7 +121,7 @@ fn is_tool(t: &Target) -> bool {
     matches!(&t.driver, Driver::Native { release, .. } if release == "homelab-host")
 }
 
-fn host_tools<'a>(targets: &'a [Target], source: &str) -> (Vec<&'a Target>, Vec<String>) {
+fn host_tools<'a>(targets: &'a [Target], source: &str) -> Vec<&'a Target> {
     // Home Assistant is reached through the host tool of the host it runs on, which
     // is another source's: its updates wait for that tool as a host's own do.
     let through = targets
@@ -130,34 +131,17 @@ fn host_tools<'a>(targets: &'a [Target], source: &str) -> (Vec<&'a Target>, Vec<
         })
         .map(|t| &t.host)
         .collect::<Vec<_>>();
-    let tools = targets
+    targets
         .iter()
         .filter(|t| is_tool(t) && (t.source == source || through.contains(&&t.host)))
-        .collect::<Vec<_>>();
-    let tool = tools
-        .iter()
-        .map(|t| format!("updates.install.{}", t.id))
-        .collect::<Vec<_>>();
-
-    (tools, tool)
+        .collect()
 }
 
-async fn active<'c>(
-    db: impl sqlx::Executor<'c, Database = sqlx::Postgres>,
-    source: &str,
-) -> Result<Vec<(String, bool)>, Error> {
-    Ok(sqlx::query_as("SELECT action, $1=ANY(resource_keys) FROM job_runs
-        WHERE state IN ('queued','running') AND (starts_with(action,'updates.install.') OR starts_with(action,'updates.batch.'))")
-        .bind(format!("updates:{source}")).fetch_all(db).await?)
-}
-
-fn busy(runs: &[(String, bool)], t: &Target, tools: &[String]) -> bool {
-    let action = format!("updates.install.{}", t.id);
-    runs.iter().any(|(name, same_source)| {
-        *name == action
-            || tools.contains(name)
-            || *same_source && matches!(t.driver, Driver::HomeAssistant { .. })
-    })
+fn busy(runs: &Active, t: &Target, tools: &[&Target]) -> bool {
+    runs.targets.contains(&t.id)
+        || tools.iter().any(|tool| runs.targets.contains(&tool.id))
+        || matches!(t.driver, Driver::HomeAssistant { .. })
+            && runs.resources.contains(&format!("updates:{}", t.source))
 }
 
 /// Describe the current decision without refreshing a host or reserving an attempt.
@@ -192,14 +176,14 @@ pub(super) async fn describe(
         .chain(&samba)
         .flat_map(Keys::all)
         .collect::<Vec<_>>();
-    let (_, tools) = host_tools(targets, source);
+    let tools = host_tools(targets, source);
     let (settings, history, running, paused) = if keys.is_empty() {
         Default::default()
     } else {
         tokio::try_join!(
             policies::read(pool, targets),
             attempts::read(pool, &keys),
-            active(pool, source),
+            active(pool, targets),
             async {
                 Ok(sqlx::query_scalar::<_,bool>("SELECT NOT enabled FROM job_schedules WHERE action='updates.automatic'")
                     .fetch_optional(pool).await?.unwrap_or(false))
@@ -226,6 +210,8 @@ pub(super) async fn describe(
                     blocked
                 } else if paused {
                     "Automatic update checks are paused."
+                } else if running.replacing.contains(&t.id) {
+                    "Waiting for an update that can recreate this container."
                 } else if busy(&running, t, &tools) {
                     "Waiting for another installation on this host."
                 } else if matches!(next, Ok((_, true))) {
@@ -252,12 +238,12 @@ enum Decision {
 }
 struct Candidate<'a> {
     target: &'a Target,
+    targets: &'a [Target],
     item: &'a Value,
     data: &'a Value,
     revision: &'a str,
     policy: i32,
-    /// The install actions of the host tool on the candidate's source.
-    tool: &'a [String],
+    tools: &'a [&'a Target],
 }
 async fn admit(
     tx: &mut Transaction<'_, Postgres>,
@@ -291,7 +277,28 @@ async fn admit(
     // The host tool plans and installs everything on its host, so an update waits while a
     // new tool is being installed there. That tool then reads the versions again, in its
     // own form, and installs the update in a later pass.
-    if busy(&active(&mut **tx, &t.source).await?, t, c.tool) {
+    let running = active(&mut **tx, c.targets).await?;
+    if running.replacing.contains(&t.id) {
+        return Ok(Decision::Waiting);
+    }
+    // The provider may have finished between the scheduler's read and this
+    // transaction. Do not spend an attempt on its consumer's previous ID.
+    if c.targets.iter().any(|p| selection::recreates(p, t)) {
+        let latest = report::read(&mut **tx, &t.source).await?;
+        let current = latest.as_ref().and_then(|data| {
+            let item = data["items"]
+                .as_array()?
+                .iter()
+                .find(|i| i["id"] == c.item["id"])?;
+            Some(selection::control(t, data, item))
+        });
+        if current.is_none_or(|control| {
+            control["allowed"] != true || control["revision"] != c.revision
+        }) {
+            return Ok(Decision::Waiting);
+        }
+    }
+    if busy(&running, t, c.tools) {
         return Ok(
             if matches!(t.driver, Driver::Apt | Driver::HomeAssistant { .. }) {
                 Decision::Waiting
@@ -370,7 +377,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         let Some(data) = report::read(pool, &source.id).await? else {
             continue;
         };
-        let (tools, tool) = host_tools(&config.targets, &source.id);
+        let tools = host_tools(&config.targets, &source.id);
         let mut items = data["items"]
             .as_array()
             .into_iter()
@@ -405,13 +412,14 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
                         &mut tx,
                         Candidate {
                             target: t,
+                            targets: &config.targets,
                             item,
                             data: &data,
                             revision: control["revision"].as_str().ok_or_else(|| {
                                 Error::bad("Missing candidate revision.")
                             })?,
                             policy: p.expect("enabled policy").version,
-                            tool: &tool,
+                            tools: &tools,
                         },
                         parent.is_some(),
                     )

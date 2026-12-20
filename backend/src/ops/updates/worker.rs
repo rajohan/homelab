@@ -95,7 +95,7 @@ async fn prepare(
     t: &Target,
     keys: &[String],
     input: &Input,
-) -> Result<Value, Error> {
+) -> Result<Option<Value>, Error> {
     let mut tx = claim.queue_transaction(pool).await?;
     let (active,actor,locks):(bool,String,Vec<String>)=sqlx::query_as("SELECT created_at>=now()-interval '5 minutes',requested_by,resource_keys FROM job_runs WHERE id=$1")
         .bind(claim.id).fetch_one(&mut *tx).await?;
@@ -112,10 +112,14 @@ async fn prepare(
     let data = report::read(&mut *tx, &t.source)
         .await?
         .ok_or_else(changed)?;
-    let item = data["items"]
+    let Some(item) = data["items"]
         .as_array()
-        .and_then(|v| v.iter().find(|i| i["id"] == input.item))
-        .ok_or_else(changed)?;
+        .ok_or_else(changed)?
+        .iter()
+        .find(|i| i["id"] == input.item)
+    else {
+        return Ok(None);
+    };
     let control = selection::control(t, &data, item);
     if matches!(t.driver, Driver::Apt) && single && !report::apt_fresh(&data)
         || input.automatic && selection::waiting_for_planner(&data, item)
@@ -184,7 +188,7 @@ async fn prepare(
         .await?;
     }
     tx.commit().await?;
-    Ok(item.clone())
+    Ok(Some(item.clone()))
 }
 
 async fn warning(
@@ -416,7 +420,11 @@ async fn apply(
     prefix: &str,
     config: &Config,
 ) -> Result<Completion, Error> {
-    let item = prepare(claim, pool, target, keys, input).await?;
+    let Some(item) = prepare(claim, pool, target, keys, input).await? else {
+        let message = "The selected item is no longer in the inventory. Refresh Software and review the current update.";
+        claim.progress(pool, message).await?;
+        return Ok(Completion::Refused(message));
+    };
     let name = item["name"].as_str().unwrap_or(&input.item);
     claim
         .progress(

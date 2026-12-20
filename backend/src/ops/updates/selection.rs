@@ -7,6 +7,17 @@ use serde_json::{Value, json};
 
 pub(super) use homelab_versions::change;
 
+/// Only a namespace provider on the same Docker host and in the same project
+/// can replace this consumer as part of its own upgrade.
+pub(super) fn recreates(provider: &Target, consumer: &Target) -> bool {
+    matches!(
+        (&provider.driver, &consumer.driver),
+        (Driver::Docker { project, namespace_dependents: Some(services), .. },
+         Driver::Docker { project: other, service, .. })
+            if project == other && services.contains(service) && provider.same_endpoint(consumer)
+    )
+}
+
 /// An ambiguous match must never select an installer by configuration order.
 pub(super) fn owner<'a>(
     targets: &'a [Target],

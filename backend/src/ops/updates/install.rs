@@ -1,5 +1,5 @@
 use super::{
-    config::{Config, Driver},
+    config::{Config, Driver, Target},
     report, selection,
 };
 use crate::{
@@ -25,6 +25,50 @@ pub(super) fn batch_key(source: &str) -> String {
 }
 fn bounded(s: &str, max: usize) -> bool {
     !s.trim().is_empty() && s.encode_utf16().count() <= max
+}
+
+#[derive(Default)]
+pub(super) struct Active {
+    pub targets: HashSet<String>,
+    pub resources: HashSet<String>,
+    pub replacing: HashSet<String>,
+}
+
+/// Inspect both single and batch installations under the queue lock at admission.
+/// An earlier request can recreate a container before a later job even starts.
+pub(super) async fn active<'c>(
+    db: impl sqlx::Executor<'c, Database = Postgres>,
+    targets: &[Target],
+) -> Result<Active, Error> {
+    let rows = sqlx::query_as::<_, (Vec<String>, Vec<String>)>(
+        r#"SELECT resource_keys,
+            CASE WHEN starts_with(action, 'updates.install.')
+                THEN ARRAY[split_part(action, '.', 3)]
+                ELSE ARRAY(SELECT item->>'target' FROM jsonb_path_query(payload, '$.items[*]') item
+                    WHERE item->>'target' IS NOT NULL)
+            END
+        FROM job_runs WHERE state IN ('queued','running')
+            AND (starts_with(action,'updates.install.') OR starts_with(action,'updates.batch.'))"#,
+    )
+    .fetch_all(db)
+    .await?;
+    let mut active = Active::default();
+    for (resources, items) in rows {
+        active.targets.extend(items);
+        active.resources.extend(resources);
+    }
+    for provider in targets.iter().filter(|t| active.targets.contains(&t.id)) {
+        for consumer in targets.iter().filter(|t| selection::recreates(provider, t)) {
+            active.replacing.insert(consumer.id.clone());
+        }
+    }
+    Ok(active)
+}
+
+fn replacement_conflict() -> Error {
+    Error::conflict(
+        "Another update can recreate this container. Wait for it to finish, then refresh Software and confirm the current update.",
+    )
 }
 
 #[derive(Deserialize)]
@@ -123,6 +167,14 @@ pub(super) async fn request(
             return Err(Error::conflict(
                 "The update changed. Refresh and confirm the current version.",
             ));
+        }
+        if matches!(target.driver, Driver::Docker { .. })
+            && active(&mut *tx, &config.targets)
+                .await?
+                .replacing
+                .contains(&target.id)
+        {
+            return Err(replacement_conflict());
         }
     }
     let payload = Install {
@@ -395,6 +447,16 @@ pub(super) async fn batch(
         return Err(Error::precondition(
             "No updates in this plan can be installed.",
         ));
+    }
+    if included.iter().any(|e| e.item["kind"] == "container") {
+        let active = active(&mut *tx, &conf.targets).await?;
+        if included.iter().any(|e| {
+            e.control["target"]
+                .as_str()
+                .is_some_and(|id| active.replacing.contains(id))
+        }) {
+            return Err(replacement_conflict());
+        }
     }
     let mut ids = Vec::new();
     for s in &conf.sources {
