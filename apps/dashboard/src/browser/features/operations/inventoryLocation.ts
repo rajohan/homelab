@@ -11,7 +11,7 @@ export const infrastructureLocation = v.pipe(
     v.check((target) => Object.keys(target).length <= 1)
 );
 export const backupLocation = v.pipe(
-    v.object({ backup: id, group: id }),
+    v.object({ backup: id, group: id, recovery: v.optional(v.literal(true)) }),
     v.check((target) => !target.backup || !target.group)
 );
 

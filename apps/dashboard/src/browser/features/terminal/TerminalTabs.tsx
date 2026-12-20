@@ -83,7 +83,7 @@ export function TerminalTabs({
                                     aria-selected={current}
                                     tabIndex={current ? 0 : -1}
                                     title={tab.label}
-                                    className="flex h-10 max-w-48 min-w-0 cursor-pointer items-center gap-2 rounded-t-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
+                                    className="flex h-10 max-w-48 min-w-0 grow cursor-pointer items-center gap-2 rounded-t-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
                                     aria-disabled={ending}
                                     onClick={() => {
                                         if (!ending) onSelect(tab.key);
@@ -123,7 +123,7 @@ export function TerminalTabs({
                                     label={`Close shell: ${tab.label}`}
                                     tabIndex={current ? 0 : -1}
                                     busy={ending}
-                                    className={`mr-0.5 size-8 min-h-8 text-primary-400 hover:bg-transparent hover:text-primary-50 active:bg-transparent [&_svg]:size-3.5 ${current || ending ? "" : "pointer-fine:invisible pointer-fine:group-focus-within/tab:visible pointer-fine:group-hover/tab:visible"}`}
+                                    className={`ms-auto me-0.5 size-8 min-h-8 shrink-0 text-primary-400 hover:bg-transparent hover:text-primary-50 active:bg-transparent [&_svg]:size-3.5 ${current || ending ? "" : "pointer-fine:invisible pointer-fine:group-focus-within/tab:visible pointer-fine:group-hover/tab:visible"}`}
                                     onClick={() => onClose(tab)}
                                 />
                             </div>

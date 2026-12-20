@@ -1,4 +1,4 @@
-import { EmptyState, QueryStatus, SectionHeader } from "@homelab/ui";
+import { DetailFacts, EmptyState, QueryStatus } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ListChecks } from "lucide-react";
 
@@ -25,8 +25,7 @@ export function RecoveryPanel({
                   (a.host ?? a.group).localeCompare(b.host ?? b.group)
           );
     return (
-        <div className="space-y-4 p-3 sm:p-5">
-            <SectionHeader icon={ListChecks} title="Recovery readiness" />
+        <div className="space-y-4">
             <QueryStatus
                 query={query}
                 label="Checking recovery evidence…"
@@ -37,14 +36,21 @@ export function RecoveryPanel({
             )}
             {rows.length > 0 && (
                 <>
-                    <p className="text-sm text-primary-300">
-                        {rows.some((row) => row.catalogCurrent)
-                            ? `Latest copy verified for ${rows.filter((row) => row.verification === "verified").length} of ${rows.length} targets`
-                            : "Current catalog unavailable"}
-                        {" · "}
-                        {rows.filter((row) => row.exercise).length} with a recorded
-                        restore exercise
-                    </p>
+                    <DetailFacts
+                        layout="row"
+                        items={[
+                            {
+                                label: "Latest copy verified",
+                                value: rows.some((row) => row.catalogCurrent)
+                                    ? `${rows.filter((row) => row.catalogCurrent && row.verification === "verified").length} of ${rows.length}`
+                                    : "Catalog unavailable",
+                            },
+                            {
+                                label: "Restore drill recorded",
+                                value: `${rows.filter((row) => row.exercise).length} of ${rows.length}`,
+                            },
+                        ]}
+                    />
                     <div className="grid min-w-0 gap-2">
                         {rows.map((row) => {
                             const target = targets.find(
