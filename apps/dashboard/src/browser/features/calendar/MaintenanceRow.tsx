@@ -33,12 +33,14 @@ export function MaintenanceRow({
     event,
     now,
     onEdit,
+    selected,
     stale,
     incidents,
 }: {
     readonly event: CalendarEvent;
     readonly now: number;
     readonly onEdit: () => void;
+    readonly selected: boolean;
     readonly stale: boolean;
     readonly incidents: Matches;
 }) {
@@ -68,6 +70,7 @@ export function MaintenanceRow({
                     />
                 }
                 onSelect={onEdit}
+                selected={selected}
                 status={
                     <Badge tone={live ? "info" : "neutral"}>
                         {live ? "Active" : phase}

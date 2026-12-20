@@ -1,4 +1,4 @@
-import { DropdownMenu, LoadingState, Modal } from "@homelab/ui";
+import { DropdownMenu, Inspector, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -70,14 +70,15 @@ export function AskMira({ subject }: { readonly subject: Subject }) {
             {seed && (
                 <Suspense
                     fallback={
-                        <Modal
+                        <Inspector
                             title="New task"
                             icon={ListTodo}
-                            size="side"
+                            editor
+                            returnTo="source"
                             onClose={close}
                         >
                             <LoadingState label="Opening task editor…" />
-                        </Modal>
+                        </Inspector>
                     }
                 >
                     <TaskEditor seed={seed} onClose={close} />

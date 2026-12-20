@@ -144,7 +144,7 @@ export function FlowEditor({
         <RecordEditor
             kind="flow"
             editing={!!flow}
-            dirty={() =>
+            dirty={
                 name !== (flow?.name ?? "") ||
                 JSON.stringify(steps) !== JSON.stringify(original)
             }

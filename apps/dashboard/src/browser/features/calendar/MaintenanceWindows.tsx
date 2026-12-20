@@ -10,8 +10,8 @@ import {
     useClock,
 } from "@homelab/ui";
 import { Plus, Wrench } from "lucide-react";
-import { useState } from "react";
 
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { CalendarEditor } from "./CalendarEditor";
 import { useCalendarRange } from "./calendarQueries";
 import { MaintenanceRow } from "./MaintenanceRow";
@@ -23,7 +23,7 @@ export function MaintenanceWindows() {
     const minute = useClock("minute").getTime();
     const query = useCalendarRange(addDays(today, -7), addDays(today, 85), true);
     const now = Math.max(minute, query.dataUpdatedAt);
-    const [editing, edit] = useState<CalendarEvent | "new">();
+    const [editing, edit] = useInspectorSelection<CalendarEvent | "new">();
     const rows = new Map(
         query.data?.pages.flatMap((page) =>
             page.items.map((item) => [item.id, item] as const)
@@ -90,6 +90,7 @@ export function MaintenanceWindows() {
                 renderItem={(event) => (
                     <MaintenanceRow
                         event={event}
+                        selected={editing !== "new" && editing?.id === event.id}
                         onEdit={() => edit(event)}
                         now={now}
                         stale={stale}
@@ -99,6 +100,7 @@ export function MaintenanceWindows() {
             />
             {editing && (
                 <CalendarEditor
+                    key={editing === "new" ? "new" : editing.id + ":" + editing.version}
                     maintenance
                     day={today}
                     event={editing === "new" ? undefined : editing}

@@ -106,7 +106,7 @@ export function DialogLayer({
             closedby={onClose ? "closerequest" : "none"}
             aria-label={label}
             aria-describedby={description}
-            className="dialog-layer fixed inset-0 m-0 size-full max-h-none max-w-none bg-transparent text-primary-50 outline-none backdrop:bg-black/65"
+            className="dialog-layer fixed inset-0 m-0 h-full max-h-none w-screen max-w-none bg-transparent text-primary-50 outline-none backdrop:bg-black/65"
             onKeyDown={(event) => {
                 // A native close request can reach several dialogs in one keypress.
                 // Leave embedded menus and editors in charge of their own Escape.

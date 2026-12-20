@@ -149,6 +149,9 @@ div:has(> .overview-feed) {
         padding: var(--chat-inset, clamp(0.5rem, 2vw, 1.5rem));
     }
 }
+.workspace-primary[inert] {
+    opacity: 0.65;
+}
 .document-page {
     --inspector-footer: 2.75rem;
 }
@@ -191,7 +194,7 @@ div:has(> .overview-feed) {
         max-width: 78rem;
         margin-inline: auto;
     }
-    .inspection-area:has(> [data-inspecting][data-editor]) {
+    .inspection-area:has(> [data-inspecting][data-editor][data-expanded]) {
         max-width: 50rem;
     }
     .inspector-controls {

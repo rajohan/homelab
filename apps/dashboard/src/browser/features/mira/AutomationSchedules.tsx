@@ -323,7 +323,11 @@ export function AutomationSchedules({
             )}
             {selected && "edit" in selected && (
                 <AutomationEditor
-                    key={selected.edit === "new" ? "new" : selected.edit.id}
+                    key={
+                        selected.edit === "new"
+                            ? "new"
+                            : selected.edit.id + ":" + selected.edit.version
+                    }
                     preset={
                         selected.edit === "new" && view === "events" && term === specific
                             ? preset
