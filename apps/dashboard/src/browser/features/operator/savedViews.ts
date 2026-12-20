@@ -23,12 +23,13 @@ export type ViewSettings = Omit<SavedView, "name">;
 type Fields = SavedView["filters"];
 type Apply = () => void;
 type Choice = { value: string; prepare: (value: string) => Apply | undefined };
-type SortOptions = readonly { value: string }[];
+type SortOptions = readonly { value: string; label: string }[];
 type Order = {
-    sort: TableSort | null;
+    sort: TableSort;
     options: SortOptions | ((fields: Fields) => SortOptions);
     onChange: (sort: TableSort) => void;
-    onReset?: () => void;
+    /** Previous bookmarks can leave the server ordering implicit. */
+    initialSort?: TableSort;
 };
 export type ViewOptions = {
     section: Contract["input"]["section"];
@@ -91,6 +92,19 @@ export function currentView({
     };
 }
 
+/** Fill in an implicit sort when comparing a bookmark with its live controls.
+ * @param item - Saved criteria, which may have left ordering to the server.
+ * @param order - The active list's fields and initial server ordering.
+ * @returns The effective criteria without rewriting the saved bookmark.
+ */
+export function resolvedView(item: SavedView, order?: Order): SavedView {
+    return item.sort || !order?.initialSort ? item : { ...item, sort: order.initialSort };
+}
+
+function orderOptions(order: Order, filters: Fields) {
+    return typeof order.options === "function" ? order.options(filters) : order.options;
+}
+
 /** Resolve the entire bookmark before changing any control. Never silently broaden a filter.
  * @param options - The controls visible now, including the allowed sort fields.
  * @param view - The operator's saved settings.
@@ -102,7 +116,8 @@ export function prepareView(
 ): Apply | undefined {
     const { order, choices = {}, criteria, onSearch, maxLength = 256 } = options;
     const actions: Apply[] = [];
-    const { filters, search, sort } = view;
+    const { filters, search } = view;
+    const sort = view.sort ?? order?.initialSort;
     if (search.length > maxLength || (!onSearch && search)) return;
     if (criteria) {
         const apply = criteria.prepare(filters, search);
@@ -124,14 +139,10 @@ export function prepareView(
     }
     if (sort) {
         if (!order) return;
-        const available =
-            typeof order.options === "function" ? order.options(filters) : order.options;
+        const available = orderOptions(order, filters);
         if (!available.some((o) => o.value === sort.id)) return;
         actions.push(() => order.onChange(sort));
-    } else if (order) {
-        if (!order.onReset) return;
-        actions.push(order.onReset);
-    }
+    } else if (order) return;
     return () => {
         for (const apply of actions) apply();
     };
@@ -170,9 +181,15 @@ function caption(value: string, key?: string) {
 
 /** Summarize an operator's selection without including any matching records.
  * @param view - The proposed or stored view.
+ * @param order - Sort field captions for this list and filter combination.
  * @returns Compact, plain text suitable for the bookmark picker.
  */
-export function viewLabel(view: ViewSettings) {
+export function viewLabel(view: ViewSettings, order?: Order) {
+    const sort = view.sort ?? order?.initialSort;
+    const field =
+        sort &&
+        order &&
+        orderOptions(order, view.filters).find((item) => item.value === sort.id);
     const { from, until, ...terms } = view.filters;
     const values = Object.entries(terms)
         .filter(([, value]) => value && value !== "all")
@@ -181,8 +198,9 @@ export function viewLabel(view: ViewSettings) {
         view.search && "“" + view.search + "”",
         ...values,
         from && until && dateRangeLabel(from, until),
-        view.sort &&
-            caption(view.sort.id) + (view.sort.direction === "ascending" ? " ↑" : " ↓"),
+        sort &&
+            (field?.label ?? caption(sort.id)) +
+                (sort.direction === "ascending" ? " ↑" : " ↓"),
     ].filter(Boolean);
     return parts.join(" · ") || "All results";
 }

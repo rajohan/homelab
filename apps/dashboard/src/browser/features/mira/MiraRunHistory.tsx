@@ -23,6 +23,8 @@ const agentRunFields = [
     { value: "time", label: "Submitted" },
 ] as const;
 
+const initialSort: TableSort = { id: "time", direction: "descending" };
+
 /** Keep Jobs complete while limiting Automations to scheduled and manual invocations.
  * @returns Searchable run outcomes, stop controls and conversation links.
  */
@@ -37,12 +39,12 @@ export function MiraRunHistory({
     const [view, setView] = useState<"history" | "active">("history");
     const kind = onClear ? "automation" : "agent";
     const empty = view === "active" ? `No active ${kind} runs.` : `No ${kind} runs yet.`;
-    const [sort, setSort] = useState<TableSort | null>(null);
+    const [sort, setSort] = useState(initialSort);
     const order = {
         sort,
         options: agentRunFields,
         onChange: setSort,
-        onReset: () => setSort(null),
+        initialSort,
     };
     const [search, setSearch] = useState("");
     const filter = useDeferredValue(search).trim();
