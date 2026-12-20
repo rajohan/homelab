@@ -817,12 +817,16 @@ CREATE UNLOGGED TABLE public.mira_git_reads (
     owner text NOT NULL,
     binding_hash text NOT NULL,
     control_version integer NOT NULL,
-    number integer NOT NULL,
-    page integer NOT NULL,
+    number integer,
+    page integer,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     started_at timestamp with time zone,
     finished_at timestamp with time zone,
     result jsonb,
+    CONSTRAINT mira_git_reads_target CHECK (
+        (number IS NULL) = (page IS NULL)
+        AND (number IS NOT NULL OR result IS NULL OR result = 'true'::jsonb)
+    ),
     CONSTRAINT mira_git_reads_number_check CHECK ((number > 0)),
     CONSTRAINT mira_git_reads_page_check CHECK (((page >= 1) AND (page <= 100))),
     CONSTRAINT mira_git_reads_result_check CHECK (((result IS NULL) OR (octet_length((result)::text) <= 1048576)))
@@ -1426,7 +1430,7 @@ ALTER TABLE ONLY public.mira_git_links
     ADD CONSTRAINT mira_git_links_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.mira_git_reads
-    ADD CONSTRAINT mira_git_reads_owner_number_page_key UNIQUE (owner, number, page);
+    ADD CONSTRAINT mira_git_reads_owner_number_page_key UNIQUE NULLS NOT DISTINCT (owner, number, page);
 
 ALTER TABLE ONLY public.mira_git_reads
     ADD CONSTRAINT mira_git_reads_pkey PRIMARY KEY (id);

@@ -1,4 +1,4 @@
-//! Fixed-account repository access. Each read is bound to a live run and the current integration grant.
+//! Fixed-account repository access. Each request uses a live scope and the current integration grant.
 use super::{
     authority::RunPrincipal,
     git::{self, ACCOUNT_ID, REPO_ID, REPOSITORY},
@@ -83,7 +83,7 @@ fn moved() -> Error {
 #[derive(Clone, Copy)]
 enum Scope<'a> {
     Run(&'a RunPrincipal, &'a str),
-    Files(Uuid),
+    OperatorRead(Uuid),
     Inspection { id: Uuid, token: Uuid },
     Publication(&'a outbox::Attempt),
     Improvement(&'a improvements::coordinator::Attempt),
@@ -103,7 +103,7 @@ impl Reader<'_> {
                     return Err(paused());
                 }
             }
-            Scope::Files(id) => {
+            Scope::OperatorRead(id) => {
                 let waiting=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_git_reads WHERE id=$1 AND owner=$2
                 AND started_at IS NOT NULL AND finished_at IS NULL AND binding_hash=$3 AND control_version=$4
                 AND created_at BETWEEN clock_timestamp()-interval '75 seconds' AND clock_timestamp())")

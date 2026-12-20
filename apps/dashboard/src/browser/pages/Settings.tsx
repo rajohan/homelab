@@ -4,6 +4,7 @@ import { AutomationAccess } from "../features/automation/AutomationAccess";
 import { AgentSettings } from "../features/mira/AgentSettings";
 import { MiraComputers } from "../features/mira/MiraComputers";
 import { SoundSettings } from "../features/notifications/SoundSettings";
+import { IntegrationChecks } from "../features/operations/IntegrationChecks";
 import { useIdentityClient } from "../identity/IdentityClientContext";
 
 /**
@@ -20,6 +21,7 @@ export function Settings() {
                 { id: "sounds", label: "Sounds", content: <SoundSettings /> },
             ]}
         >
+            <IntegrationChecks />
             <MiraComputers />
             <AutomationAccess />
         </AccountSettings>

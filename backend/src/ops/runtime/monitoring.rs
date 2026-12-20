@@ -145,6 +145,11 @@ struct Incident {
     started: DateTime<Utc>,
 }
 
+/// No active alerts is a valid result. Never synchronize incidents during a check.
+pub(super) async fn check_alerts(source: &Endpoint) -> Result<(), Error> {
+    read_alerts(source).await.map(|_| ())
+}
+
 async fn read_alerts(source: &Endpoint) -> Result<Vec<Incident>, Error> {
     let excluded: Vec<String> = serde_json::from_str(
         &std::env::var("HOMELAB_DASHBOARD_ALERT_EXCLUDED_NAMES")

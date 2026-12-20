@@ -106,6 +106,15 @@ pub(super) fn connections(stored: &Value, fresh: bool) -> Vec<Connection> {
         .collect()
 }
 
+/// Count only recent, signed-in accounts using the same rules as Chat.
+pub(super) fn checked_accounts(stored: &Value) -> (usize, usize) {
+    let entries = connections(stored, true);
+    (
+        entries.iter().filter(|s| s.state == "connected").count(),
+        entries.len(),
+    )
+}
+
 /// The ChatGPT account and the operator's own sign-in to it.
 #[derive(serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -64,7 +64,7 @@ impl Integrations {
         };
         let repository = async {
             if let Some(github) = self.github {
-                github.read_page(pool).await?;
+                github.serve_read(pool).await?;
             }
             Ok::<(), Error>(())
         };

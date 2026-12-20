@@ -321,13 +321,13 @@ impl PullPage {
 }
 
 impl Provider {
-    /// Serve one requested page through the same checked account as the
+    /// Serve an explicit read through the same checked account as the
     /// repository tools. Claiming a read cannot enqueue a publication.
-    pub(in crate::mira) async fn read_page(
+    pub(in crate::mira) async fn serve_read(
         &'static self,
         pool: &PgPool,
     ) -> Result<(), Error> {
-        let Some((id,number,page,version))=sqlx::query_as::<_,(Uuid,i32,i32,i32)>(
+        let Some((id,number,page,version))=sqlx::query_as::<_,(Uuid,Option<i32>,Option<i32>,i32)>(
             "UPDATE mira_git_reads SET started_at=clock_timestamp() WHERE id=(
              SELECT id FROM mira_git_reads WHERE owner=$1 AND binding_hash=$2 AND started_at IS NULL
              AND created_at>clock_timestamp()-interval '40 seconds' AND created_at<=clock_timestamp()
@@ -337,15 +337,31 @@ impl Provider {
             pool,
             provider: self,
             version,
-            scope: Scope::Files(id),
+            scope: Scope::OperatorRead(id),
         };
         let observe = async {
             client.confirm().await?;
             client.verify().await?;
-            let (info, files) = client.pull_files(number as u64, page as u32).await?;
-            let result = PullPage::from_files(info, page as u32, files)?;
+            let value = match (number, page) {
+                (Some(number), Some(page)) if number > 0 && (1..=100).contains(&page) => {
+                    let (info, files) =
+                        client.pull_files(number as u64, page as u32).await?;
+                    serde_json::to_value(PullPage::from_files(info, page as u32, files)?)?
+                }
+                (None, None) => {
+                    // Use the real read endpoints, discarding all repository data.
+                    client.main_revision().await?;
+                    let pulls: Vec<PullRecord> = client
+                        .repository("/pulls?state=open&per_page=1", 1 << 20)
+                        .await?;
+                    if pulls.len() > 1 || pulls.iter().any(|pull| pull.state != "open") {
+                        return Err(invalid());
+                    }
+                    Value::Bool(true)
+                }
+                _ => return Err(invalid()),
+            };
             client.confirm().await?;
-            let value = serde_json::to_value(&result)?;
             if serde_json::to_vec(&value)?.len() > 900_000 {
                 return Err(invalid());
             }

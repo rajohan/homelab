@@ -4,6 +4,8 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 
 mod bindings;
+mod checks;
+pub(in crate::mira) use checks::{run as check, schema as check_schema};
 
 /// Read consent is bound to the account the dashboard currently observes.
 pub(in crate::mira) async fn read_permission(
@@ -39,11 +41,17 @@ pub(super) fn owner_hash(owner: &str, key: &str) -> Result<Option<&'static str>,
         .map(|binding| binding.hash.as_str()))
 }
 
-pub(super) const OPS: &[Operation] = &[Operation::new::<Empty>(
-    "mira_integrations",
-    "Read the configured integrations and their executor availability.",
-    "mira:automations:read",
-)];
+pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<checks::Request>(
+        "mira_integrations_check",
+        "Test selected, preconfigured read paths and report the verified permissions without sending or executing work.",
+    ),
+    Operation::new::<Empty>(
+        "mira_integrations",
+        "Read the configured integrations and their executor availability.",
+        "mira:automations:read",
+    ),
+];
 
 struct Card {
     key: &'static str,
