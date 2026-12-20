@@ -14,6 +14,7 @@ use std::{
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Observation {
+    planner: u64,
     pub items: Vec<Package>,
     pub repository_metadata_at: Option<String>,
 }
@@ -353,6 +354,7 @@ pub async fn observe() -> Result<Observation> {
         }
     }
     Ok(Observation {
+        planner: homelab_versions::SAMBA_PLANNER,
         items,
         repository_metadata_at: metadata()?,
     })

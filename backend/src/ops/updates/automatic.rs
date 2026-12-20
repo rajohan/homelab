@@ -1,3 +1,5 @@
+mod attempts;
+use self::attempts::Keys;
 use super::{
     checker,
     config::{self, Driver, Target},
@@ -17,9 +19,6 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 const CONTINUE: &str = "updates.apt-continue";
-/// Further automatic attempts at one Nextcloud version after its update server stopped
-/// offering it before installation, each at most once per hourly check.
-const OFFER_RETRIES: usize = 24;
 pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
     let Some((refresh, _)) = entries.get("updates.releases") else {
         return Ok(());
@@ -80,20 +79,170 @@ struct Install<'a> {
     policy_version: i32,
 }
 
-fn reason(policy: Option<&policies::Policy>, control: &Value) -> Option<&'static str> {
-    let Some(p) = policy.filter(|p| p.enabled) else {
-        return Some("automatic updates off");
-    };
+fn reason(
+    policy: Option<&policies::Policy>,
+    control: &Value,
+    item: &Value,
+    data: &Value,
+) -> Option<&'static str> {
     if control["allowed"] != true {
-        return Some("installation unavailable");
+        return Some("Installation unavailable.");
+    }
+    let Some(p) = policy else {
+        return Some("Manual installation only.");
+    };
+    if p.configuration_changed {
+        return Some("Review the changed configuration to enable automatic updates.");
+    }
+    if !p.enabled {
+        return Some("Automatic updates are off for this target.");
+    }
+    if selection::waiting_for_planner(data, item) {
+        return Some(if data["aptObservedAt"].is_null() {
+            "Waiting for a fresh APT check."
+        } else {
+            "Update the Homelab host tool to check Samba dependencies automatically."
+        });
     }
     match control["change"].as_str() {
         Some("minor" | "patch") => None,
         Some("digest") if p.allow_digest == Some(true) => None,
-        Some("digest") => Some("digest-only updates off"),
-        Some("major") => Some("major upgrade"),
-        _ => Some("versions cannot be safely compared"),
+        Some("digest") => Some("No version labels. “Allow unversioned images” is off."),
+        Some("major") => Some("Major upgrades require manual approval."),
+        _ if item["kind"] == "container" => {
+            Some("Image versions cannot be compared safely. Manual review required.")
+        }
+        _ => Some("Versions cannot be compared safely. Manual review required."),
     }
+}
+
+fn is_tool(t: &Target) -> bool {
+    matches!(&t.driver, Driver::Native { release, .. } if release == "homelab-host")
+}
+
+fn host_tools<'a>(targets: &'a [Target], source: &str) -> (Vec<&'a Target>, Vec<String>) {
+    // Home Assistant is reached through the host tool of the host it runs on, which
+    // is another source's: its updates wait for that tool as a host's own do.
+    let through = targets
+        .iter()
+        .filter(|t| {
+            t.source == source && matches!(t.driver, Driver::HomeAssistant { .. })
+        })
+        .map(|t| &t.host)
+        .collect::<Vec<_>>();
+    let tools = targets
+        .iter()
+        .filter(|t| is_tool(t) && (t.source == source || through.contains(&&t.host)))
+        .collect::<Vec<_>>();
+    let tool = tools
+        .iter()
+        .map(|t| format!("updates.install.{}", t.id))
+        .collect::<Vec<_>>();
+
+    (tools, tool)
+}
+
+async fn active<'c>(
+    db: impl sqlx::Executor<'c, Database = sqlx::Postgres>,
+    source: &str,
+) -> Result<Vec<(String, bool)>, Error> {
+    Ok(sqlx::query_as("SELECT action, $1=ANY(resource_keys) FROM job_runs
+        WHERE state IN ('queued','running') AND (starts_with(action,'updates.install.') OR starts_with(action,'updates.batch.'))")
+        .bind(format!("updates:{source}")).fetch_all(db).await?)
+}
+
+fn busy(runs: &[(String, bool)], t: &Target, tools: &[String]) -> bool {
+    let action = format!("updates.install.{}", t.id);
+    runs.iter().any(|(name, same_source)| {
+        *name == action
+            || tools.contains(name)
+            || *same_source && matches!(t.driver, Driver::HomeAssistant { .. })
+    })
+}
+
+/// Describe the current decision without refreshing a host or reserving an attempt.
+pub(super) async fn describe(
+    pool: &PgPool,
+    targets: &[Target],
+    source: &str,
+    report: &Value,
+    rows: Vec<&Value>,
+) -> Result<Vec<Value>, Error> {
+    let candidates = rows
+        .into_iter()
+        .map(|item| {
+            let target = selection::owner(targets, source, item);
+            let keys = target
+                .filter(|_| item["status"] == "available")
+                .map(|t| Keys::new(t, item));
+            (item, target, keys)
+        })
+        .collect::<Vec<_>>();
+    let samba = candidates
+        .iter()
+        .find_map(|(row, target, keys)| {
+            target.filter(|_| keys.is_some() && homelab_versions::samba_candidate(row))
+        })
+        .map(|t| Keys::samba(t, report))
+        .unwrap_or_default();
+    let keys = candidates
+        .iter()
+        .filter(|(row, _, _)| !homelab_versions::samba_candidate(row))
+        .filter_map(|(_, _, k)| k.as_ref())
+        .chain(&samba)
+        .flat_map(Keys::all)
+        .collect::<Vec<_>>();
+    let (_, tools) = host_tools(targets, source);
+    let (settings, history, running, paused) = if keys.is_empty() {
+        Default::default()
+    } else {
+        tokio::try_join!(
+            policies::read(pool, targets),
+            attempts::read(pool, &keys),
+            active(pool, source),
+            async {
+                Ok(sqlx::query_scalar::<_,bool>("SELECT NOT enabled FROM job_schedules WHERE action='updates.automatic'")
+                    .fetch_optional(pool).await?.unwrap_or(false))
+            },
+        )?
+    };
+    let mut items = Vec::with_capacity(candidates.len());
+    for (row, target, keys) in candidates {
+        let mut item = row.clone();
+        let control = target
+            .map(|t| selection::control(t, report, row))
+            .unwrap_or(Value::Null);
+        let mut review = false;
+        if row["status"] == "available" {
+            let why = if let (Some(t), Some(keys)) = (target, keys) {
+                let policy = settings.iter().find(|p| p.target == t.id);
+                let next = keys.next(&history, &samba);
+                review = next == Err(attempts::DEPENDENCY);
+                if let Some(blocked) = control["reason"].as_str() {
+                    blocked
+                } else if let Err(blocked) = next {
+                    blocked
+                } else if let Some(blocked) = reason(policy, &control, row, report) {
+                    blocked
+                } else if paused {
+                    "Automatic update checks are paused."
+                } else if busy(&running, t, &tools) {
+                    "Waiting for another installation on this host."
+                } else if matches!(next, Ok((_, true))) {
+                    "Stopped before installation. Eligible for a new automatic check."
+                } else {
+                    "Eligible for automatic updates."
+                }
+            } else {
+                "No single installer matches this package."
+            };
+            item["automaticReason"] = why.into();
+        }
+        item["control"] = control;
+        item["manualReview"] = review.into();
+        items.push(item);
+    }
+    Ok(items)
 }
 
 enum Decision {
@@ -104,6 +253,7 @@ enum Decision {
 struct Candidate<'a> {
     target: &'a Target,
     item: &'a Value,
+    data: &'a Value,
     revision: &'a str,
     policy: i32,
     /// The install actions of the host tool on the candidate's source.
@@ -120,42 +270,28 @@ async fn admit(
     if enabled != Some(true) {
         return Ok(Decision::Skip("policy changed"));
     }
-    let (mut key, previous) = selection::automatic_keys(t, c.item);
-    if matches!(&t.driver, Driver::Native { release, .. } if release == "nextcloud") {
-        // Nextcloud's update server can stop offering a version between the inventory
-        // and the installation. The host refuses before changing anything and records
-        // why, and the version gets a further attempt under a key of its own once the
-        // server offers it again; any other outcome is final.
-        let keys = std::iter::once(key.clone())
-            .chain((1..=OFFER_RETRIES).map(|n| format!("{key}:offered-{n}")))
-            .collect::<Vec<_>>();
-        let earlier=sqlx::query_as::<_,(String,bool)>("SELECT idempotency_key,state='failed' AND EXISTS(SELECT FROM operation_audit WHERE target=r.id::text AND action='jobs.progress' AND message=$2) FROM job_runs r WHERE idempotency_key=ANY($1)")
-            .bind(&keys).bind(super::NEXTCLOUD_NOT_OFFERED).fetch_all(&mut **tx).await?;
-        let unused = keys
-            .into_iter()
-            .find(|k| !earlier.iter().any(|(used, _)| used == k));
-        match unused {
-            Some(next) if earlier.iter().all(|(_, waited)| *waited) => key = next,
-            _ => return Ok(Decision::Skip("already attempted")),
-        }
-    }
-    // A prior attempt is final unless the earlier planner explicitly refused
-    // before dpkg. An ambiguous timeout must never authorize another install.
-    let consumed=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs r WHERE idempotency_key=$1 OR
-        (idempotency_key=ANY($2) AND NOT ((state='cancelled' AND message IS NOT DISTINCT FROM $3) OR (state='failed' AND EXISTS(
-          SELECT FROM operation_audit WHERE target=r.id::text AND action='jobs.progress' AND message=$4)))))")
-        .bind(&key).bind(&previous).bind(super::REVIEW).bind(super::APT_REVIEW).fetch_one(&mut **tx).await?;
-    if consumed {
-        return Ok(Decision::Skip("already attempted"));
-    }
+    let keys = Keys::new(t, c.item);
+    let samba = if homelab_versions::samba_candidate(c.item) {
+        Keys::samba(t, c.data)
+    } else {
+        vec![]
+    };
+    let lookup = if samba.is_empty() {
+        keys.all().collect::<Vec<_>>()
+    } else {
+        samba.iter().flat_map(Keys::all).collect()
+    };
+    let history = attempts::read(&mut **tx, &lookup).await?;
+    let key = match keys.next(&history, &samba) {
+        Ok((key, _)) => key,
+        Err(attempts::WAITING) => return Ok(Decision::Waiting),
+        Err(why) => return Ok(Decision::Skip(why)),
+    };
     let action = format!("updates.install.{}", t.id);
     // The host tool plans and installs everything on its host, so an update waits while a
     // new tool is being installed there. That tool then reads the versions again, in its
     // own form, and installs the update in a later pass.
-    let tool = c.tool;
-    let active=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs WHERE state IN('queued','running') AND (action=$1 OR action=ANY($4) OR ($2 AND (starts_with(action,'updates.install.') OR starts_with(action,'updates.batch.')) AND $3=ANY(resource_keys))))")
-        .bind(&action).bind(matches!(t.driver,Driver::HomeAssistant{..})).bind(format!("updates:{}",t.source)).bind(tool).fetch_one(&mut **tx).await?;
-    if active {
+    if busy(&active(&mut **tx, &t.source).await?, t, c.tool) {
         return Ok(
             if matches!(t.driver, Driver::Apt | Driver::HomeAssistant { .. }) {
                 Decision::Waiting
@@ -185,7 +321,7 @@ async fn admit(
         &def,
         &raw,
         "system:automatic-updates",
-        &key,
+        key,
         &payload,
         &format!("Update {}", c.item["name"].as_str().unwrap_or(&t.label)),
     )
@@ -218,7 +354,6 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
     };
     let (mut queued, mut waiting, mut available) = (0, 0, 0);
     let mut examples = Vec::new();
-    let is_tool = |t: &Target| matches!(&t.driver, Driver::Native { release, .. } if release == "homelab-host");
     // A source with a host tool of its own comes first, so that tool's update is queued
     // before a source another host's tool serves is read.
     let mut sources = config.sources.iter().collect::<Vec<_>>();
@@ -235,27 +370,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         let Some(data) = report::read(pool, &source.id).await? else {
             continue;
         };
-        // Home Assistant is reached through the host tool of the host it runs on, which
-        // is another source's: its updates wait for that tool as a host's own do.
-        let through = config
-            .targets
-            .iter()
-            .filter(|t| {
-                t.source == source.id && matches!(t.driver, Driver::HomeAssistant { .. })
-            })
-            .map(|t| &t.host)
-            .collect::<Vec<_>>();
-        let tools = config
-            .targets
-            .iter()
-            .filter(|t| {
-                is_tool(t) && (t.source == source.id || through.contains(&&t.host))
-            })
-            .collect::<Vec<_>>();
-        let tool = tools
-            .iter()
-            .map(|t| format!("updates.install.{}", t.id))
-            .collect::<Vec<_>>();
+        let (tools, tool) = host_tools(&config.targets, &source.id);
         let mut items = data["items"]
             .as_array()
             .into_iter()
@@ -280,7 +395,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
                 } else if queued >= 50 {
                     Some("queue limit reached")
                 } else {
-                    reason(p, &control)
+                    reason(p, &control, item, &data)
                 };
                 if let Some(why) = skip {
                     Decision::Skip(why)
@@ -291,6 +406,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
                         Candidate {
                             target: t,
                             item,
+                            data: &data,
                             revision: control["revision"].as_str().ok_or_else(|| {
                                 Error::bad("Missing candidate revision.")
                             })?,

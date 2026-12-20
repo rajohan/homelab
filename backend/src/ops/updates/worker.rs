@@ -118,6 +118,7 @@ async fn prepare(
         .ok_or_else(changed)?;
     let control = selection::control(t, &data, item);
     if matches!(t.driver, Driver::Apt) && single && !report::apt_fresh(&data)
+        || input.automatic && selection::waiting_for_planner(&data, item)
         || control["allowed"] != true
         || control["revision"] != input.revision
         || !single && (input.automatic || control["change"] == "major")

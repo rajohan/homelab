@@ -158,6 +158,10 @@ pub(super) struct ListedUpdate {
     base: UpdateItem,
     control: Option<Control>,
     manual_review: bool,
+    /// Why the automatic scheduler is waiting, skipping or considering this update.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    automatic_reason: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

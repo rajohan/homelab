@@ -9437,6 +9437,10 @@ export interface OpsUpdatesListInput {
 }
 export interface Updates {
     items: {
+        /**
+         * Why the automatic scheduler is waiting, skipping or considering this update.
+         */
+        automaticReason?: string;
         available: string | null;
         availableChecksum?: string;
         availableImage?: string;

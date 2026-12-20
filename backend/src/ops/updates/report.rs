@@ -43,7 +43,7 @@ pub(super) async fn inventory(pool: &PgPool, sources: &[Source]) -> Result<Value
     let ids: Vec<_> = sources.iter().map(|s| s.id.clone()).collect();
     let rows=sqlx::query(r#"WITH sources AS(SELECT unnest($1::text[]) AS id)
         SELECT s.id,orig.captured_at<now()-interval '26 hours' AS stale,
-            (r.value-'items')||jsonb_build_object('total',jsonb_array_length(r.value->'items'),
+            (r.value-'items'-'aptPlanner')||jsonb_build_object('total',jsonb_array_length(r.value->'items'),
                 'available',counts.available,
                 'security', counts.security, 'unknown', counts.unknown) AS report,
             rest.value||jsonb_build_object('stale',rest.captured_at NOT BETWEEN now()-interval '3 minutes' AND now()+interval '1 minute') AS restart
