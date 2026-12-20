@@ -27,13 +27,19 @@ export function reportedRestart(plan: RestartPlan): boolean | null {
     return plan.required ?? plan.lastReportedRequired ?? null;
 }
 
-/** Check whether a host-wide service report or a specific requirement is incomplete.
+/** Check for missing service identity, a missing host report or an unknown requirement.
  * @param plan - Latest target reading returned by the server.
- * @returns Whether the operator cannot see all restart requirements for this target.
+ * @returns Whether the operator needs a new measurement for this target.
  */
 export function incompleteRestart(plan: RestartPlan): boolean {
     return (
+        !plan.observed ||
         (plan.kind === "host" && plan.fleetEvidence !== "measured") ||
+        (plan.kind === "service" &&
+            !plan.external &&
+            !plan.allowed &&
+            plan.active !== "inactive" &&
+            plan.inspectTarget === plan.target) ||
         (plan.required === null && plan.active !== "inactive")
     );
 }

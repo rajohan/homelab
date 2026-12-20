@@ -33,8 +33,8 @@ export function RestartHostGroup({
     const heading = useId();
     const first = group.plans[0];
     if (!first) return null;
-    const shared = group.plans.every(
-        (plan) => plan.inspectTarget === first.inspectTarget
+    const hostCheck = group.plans.find(
+        (plan) => plan.kind === "host" || plan.inspectTarget !== plan.target
     );
     const refresh = (plan: RestartPlan, name: string) => {
         const pending = refreshAction === "maintenance.inspect." + plan.inspectTarget;
@@ -64,7 +64,11 @@ export function RestartHostGroup({
             <RestartTargetCard
                 key={plan.target}
                 plan={plan}
-                refresh={shared ? null : refresh(plan, restartTargetName(plan))}
+                refresh={
+                    plan.inspectTarget === hostCheck?.inspectTarget
+                        ? null
+                        : refresh(plan, restartTargetName(plan))
+                }
                 stale={stale}
                 onRestart={onRestart}
             />
@@ -82,7 +86,7 @@ export function RestartHostGroup({
                 >
                     <HeadingLabel icon={Server}>{group.host.label}</HeadingLabel>
                 </h3>
-                {shared && refresh(first, group.host.label)}
+                {hostCheck && refresh(hostCheck, group.host.label)}
             </header>
             <ul className="divide-y divide-primary-700/80 @min-[34rem]/restarts:ps-8">
                 {visible}

@@ -203,11 +203,18 @@ impl Group<'_> {
         let state = read.observed.as_ref();
         let controller = r.proxmox.is_some() || r.physical_node == Some(true);
         let authorized = r.worker_independent || controller;
-        let mut allowed = authorized
-            && state.is_some_and(|s| {
-                r.kind == Kind::Host
-                    || (s.active == Some(Active::Active) && s.invocation_id.is_some())
-            });
+        let ready = state.is_some_and(|s| {
+            r.kind == Kind::Host
+                || (s.active == Some(Active::Active) && s.invocation_id.is_some())
+        });
+        // A host report can clear a restart requirement without identifying the
+        // running service. Only registered targets have their own inspection job.
+        let inspect = if !ready && found.is_none() {
+            r
+        } else {
+            self.owner.unwrap_or(r)
+        };
+        let mut allowed = authorized && ready;
         let mut reason = if !authorized {
             r.external_reason.as_deref()
         } else if allowed {
@@ -306,7 +313,7 @@ impl Group<'_> {
                     label: self.label.to_owned(),
                 },
                 source: self.source.to_owned(),
-                inspect_target: self.owner.unwrap_or(r).id.clone(),
+                inspect_target: inspect.id.clone(),
                 fleet_evidence: fleet,
                 discovered: found.is_some(),
                 unit: unit.map(str::to_owned),
