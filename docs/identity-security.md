@@ -181,7 +181,7 @@ and one-time redemption. Spoofed identity headers, unrelated hosts and replayed 
 
 Public exceptions are exact paths, segment prefixes, or ordered path rules anchored with Rust's `regex` crate.
 Unknown origins are denied; registered origins default to MFA with allowed groups.
-Ambiguous encoded separators, malformed encoding and control characters are denied. Inventory media manifests, catalog/meta/stream/subtitle APIs, MediaFlow,
+Ambiguous encoded separators, malformed encoding and control characters are denied. Inventory media manifests, catalog/meta/stream/subtitle APIs, StremThru stream links,
 CometNet, Hydra, authenticated NZB endpoints, short links and Nextcloud WebDAV/mobile
 **before changing the route policy**. Do not blanket-protect endpoints whose non-browser clients cannot log in.
 
