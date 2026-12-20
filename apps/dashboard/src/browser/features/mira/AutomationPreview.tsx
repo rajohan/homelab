@@ -205,6 +205,10 @@ export function AutomationPreview({
                             <span className="min-w-0 flex-1 basis-40">
                                 {outcome.reason}{" "}
                                 {event &&
+                                    schedule.event === "incident_opened" &&
+                                    outcome.matched &&
+                                    "A matching maintenance window can delay an investigation. "}
+                                {event &&
                                     schedule.conditions &&
                                     outcome.eligibleAt &&
                                     !blocked && (

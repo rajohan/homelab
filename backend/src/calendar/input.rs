@@ -39,6 +39,9 @@ pub(super) struct Appointment {
     #[serde(default, skip_serializing_if = "Reminder::keep")]
     #[schemars(with = "Option<DateTime<Utc>>")]
     pub mira_reminder_at: Reminder,
+    /// Timed planned maintenance on one host, optionally restricted to a service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance: Option<super::maintenance::Scope>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -140,6 +143,8 @@ pub(super) struct Range {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Cursor")]
     pub after: Option<Cursor>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maintenance_only: bool,
 }
 
 pub(super) fn zone(name: &str) -> Result<Tz, Error> {

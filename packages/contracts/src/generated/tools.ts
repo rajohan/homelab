@@ -65,6 +65,14 @@ export type Nullable_Event = {
         zoneSource: "event" | "requested display zone" | "Mira schedule default";
     };
     location: string;
+    maintenance?: {
+        /**
+         * Exact incident name. Only the operator can set this in the dashboard.
+         */
+        deferRule?: string | null;
+        host: string;
+        service?: string | null;
+    } | null;
     miraReminderAt: string | null;
     notes: string;
     operatorReminderAt: string | null;
@@ -2887,6 +2895,17 @@ export interface Appointment {
     endsAt: string;
     location: string;
     /**
+     * Timed planned maintenance on one host, optionally restricted to a service.
+     */
+    maintenance?: {
+        /**
+         * Exact incident name. Only the operator can set this in the dashboard.
+         */
+        deferRule?: string | null;
+        host: string;
+        service?: string | null;
+    } | null;
+    /**
      * Changing a Mira wake time requires the signed-in operator.
      */
     miraReminderAt?: string | null;
@@ -2923,6 +2942,7 @@ export interface Range {
         startsAt: string;
     };
     end: string;
+    maintenanceOnly?: boolean;
     start: string;
     /**
      * IANA time zone, for example Europe/Oslo.
@@ -2930,6 +2950,19 @@ export interface Range {
     timeZone: string;
 }
 export interface Page1 {
+    incidents?:
+        | {
+              at: string;
+              eligible: boolean;
+              id: string;
+              name: string;
+              observedAt: string;
+              severity: string;
+              state: string;
+              total: number;
+              window: string;
+          }[]
+        | null;
     /**
      * @maxItems 100
      */
@@ -2947,6 +2980,14 @@ export interface Page1 {
             zoneSource: "event" | "requested display zone" | "Mira schedule default";
         };
         location: string;
+        maintenance?: {
+            /**
+             * Exact incident name. Only the operator can set this in the dashboard.
+             */
+            deferRule?: string | null;
+            host: string;
+            service?: string | null;
+        } | null;
         miraReminderAt: string | null;
         notes: string;
         operatorReminderAt: string | null;
@@ -2968,6 +3009,17 @@ export interface Update {
     endsAt: string;
     id: string;
     location: string;
+    /**
+     * Timed planned maintenance on one host, optionally restricted to a service.
+     */
+    maintenance?: {
+        /**
+         * Exact incident name. Only the operator can set this in the dashboard.
+         */
+        deferRule?: string | null;
+        host: string;
+        service?: string | null;
+    } | null;
     /**
      * Changing a Mira wake time requires the signed-in operator.
      */
@@ -9394,6 +9446,14 @@ export interface History3 {
         outcome: string;
         title: string;
     }[];
+    maintenance: {
+        eligible: boolean;
+        endsAt: string;
+        id: string;
+        observedAt: string;
+        startsAt: string;
+        title: string;
+    }[];
     tasks: {
         at: string;
         number: number;
@@ -9798,6 +9858,24 @@ export const calendarFields = {
     },
     endsAt: { format: "date-time", type: "string" },
     location: { maxLength: 240, type: "string", "x-maxUtf16Length": 240 },
+    maintenance: {
+        additionalProperties: false,
+        description:
+            "Timed planned maintenance on one host, optionally restricted to a service.",
+        properties: {
+            deferRule: {
+                description:
+                    "Exact incident name. Only the operator can set this in the dashboard.",
+                maxLength: 160,
+                minLength: 1,
+                type: ["string", "null"],
+            },
+            host: { maxLength: 160, minLength: 1, type: "string" },
+            service: { maxLength: 160, minLength: 1, type: ["string", "null"] },
+        },
+        required: ["host"],
+        type: ["object", "null"],
+    },
     miraReminderAt: {
         description: "Changing a Mira wake time requires the signed-in operator.",
         format: "date-time",

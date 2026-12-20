@@ -505,6 +505,7 @@ CREATE TABLE public.mira_calendar_events (
     mira_reminder_until timestamp with time zone,
     mira_reminder_run_id uuid,
     time_zone text,
+    maintenance jsonb,
     CONSTRAINT mira_calendar_creator CHECK ((created_by = ANY (ARRAY['operator'::text, 'mira'::text]))),
     CONSTRAINT mira_calendar_interval CHECK ((ends_at > starts_at))
 );
@@ -1612,6 +1613,8 @@ CREATE INDEX mira_browser_process_recovery ON public.mira_browser_processes USIN
 CREATE INDEX mira_browser_profiles_owner ON public.mira_browser_profiles USING btree (owner, state);
 
 CREATE UNIQUE INDEX mira_browser_profiles_quota_slot ON public.mira_browser_profiles USING btree (quota_slot);
+
+CREATE INDEX mira_calendar_maintenance ON public.mira_calendar_events USING btree (owner, starts_at, id) WHERE (maintenance IS NOT NULL);
 
 CREATE INDEX mira_calendar_mira_due ON public.mira_calendar_events USING btree (mira_reminder_at, id) WHERE ((mira_reminder_at IS NOT NULL) AND (mira_reminder_run_id IS NULL));
 
