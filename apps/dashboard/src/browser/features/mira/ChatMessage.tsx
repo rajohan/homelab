@@ -182,7 +182,9 @@ export function ChatMessage({
                     </Markdown>
                 )}
                 {message.attachmentIds.length > 0 && (
-                    <MessageAttachments ids={message.attachmentIds} />
+                    <div className={user ? "mt-3 w-100 max-w-full" : "mt-3"}>
+                        <MessageAttachments ids={message.attachmentIds} />
+                    </div>
                 )}
             </div>
             {reactions.length > 0 && <div className="mt-1.5 max-w-full">{given}</div>}

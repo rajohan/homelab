@@ -4,20 +4,23 @@ import { Download, Eye } from "lucide-react";
 import { useId } from "react";
 
 import { fileUrl, type ReadableFile } from "./attachmentUrl";
+import { LibraryFileName } from "./LibraryFileName";
 
 /**
  * Preview or download the selected message attachment or reviewed file.
- * @param props - Original file and optional public destination within the site.
- * @returns A shared review row with full names, type and size before any content is fetched.
+ * @param props - Readable file, optional destination name and compact chat presentation.
+ * @returns Preview and download controls with the full file name available before opening.
  */
 export function AttachmentFileActions({
     file,
     path,
+    compact = false,
     onPreview,
 }: {
     readonly file: ReadableFile;
     readonly onPreview: () => void;
-    readonly path?: string;
+    readonly path?: string | undefined;
+    readonly compact?: boolean;
 }) {
     const Icon = fileTypeIcons[describeFile(file).kind];
     const description = useId();
@@ -27,8 +30,7 @@ export function AttachmentFileActions({
                 type="button"
                 className={buttonStyles({
                     variant: "ghost",
-                    className:
-                        "min-h-11 min-w-0 flex-1 justify-start gap-2 p-1.5 text-left font-normal whitespace-normal sm:min-h-11",
+                    className: `min-h-11 min-w-0 flex-1 justify-start gap-2 px-1.5 text-left font-normal whitespace-normal sm:min-h-11 ${compact ? "py-0.5" : "py-1.5"}`,
                 })}
                 aria-label={`Preview ${path ?? file.name}`}
                 aria-describedby={description}
@@ -38,18 +40,26 @@ export function AttachmentFileActions({
                 <Icon
                     size={18}
                     aria-hidden="true"
-                    className="hidden shrink-0 text-accent-300 @min-[21rem]/file:block"
+                    className={
+                        compact
+                            ? "shrink-0 text-accent-300"
+                            : "hidden shrink-0 text-accent-300 @min-[21rem]/file:block"
+                    }
                 />
                 <span className="min-w-0 flex-1 space-y-0.5 wrap-anywhere">
-                    <span
-                        className={
-                            file.mail
-                                ? "line-clamp-2 font-medium text-primary-100"
-                                : "block font-medium text-primary-100"
-                        }
-                    >
-                        <BreakableName>{path ?? file.name}</BreakableName>
-                    </span>
+                    {compact ? (
+                        <LibraryFileName name={file.name} />
+                    ) : (
+                        <span
+                            className={
+                                file.mail
+                                    ? "line-clamp-2 font-medium text-primary-100"
+                                    : "block font-medium text-primary-100"
+                            }
+                        >
+                            <BreakableName>{path ?? file.name}</BreakableName>
+                        </span>
+                    )}
                     <span id={description} className="block text-xs text-primary-400">
                         {path && path !== file.name && (
                             <>
@@ -59,12 +69,14 @@ export function AttachmentFileActions({
                         <span className="whitespace-nowrap">
                             {formatMetric(file.bytes, "bytes")}
                         </span>
-                        {file.mediaType !== "application/octet-stream" && (
+                        {!compact && file.mediaType !== "application/octet-stream" && (
                             <> · {file.mediaType}</>
                         )}
                     </span>
                 </span>
-                <Eye size={19} aria-hidden="true" className="m-1 shrink-0" />
+                {!compact && (
+                    <Eye size={19} aria-hidden="true" className="m-1 shrink-0" />
+                )}
             </button>
             <a
                 href={fileUrl(file)}
