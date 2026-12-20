@@ -42,10 +42,10 @@ export function PrioritySummary({ readings }: { readonly readings: OverviewReadi
                     <Icon
                         size={22}
                         aria-hidden="true"
-                        className={`mt-1 shrink-0 sm:mt-2 ${appearance.color}`}
+                        className={`mt-1 shrink-0 @min-[34rem]/overview:mt-2 ${appearance.color}`}
                     />
                     <div className="min-w-0">
-                        <h2 className="text-2xl leading-tight font-semibold tracking-[-0.04em] text-balance wrap-anywhere sm:text-3xl">
+                        <h2 className="text-2xl leading-tight font-semibold tracking-[-0.04em] text-balance wrap-anywhere @min-[34rem]/overview:text-3xl">
                             <BreakableName>{priority.title}</BreakableName>
                         </h2>
                         <p className="mt-1.5 max-w-prose text-sm leading-relaxed wrap-anywhere text-primary-300">

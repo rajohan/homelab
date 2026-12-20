@@ -73,7 +73,7 @@ export function NotificationItem({
                                 }}
                                 title={notification.title}
                                 aria-label={`${destination === "alerts" ? "Inspect incident" : "Open " + destination}: ${display.title}`}
-                                className="arrow-link inline-block max-w-full rounded py-1 text-pretty text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                                className="record-link inline-block py-1"
                             >
                                 {display.title}
                                 <OpenArrow />

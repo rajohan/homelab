@@ -15,7 +15,7 @@ export function ResourceEntry({
     context,
     status,
     children,
-    controls,
+    menu,
     onSelect,
 }: {
     readonly id: string;
@@ -25,10 +25,12 @@ export function ResourceEntry({
     readonly context?: string;
     readonly status: ReactNode;
     readonly children?: ReactNode;
-    readonly controls?: ReactNode;
+    /** Use null for rows without actions in a directory that also contains menus. */
+    readonly menu?: ReactNode;
     readonly onSelect: () => void;
 }) {
     const description = useId();
+    const inlineArrow = menu !== undefined;
     return (
         <div className="action-row resource-entry">
             <button
@@ -46,13 +48,20 @@ export function ResourceEntry({
                 onClick={onSelect}
             >
                 <Icon size={18} className="mt-0.5 text-accent-300" aria-hidden="true" />
-                <span className="min-w-0">
-                    <span className="block font-medium">
+                <span className="resource-identity min-w-0">
+                    <span
+                        className={
+                            inlineArrow
+                                ? "arrow-link block font-medium"
+                                : "block font-medium"
+                        }
+                    >
                         <BreakableName>{name}</BreakableName>
+                        {inlineArrow && <OpenArrow className="text-primary-400" />}
                     </span>
                     <span
                         id={description + "-info"}
-                        className="mt-1 block min-w-0 text-xs leading-relaxed text-primary-400"
+                        className="resource-description mt-1 block min-w-0 text-xs leading-relaxed text-primary-400"
                     >
                         {detail}
                     </span>
@@ -65,9 +74,9 @@ export function ResourceEntry({
                         {children}
                     </span>
                 )}
-                <OpenArrow className="text-primary-400" />
+                {!inlineArrow && <OpenArrow className="text-primary-400" />}
             </button>
-            {controls !== undefined && <div className="resource-control">{controls}</div>}
+            {menu && <div className="row-control">{menu}</div>}
         </div>
     );
 }
