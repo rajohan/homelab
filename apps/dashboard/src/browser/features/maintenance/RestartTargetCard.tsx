@@ -15,6 +15,8 @@ function statusLabel(plan: RestartPlan): string {
     if (plan.required === true)
         return plan.kind === "host" ? "Reboot required" : "Restart required";
     if (plan.kind === "service" && plan.active === "inactive") return "Service stopped";
+    if (plan.kind === "service" && plan.required === false && incompleteRestart(plan))
+        return "Check needed";
     const clear = plan.unit?.startsWith("ha:") ? "No restart requested" : "Up to date";
     if (plan.required === false)
         return plan.kind === "host" ? "No reboot required" : clear;
@@ -76,31 +78,34 @@ export function RestartTargetCard({
     const name = restartTargetName(plan);
     const previous =
         plan.required === null && typeof plan.lastReportedRequired === "boolean";
-    const tone = reportedRestart(plan) ? "warning" : "neutral";
+    const tone = reportedRestart(plan) || incompleteRestart(plan) ? "warning" : "neutral";
     const hint = incompleteNote(plan);
-    const reason = !plan.observed && hint && !plan.external ? null : plan.reason;
+    const reason =
+        hint && !plan.external && plan.inspectTarget === plan.target ? null : plan.reason;
     const label = restartLabel(plan);
     return (
         <li className="@container/target grid min-w-0 grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-2 py-3 text-sm wrap-anywhere first:pt-2 last:pb-0 @min-[39rem]/restarts:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-                <h4 className="font-medium text-primary-100">
-                    {host ? "Host reboot" : label}
-                </h4>
-                <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone={tone}>{statusLabel(plan)}</Badge>
-                    {plan.external && <Badge tone={tone}>Outside dashboard</Badge>}
-                    {!plan.external && plan.proxmox && (
-                        <Badge tone="info">Via Proxmox</Badge>
+            <div className="flex min-w-0 items-start gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <h4 className="font-medium text-primary-100">
+                        {host ? "Host reboot" : label}
+                    </h4>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={tone}>{statusLabel(plan)}</Badge>
+                        {plan.external && <Badge tone={tone}>Outside dashboard</Badge>}
+                        {!plan.external && plan.proxmox && (
+                            <Badge tone="info">Via Proxmox</Badge>
+                        )}
+                    </div>
+                    {plan.unit && plan.unit !== plan.label && plan.unit !== label && (
+                        <p className="w-full font-mono text-xs text-primary-400">
+                            {plan.unit}
+                        </p>
                     )}
                 </div>
-                {plan.unit && plan.unit !== plan.label && plan.unit !== label && (
-                    <p className="w-full font-mono text-xs text-primary-400">
-                        {plan.unit}
-                    </p>
-                )}
+                {refresh}
             </div>
             <RestartImpact plan={plan} stale={stale}>
-                {refresh}
                 {!plan.external && (
                     <Button
                         icon={RotateCw}

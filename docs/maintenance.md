@@ -25,22 +25,6 @@ runs. Job history filters both lists on the server before sorting and paging.
 The date on a job row is when it entered the queue. Open the run for the
 completion time, last message, events and full requester identifier.
 
-## Choosing a restart
-
-Open **Updates → Restarts**. **Hosts** lists every configured host, including
-Main and PVE, even when Linux reports no reboot requirement. **Services**
-lists configured services and any additional units the host reports.
-Search includes up-to-date targets. The default view groups services without
-pending work under their host. **Required** shows the last reported needs.
-
-Choose **Reboot** or **Restart** and review the impact on the selected
-target. Refresh a stale check before confirming. A Proxmox controller can
-carry out a dashboard request even when the worker runs on the affected
-host. Each reboot needs its own confirmation. The bulk action includes
-only eligible services that require a restart, across the entire fleet.
-**Outside dashboard** identifies a target without a supported restart path
-for the current observation. Automatic restart eligibility is separate.
-
 ## Explicit restart authority
 
 `HOMELAB_DASHBOARD_MAINTENANCE_TARGETS` is deployment-owned JSON, supplied identically
@@ -185,7 +169,7 @@ than one host retains an unknown source-level restart requirement; each receipt
 still reports the individually verified host.
 
 Only a human with `maintenance:restart`, `jobs:run` and recent MFA may confirm an
-individual restart or a batch. **Restart all services** takes a snapshot of required,
+individual restart or a batch. **Restart services** takes a snapshot of required,
 dashboard-actionable services. Each service is rechecked and executed individually.
 Whole hosts always require their own manual confirmation. After a verified APT or
 native installation, a separate system-owned follow-up processes newly affected service
@@ -319,24 +303,33 @@ before changing the order.
 
 ## Restart navigation
 
-Overview links to Restarts when a host or service needs attention. Restart targets can be searched by host and service, with independent requirement
-and restart-location filters. Host groups use the same canonical host identity as
-execution leases, with the reviewed host label (or inventory source if no host
-recipe exists). SSH addresses and trust-file paths are not sent to the browser.
-Hosts with matching required work lead the list, and required targets lead each
-host. Unknown observations remain distinct from a confirmed no-restart result.
-Changing search or filters returns the bounded list to the top; polling preserves
-navigation choices. **Restart all services** always covers the eligible fleet
-even when a search or filter hides a host. Its confirmation lists the services
-by host and reports how many are outside the current view. To restart just
-one service, use the action on its row. A changed plan requires a new review.
+Open **Updates → Restarts** or follow the link from Overview. **Hosts** lists
+every configured host, including Main and PVE, even when no reboot is due.
+**Services** lists configured services and any additional units reported by
+the host. **Required** shows the last reported needs. Pending work comes
+first. Expand **Services** under a host to reveal the remaining services.
+
+Search by host, service or unit. Requirement and location filters are
+independent. Changing a filter returns to the top. Polling preserves the
+selection. Groups use the execution lease's host identity and the reviewed
+label or inventory source. SSH addresses and trust paths stay on the server.
+
+Use the host refresh to check pending restarts. If a configured service
+lacks a current process identity, use the refresh next to that service.
+A stopped service stays stopped. Choose **Reboot** or **Restart** to check
+the target and its impact. Proxmox can handle a request even when the worker
+runs on the affected host. **Outside dashboard** means there is no supported
+route for the current observation. Automatic restart eligibility is separate.
+
+**Restart services** covers the eligible fleet when at least one eligible
+service is visible. Its confirmation lists the services by host and counts
+matches hidden by filters. A changed plan requires a new review.
 
 Worker activity groups restarts by batch and shows the current service and queue
 reason. Its detail distinguishes completed services, failed attempts and work
 that never started. A follow-up notification opens the affected batch directly.
-When a host check expires or fails, Restarts keeps its last measured service count
-and shows how many services await verification. Only fresh measurements authorize
-batch actions. A new successful check replaces the previous count, including zero.
+When a host check expires or fails, the list distinguishes earlier readings
+from current measurements. Only fresh measurements authorize batch actions.
 
 ## Releases
 
