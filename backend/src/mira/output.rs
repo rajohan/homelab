@@ -54,6 +54,7 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
             serialized_schema::<Page<runs::Summary, crate::ops::page::Cursor>>()
         }
         "mira_runs_read" => serialized_schema::<runs::Details>(),
+        "mira_runs_usage" => serialized_schema::<runs::usage::History>(),
         "mira_task_work_history" => serialized_schema::<runs::TaskHistory>(),
         "mira_chatgpt_login" => serialized_schema::<connection::Requested>(),
         "mira_chatgpt_status" => serialized_schema::<connection::Subscription>(),

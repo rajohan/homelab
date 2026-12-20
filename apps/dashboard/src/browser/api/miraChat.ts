@@ -44,6 +44,7 @@ export const miraChat = {
     },
     runs: {
         read: query("mira_runs_read"),
+        usage: query("mira_runs_usage"),
         list: query("mira_runs_list"),
         cancel: mutation("mira_runs_cancel"),
     },
