@@ -9155,6 +9155,7 @@ export interface OpsReleasesDeploymentPolicyInput {
     };
 }
 export interface OpsReleasesDeploymentStopMiraInput {
+    prerelease?: string;
     requestId: string;
     revision: string;
     target: string;
@@ -9188,6 +9189,59 @@ export interface Releases {
         online: boolean;
         ready: boolean;
         version: string;
+        [k: string]: unknown;
+    } | null;
+    prerelease: {
+        capturedAt: string;
+        expiresAt: string;
+        fresh: boolean;
+        value: {
+            authSchema?: string;
+            browser: {
+                images: {
+                    app: "code-check" | "mira-browser" | "mira-browser-proxy";
+                    reference: string;
+                    [k: string]: unknown;
+                }[];
+                platform: "linux/amd64";
+                revision: string;
+                version: string;
+                [k: string]: unknown;
+            } | null;
+            buildUrl: string | null;
+            code: {
+                images: {
+                    app: "code-check" | "mira-browser" | "mira-browser-proxy";
+                    reference: string;
+                    [k: string]: unknown;
+                }[];
+                platform: "linux/amd64";
+                revision: string;
+                version: string;
+                [k: string]: unknown;
+            } | null;
+            computer: {
+                revision: string;
+                sha256: string;
+                size: number;
+                url: string;
+                version: string;
+            } | null;
+            dashboardSchema?: string;
+            images: {
+                app: "auth" | "dashboard" | "mira";
+                reference: string;
+                [k: string]: unknown;
+            }[];
+            prereleases?: string[];
+            repository: string;
+            revision: string;
+            tests: string;
+            url: string;
+            verified: boolean;
+            version: string;
+            [k: string]: unknown;
+        };
         [k: string]: unknown;
     } | null;
     release: {
@@ -9232,6 +9286,7 @@ export interface Releases {
                 reference: string;
                 [k: string]: unknown;
             }[];
+            prereleases?: string[];
             repository: string;
             revision: string;
             tests: string;

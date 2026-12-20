@@ -1,8 +1,38 @@
 # Release deployment
 
-The release panel can prepare and deploy the latest verified stable release. A recently verified human with `updates:apply` and `jobs:run` confirms the exact prepared version. Preparation is a read-only job; deployment is a separate durable operation so replacement never consumes a job lane or depends on the worker staying alive.
+The release panel defaults to the latest stable release. A recently verified human with `updates:apply` and `jobs:run` confirms the exact prepared version. Preparation is a read-only job. Deployment is a separate durable operation so replacement never consumes a job lane or depends on the worker staying alive.
 
 This is opt-in. Initial installation must deploy the new schema and deployment-capable worker and Mira together. Leave `HOMELAB_DASHBOARD_DEPLOYMENT_TARGETS` unset until the host recipe has been qualified. Automatic deployment is not enabled by this setting. Authentication remains an independent service and can optionally join the same release operation through its own host recipe.
+
+## Manually testing a pre-release
+
+For the **first 1.x to 2.0 switch**, follow the coordinated installation and database
+procedure below even if the first build is a release candidate. The old dashboard
+and host tools cannot select or validate a preview. Stage the matching
+[Linux host tools](rust-backend.md#installing-the-host-tool) on the deployment hosts first. Never
+point an older application at a database that a preview has migrated.
+
+1. In **Updates → Releases**, refresh the stable release. The version picker
+   appears when the ten most recent GitHub releases include a published
+   [preview](releases.md#choosing-a-preview) newer than stable.
+2. Choose an exact tag. The worker loads the tagged release and verifies the
+   same manifests and build evidence used for stable. This replaces one shared
+   preview observation. If another tab checks a different preview, refresh
+   the original selection before proceeding. **Download app** uses only the
+   selected version's verified Windows installer.
+3. For a configured target, open **Deploy pre-release**. Check the exact
+   version and target before confirming. Preparation and the final publication
+   check both read the same tag. A changed manifest or an invalid tag stops
+   the deployment. A published release that is still building must finish
+   before confirmation.
+4. To return to stable, select **Stable** and deploy a verified version newer
+   than the installed preview. The final `2.0.0` follows every `2.0.0-rc.N`.
+   An older stable build requires the recovery procedure, including database
+   recovery if migration started.
+
+Selection lasts only for the open release panel. It does not change the
+deployment policy, paired computer feed or host update channel. Automatic
+deployment requires both the installed and proposed versions to be stable.
 
 ## Configuration
 

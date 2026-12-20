@@ -53,7 +53,10 @@ impl Claim {
                 "Waiting for active work and runtime cleanup. Queued work is preserved.",
             ))
         } else {
-            let publication = transport.publication().await?;
+            let selected = self.plan["release"]["version"]
+                .as_str()
+                .filter(|v| self.policy_version.is_none() && published::is_prerelease(v));
+            let publication = transport.publication(selected).await?;
             let manifest = preparation::manifest(target, &publication)?;
             (manifest.as_ref()!=Some(&self.plan["release"])).then_some(Transition::finished("failed","publication","The published release changed. Prepare and confirm the current release."))
         };

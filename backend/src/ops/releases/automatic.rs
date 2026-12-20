@@ -10,7 +10,8 @@ fn eligible(mode: &str, target: &Recipe, plan: &Value) -> bool {
     let release = &plan["release"];
     let Some(next) = release["version"]
         .as_str()
-        .and_then(preparation::parse_version)
+        .and_then(product::parse)
+        .filter(|v| v.build == product::STABLE)
     else {
         return false;
     };
@@ -35,7 +36,9 @@ fn eligible(mode: &str, target: &Recipe, plan: &Value) -> bool {
                 let c = &obs["containers"][&s.name];
                 let Some(before) = c["image"]
                     .as_str()
-                    .and_then(|v| preparation::image_version(repo, &s.app, v))
+                    .and_then(|v| release_image_version(repo, &s.app, v))
+                    .and_then(product::parse)
+                    .filter(|v| v.build == product::STABLE)
                 else {
                     return false;
                 };
@@ -45,8 +48,8 @@ fn eligible(mode: &str, target: &Recipe, plan: &Value) -> bool {
                     "dashboardSchema"
                 };
                 before < next
-                    && before[0] == next[0]
-                    && (mode != "patch" || before[1] == next[1])
+                    && before.core[0] == next.core[0]
+                    && (mode != "patch" || before.core[1] == next.core[1])
                     && (s.app == "mira-browser-proxy" || c[schema] == release[schema])
             })
         })
@@ -98,7 +101,7 @@ async fn evaluate(
         drop(db);
         let published = match &published {
             Some(v) => v,
-            None => published.insert(host.publication().await?),
+            None => published.insert(host.publication(None).await?),
         };
         if published["verified"] != true
             || published["dashboardSchema"].is_null()

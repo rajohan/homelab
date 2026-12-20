@@ -141,7 +141,7 @@ pub(super) fn auth_current(
     let mut exact = true;
     let mut healthy = true;
     let mut all_older = true;
-    let version = parse_version(release["version"].as_str().ok_or_else(invalid)?)
+    let version = product::parse(release["version"].as_str().ok_or_else(invalid)?)
         .ok_or_else(invalid)?;
     for s in &auth.services {
         let candidate = images
@@ -153,11 +153,12 @@ pub(super) fn auth_current(
         let image = c["image"].as_str().ok_or_else(invalid)?;
         exact &= image == candidate;
         healthy &= c["running"] == true && c["health"] == "healthy";
-        let installed = image_version(
+        let installed = release_image_version(
             release["repository"].as_str().ok_or_else(invalid)?,
             &s.app,
             image,
-        );
+        )
+        .and_then(product::parse);
         all_older &= installed.is_some_and(|v| v < version);
     }
     if exact {
@@ -172,32 +173,9 @@ pub(super) fn auth_current(
         Err(invalid())
     }
 }
-pub(super) fn image_version(repo: &str, role: &str, image: &str) -> Option<[u64; 3]> {
-    let package = homelab_versions::release_package(role);
-    let tag = image
-        .strip_prefix(&format!("ghcr.io/{}/{package}:", repo.to_ascii_lowercase()))?;
-    let (version, digest) = tag.split_once("@sha256:")?;
-    evidence::hash(&json!(digest), 64)
-        .then(|| parse_version(version))
-        .flatten()
-}
-pub(super) fn parse_version(s: &str) -> Option<[u64; 3]> {
-    let parts = s
-        .split('.')
-        .map(|p| {
-            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            p.parse::<u64>()
-                .ok()
-                .filter(|v| *v <= 9_007_199_254_740_991)
-        })
-        .collect::<Option<Vec<_>>>()?;
-    parts.try_into().ok()
-}
 
 pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
-    empty(&claim.payload)?;
+    let prerelease = published::selection(&claim.payload)?;
     let cfg = Deployment::load()?;
     let target = cfg.target(
         claim
@@ -205,7 +183,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
             .strip_prefix("homelab.prepare.")
             .ok_or_else(invalid)?,
     )?;
-    let published = published::collect().await?;
+    let published = published::collect(prerelease).await?;
     let configuration = target.revision(&cfg.connections)?;
     let prepared = if let Some(release) = manifest(target, &published)? {
         let observed = observe(&Host, &cfg, target, &release, false, false).await?;

@@ -478,3 +478,23 @@ pub fn release_package(role: &str) -> &str {
         other => other,
     }
 }
+
+/// Return the exact version of a pinned Homelab image for a known role.
+pub fn release_image_version<'a>(
+    repo: &str,
+    role: &str,
+    image: &'a str,
+) -> Option<&'a str> {
+    let package = release_package(role);
+    let (tag, digest) = image
+        .strip_prefix(&format!("ghcr.io/{}/{package}:", repo.to_ascii_lowercase()))?
+        .split_once("@sha256:")?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    Some(tag)
+}

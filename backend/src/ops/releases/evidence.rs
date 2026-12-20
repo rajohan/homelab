@@ -16,8 +16,7 @@ fn shape(v: &Value, required: &[&str], optional: &[&str]) -> bool {
     })
 }
 fn is_version(v: &Value) -> bool {
-    v.as_str()
-        .is_some_and(|s| regex!(r"^[0-9]+\.[0-9]+\.[0-9]+\z").is_match(s))
+    v.as_str().and_then(product::parse).is_some()
 }
 pub(super) fn repository(v: &str) -> bool {
     regex!(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}\z")

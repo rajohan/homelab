@@ -5,10 +5,12 @@ import {
     buttonStyles,
     EmptyState,
     ErrorNotice,
+    LoadingState,
     queryRefresh,
     QueryStatus,
     RefreshButton,
     SectionPanel,
+    Select,
     Timestamp,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -23,10 +25,13 @@ import {
     ShieldCheck,
     Tag,
 } from "lucide-react";
+import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
+import { waitForJob } from "../jobs/waitForJob";
 import { useExpired } from "../operations/useExpired";
+import { useOperation } from "../operations/useOperation";
 import { DeploymentPanel } from "./DeploymentPanel";
 import { WindowsRelease } from "./WindowsRelease";
 
@@ -92,11 +97,37 @@ export function ReleasesPanel() {
             api.jobs.run.mutate(input, { signal }),
         true
     );
+    const [prerelease, setPrerelease] = useState("");
+    const inspect = useOperation(async (version: string, signal) => {
+        const { id } = await api.jobs.run.mutate(
+            {
+                action: "homelab.release",
+                payload: { prerelease: version },
+                requestId: crypto.randomUUID(),
+            },
+            { signal }
+        );
+        await waitForJob(id, signal);
+        await query.refetch({ throwOnError: true });
+    });
     const data = query.data;
-    const release = data?.release;
+    const stable = data?.release;
+    const versions = stable?.value.prereleases ?? [];
+    const choices =
+        prerelease && !versions.includes(prerelease)
+            ? [prerelease, ...versions]
+            : versions;
+    const selectable = choices.length > 0;
+    // A preview check in another tab may replace the single cached preview.
+    // Never show its files, or stable files, under this tab's selection.
+    const preview =
+        data?.prerelease?.value.version === prerelease ? data.prerelease : null;
+    const release = prerelease ? preview : stable;
+    const checking = inspect.isPending && Boolean(prerelease);
+    const failed = prerelease ? inspect.isError : refresh.isError;
     const expiresAt = Date.parse(release?.expiresAt ?? "");
     const expired = useExpired(expiresAt);
-    const fresh = release?.fresh && !query.isError && !expired;
+    const fresh = release?.fresh && !query.isError && !expired && !checking && !failed;
     const publication = release ? releasePublicationState(release.value) : "unverified";
     const publishing = publication === "publishing";
     const verification = {
@@ -112,6 +143,34 @@ export function ReleasesPanel() {
         unverified: "warning",
     } as const;
     const ReleaseIcon = fresh && publishing ? LoaderCircle : Tag;
+    const empty = data?.configured
+        ? "No release information yet. Refresh to check."
+        : "Release checks are not configured.";
+    const refreshButton = (
+        <RefreshButton
+            aria-label="Refresh release"
+            title="Refresh release"
+            size={selectable ? "field" : "md"}
+            className={
+                selectable
+                    ? "@max-[32rem]/section-header:size-11 @max-[32rem]/section-header:p-0 @max-[32rem]/section-header:[&>span]:sr-only"
+                    : undefined
+            }
+            pending={refresh.isPending || checking}
+            onClick={() => {
+                if (prerelease) void inspect.mutateAsync(prerelease).catch(() => {});
+                else
+                    void refresh
+                        .mutateAsync({
+                            action: "homelab.release",
+                            requestId: crypto.randomUUID(),
+                        })
+                        .catch(() => {});
+            }}
+        >
+            Refresh release
+        </RefreshButton>
+    );
     return (
         <SectionPanel
             id="homelab-release"
@@ -119,31 +178,58 @@ export function ReleasesPanel() {
             title="Releases"
             icon={PackageCheck}
             actions={
-                data?.configured && (
-                    <RefreshButton
-                        pending={refresh.isPending}
-                        onClick={() =>
-                            void refresh
-                                .mutateAsync({
-                                    action: "homelab.release",
-                                    requestId: crypto.randomUUID(),
-                                })
-                                .catch(() => {})
-                        }
-                    >
-                        Refresh release
-                    </RefreshButton>
-                )
+                data?.configured &&
+                (selectable ? (
+                    <div className="flex min-w-0 items-center gap-2">
+                        <Select
+                            compact
+                            icon={Tag}
+                            className="w-36 gap-2 @max-[22rem]/section-header:w-28 @max-[22rem]/section-header:[&>svg:first-child]:hidden"
+                            label="Release version"
+                            value={prerelease}
+                            disabled={refresh.isPending}
+                            options={[
+                                {
+                                    value: "",
+                                    label: `Stable · ${stable?.value.version ?? "Latest"}`,
+                                    selected: "Stable",
+                                },
+                                ...choices.map((version) => ({
+                                    value: version,
+                                    label: version,
+                                    selected: "Pre-release",
+                                })),
+                            ]}
+                            onChange={(version) => {
+                                if (version === prerelease) return;
+                                setPrerelease(version);
+                                if (version)
+                                    void inspect.mutateAsync(version).catch(() => {});
+                                else inspect.reset();
+                            }}
+                        />
+                        {refreshButton}
+                    </div>
+                ) : (
+                    refreshButton
+                ))
             }
         >
             <QueryStatus query={query} label="Loading release status…" />
-            {refresh.isError && <ErrorNotice error={refresh.error} />}
+            {failed && <ErrorNotice error={prerelease ? inspect.error : refresh.error} />}
             {data && (
                 <>
-                    {release ? (
+                    {checking && (
+                        <LoadingState label={`Checking pre-release ${prerelease}…`} />
+                    )}
+                    {!checking && release && (
                         <section
                             className="relative grid min-w-0 items-center gap-4 overflow-hidden rounded-xl border border-primary-700 bg-linear-to-r from-accent-500/10 to-transparent p-4 @min-[44rem]:grid-cols-[minmax(0,1fr)_auto]"
-                            aria-label="Latest release"
+                            aria-label={
+                                prerelease
+                                    ? "Selected pre-release"
+                                    : "Latest stable release"
+                            }
                         >
                             <div className="grid min-w-0 gap-2">
                                 <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2">
@@ -223,12 +309,13 @@ export function ReleasesPanel() {
                                 )}
                             </div>
                         </section>
-                    ) : (
+                    )}
+                    {!checking && !release && !failed && (
                         <EmptyState
                             message={
-                                data.configured
-                                    ? "No release information yet. Refresh to check."
-                                    : "Release checks are not configured."
+                                prerelease
+                                    ? `Refresh to check pre-release ${prerelease}.`
+                                    : empty
                             }
                         />
                     )}
@@ -264,13 +351,27 @@ export function ReleasesPanel() {
                     </dl>
                 </>
             )}
-            {data && <DeploymentPanel dashboardVersion={data.dashboard} />}
+            {data && (
+                <DeploymentPanel
+                    dashboardVersion={data.dashboard}
+                    prerelease={prerelease}
+                    unavailable={Boolean(
+                        prerelease &&
+                        (!fresh || (!publishing && publication !== "verified"))
+                    )}
+                />
+            )}
             {data?.computersAvailable && !query.isError && (
                 <WindowsRelease
                     data={data}
+                    release={release ?? null}
+                    prerelease={prerelease}
+                    checking={checking}
                     expiresAt={fresh ? expiresAt : null}
                     refresh={() => {
-                        void query.refetch();
+                        if (prerelease)
+                            void inspect.mutateAsync(prerelease).catch(() => {});
+                        else void query.refetch();
                     }}
                 />
             )}

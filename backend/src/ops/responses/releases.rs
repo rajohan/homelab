@@ -214,6 +214,9 @@ pub(super) struct Runtime {
 pub(super) struct Release {
     repository: String,
     version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<String>")]
+    prereleases: Option<Vec<String>>,
     revision: String,
     images: Vec<Image>,
     tests: String,
@@ -250,4 +253,5 @@ pub(super) struct Releases {
     computers_available: bool,
     computers: Vec<crate::companion::Computer>,
     release: Option<ReleaseObservation>,
+    prerelease: Option<ReleaseObservation>,
 }

@@ -208,7 +208,14 @@ pub(super) async fn latest(provider: &str, installed: &str) -> Result<String, Er
             // A release exists before its packages are uploaded. Offer it once both archives are
             // there with the digest the installer verifies them against.
             let tag = data["tag_name"].as_str().ok_or_else(failed)?;
-            let number = tag.strip_prefix('v').unwrap_or(tag);
+            let number = tag.strip_prefix('v').ok_or_else(failed)?;
+            if data["draft"] != false
+                || data["prerelease"] != false
+                || !homelab_versions::product::parse(number)
+                    .is_some_and(|v| v.build == homelab_versions::product::STABLE)
+            {
+                return Err(failed());
+            }
             let published = ["amd64", "arm64"].iter().all(|arch| {
                 let name = format!("homelab-host-{number}-linux-{arch}.tar.gz");
                 data["assets"].as_array().is_some_and(|assets| {

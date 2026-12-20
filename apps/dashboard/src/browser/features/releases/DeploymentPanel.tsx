@@ -36,10 +36,18 @@ const tones: Record<string, "positive" | "warning" | "danger" | "info"> = {
 
 /**
  * Show confirmed release deployment and its durable result across dashboard restarts.
- * @param props - Version reported by the running dashboard.
+ * @param props - Running version and the operator's optional pre-release selection.
  * @returns Shared release controls with full-width actions on narrow cards.
  */
-export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string }) {
+export function DeploymentPanel({
+    dashboardVersion,
+    prerelease,
+    unavailable,
+}: {
+    readonly dashboardVersion: string;
+    readonly prerelease: string;
+    readonly unavailable: boolean;
+}) {
     const query = useQuery({
         queryKey: ["operations", "deployment"],
         queryFn: ({ signal }) =>
@@ -54,6 +62,7 @@ export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string
     const [selected, setSelected] = useState<{
         id: string;
         label: string;
+        prerelease: string;
     }>();
     const active = query.data?.history.find((entry) => entry.active);
     const run = active ?? query.data?.history[0];
@@ -74,18 +83,23 @@ export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string
                         <div className="flex w-full flex-col gap-2 @min-[40rem]/deployment:w-auto @min-[40rem]/deployment:flex-row">
                             <Button
                                 icon={Rocket}
-                                disabled={Boolean(active) || query.isError}
+                                disabled={Boolean(active) || query.isError || unavailable}
                                 onClick={() =>
-                                    setSelected({ id: target.id, label: target.label })
+                                    setSelected({
+                                        id: target.id,
+                                        label: target.label,
+                                        prerelease,
+                                    })
                                 }
                             >
-                                Deploy release
+                                {prerelease ? "Deploy pre-release" : "Deploy release"}
                             </Button>
                         </div>
                     </div>
                     <DeploymentPolicyControl
                         label={target.label}
                         policy={target.policy}
+                        previewSelected={Boolean(prerelease)}
                     />
                 </div>
             ))}
