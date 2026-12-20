@@ -18,8 +18,7 @@ function pauseDescription(key: string) {
         return "Stops the browser and prevents new sessions until Browser is enabled again.";
     if (key.startsWith("skill:"))
         return "Pauses new loads of this guidance. Previously loaded guidance remains in conversations. Integration access is managed separately.";
-    if (key === "integration:agentmail")
-        return "Pauses mailbox access and skips queued automatic email runs. Running work has a separate Stop control.";
+    if (key === "integration:agentmail") return "";
     if (key === "code:main")
         return "Pauses new code execution on Main. Cleanup continues while paused.";
     if (key.startsWith("integration:"))
@@ -85,11 +84,11 @@ export function MiraDisableDialog({
             >
                 <div className="space-y-4">
                     <Switch
+                        className="items-center"
                         label="Resume automatically"
                         checked={timed}
                         disabled={change.isPending}
                         onChange={setTimed}
-                        description="Otherwise this remains paused until you enable it."
                     />
                     {timed && (
                         <DateTimePicker

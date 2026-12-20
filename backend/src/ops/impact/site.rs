@@ -144,18 +144,10 @@ pub(super) fn connect(
             result.note("Check DNS on the other resolver before restarting. Host health alone does not verify DNS.");
         }
     }
-    if db {
-        result.note(
-            "Database routes show configured clients. Live connections may differ.",
-        );
-    }
     if on("edge", &["homelab-auth.service", "traefik-edge.service"])
         || selected("edge", "homelab-auth", "auth")
     {
         result.note("New sign-ins and protected requests may be interrupted.");
-    }
-    if on("nas", &["smbd.service"]) || selected("nas", "homelab-native", "samba") {
-        result.note("Shared files may become unavailable. Connected file clients are not measured.");
     }
     if on(
         "pbs",

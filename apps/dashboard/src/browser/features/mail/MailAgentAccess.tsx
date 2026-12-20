@@ -39,7 +39,7 @@ export function MailAgentAccess({
             anchor="bottom start"
             triggerStyle="label"
             triggerClassName="min-w-0 justify-start gap-2 -mx-1 px-1 text-sm"
-            panelClassName="w-[min(20rem,calc(100vw-3.75rem))]"
+            layout="inset"
             label={"Agent permissions for " + inboxId}
             trigger={
                 <>
@@ -57,10 +57,11 @@ export function MailAgentAccess({
                 </>
             }
         >
-            <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1">
+            <div className="min-h-0 space-y-1 overflow-y-auto overscroll-contain px-1">
                 <bdi className="block text-sm font-medium wrap-anywhere">{inboxId}</bdi>
                 <Switch
                     label="Let agents organize mail"
+                    className="items-center py-2"
                     checked={accepted ? update.variables : control.enabled}
                     disabled={
                         update.isPending || accepted || (!canOrganize && !control.enabled)
