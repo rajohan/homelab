@@ -8,7 +8,7 @@ import { PrioritySummary } from "./PrioritySummary";
 import { useOverviewReadings } from "./useOverviewReadings";
 
 const panelPair =
-    "grid min-w-0 gap-4 empty:hidden sm:gap-5 overview-split:grid-cols-2 [&>:only-child]:col-span-full";
+    "overview-pair grid min-w-0 gap-4 empty:hidden sm:gap-5 overview-split:grid-cols-2 [&>:only-child]:col-span-full";
 
 /** Render live operational priorities, infrastructure and activity from independently refreshed domains.
  * @returns The authenticated overview with canonical detail links and explicit partial-data states.

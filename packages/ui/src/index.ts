@@ -21,6 +21,7 @@ export {
     type AvailabilityPeriod,
 } from "./components/Chart/availability";
 export { AvailabilityTimeline } from "./components/Chart/AvailabilityTimeline";
+export { chartValueAxis } from "./components/Chart/chartValueAxis";
 export { TimeSeriesChart } from "./components/Chart/TimeSeriesChart";
 export { formatMetric, utilization, type MetricUnit } from "./lib/formatMetric";
 export { RefreshButton } from "./components/Button/RefreshButton";

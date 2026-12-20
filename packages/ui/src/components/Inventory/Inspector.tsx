@@ -24,9 +24,10 @@ import { BreakableName } from "./BreakableName";
 
 // A selection can replace the portal in one React commit. Capture the new
 // row before the old column is removed, while both still have their real size.
-const switching = new WeakMap<HTMLElement, () => void>();
+type Opener = HTMLElement | SVGAElement;
+const switching = new WeakMap<Opener, () => void>();
 
-function rememberPosition(trigger: HTMLElement) {
+function rememberPosition(trigger: Opener) {
     const viewport = trigger.closest<HTMLElement>(scrollViewport);
     // The virtualizer keeps rows in place inside its viewport. The viewport
     // itself can move down the page when neighboring cards stack.
@@ -42,6 +43,13 @@ function rememberPosition(trigger: HTMLElement) {
             const target = y >= rect.top && y < rect.bottom ? y : rect.top + inset;
             viewport.scrollTop += top() - target;
         }
+        // Stay at the top when a wider row simply reflows and the opener
+        // is still fully visible. A displaced row further down stays in reach.
+        if (
+            globalThis.scrollY === 0 &&
+            anchor.getBoundingClientRect().bottom <= globalThis.innerHeight
+        )
+            return;
         const delta = top() - y;
         if (Math.abs(delta) >= 0.5) {
             globalThis.scrollBy({ top: delta, behavior: "instant" });
@@ -178,7 +186,10 @@ export function Inspector({
                 document.querySelector<HTMLElement>("#" + CSS.escape(triggerId))) ||
             document.activeElement;
         const trigger =
-            origin instanceof HTMLElement && origin !== document.body ? origin : null;
+            (origin instanceof HTMLElement || origin instanceof SVGAElement) &&
+            origin !== document.body
+                ? origin
+                : null;
         const restorePosition =
             trigger && host && !parent
                 ? (switching.get(trigger) ?? rememberPosition(trigger))
@@ -197,7 +208,12 @@ export function Inspector({
                 node.contains(document.activeElement) ||
                 document.activeElement === document.body;
             const next = document.activeElement;
-            if (!restore && host && next instanceof HTMLElement && !host.contains(next)) {
+            if (
+                !restore &&
+                host &&
+                (next instanceof HTMLElement || next instanceof SVGAElement) &&
+                !host.contains(next)
+            ) {
                 switching.set(next, rememberPosition(next));
                 queueMicrotask(() => switching.delete(next));
             }

@@ -37,7 +37,13 @@ export function TimeSeriesChart({
     compact = false,
     fill = false,
     capacityKey,
+    scale,
 }: {
+    /** Shared value and timestamp bounds for comparing series clipped to the same window. */
+    readonly scale?: ReturnType<typeof chartValueAxis> & {
+        readonly start: number;
+        readonly end: number;
+    };
     /** Use the remaining height of a column, with room for the axes on small screens. */
     readonly fill?: boolean;
     readonly compact?: boolean;
@@ -51,11 +57,14 @@ export function TimeSeriesChart({
     const readout = useRef<HTMLDivElement>(null);
     const anchor = useRef({ x: 0, y: 0 });
     const rows = chartData(series);
-    const first = rows[0]?.time ?? 0;
-    const last = rows.at(-1)?.time ?? first;
+    const earliest = rows[0]?.time ?? 0;
+    const latest = rows.at(-1)?.time ?? earliest;
+    const first = scale?.start ?? earliest;
+    const last = scale?.end ?? latest;
     const fixed = compact ? "h-48" : "h-64";
     const height = fill ? "min-h-44 flex-1" : fixed;
-    const { ticks, minimum, maximum } = chartValueAxis(series, unit, capacityKey);
+    const { ticks, minimum, maximum } =
+        scale ?? chartValueAxis(series, unit, capacityKey);
     const index = time === undefined ? -1 : rows.findIndex((row) => row.time === time);
     const active = rows[index];
     const inspecting = active !== undefined;
@@ -69,7 +78,14 @@ export function TimeSeriesChart({
         resize.observe(card);
         return () => resize.disconnect();
     }, [inspecting]);
-    if (ticks.length === 0)
+    // Shared ticks may come entirely from a different host.
+    if (
+        ticks.length === 0 ||
+        (scale &&
+            !series.some(({ points }) =>
+                points.some(({ value }) => Number.isFinite(value))
+            ))
+    )
         return (
             <p
                 className={`flex items-center justify-center rounded-lg border border-primary-700 bg-surface-empty p-4 text-sm text-primary-400 ${height}`}
@@ -83,8 +99,11 @@ export function TimeSeriesChart({
     const area = compact && series.length === 1;
     const position = x(active?.time ?? first);
     const stamps = [first, (first + last) / 2, last];
-    const describe = (stamp: number) =>
-        formatDateTimeParts(stamp)[last - first >= 86_400_000 ? 0 : 1];
+    const describe = (stamp: number) => {
+        const [day, clock] = formatDateTimeParts(stamp);
+        if (last - first === 86_400_000) return day.slice(0, 5) + " " + clock.slice(0, 5);
+        return last - first > 86_400_000 ? day : clock;
+    };
     const values = series.map(
         (entry) => entry.label + " " + formatMetric(active?.[entry.key], unit)
     );
@@ -106,6 +125,12 @@ export function TimeSeriesChart({
             Math.max(0, (event.clientY - rect.top) / rect.height)
         );
         const stamp = first + horizontal * (last - first);
+        // Leave uncovered time empty. Keep isolated end points reachable by pointer.
+        const tolerance = (5 / rect.width) * (last - first);
+        if (stamp < earliest - tolerance || stamp > latest + tolerance) {
+            setTime(undefined);
+            return;
+        }
         let lo = 0,
             hi = rows.length - 1;
         while (lo < hi) {
@@ -147,7 +172,7 @@ export function TimeSeriesChart({
                         max={Math.max(1, rows.length - 1)}
                         value={index < 0 ? rows.length - 1 : index}
                         onChange={(e) =>
-                            select(rows[e.currentTarget.valueAsNumber]?.time ?? last)
+                            select(rows[e.currentTarget.valueAsNumber]?.time ?? latest)
                         }
                         aria-label={label}
                         aria-valuetext={
@@ -155,7 +180,7 @@ export function TimeSeriesChart({
                                 ? formatDateTime(active.time) + ", " + values.join(", ")
                                 : "Use arrow keys to inspect measurements"
                         }
-                        onFocus={() => select(last)}
+                        onFocus={() => select(latest)}
                         onBlur={() => setTime(undefined)}
                         onPointerMove={inspect}
                         onClick={(e) => {

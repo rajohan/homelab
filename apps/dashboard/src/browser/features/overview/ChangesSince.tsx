@@ -49,6 +49,7 @@ export function ChangesSince({
     return (
         <>
             <SectionPanel
+                className="overview-changes"
                 icon={notifications ? BellRing : History}
                 title={notifications ? "Recent notifications" : title}
                 actions={

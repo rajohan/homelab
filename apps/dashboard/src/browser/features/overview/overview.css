@@ -17,6 +17,76 @@
 .overview [data-ui="card"] > header {
     border-color: #ffffff0f;
 }
+/* Let adjacent cards share the height of their headings without giving
+   single-column lists the height of the whole page. */
+@container overview (min-width: 49rem) {
+    .overview-pair:has(> [data-ui="card"] + [data-ui="card"]) {
+        grid-template-rows: auto 1fr;
+        row-gap: 0;
+    }
+    .overview-pair:has(> [data-ui="card"] + [data-ui="card"]) > [data-ui="card"] {
+        display: grid;
+        grid-row: span 2;
+        grid-template-rows: subgrid;
+    }
+    .overview-pair > [data-ui="card"] > header {
+        display: grid;
+        align-items: center;
+    }
+    /* Operations sets the row height. Give the virtualizer all remaining
+       space even when a neighboring label takes another line. */
+    .overview-changes:not(:only-child) div:has(> .overview-feed) {
+        flex: 1 1 0;
+        min-height: min(15rem, 40dvh);
+        display: grid;
+        grid-template-rows: minmax(0, 1fr);
+        contain: size;
+    }
+    .overview-changes:not(:only-child) .overview-feed {
+        max-height: none;
+    }
+}
+/* Give each machine the same header, readings and chart tracks. A long
+   name expands both headers without moving just one host's measurements. */
+.physical-hosts {
+    display: grid;
+    min-width: 0;
+    gap: 1rem;
+}
+.physical-hosts > li {
+    display: grid;
+    min-width: 0;
+    gap: 1rem;
+    align-content: start;
+}
+.physical-hosts > li + li {
+    border-top: 1px solid var(--color-primary-700);
+    padding-top: 1rem;
+}
+@container overview (min-width: 49rem) {
+    .physical-hosts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 0;
+    }
+    .physical-hosts > li {
+        grid-row: span 3;
+        grid-template-rows: subgrid;
+    }
+    .physical-hosts > li:only-child {
+        grid-column: 1 / -1;
+    }
+    .physical-hosts > li:nth-child(2) {
+        border-top: 0;
+        padding-top: 0;
+    }
+    .physical-hosts > li:nth-child(odd):not(:last-child) {
+        padding-right: 1.25rem;
+    }
+    .physical-hosts > li:nth-child(even) {
+        border-left: 1px solid var(--color-primary-700);
+        padding-left: 1.25rem;
+    }
+}
 /* The row icon shares the header's 20px column, with 8px of hover
    area on either side outside the content. */
 .overview .feed-row {
@@ -211,8 +281,21 @@
     inset: 0;
     border-radius: 1rem;
 }
-.fleet-name:focus-visible::after {
+/* A rotated SVG link can paint a rectangular browser outline across the
+   reading on pointer focus. Mark the actual ring or segment instead. */
+.fleet-name:focus,
+.fleet-arc:focus {
+    outline: none;
+}
+.fleet-name[aria-expanded="true"] {
+    color: var(--color-accent-300);
+}
+.fleet-name[aria-expanded="true"] + .fleet-gauge {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent-300) 55%, transparent);
+}
+.fleet-name:focus-visible + .fleet-gauge {
     outline: 2px solid var(--color-accent-300);
+    outline-offset: 2px;
 }
 .fleet-name {
     order: 1;
@@ -261,8 +344,16 @@
     .fleet-arc:not(:hover, :focus-visible) {
     opacity: 0.45;
 }
-.fleet-arc:focus-visible {
-    outline: none;
+.fleet-arc:focus-visible path:first-child {
+    stroke: var(--color-accent-200);
+}
+@media (forced-colors: active) {
+    .fleet-name:focus-visible + .fleet-gauge {
+        outline-color: Highlight;
+    }
+    .fleet-arc:focus-visible path:first-child {
+        stroke: Highlight;
+    }
 }
 .fleet-arc:is(:hover, :focus-visible) path:first-child {
     stroke-width: 8;
