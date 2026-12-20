@@ -27,6 +27,8 @@ import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { InventoryRow } from "../operations/InventoryRow";
+import { choice } from "../operator/savedViews";
+import { ViewButton } from "../operator/ViewButton";
 import type { ConfigurationChange } from "./configurationChange";
 import { ConfigurationDialog } from "./ConfigurationDialog";
 import { ConfigurationHost } from "./ConfigurationHost";
@@ -85,6 +87,19 @@ export function ConfigurationPanel() {
     return (
         <>
             <InventoryToolbar
+                primary={
+                    <ViewButton
+                        section="configuration"
+                        order={control}
+                        choices={{
+                            scope: choice(
+                                filter,
+                                ["all", "attention", "unchecked", "current"],
+                                setFilter
+                            ),
+                        }}
+                    />
+                }
                 title="Configuration"
                 icon={FileCog}
                 order={

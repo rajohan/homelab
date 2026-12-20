@@ -261,3 +261,13 @@ CREATE INDEX job_runs_warnings ON public.job_runs USING btree (created_at, id) W
 -- A scoped maintenance window is a timed appointment. Ordinary appointments keep NULL.
 ALTER TABLE public.mira_calendar_events ADD COLUMN maintenance jsonb;
 CREATE INDEX mira_calendar_maintenance ON public.mira_calendar_events USING btree (owner, starts_at, id) WHERE (maintenance IS NOT NULL);
+
+-- Requests bind the owner to the signed-in user. One bounded revision per section.
+CREATE TABLE public.dashboard_saved_views (
+    owner text NOT NULL,
+    section text NOT NULL,
+    revision uuid NOT NULL,
+    views jsonb NOT NULL,
+    CONSTRAINT dashboard_saved_views_pkey PRIMARY KEY (owner, section),
+    CONSTRAINT dashboard_saved_views_limit CHECK (jsonb_typeof(views) = 'array' AND jsonb_array_length(views) <= 16 AND octet_length(views::text) <= 32768)
+);

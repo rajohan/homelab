@@ -7,7 +7,6 @@ import {
     OpenArrow,
     QueryStatus,
     ScrollList,
-    SearchInput,
     SortControl,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -18,6 +17,8 @@ import * as v from "valibot";
 
 import { ObservationBadge } from "../operations/ObservationBadge";
 import { useExpired } from "../operations/useExpired";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { IncidentActivity } from "./IncidentActivity";
 import { incidentLocation } from "./incidentLocation";
 import { incidentOptions } from "./incidentQueries";
@@ -41,6 +42,21 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
         id: live ? "priority" : "time",
         direction: "descending",
     });
+    const order = {
+        sort,
+        onChange: setSort,
+        options: [
+            { value: "time", label: live ? "Started at" : "Resolved at" },
+            { value: "name", label: "Incident" },
+            { value: "host", label: "Host / service" },
+            ...(live
+                ? [
+                      { value: "state", label: "Status" },
+                      { value: "priority", label: "Priority" },
+                  ]
+                : []),
+        ],
+    };
     const needle = useDeferredValue(search.trim());
     const query = useInfiniteQuery(incidentOptions(state, sort, needle, scope));
     const data = query.data?.pages[0];
@@ -138,7 +154,22 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                     )
                 }
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: live ? "incidents" : "resolved",
+                            order,
+                            ...(live
+                                ? {
+                                      choices: {
+                                          status: choice(
+                                              scope,
+                                              [undefined, ...scopes.map(([key]) => key)],
+                                              setScope
+                                          ),
+                                      },
+                                  }
+                                : {}),
+                        }}
                         label={
                             live
                                 ? "Search current incidents"
@@ -153,19 +184,7 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                 order={
                     <SortControl
                         label={live ? "current incidents" : "resolution history"}
-                        sort={sort}
-                        onChange={setSort}
-                        options={[
-                            { value: "time", label: live ? "Started at" : "Resolved at" },
-                            { value: "name", label: "Incident" },
-                            { value: "host", label: "Host / service" },
-                            ...(live
-                                ? [
-                                      { value: "state", label: "Status" },
-                                      { value: "priority", label: "Priority" },
-                                  ]
-                                : []),
-                        ]}
+                        {...order}
                     />
                 }
             />

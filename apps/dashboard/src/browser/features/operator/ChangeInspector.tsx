@@ -4,7 +4,6 @@ import {
     listContinuation,
     QueryStatus,
     ScrollList,
-    SearchInput,
     Select,
     Timestamp,
 } from "@homelab/ui";
@@ -12,7 +11,9 @@ import { CalendarRange, History, ListFilter } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 
 import { ChangeRow } from "./ChangeRow";
+import { choice } from "./savedViews";
 import { type ChangeCategory, lookback, useChangeFeed } from "./useChangeFeed";
+import { ViewSearch } from "./ViewSearch";
 
 const categories = [
     { value: "all", label: "All changes" },
@@ -56,7 +57,22 @@ export function ChangeInspector({
             returnTo="overview"
         >
             <div className="@container/history flex min-w-0 flex-col gap-3">
-                <SearchInput
+                <ViewSearch
+                    views={{
+                        section: "changes",
+                        choices: {
+                            days: choice(
+                                days,
+                                periods.map((item) => item.value),
+                                setDays
+                            ),
+                            category: choice(
+                                filter,
+                                categories.map((item) => item.value),
+                                setFilter
+                            ),
+                        },
+                    }}
                     label="Search changes"
                     value={search}
                     maxLength={120}

@@ -171,7 +171,9 @@ export function usePopup(
             popover: "auto" as const,
             id,
             "data-ui": "popup",
-            tabIndex: choices ? -1 : undefined,
+            // A retry can remove the focused button. Keep focus in the open
+            // panel instead of dismissing it by focusing the section behind it.
+            tabIndex: -1,
             onToggle: () => setOpen(panel.current?.matches(":popover-open") ?? false),
             onKeyDown: navigate,
         },

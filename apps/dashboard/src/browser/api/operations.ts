@@ -2,6 +2,8 @@ import { mutation, query } from "./mcp";
 
 export const operations = {
     workspace: {
+        views: query("ops_workspace_views"),
+        saveViews: mutation("ops_workspace_saveViews"),
         search: query("ops_workspace_search"),
         changes: query("ops_workspace_changes"),
         incident: query("ops_workspace_incident"),

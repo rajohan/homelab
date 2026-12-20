@@ -3,7 +3,6 @@ import {
     EmptyState,
     InventoryToolbar,
     ScrollList,
-    SearchInput,
     SortControl,
     useInventorySort,
 } from "@homelab/ui";
@@ -11,6 +10,8 @@ import { Archive, Layers, X } from "lucide-react";
 import { useState } from "react";
 
 import { CapacityButton } from "../infrastructure/CapacityButton";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { BackupMeter } from "./BackupMeter";
 import { BackupRow } from "./BackupRow";
 import {
@@ -86,7 +87,23 @@ export function BackupsPanel({
                         </span>
                     }
                     search={
-                        <SearchInput
+                        <ViewSearch
+                            views={{
+                                section: "backups",
+                                order: control,
+                                choices: {
+                                    scope: choice(
+                                        filter,
+                                        [
+                                            undefined,
+                                            ...(Object.keys(
+                                                filterNames
+                                            ) as BackupFilter[]),
+                                        ],
+                                        setFilter
+                                    ),
+                                },
+                            }}
                             label="Search backup targets"
                             value={search}
                             onChange={setSearch}

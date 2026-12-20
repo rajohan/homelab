@@ -6,7 +6,6 @@ import {
     EmptyState,
     formatMetric,
     InventoryToolbar,
-    SearchInput,
     SortControl,
     useInventorySort,
     utilization,
@@ -16,6 +15,7 @@ import { useState } from "react";
 
 import { useInspectorRoute } from "../../layout/useInspectorSelection";
 import { resourceLabel } from "../operations/resourceLabel";
+import { ViewSearch } from "../operator/ViewSearch";
 import { CapacityButton } from "./CapacityButton";
 import { CapacityStrip } from "./CapacityStrip";
 import { ResourceEntry } from "./ResourceEntry";
@@ -94,9 +94,10 @@ export function StorageInventory({
                 }
                 search={
                     (pools.length > 1 || poolSearch) && (
-                        <SearchInput
+                        <ViewSearch
+                            views={{ section: "pools", order: storage.control }}
                             label="Search storage pools"
-                            placeholder="Pool, host or type…"
+                            placeholder="Pool, host, type"
                             value={poolSearch}
                             onChange={setPoolSearch}
                         />
@@ -129,7 +130,8 @@ export function StorageInventory({
                 }
                 search={
                     (disks.length > 1 || diskSearch) && (
-                        <SearchInput
+                        <ViewSearch
+                            views={{ section: "drives", order: drives.control }}
                             label="Search physical disks"
                             placeholder="Device or host…"
                             value={diskSearch}

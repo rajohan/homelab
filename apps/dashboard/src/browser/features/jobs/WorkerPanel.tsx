@@ -18,6 +18,7 @@ import { RelatedLink } from "../../layout/RelatedLink";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { useExpired } from "../operations/useExpired";
 import { useOperation } from "../operations/useOperation";
+import { choice } from "../operator/savedViews";
 import { JobHistory } from "./JobHistory";
 import { WorkerCapacity } from "./WorkerCapacity";
 import { WorkerDetails } from "./WorkerDetails";
@@ -180,7 +181,12 @@ export function WorkerPanel() {
                 id="queue"
                 className="scroll-mt-18 border-t border-primary-700 [overflow-anchor:none]"
             >
-                <JobHistory view={scope} />
+                <JobHistory
+                    view={scope}
+                    saved={{
+                        scope: choice(scope, ["active", "queued", "running"], select),
+                    }}
+                />
             </div>
             {details && (
                 <WorkerDetails

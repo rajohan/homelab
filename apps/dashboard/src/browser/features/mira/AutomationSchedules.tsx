@@ -12,7 +12,6 @@ import {
     queryRefresh,
     QueryStatus,
     ScrollList,
-    SearchInput,
     SortControl,
     sortedListQuery,
 } from "@homelab/ui";
@@ -31,6 +30,8 @@ import { useDeferredValue, useState } from "react";
 import { api } from "../../api/client";
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { useOperation } from "../operations/useOperation";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { AutomationDetails } from "./AutomationDetails";
 import { AutomationEditor } from "./AutomationEditor";
 import { AutomationRow } from "./AutomationRow";
@@ -86,6 +87,12 @@ export function AutomationSchedules({
     const presets = useOperation(() => api.mira.automations.presets.mutate());
     const counts = query.data?.pages[0]?.counts;
     const stale = query.isRefetchError;
+    const order = {
+        sort,
+        options: orderBy,
+        onChange: setSort,
+        onReset: () => setSort(null),
+    };
     const browse = term.length > 0 || view !== "all" || (counts?.all ?? 0) > 0;
     const switches = new Map(controls?.map((item) => [item.key, item]));
     // The scheduler can advance a definition across the page boundary between reads.
@@ -144,9 +151,20 @@ export function AutomationSchedules({
                 title="Schedules"
                 search={
                     browse && (
-                        <SearchInput
+                        <ViewSearch
+                            views={{
+                                section: "automations",
+                                order,
+                                choices: {
+                                    scope: choice(
+                                        view,
+                                        ["all", "timed", "events", "paused"],
+                                        setView
+                                    ),
+                                },
+                            }}
                             label="Search schedules"
-                            placeholder="Schedule or agent"
+                            placeholder="Name or agent"
                             maxLength={160}
                             value={search}
                             onChange={(value) => {
@@ -156,17 +174,7 @@ export function AutomationSchedules({
                         />
                     )
                 }
-                order={
-                    browse && (
-                        <SortControl
-                            label="schedules"
-                            sort={sort}
-                            options={orderBy}
-                            onChange={setSort}
-                            onReset={() => setSort(null)}
-                        />
-                    )
-                }
+                order={browse && <SortControl label="schedules" {...order} />}
                 primary={
                     <Button
                         size="sm"

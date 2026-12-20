@@ -8,7 +8,6 @@ import {
     listContinuation,
     QueryStatus,
     ScrollList,
-    SearchInput,
     Select,
     Toast,
 } from "@homelab/ui";
@@ -34,6 +33,7 @@ import { createPortal } from "react-dom";
 
 import { api, requiresStepUp } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { ViewSearch } from "../operator/ViewSearch";
 import { MailAgentAccess } from "./MailAgentAccess";
 import { MailComposer } from "./MailComposer";
 import { MailHistory } from "./MailHistory";
@@ -189,7 +189,32 @@ export function MailInbox({
                     >
                         Compose
                     </Button>
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: "mail",
+                            criteria: {
+                                // Searching spans every folder except Trash. Never
+                                // describe or reapply it as a folder-only search.
+                                value: { folder: search.trim() ? "all" : folder },
+                                prepare(fields, text) {
+                                    const target = folders.find(
+                                        (item) => item.value === fields.folder
+                                    );
+                                    if (
+                                        !target ||
+                                        Object.keys(fields).length !== 1 ||
+                                        (text.trim() && target.value !== "all")
+                                    )
+                                        return;
+                                    return () => {
+                                        setFolder(target.value);
+                                        setSearch(text);
+                                        setTerm(text.trim());
+                                        reset();
+                                    };
+                                },
+                            },
+                        }}
                         className="col-span-full min-w-0 @min-[28rem]/mail:col-span-3"
                         label="Search all mail"
                         placeholder="Search mail…"

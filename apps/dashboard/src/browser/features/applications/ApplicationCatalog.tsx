@@ -5,7 +5,6 @@ import {
     InventoryToolbar,
     Notice,
     QueryStatus,
-    SearchInput,
     SortControl,
     useInventorySort,
 } from "@homelab/ui";
@@ -23,6 +22,8 @@ import { useState } from "react";
 import { useInfrastructureSelection } from "../infrastructure/useInfrastructureSelection";
 import { InventoryFilters } from "../operations/InventoryFilters";
 import { resourceLabel } from "../operations/resourceLabel";
+import { choice } from "../operator/savedViews";
+import { ViewSearch } from "../operator/ViewSearch";
 import { ApplicationActions } from "./ApplicationActions";
 import { applicationDirectory, containerNeedsAttention } from "./applicationDirectory";
 import { ApplicationInspector } from "./ApplicationInspector";
@@ -147,12 +148,23 @@ export function ApplicationCatalog({
                 icon={Boxes}
                 order={<SortControl label="applications" {...sort} />}
                 search={
-                    <SearchInput
+                    <ViewSearch
+                        views={{
+                            section: "applications",
+                            order: sort,
+                            choices: {
+                                scope: choice(
+                                    scope,
+                                    ["all", "attention", "native", "managed"],
+                                    setScope
+                                ),
+                            },
+                        }}
                         value={search}
                         onChange={setSearch}
                         label="Search applications, images, projects or hosts"
                         clearLabel="Clear application search"
-                        placeholder="Find applications…"
+                        placeholder="Search apps…"
                     />
                 }
             >
