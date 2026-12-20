@@ -4144,7 +4144,7 @@ export interface ChannelInput {
     /**
      * The agents in the channel.
      *
-     * @maxItems 7
+     * @maxItems 24
      */
     members?: string[];
     name: string;
