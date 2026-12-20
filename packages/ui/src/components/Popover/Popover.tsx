@@ -57,9 +57,9 @@ export function Popover({
                 title={label}
                 className={buttonStyles({
                     variant: "ghost",
-                    size: triggerStyle === "label" ? "sm" : "md",
+                    size: "field",
                     className: cn(
-                        triggerStyle === "icon" && "relative size-11 p-0",
+                        triggerStyle === "icon" ? "relative size-11 p-0" : "px-3",
                         triggerClassName
                     ),
                 })}

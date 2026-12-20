@@ -32,7 +32,7 @@ export function MailHeader({
                 anchor="bottom start"
                 label={"Message details from " + message.from}
                 triggerStyle="label"
-                triggerClassName="group/envelope -ms-1.5 min-h-11 min-w-0 justify-start gap-1 px-1.5 py-0.5 text-left text-sm sm:min-h-11"
+                triggerClassName="group/envelope -ms-1.5 min-w-0 justify-start gap-1 px-1.5 py-0.5 text-left text-sm"
                 panelClassName="w-[min(29rem,calc(100vw-1rem))]"
                 trigger={
                     <>

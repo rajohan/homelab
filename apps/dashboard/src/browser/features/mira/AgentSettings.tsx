@@ -163,8 +163,8 @@ export function AgentSettings() {
                                     />
                                     <Button
                                         aria-label="New agent"
-                                        className="@max-[22rem]/team:size-11 @max-[22rem]/team:p-0"
-                                        size="sm"
+                                        className="px-3 @max-[22rem]/team:size-11 @max-[22rem]/team:p-0"
+                                        size="field"
                                         icon={Plus}
                                         onClick={() => edit({ kind: "agent" })}
                                     >

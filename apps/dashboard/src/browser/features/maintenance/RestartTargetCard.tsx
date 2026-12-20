@@ -105,7 +105,7 @@ export function RestartTargetCard({
                 {!plan.external && (
                     <Button
                         icon={RotateCw}
-                        size="sm"
+                        size="field"
                         variant="secondary"
                         disabled={!plan.allowed || stale || previous}
                         aria-label={`${host ? "Reboot" : "Restart"} ${name}`}

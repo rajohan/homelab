@@ -91,7 +91,7 @@ export function BrowserViewportToolbar({
             {nativePicker ? (
                 <select
                     aria-label="Device size"
-                    className="h-9 max-w-full cursor-pointer rounded-md border border-primary-500 bg-primary-800 px-2 text-xs text-primary-100 scheme-dark"
+                    className="h-form-control max-w-full cursor-pointer rounded-md border border-primary-500 bg-primary-800 px-2 text-xs text-primary-100 scheme-dark"
                     value={value}
                     disabled={disabled}
                     onChange={(event) => {
@@ -123,7 +123,7 @@ export function BrowserViewportToolbar({
                     type="number"
                     aria-label="Viewport width in CSS pixels"
                     placeholder="Width"
-                    className="h-9 min-h-9 w-20 px-1.5 py-1 text-sm"
+                    className="w-20 px-1.5 py-1 text-sm"
                     min={browserViewportLimit.minWidth}
                     max={browserViewportLimit.maxWidth}
                     value={width}
@@ -137,7 +137,7 @@ export function BrowserViewportToolbar({
                     type="number"
                     aria-label="Viewport height in CSS pixels"
                     placeholder="Height"
-                    className="h-9 min-h-9 w-20 px-1.5 py-1 text-sm"
+                    className="w-20 px-1.5 py-1 text-sm"
                     min={browserViewportLimit.minHeight}
                     max={browserViewportLimit.maxHeight}
                     value={height}
@@ -148,7 +148,8 @@ export function BrowserViewportToolbar({
             {draft && (
                 <Button
                     icon={Check}
-                    size="sm"
+                    size="field"
+                    className="px-3"
                     type="submit"
                     disabled={disabled || !validBrowserViewport(size)}
                 >

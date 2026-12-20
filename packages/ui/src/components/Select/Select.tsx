@@ -38,6 +38,7 @@ export function Select<T extends string>({
 }: {
     readonly className?: string;
     readonly icon?: LucideIcon;
+    /** Use the toolbar width and typography while keeping the shared field height. */
     readonly compact?: boolean;
     /** A leading toolbar selector opens from its start edge and turns its chevron. */
     readonly disclosure?: boolean;
@@ -99,7 +100,7 @@ export function Select<T extends string>({
                     compact
                         ? buttonStyles({
                               variant: "secondary",
-                              size: "sm",
+                              size: "field",
                               className:
                                   "min-w-0 max-w-full border border-primary-600 px-2.5 text-xs data-open:border-accent-400",
                           })
