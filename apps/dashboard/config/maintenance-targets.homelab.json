@@ -1088,7 +1088,7 @@
         "id": "main-worker",
         "connection": "main-apt",
         "label": "Dashboard worker",
-        "impact": "Pause and drain jobs, then restart through an independent SSH session. The worker cannot verify its own restart.",
+        "impact": "New jobs wait until the worker reconnects. Proxmox verifies the restart independently.",
         "kind": "service",
         "health": [
             "/usr/bin/curl",
@@ -1113,7 +1113,7 @@
         "id": "main-docker",
         "connection": "main-apt",
         "label": "Main Docker engine",
-        "impact": "Use independent host maintenance after draining jobs. Restarting Docker can stop the dashboard and worker.",
+        "impact": "Restarting Docker can stop the dashboard, worker and other containers on Main.",
         "kind": "service",
         "health": [
             "/usr/bin/curl",
@@ -1138,7 +1138,7 @@
         "id": "main-containerd",
         "connection": "main-apt",
         "label": "Main container runtime",
-        "impact": "Use independent host maintenance after draining jobs. The worker depends on this container runtime.",
+        "impact": "Container operations on Main may be interrupted, including the dashboard worker.",
         "kind": "service",
         "health": [
             "/usr/bin/curl",
@@ -1163,7 +1163,7 @@
         "id": "db-postgresql",
         "connection": "db-apt",
         "label": "PostgreSQL",
-        "impact": "Pause jobs and restart from an independent session. Dashboard and Auth depend on this database.",
+        "impact": "Database connections will close. Auth, the dashboard and other database clients will be interrupted.",
         "kind": "service",
         "health": ["/usr/bin/pg_isready", "-h", "127.0.0.1", "-p", "5432"],
         "proxmox": {
@@ -1178,7 +1178,7 @@
         "id": "db-pgbouncer",
         "connection": "db-apt",
         "label": "Database connection pool",
-        "impact": "Pause jobs and restart from an independent session. Losing this connection pool prevents reliable job verification.",
+        "impact": "Pooled database connections will close. Applications using the pool may need to reconnect.",
         "kind": "service",
         "health": ["/usr/bin/pg_isready", "-h", "10.77.60.2", "-p", "6432"],
         "proxmox": {
@@ -1357,6 +1357,23 @@
             "exec",
             "homelab-dashboard-mira-code-proxy-1",
             "/usr/local/bin/mira-egress-health"
+        ],
+        "workerIndependent": true
+    },
+    {
+        "id": "main-terminal-host",
+        "connection": "main-apt",
+        "label": "Terminal host",
+        "impact": "Open dashboard terminal sessions will disconnect, including sessions to other hosts.",
+        "kind": "service",
+        "service": "homelab-terminal-host.service",
+        "health": [
+            "/usr/bin/docker",
+            "exec",
+            "homelab-dashboard-terminal-host-1",
+            "test",
+            "-S",
+            "/run/homelab-terminal/terminal.sock"
         ],
         "workerIndependent": true
     },
