@@ -52,6 +52,11 @@ and lists the approved IDs in `deploy/sites/main/compose.yaml`. Both expand the
 same unique, known IDs. Adding a proxy or health probe to the catalog gives
 it no restart grant. The separate Home Assistant rule below still applies.
 
+Main explicitly includes browser proxies A through F and the terminal host.
+Restarting a proxy interrupts requests in that slot. Restarting the terminal
+host disconnects dashboard terminals even when the shell is on another
+machine. Neither operation qualifies for an automatic post-update restart.
+
 For 2.0, replace the old profile's full objects with the reviewed ID list on
 both services together. A deployment with custom recipes can instead leave
 the profile unset and supply the complete objects. Include all required
