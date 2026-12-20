@@ -258,7 +258,7 @@ export function ComputerAccessDialog({
                                     options={[
                                         {
                                             value: "",
-                                            label: "Choose a connected computer",
+                                            label: "Choose a computer",
                                         },
                                         ...eligible.map((pc) => ({
                                             value: `${pc.id}:${pc.version}`,

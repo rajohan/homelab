@@ -252,11 +252,12 @@ export function AutomationSchedules({
                             action={
                                 <Button
                                     icon={CalendarPlus}
+                                    className="max-[20rem]:px-2"
                                     variant="secondary"
                                     busy={presets.isPending}
                                     onClick={() => presets.mutate(undefined)}
                                 >
-                                    Add Mira schedules
+                                    Add defaults
                                 </Button>
                             }
                         />
