@@ -3,6 +3,8 @@ mod hosts;
 mod resources;
 mod retention;
 
+pub(super) use resources::{HA_MONITOR, filesystems, pools};
+
 use super::{
     history,
     http::{Endpoint, failed},

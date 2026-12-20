@@ -31,6 +31,40 @@ when reported. The directory highlights certificates with less than 14 days
 remaining, in line with the `CertificateExpiresSoon` threshold. These observations
 do not change the result of a probe or the health of its application.
 
+## Capacity forecasts
+
+Open **Forecast** in Storage for all four sources or in Backups for PBS and
+logical database backups. A pool's inspector shares its history with the
+forecast. Expand a row to compare the estimate with the observations or ask
+Mira to investigate. No cleanup, pruning or resize is triggered.
+
+- For PBS use the pool reported by Proxmox. Summing logical snapshot sizes
+  double-counts data. A change to retention or garbage collection can change
+  the growth rate after the observation.
+- For filesystems the estimate starts with available bytes, excluding
+  reserved space. A mount with a device error or a read-only mount has no
+  estimate. SMART drives and filesystems are separate inventories.
+- Database sizes show growth without inventing a per-database limit. Check
+  the filesystem hosting PostgreSQL for shared space.
+- Logical backups have both a per-file cap and a complete-set cap. A failed
+  or overdue job invalidates the reading. The 80% warning threshold is
+  independent of the estimated time remaining.
+
+The read-only `ops_infrastructure_capacity` tool accepts `group` set to
+`pools`, `filesystems`, `databases` or `dumps`. It requires `infrastructure:read`.
+The last group also requires `backups:read`, including on cache hits. One
+fixed VictoriaMetrics query per group samples the previous 28 days at the
+same time of day, using only the preceding three minutes for each point.
+The result is shared for one minute. The five-second inventory is unchanged.
+
+An estimate needs a current reading, seven observations and at least five
+of the latest seven days. A new limit or two consecutive missing days start
+a new series for estimation. The rate is the median of pairwise slopes using
+elapsed days. The recent week's rate must agree in direction and be between
+half and twice the longer rate. Days to the limit are rounded up and shown
+only for positive growth with at most a year remaining. Missing readings
+stay visible as gaps. A trend cannot establish whether retention is working.
+
 ## Restart impact
 
 Open **Dependencies** on a host, monitored application or restart target. Follow

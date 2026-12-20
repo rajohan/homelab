@@ -1,6 +1,8 @@
 use super::{Samples, Value, difference, json, key, label, metrics, state};
 use indexmap::IndexSet;
 
+pub(in crate::ops) const HA_MONITOR: &str = "Home Assistant System Monitor";
+
 fn devices<'a>(s: &'a Samples, names: &[&str]) -> IndexSet<(&'a str, &'a str)> {
     names
         .iter()
@@ -8,7 +10,7 @@ fn devices<'a>(s: &'a Samples, names: &[&str]) -> IndexSet<(&'a str, &'a str)> {
         .filter_map(|l| label(l, "host").zip(label(l, "device")))
         .collect()
 }
-fn filesystems(s: &Samples) -> Vec<Value> {
+pub(in crate::ops) fn filesystems(s: &Samples) -> Vec<Value> {
     let mut rows: Vec<_> = s
         .labels("node_filesystem_size_bytes")
         .filter_map(|l| {
@@ -83,7 +85,7 @@ fn filesystems(s: &Samples) -> Vec<Value> {
                     "id": key(&[host, entity]),
                     "host": host,
                     "mount": mount,
-                    "device": "Home Assistant System Monitor",
+                    "device": HA_MONITOR,
                     "type": "Reported capacity: used + free",
                     "size": used.zip(free).map(|(u, f)|u+f),
                     "used": used,
@@ -245,6 +247,34 @@ fn services(s: &Samples) -> Vec<Value> {
     }));
     out
 }
+pub(in crate::ops) fn pools(s: &Samples) -> Vec<Value> {
+    s.labels("pve_storage_info")
+        .filter_map(|l| {
+            let (host, instance, id, name, node) = (
+                label(l, "host")?,
+                label(l, "instance")?,
+                label(l, "id")?,
+                label(l, "storage")?,
+                label(l, "node")?,
+            );
+            let ok = s.exporter(host, "pve");
+            let v = |n: &str| {
+                s.measure(n, &[("instance", instance), ("id", id)])
+                    .filter(|_| ok)
+            };
+            Some(json!({
+                "id": key(&[instance, id]),
+                "name": name,
+                "node": node,
+                "type": label(l, "plugintype").unwrap_or("Unknown"),
+                "state": state(v("pve_up"), "unhealthy"),
+                "size": v("pve_disk_size_bytes"),
+                "used": v("pve_disk_usage_bytes")
+            }))
+        })
+        .collect()
+}
+
 pub(super) fn build(s: &Samples, now: f64) -> Value {
     let networks: Vec<_> = devices(
         s,
@@ -300,32 +330,6 @@ pub(super) fn build(s: &Samples, now: f64) -> Value {
                 "operations": v("operations"),
                 "busyPercent": v("busy")
             })
-        })
-        .collect();
-    let storage: Vec<_> = s
-        .labels("pve_storage_info")
-        .filter_map(|l| {
-            let (host, instance, id, name, node) = (
-                label(l, "host")?,
-                label(l, "instance")?,
-                label(l, "id")?,
-                label(l, "storage")?,
-                label(l, "node")?,
-            );
-            let ok = s.exporter(host, "pve");
-            let v = |n: &str| {
-                s.measure(n, &[("instance", instance), ("id", id)])
-                    .filter(|_| ok)
-            };
-            Some(json!({
-                "id": key(&[instance, id]),
-                "name": name,
-                "node": node,
-                "type": label(l, "plugintype").unwrap_or("Unknown"),
-                "state": state(v("pve_up"), "unhealthy"),
-                "size": v("pve_disk_size_bytes"),
-                "used": v("pve_disk_usage_bytes")
-            }))
         })
         .collect();
     let smart: Vec<_> = s
@@ -412,7 +416,7 @@ pub(super) fn build(s: &Samples, now: f64) -> Value {
     let mut data = json!({});
     data["networks"] = Value::Array(networks);
     data["disks"] = Value::Array(disks);
-    data["storage"] = Value::Array(storage);
+    data["storage"] = Value::Array(pools(s));
     data["diskHealth"] = Value::Array(smart);
     data["power"] = Value::Array(power);
     data["applications"] = Value::Array(apps(s, now));

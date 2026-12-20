@@ -10,6 +10,7 @@ import {
 import { Archive, Layers, X } from "lucide-react";
 import { useState } from "react";
 
+import { CapacityButton } from "../infrastructure/CapacityButton";
 import { BackupMeter } from "./BackupMeter";
 import { BackupRow } from "./BackupRow";
 import {
@@ -75,6 +76,7 @@ export function BackupsPanel({
                 <InventoryToolbar
                     icon={Layers}
                     title="Targets"
+                    primary={<CapacityButton backups />}
                     badge={
                         <span
                             aria-live="polite"

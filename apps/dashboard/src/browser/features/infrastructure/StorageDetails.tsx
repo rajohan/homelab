@@ -11,9 +11,10 @@ import {
 } from "@homelab/ui";
 import { Database, HardDrive, HeartPulse, History } from "lucide-react";
 
-import { resourceLabel } from "../operations/resourceLabel";
+import { resourceLabel, storageTypeLabel } from "../operations/resourceLabel";
 import { AskMira } from "../operator/AskMira";
 import { AvailabilityReadings } from "./AvailabilityReadings";
+import { CapacityForecast } from "./CapacityForecast";
 import { PoolCapacity } from "./PoolCapacity";
 import { ResourceStatus } from "./ResourceStatus";
 
@@ -49,11 +50,11 @@ export function StorageDetails({
                     />
                 )
             }
-            title={pool?.name ?? disk?.device ?? "Storage details"}
+            title={pool ? resourceLabel(pool.name) : (disk?.device ?? "Storage details")}
             compactTitle="Storage"
             description={
                 pool
-                    ? `${resourceLabel(pool.node)} · ${pool.type}`
+                    ? `${resourceLabel(pool.node)} · ${storageTypeLabel(pool.type)}`
                     : resourceLabel(disk?.host)
             }
             icon={disk ? HardDrive : Database}
@@ -68,6 +69,7 @@ export function StorageDetails({
                     {pool && (
                         <DetailSection icon={Database} title="Capacity">
                             <PoolCapacity pool={pool} stale={stale} />
+                            <CapacityForecast poolId={pool.id} />
                         </DetailSection>
                     )}
                     {disk && (

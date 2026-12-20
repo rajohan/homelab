@@ -2,7 +2,7 @@ import type { StoragePoolMetric } from "@homelab/contracts/infrastructure";
 import { DetailSection, EmptyState, OpenArrow } from "@homelab/ui";
 import { Database } from "lucide-react";
 
-import { resourceLabel } from "../operations/resourceLabel";
+import { resourceLabel, storageTypeLabel } from "../operations/resourceLabel";
 import { PoolCapacity } from "./PoolCapacity";
 import { ResourceStatus } from "./ResourceStatus";
 
@@ -34,11 +34,15 @@ export function StoragePools({
                         <span className="resource-heading">
                             <Database size={18} aria-hidden="true" />
                             <span className="min-w-0">
-                                <span className="block text-sm leading-6 font-medium wrap-anywhere">
-                                    {pool.name}
+                                <span
+                                    title={pool.name}
+                                    className={`text-sm leading-6 font-medium wrap-anywhere ${onSelect ? "line-clamp-2" : "block"}`}
+                                >
+                                    {resourceLabel(pool.name)}
                                 </span>
                                 <span className="block text-xs wrap-anywhere text-primary-400">
-                                    {resourceLabel(pool.node)} · {pool.type}
+                                    {resourceLabel(pool.node)} ·{" "}
+                                    {storageTypeLabel(pool.type)}
                                 </span>
                             </span>
                             <ResourceStatus state={stale ? "unknown" : pool.state} />

@@ -2059,13 +2059,18 @@ export interface ToolContracts {
         output: Output | Projected;
         unpagedOutput: Output;
     };
+    ops_infrastructure_capacity: {
+        input: Request7;
+        output: Forecast1 | Projected;
+        unpagedOutput: Forecast1;
+    };
     ops_infrastructure_history: {
         input: OpsInfrastructureHistoryInput;
         output: ResourceHistory | Projected;
         unpagedOutput: ResourceHistory;
     };
     ops_infrastructure_impact: {
-        input: Request7;
+        input: Request8;
         output: Impact | Projected;
         unpagedOutput: Impact;
     };
@@ -8065,6 +8070,50 @@ export interface Output {
     stepSeconds: number;
     [k: string]: unknown;
 }
+export interface Request7 {
+    group: "pools" | "filesystems" | "databases" | "dumps";
+    /**
+     * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
+     */
+    resultPage?: {
+        offset?: number;
+        /**
+         * @maxItems 12
+         */
+        path?: string[];
+    };
+}
+export interface Forecast1 {
+    capturedAt: string;
+    resources: {
+        current: {
+            available: number | null;
+            limit: number | null;
+            used: number;
+            [k: string]: unknown;
+        } | null;
+        detail: string;
+        history: (number | null)[];
+        host: string;
+        id: string;
+        name: string;
+        trend: {
+            bytesPerDay: number | null;
+            daysToLimit: number | null;
+            direction:
+                | "unavailable"
+                | "collecting"
+                | "variable"
+                | "stable"
+                | "shrinking"
+                | "growing";
+            observations: number;
+            [k: string]: unknown;
+        };
+        [k: string]: unknown;
+    }[];
+    [k: string]: unknown;
+}
 export interface OpsInfrastructureHistoryInput {
     disk: string | null;
     id: string;
@@ -8081,7 +8130,7 @@ export interface OpsInfrastructureHistoryInput {
         path?: string[];
     };
 }
-export interface Request7 {
+export interface Request8 {
     id: string;
     kind: "host" | "application" | "restart";
     /**
