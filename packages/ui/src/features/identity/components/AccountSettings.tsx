@@ -3,10 +3,9 @@ import type { ReactNode } from "react";
 
 import {
     ErrorNotice,
-    LoadingState,
     PageHeader,
-    readFailed,
-    RetryNotice,
+    QueryStatus,
+    SectionContent,
     SectionViews,
 } from "../../../index";
 import type { IdentityClient } from "../api/IdentityClient";
@@ -41,32 +40,32 @@ export function AccountSettings({
         { account } = state;
 
     const title = <PageHeader icon={Settings} title="Settings" />;
-    if (account.isPending && !readFailed(account))
-        return (
-            <>
-                {title}
-                <LoadingState label="Loading account settings…" />
-            </>
-        );
     const signInRequired =
         account.error instanceof IdentityError && account.error.status === 401;
     if (!account.data || signInRequired)
         return (
             <>
                 {title}
-                {signInRequired ? (
-                    <div className="space-y-3">
-                        <ErrorNotice error={account.error} />
-                        <a
-                            href={signInPath}
-                            className="inline-flex min-h-11 items-center rounded text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
-                        >
-                            Sign in to continue
-                        </a>
+                <SectionContent label="Account settings">
+                    <div className="space-y-3 p-3 sm:p-5">
+                        {signInRequired ? (
+                            <>
+                                <ErrorNotice error={account.error} />
+                                <a
+                                    href={signInPath}
+                                    className="inline-flex min-h-11 items-center rounded text-accent-300 hover:text-link-hover focus-visible:outline-2 focus-visible:outline-accent-300"
+                                >
+                                    Sign in to continue
+                                </a>
+                            </>
+                        ) : (
+                            <QueryStatus
+                                query={account}
+                                label="Loading account settings…"
+                            />
+                        )}
                     </div>
-                ) : (
-                    <RetryNotice query={account} />
-                )}
+                </SectionContent>
             </>
         );
     const data = account.data;

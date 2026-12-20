@@ -32,9 +32,6 @@ export function ProfilePanel({ data, onAction, notice }: AccountPanelProps) {
                     <p className="mt-1 text-sm wrap-anywhere text-primary-100">
                         {data.user.email}
                     </p>
-                    <p className="mt-1 text-xs text-primary-400">
-                        Used for account security and password recovery.
-                    </p>
                 </div>
                 <Button
                     variant={verified ? "secondary" : "primary"}

@@ -95,6 +95,7 @@ export {
     InspectorScope,
 } from "./lib/inspectorTarget";
 export { InventoryToolbar } from "./components/Inventory/InventoryToolbar";
+export { FeedDisclosure } from "./components/Inventory/FeedDisclosure";
 export { FeedRow } from "./components/Inventory/FeedRow";
 export { OpenArrow } from "./components/Inventory/OpenArrow";
 export { revealListItem } from "./components/Virtualizer/VirtualListStore";
