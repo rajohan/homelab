@@ -17,7 +17,7 @@ import { useState } from "react";
 
 import {
     EmptyState,
-    FeedRow,
+    FeedDisclosure,
     InventoryToolbar,
     listContinuation,
     queryRefresh,
@@ -163,40 +163,30 @@ export function ActivityPanel({
                             .replace(/^./, (letter) => letter.toUpperCase());
                     const Icon = eventIcon(code);
                     return (
-                        <details className="group min-w-0">
-                            <FeedRow
-                                disclosure
-                                render={(props) => (
-                                    <summary
-                                        {...props}
-                                        className={
-                                            props.className +
-                                            " list-none [&::-webkit-details-marker]:hidden"
-                                        }
-                                    />
-                                )}
-                                icon={
-                                    <Icon
-                                        className={
-                                            code.endsWith("_failed")
-                                                ? "text-red-400"
-                                                : "text-primary-400"
-                                        }
-                                    />
-                                }
-                                detail={
-                                    <Timestamp
-                                        value={event.createdAt}
-                                        className="text-xs leading-5 text-primary-400"
-                                    />
-                                }
-                            >
-                                <span className="font-medium">
+                        <FeedDisclosure
+                            title={
+                                <>
                                     <span className="sr-only">Event details for </span>
                                     {title}
-                                </span>
-                            </FeedRow>
-                            <dl className="mx-3 mb-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg bg-surface-empty p-3 text-xs wrap-anywhere text-primary-300 [&>dt]:text-primary-400">
+                                </>
+                            }
+                            icon={
+                                <Icon
+                                    className={
+                                        code.endsWith("_failed")
+                                            ? "text-red-400"
+                                            : "text-primary-400"
+                                    }
+                                />
+                            }
+                            detail={
+                                <Timestamp
+                                    value={event.createdAt}
+                                    className="text-xs leading-5 text-primary-400"
+                                />
+                            }
+                        >
+                            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs wrap-anywhere text-primary-300 [&>dt]:text-primary-400">
                                 <dt>Account</dt>
                                 <dd>{event.account}</dd>
                                 <dt>Event</dt>
@@ -208,7 +198,7 @@ export function ActivityPanel({
                                     <code>{event.id}</code>
                                 </dd>
                             </dl>
-                        </details>
+                        </FeedDisclosure>
                     );
                 }}
             />

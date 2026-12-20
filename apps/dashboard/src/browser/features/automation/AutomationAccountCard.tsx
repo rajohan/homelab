@@ -8,7 +8,7 @@ import {
     Badge,
     Button,
     EmptyState,
-    FeedRow,
+    FeedDisclosure,
     IconButton,
     Notice,
     Timestamp,
@@ -69,59 +69,51 @@ export function AutomationAccountCard({
     if (stale) status = <Badge tone="warning">Stale</Badge>;
     else if (!enabled) status = <Badge>Disabled</Badge>;
     else if (active.length === 0) status = <Badge tone="warning">No valid token</Badge>;
+    const collapsible = grants.length > 6;
     const permissionList = () => (
-        <ul className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-2">
-            {grants.map((code) => (
-                <li
-                    key={code}
-                    className="min-w-0 space-y-1 rounded-lg bg-surface-card px-3 py-2 text-sm wrap-anywhere"
-                >
-                    <span>{permissionLabel(code)}</span>
-                    {permissionLabel(code) !== code && (
-                        <code className="block text-xs text-primary-400">{code}</code>
-                    )}
-                </li>
-            ))}
+        <ul
+            className={`grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] ${collapsible ? "border-t border-white/10" : "gap-2"}`}
+        >
+            {grants.map((code) => {
+                const label = permissionLabel(code);
+                return (
+                    <li
+                        key={code}
+                        className={`min-w-0 space-y-1 px-3 py-2 text-sm wrap-anywhere ${collapsible ? "shadow-[0_1px] shadow-white/10" : "rounded-lg bg-surface-card"}`}
+                    >
+                        <span>{label}</span>
+                        {label !== code && (
+                            <code className="block text-xs text-primary-400">{code}</code>
+                        )}
+                    </li>
+                );
+            })}
         </ul>
     );
     return (
-        <details className="group min-w-0" open={expanded}>
-            <FeedRow
-                disclosure
-                icon={<Fingerprint className="text-primary-400" />}
-                status={status}
-                detail={
-                    <span className="flex flex-wrap gap-x-3 text-xs leading-5 text-primary-400">
-                        <span>
-                            {grants.length}{" "}
-                            {grants.length === 1 ? "permission" : "permissions"}
-                        </span>
-                        {enabled && !stale && active.length > 0 && (
-                            <span>
-                                {active.length}{" "}
-                                {active.length === 1 ? "valid token" : "valid tokens"}
-                            </span>
-                        )}
+        <FeedDisclosure
+            title={account.label}
+            expanded={expanded}
+            onToggle={onToggle}
+            icon={<Fingerprint className="text-primary-400" />}
+            status={status}
+            detail={
+                <span className="flex flex-wrap gap-x-3 text-xs leading-5 text-primary-400">
+                    <span>
+                        {grants.length}{" "}
+                        {grants.length === 1 ? "permission" : "permissions"}
                     </span>
-                }
-                render={(props) => (
-                    <summary
-                        {...props}
-                        onClick={(event) => {
-                            event.preventDefault();
-                            onToggle();
-                        }}
-                        className={
-                            props.className +
-                            " list-none [&::-webkit-details-marker]:hidden"
-                        }
-                    />
-                )}
-            >
-                <span className="font-medium">{account.label}</span>
-            </FeedRow>
+                    {enabled && !stale && active.length > 0 && (
+                        <span>
+                            {active.length}{" "}
+                            {active.length === 1 ? "valid token" : "valid tokens"}
+                        </span>
+                    )}
+                </span>
+            }
+        >
             {expanded && (
-                <div className="@container/access-row mx-3 mb-3 min-w-0 space-y-3 rounded-xl border border-white/8 bg-surface-card p-3 sm:mx-4 sm:p-4">
+                <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="inline-flex items-center gap-2 text-sm font-semibold">
                             <ShieldCheck
@@ -149,14 +141,14 @@ export function AutomationAccountCard({
                             </div>
                         )}
                     </div>
-                    {grants.length > 6 ? (
-                        <details className="group/access rounded-lg bg-black/15">
-                            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium text-primary-200 transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-accent-300 motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
+                    {collapsible ? (
+                        <details className="group/access overflow-clip rounded-lg border border-white/10 bg-surface-card">
+                            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-primary-200 transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
                                 All {grants.length} permissions
                                 <ChevronRight
                                     aria-hidden="true"
                                     size={16}
-                                    className="group-open/access:rotate-90 motion-safe:transition-transform"
+                                    className="shrink-0 group-open/access:rotate-90 motion-safe:transition-transform"
                                 />
                             </summary>
                             {permissionList()}
@@ -279,6 +271,6 @@ export function AutomationAccountCard({
                     )}
                 </div>
             )}
-        </details>
+        </FeedDisclosure>
     );
 }
