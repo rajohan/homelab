@@ -1969,7 +1969,7 @@ checksum = "85cee263a262c89b17538eb1e14bda909041bd04697952806b2e5511afa42fc6"
 
 [[package]]
 name = "homelab-auth"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-backend"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2064,7 +2064,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-browser"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2079,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-computer"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2100,7 +2100,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-db"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2110,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-host"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -2149,7 +2149,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-logging"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "axum",
  "chrono",
@@ -2161,7 +2161,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-mcp-client"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "reqwest 0.13.5",
  "rmcp",
@@ -2172,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-release"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "hex",
  "serde_json",
@@ -2183,7 +2183,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-versions"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "chrono",
  "hex",
@@ -2196,7 +2196,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-windows"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2216,7 +2216,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-workspace"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "flate2",
  "hex",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-xtask"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -3180,7 +3180,7 @@ dependencies = [
 
 [[package]]
 name = "mira-egress"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "hickory-resolver",
  "homelab-logging",
