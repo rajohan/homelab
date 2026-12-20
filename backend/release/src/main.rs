@@ -1,6 +1,8 @@
 //! Publish the already-qualified artifacts of one GitHub release.
 mod computer;
 mod images;
+#[path = "../../versions/src/product.rs"]
+pub mod product;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -22,14 +24,17 @@ struct Release {
     tag: String,
     version: String,
     revision: String,
+    prerelease: bool,
 }
 impl Release {
     fn environment() -> Result<Self> {
         let tag = env::var("RELEASE_TAG")?;
         let revision = env::var("SOURCE_SHA")?;
         let version = tag.strip_prefix('v').ok_or("Invalid release tag.")?;
-        if version.split('.').count() != 3
-            || !version.split('.').all(digits)
+        let parsed = product::parse(version).ok_or("Invalid product version.")?;
+        let prerelease = parsed.build != product::STABLE;
+        if version != env!("CARGO_PKG_VERSION")
+            || env::var("RELEASE_PRERELEASE")? != prerelease.to_string()
             || !hex(&revision, 40)
         {
             return Err("Invalid release identity.".into());
@@ -38,6 +43,7 @@ impl Release {
             version: version.into(),
             tag,
             revision,
+            prerelease,
         })
     }
 }
@@ -114,7 +120,7 @@ async fn run(program: &str, args: &[&str]) -> Result<()> {
     }
     Ok(())
 }
-async fn publish_assets(r: &Release, assets: &[PathBuf]) -> Result<()> {
+async fn publication(r: &Release) -> Result<Value> {
     let record = read_json(
         "gh",
         &[
@@ -128,10 +134,16 @@ async fn publish_assets(r: &Release, assets: &[PathBuf]) -> Result<()> {
     .await?;
     if record["tagName"] != r.tag
         || record["isDraft"] != false
-        || record["isPrerelease"] != false
+        || record["isPrerelease"] != r.prerelease
     {
-        return Err("Artifacts require a published stable release.".into());
+        return Err(
+            "Published release does not match the tag and release channel.".into(),
+        );
     }
+    Ok(record)
+}
+async fn publish_assets(r: &Release, assets: &[PathBuf]) -> Result<()> {
+    let record = publication(r).await?;
     let existing = record["assets"]
         .as_array()
         .ok_or("Invalid release assets.")?

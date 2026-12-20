@@ -6,6 +6,7 @@ mod package;
 mod sdk;
 mod worker;
 
+use crate::product;
 use serde_json::Value;
 use std::{
     env,
@@ -29,8 +30,8 @@ impl Build {
         let metadata: Value =
             serde_json::from_slice(&fs::read(root.join("package.json"))?)?;
         let version = string(&metadata["version"])?;
-        if !numeric_version(version, 3) {
-            return Err("Expected a stable product version.".into());
+        if version != env!("CARGO_PKG_VERSION") || product::parse(version).is_none() {
+            return Err("Expected a matching Homelab product version.".into());
         }
         Ok(Self {
             version: version.to_owned(),

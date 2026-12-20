@@ -6,7 +6,9 @@
 AppId={{52017324-6EBD-4BE6-A1EC-833EBDB364F7}
 AppName=Homelab
 AppVersion={#Version}
-VersionInfoVersion={#Version}
+VersionInfoVersion=@NUMERIC_VERSION@
+VersionInfoTextVersion={#Version}
+VersionInfoProductTextVersion={#Version}
 AppPublisher=Homelab
 AppPublisherURL=https://github.com/rajohan/homelab
 DefaultDirName={localappdata}\Programs\Homelab\MiraComputer
@@ -302,16 +304,46 @@ begin
 #include "@INVENTORY@"
 end;
 
-function ReleaseName(Name: String): Boolean;
-var Index, Parts, Digits: Integer;
+function ReleaseNumber(Value: String): Boolean;
+var Index: Integer;
 begin
-  Result := False; Parts := 1; Digits := 0;
+  Result := False;
+  if (Length(Value) = 0) or (Length(Value) > 4) then Exit;
+  if (Length(Value) > 1) and (Value[1] = '0') then Exit;
+  for Index := 1 to Length(Value) do
+    if (Value[Index] < '0') or (Value[Index] > '9') then Exit;
+  Result := True;
+end;
+
+{ Only recognized product directories may be retained or pruned. }
+function ReleaseName(Name: String): Boolean;
+var Index, Part: Integer; Suffix, Stage: String;
+begin
+  Result := False;
   if (Length(Name) < 5) or (Length(Name) > 32) then Exit;
-  for Index := 1 to Length(Name) do
-    if (Name[Index] >= '0') and (Name[Index] <= '9') then Inc(Digits)
-    else if (Name[Index] = '.') and (Digits > 0) then begin Inc(Parts); Digits := 0; end
-    else Exit;
-  Result := (Parts = 3) and (Digits > 0);
+  Index := Pos('-', Name);
+  if Index > 0 then begin
+    Suffix := Copy(Name, Index + 1, Length(Name));
+    Name := Copy(Name, 1, Index - 1);
+    Stage := '';
+    while Length(Suffix) > 0 do begin
+      if (Suffix[1] < 'a') or (Suffix[1] > 'z') then Break;
+      Stage := Stage + Suffix[1];
+      Delete(Suffix, 1, 1);
+    end;
+    if (Stage <> 'alpha') and (Stage <> 'beta') and (Stage <> 'preview') and (Stage <> 'rc') then Exit;
+    if Suffix <> '' then begin
+      if Suffix[1] = '.' then Delete(Suffix, 1, 1);
+      if not ReleaseNumber(Suffix) then Exit;
+    end;
+  end;
+  for Part := 1 to 2 do begin
+    Index := Pos('.', Name);
+    if Index = 0 then Exit;
+    if not ReleaseNumber(Copy(Name, 1, Index - 1)) then Exit;
+    Delete(Name, 1, Index);
+  end;
+  Result := ReleaseNumber(Name);
 end;
 
 procedure ReadRollbackVersion;

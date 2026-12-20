@@ -12,22 +12,11 @@ pub(crate) struct Release {
     pub(crate) valid_for_ms: u64,
 }
 
-pub(crate) fn version(s: &str) -> Result<[u16; 3], &'static str> {
-    let mut parts = s.split('.');
-    let mut result = [0; 3];
-    for part in &mut result {
-        *part = parts
-            .next()
-            .filter(|s| {
-                (1..=4).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
-            })
-            .and_then(|s| s.parse().ok())
-            .ok_or("Invalid desktop version.")?;
-    }
-    if parts.next().is_some() {
-        return Err("Invalid desktop version.");
-    }
-    Ok(result)
+/// The update pipe only offers stable builds, even on a manually installed preview.
+pub(crate) fn version(s: &str) -> Result<crate::product::Version, &'static str> {
+    crate::product::parse(s)
+        .filter(|v| v.build == crate::product::STABLE)
+        .ok_or("Invalid stable desktop version.")
 }
 
 impl Release {

@@ -154,7 +154,8 @@ impl Release {
         let stem = format!("mira-computer-{}-windows-x64", self.version);
         if self.schema_version != 1
             || self.platform != "windows-x64"
-            || ![&self.version, &self.driver, &self.bun]
+            || product::parse(&self.version).is_none()
+            || ![&self.driver, &self.bun]
                 .iter()
                 .all(|v| numeric_version(v, 3))
             || !hex(&self.revision, 40)
@@ -306,6 +307,12 @@ fn installer(
     icon::generate(&b.root.join("packages/ui/src/assets/rajohan.svg"), &mark)?;
     for (key, val) in [
         ("VERSION", b.version.clone()),
+        (
+            "NUMERIC_VERSION",
+            product::parse(&b.version)
+                .ok_or("Invalid installer version.")?
+                .windows(),
+        ),
         ("ENGINE", engine.to_owned()),
         ("ICON", b.icon().display().to_string()),
         ("MARK", mark.display().to_string()),
@@ -397,7 +404,9 @@ fn verify_pe_version(path: &Path, expected: &str) -> Result {
         let (ms, ls) = (word(ms), word(ls));
         format!("{}.{}.{}.{}", ms >> 16, ms as u16, ls >> 16, ls as u16)
     };
-    let want = format!("{expected}.0");
+    let want = product::parse(expected)
+        .ok_or("Invalid PE version.")?
+        .windows();
     if word(offset_of!(VS_FIXEDFILEINFO, dwSignature)) != 0xfeef04bd
         || version(
             offset_of!(VS_FIXEDFILEINFO, dwFileVersionMS),

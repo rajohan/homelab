@@ -1,3 +1,5 @@
+#[path = "../versions/src/product.rs"]
+mod product;
 use std::{
     env,
     error::Error,
@@ -64,24 +66,16 @@ fn main() -> Result<()> {
         watch(path)
     }
     let version = env::var("CARGO_PKG_VERSION")?;
-    let components = version
-        .split('.')
-        .map(str::parse::<u16>)
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    if components.len() != 3 {
-        return Err("Expected stable three-part Windows version".into());
-    }
+    let numeric = product::parse(&version)
+        .ok_or("Invalid Windows product version")?
+        .windows();
     let version_rc = fs::read_to_string(&template)?
-        .replace(
-            "@VERSION_WORDS@",
-            &format!("{},0", version.replace('.', ",")),
-        )
+        .replace("@VERSION_WORDS@", &numeric.replace('.', ","))
         .replace("@VERSION@", &version);
     let app_manifest = output.join("app.manifest");
     fs::write(
         &app_manifest,
-        fs::read_to_string(&manifest)?
-            .replace("@ASSEMBLY_VERSION@", &format!("{version}.0")),
+        fs::read_to_string(&manifest)?.replace("@ASSEMBLY_VERSION@", &numeric),
     )?;
     let common = format!(
         "#pragma code_page(65001)\n{version_rc}\n1 ICON {}\n1 24 {}\n",

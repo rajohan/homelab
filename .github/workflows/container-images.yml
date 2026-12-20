@@ -7,6 +7,9 @@ on:
 permissions:
     contents: read
 
+env:
+    RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+
 concurrency:
     group: containers-${{ github.ref }}
     cancel-in-progress: false
@@ -14,13 +17,11 @@ concurrency:
 jobs:
     binaries:
         name: Build Linux services
-        if: "!github.event.release.prerelease"
         uses: ./.github/workflows/linux-binaries.yml
 
     images:
         name: Publish container images
         needs: binaries
-        if: "!github.event.release.prerelease"
         runs-on: ubuntu-latest
         timeout-minutes: 60
         permissions:
@@ -120,7 +121,6 @@ jobs:
 
     arm-host-binaries:
         name: Build the ARM64 host agent
-        if: "!github.event.release.prerelease"
         uses: ./.github/workflows/linux-binaries.yml
         with:
             arm-host: true
@@ -128,7 +128,6 @@ jobs:
     linux-host:
         name: Publish Linux host archives
         needs: [binaries, arm-host-binaries]
-        if: "!github.event.release.prerelease"
         runs-on: ubuntu-24.04
         timeout-minutes: 10
         permissions:
@@ -167,7 +166,6 @@ jobs:
 
     computer:
         name: Publish the Windows installer
-        if: "!github.event.release.prerelease"
         runs-on: windows-latest
         timeout-minutes: 15
         permissions:

@@ -182,6 +182,8 @@ pub(super) async fn publish(r: &Release) -> Result<()> {
     )?;
     let auth_schema = fingerprint(&auth.labels, "io.homelab.auth-schema")?;
     let dashboard_schema = fingerprint(&dashboard.labels, "io.homelab.dashboard-schema")?;
+    // Check the live release before writing to the registry, as well as before upload.
+    super::publication(r).await?;
     let (mut auth_images, main_images, check_images, proxy_images) =
         tokio::try_join!(push(&auth), push(&dashboard), push(&check), push(&proxy))?;
     let mut browser_images = vec![main_images[2].clone()];
