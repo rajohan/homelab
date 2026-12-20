@@ -22,7 +22,7 @@ export function RecordActions({
     if (!onDelete && !children) return null;
     return (
         <div className="@container/record">
-            <div className="flex flex-wrap items-center justify-end gap-2 @max-[13rem]/record:gap-1 [&>:is(a,button)]:min-h-11 @max-[20rem]/record:[&>:is(a,button)]:px-2 @max-[13rem]/record:[&>:is(a,button)]:px-1.5 @max-[18rem]/record:[&>a]:min-w-11">
+            <div className="flex flex-wrap items-center justify-end gap-2 @max-[13rem]/record:gap-1 [&>:is(a,button)]:min-h-11 @max-[20rem]/record:[&>:is(a,button)]:px-2 @max-[13rem]/record:[&>:is(a,button)]:px-1 @max-[18rem]/record:[&>a]:min-w-11">
                 {onDelete && (
                     <IconButton
                         variant="danger"

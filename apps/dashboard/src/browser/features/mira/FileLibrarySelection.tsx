@@ -30,7 +30,7 @@ export function FileLibrarySelection({
         <div
             role="toolbar"
             aria-label="Selected files"
-            className="flex flex-wrap items-center gap-2 rounded-lg border border-accent-400/40 bg-accent-900/30 p-2 sm:px-3"
+            className="@container/selection flex flex-wrap items-center gap-2 rounded-lg border border-accent-400/40 bg-accent-900/30 p-2 sm:px-3"
         >
             <p
                 className="min-w-0 flex-[1_1_7rem] text-sm text-primary-100"
@@ -55,11 +55,12 @@ export function FileLibrarySelection({
                     <Button
                         icon={Paperclip}
                         size="sm"
-                        className="px-2"
+                        className="px-2 @max-[14.5rem]/selection:size-11 @max-[14.5rem]/selection:p-0"
+                        title="Attach"
                         disabled={count === 0 || tooMany}
                         onClick={onAttach}
                     >
-                        Attach
+                        <span className="@max-[14.5rem]/selection:sr-only">Attach</span>
                     </Button>
                 )}
                 {/* A narrow library shows the shared icon buttons, a wider one names them. */}
