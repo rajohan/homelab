@@ -30,6 +30,13 @@ struct Inner {
     drag: std::cell::OnceCell<Box<dyn Fn()>>,
 }
 pub struct Frame(Box<Inner>);
+fn set_border(hwnd: HWND) -> bool {
+    let ink = if contrast() { u32::MAX } else { BORDER };
+    unsafe {
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, (&raw const ink).cast(), 4)
+            >= 0
+    }
+}
 fn part(
     parent: HWND,
     class: *const u16,
@@ -112,12 +119,13 @@ impl Frame {
                 (&raw const yes).cast(),
                 4,
             );
-            let system = DwmSetWindowAttribute(
+            DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE as u32,
                 (&raw const round).cast(),
                 4,
-            ) >= 0;
+            );
+            let system = set_border(hwnd);
             if !system {
                 let margins = MARGINS {
                     cxLeftWidth: 1,
@@ -171,7 +179,6 @@ impl Frame {
                     )?);
                 }
             }
-            frame.0.border();
             SetWindowPos(
                 hwnd,
                 null_mut(),
@@ -226,8 +233,11 @@ impl Inner {
         r
     }
     fn edge(&self) -> i32 {
-        if self.native_top_grip.is_some() || unsafe { IsZoomed(self.hwnd) } != 0 {
+        if unsafe { IsZoomed(self.hwnd) } != 0 {
             0
+        } else if self.native_top_grip.is_some() {
+            // Without a DWM outline, keep one client pixel clear of the WebView.
+            i32::from(!self.system)
         } else {
             px(self.hwnd, 6)
         }
@@ -250,17 +260,6 @@ impl Inner {
             right: cap.right,
             top: cap.bottom,
             bottom: r.bottom - self.edge(),
-        }
-    }
-    fn border(&self) {
-        let ink = if contrast() { u32::MAX } else { CANVAS };
-        unsafe {
-            DwmSetWindowAttribute(
-                self.hwnd,
-                DWMWA_BORDER_COLOR as u32,
-                (&raw const ink).cast(),
-                4,
-            );
         }
     }
     fn layout(&self) {
@@ -411,7 +410,7 @@ impl Inner {
         );
         if !self.system && self.edge() > 0 {
             unsafe {
-                let brush = CreateSolidBrush(color(CANVAS, COLOR_WINDOWFRAME));
+                let brush = CreateSolidBrush(color(BORDER, COLOR_WINDOWFRAME));
                 FrameRect(dc, &r, brush);
                 DeleteObject(brush);
             }
@@ -632,7 +631,7 @@ unsafe extern "system" fn dispatch(
                     }
                 } else if let Some(grip) = &f.native_top_grip {
                     // DWM clips the side and bottom resize borders, but leaves the top visible.
-                    let top = r.top + 1;
+                    let top = r.top + i32::from(f.system);
                     DefSubclassProc(hwnd, m, w, l);
                     let r = &mut *(l as *mut RECT);
                     grip.set((r.top - top).max(0));
@@ -732,7 +731,7 @@ unsafe extern "system" fn dispatch(
                 return v;
             }
             WM_SYSCOLORCHANGE | WM_SETTINGCHANGE => {
-                f.border();
+                set_border(hwnd);
                 f.layout();
             }
             WM_PAINT => {
