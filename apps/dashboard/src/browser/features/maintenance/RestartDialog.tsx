@@ -49,14 +49,11 @@ export function RestartDialog({
                     review the latest check.
                 </Notice>
             )}
-            <p className="text-sm text-primary-300">
-                {plan.kind === "host"
-                    ? "The entire host will be unavailable until it boots again. Once the restart request is accepted, cancelling the job cannot undo it."
-                    : "The selected service will be unavailable briefly. A stopped service will not be started by this action."}{" "}
-                {plan.proxmox
-                    ? "Active work drains first. Proxmox verifies the target and checks recovery independently."
-                    : "The job verifies recovery before reporting success."}
-            </p>
+            {plan.kind === "host" && (
+                <p className="text-sm text-primary-300">
+                    Cancelling the job cannot undo an accepted reboot.
+                </p>
+            )}
             {current && (
                 <ResourceImpact
                     target={{ kind: "restart", id: plan.target, revision: plan.revision }}

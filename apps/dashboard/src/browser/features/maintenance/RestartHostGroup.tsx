@@ -1,8 +1,10 @@
 import { HeadingLabel, IconButton } from "@homelab/ui";
-import { RefreshCw, Server } from "lucide-react";
-import { useId } from "react";
+import { ChevronDown, RefreshCw, Server } from "lucide-react";
+import { type ReactNode, useId } from "react";
 
 import {
+    incompleteRestart,
+    reportedRestart,
     type RestartGroup,
     type RestartPlan,
     restartTargetName,
@@ -15,12 +17,14 @@ import { RestartTargetCard } from "./RestartTargetCard";
  */
 export function RestartHostGroup({
     group,
+    overview,
     refreshAction,
     stale,
     onRefresh,
     onRestart,
 }: {
     readonly group: RestartGroup;
+    readonly overview: boolean;
     readonly refreshAction: string | undefined;
     readonly stale: boolean;
     readonly onRefresh: (plan: RestartPlan) => void;
@@ -29,9 +33,9 @@ export function RestartHostGroup({
     const heading = useId();
     const first = group.plans[0];
     if (!first) return null;
-    const shared =
-        group.plans.length > 1 &&
-        group.plans.every((plan) => plan.inspectTarget === first.inspectTarget);
+    const shared = group.plans.every(
+        (plan) => plan.inspectTarget === first.inspectTarget
+    );
     const refresh = (plan: RestartPlan, name: string) => {
         const pending = refreshAction === "maintenance.inspect." + plan.inspectTarget;
         return (
@@ -45,6 +49,27 @@ export function RestartHostGroup({
             />
         );
     };
+    const visible: ReactNode[] = [];
+    const other: ReactNode[] = [];
+    for (const plan of group.plans) {
+        // Searching or filtering reveals every match without a second click.
+        const fold =
+            overview &&
+            first.kind === "host" &&
+            plan.kind === "service" &&
+            !reportedRestart(plan) &&
+            !incompleteRestart(plan);
+        const rows = fold ? other : visible;
+        rows.push(
+            <RestartTargetCard
+                key={plan.target}
+                plan={plan}
+                refresh={shared ? null : refresh(plan, restartTargetName(plan))}
+                stale={stale}
+                onRestart={onRestart}
+            />
+        );
+    }
     return (
         <section
             aria-labelledby={heading}
@@ -60,16 +85,36 @@ export function RestartHostGroup({
                 {shared && refresh(first, group.host.label)}
             </header>
             <ul className="divide-y divide-primary-700/80 @min-[34rem]/restarts:ps-8">
-                {group.plans.map((plan) => (
-                    <RestartTargetCard
-                        key={plan.target}
-                        plan={plan}
-                        refresh={shared ? null : refresh(plan, restartTargetName(plan))}
-                        stale={stale}
-                        onRestart={onRestart}
-                    />
-                ))}
+                {visible}
             </ul>
+            {other.length > 0 && (
+                <details
+                    className="group/services mt-3 scroll-my-3 overflow-clip rounded-lg border border-primary-700 bg-surface-card @min-[34rem]/restarts:ms-8"
+                    onToggle={(event) => {
+                        if (event.currentTarget.open)
+                            event.currentTarget.scrollIntoView({
+                                block: "nearest",
+                                behavior: "instant",
+                            });
+                    }}
+                >
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium text-primary-100 transition-colors hover:bg-white/8 focus-visible:outline-offset-[-3px]">
+                        {visible.length === 1 ? "Services" : "Other services"}
+                        <span className="text-xs text-primary-400 tabular-nums">
+                            {other.length}
+                        </span>
+                        <span className="sr-only">on {group.host.label}</span>
+                        <ChevronDown
+                            size={16}
+                            aria-hidden="true"
+                            className="ms-auto shrink-0 text-primary-400 group-open/services:rotate-180 motion-safe:transition-transform"
+                        />
+                    </summary>
+                    <ul className="divide-y divide-primary-700 border-t border-primary-700 px-3 pb-3">
+                        {other}
+                    </ul>
+                </details>
+            )}
         </section>
     );
 }

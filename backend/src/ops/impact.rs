@@ -226,14 +226,6 @@ impl Inventory {
         } else {
             (false, false)
         };
-        if focus.unit.is_some()
-            && !result
-                .links
-                .iter()
-                .any(|link| !matches!(link.relation, Relation::Provider))
-        {
-            result.note("No monitored application is mapped to this unit.");
-        }
         (
             result,
             sources

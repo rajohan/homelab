@@ -5,7 +5,7 @@ import { api } from "../../api/client";
 import { nonEmpty } from "../../api/nonEmpty";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { RestartImpact } from "./RestartImpact";
-import { restartGroups, type restartWorkload } from "./restartNavigation";
+import { restartGroups, restartLabel, type restartWorkload } from "./restartNavigation";
 
 /** Confirm the exact observed services eligible for a fleet restart.
  * @param props - Selection frozen when the operator opened the dialog and its close handler.
@@ -81,24 +81,26 @@ export function RestartBatchDialog({
                                     className="min-w-0 py-2 text-sm first:pt-0 last:pb-0"
                                 >
                                     <div className="font-medium wrap-anywhere text-primary-100">
-                                        {plan.label}
+                                        {restartLabel(plan)}
                                     </div>
-                                    <p className="mt-1 leading-relaxed wrap-anywhere text-primary-400">
-                                        {plan.impact}
-                                    </p>
+                                    {plan.impact && (
+                                        <p className="mt-1 leading-relaxed wrap-anywhere text-primary-400">
+                                            {plan.impact}
+                                        </p>
+                                    )}
                                     {current && <RestartImpact plan={plan} readOnly />}
                                 </li>
                             ))}
                         </ul>
                     </section>
                 ))}
-                {workload.manual.length > 0 && (
+                {workload.external.length > 0 && (
                     <p className="text-sm text-primary-300">
-                        {workload.manual.length}{" "}
-                        {workload.manual.length === 1
-                            ? "service requires"
-                            : "services require"}{" "}
-                        a manual restart.
+                        {workload.external.length}{" "}
+                        {workload.external.length === 1
+                            ? "service needs"
+                            : "services need"}{" "}
+                        attention outside the dashboard.
                     </p>
                 )}
                 {workload.reboots.length > 0 && (

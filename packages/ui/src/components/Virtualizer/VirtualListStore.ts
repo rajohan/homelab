@@ -129,11 +129,22 @@ export class VirtualListStore {
     #layout(changed: boolean, resized = false) {
         const view = this.#viewport;
         if (!view || !view.clientWidth) return;
+        let expanded = false;
         for (const node of this.#rows) {
             const key = this.#keys[Number(node.dataset.index)];
             if (key === undefined || !node.isConnected) continue;
             const height = node.getBoundingClientRect().height;
-            if (height > 0 && height !== this.#heights.get(key)) {
+            const previousHeight = this.#heights.get(key);
+            if (height > 0 && height !== previousHeight) {
+                // A disclosure adds content below its trigger. Pinning the bottom
+                // here would skip straight past the beginning of that content.
+                if (
+                    this.#reading?.end &&
+                    previousHeight !== undefined &&
+                    height > previousHeight &&
+                    node.querySelector('details[open], [aria-expanded="true"]')
+                )
+                    expanded = true;
                 this.#heights.set(key, height);
                 changed = true;
             }
@@ -142,6 +153,7 @@ export class VirtualListStore {
             const reading = this.#reading;
             const pinEnd =
                 reading?.end &&
+                !expanded &&
                 (resized || this.#keys.length === this.#offsets.length - 1);
             let end = 0;
             this.#offsets = [0];

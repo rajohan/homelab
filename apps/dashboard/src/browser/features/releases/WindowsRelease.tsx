@@ -34,7 +34,7 @@ export function WindowsRelease({
             ? metadata.computer
             : null;
     const computers = data.computers.filter((computer) => computer.platform === "win32");
-    let description = "Refresh release to check the latest Windows download.";
+    let description: string | undefined;
     if (download) description = `Version ${download.version} · Windows 10 or later · x64`;
     else if (checking) description = `Checking installer availability for ${prerelease}…`;
     else if (prerelease)
@@ -55,7 +55,7 @@ export function WindowsRelease({
                     )
                 }
             />
-            <p className="text-primary-400">{description}</p>
+            {description && <p className="text-primary-400">{description}</p>}
             {computers.length === 0 ? (
                 <EmptyState message="No Windows computers paired yet." />
             ) : (

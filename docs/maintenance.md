@@ -25,6 +25,22 @@ runs. Job history filters both lists on the server before sorting and paging.
 The date on a job row is when it entered the queue. Open the run for the
 completion time, last message, events and full requester identifier.
 
+## Choosing a restart
+
+Open **Updates → Restarts**. **Hosts** lists every configured host, including
+Main and PVE, even when Linux reports no reboot requirement. **Services**
+lists configured services and any additional units the host reports.
+Search includes up-to-date targets. The default view groups services without
+pending work under their host. **Required** shows the last reported needs.
+
+Choose **Reboot** or **Restart** and review the impact on the selected
+target. Refresh a stale check before confirming. A Proxmox controller can
+carry out a dashboard request even when the worker runs on the affected
+host. Each reboot needs its own confirmation. The bulk action includes
+only eligible services that require a restart, across the entire fleet.
+**Outside dashboard** identifies a target without a supported restart path
+for the current observation. Automatic restart eligibility is separate.
+
 ## Explicit restart authority
 
 `HOMELAB_DASHBOARD_MAINTENANCE_TARGETS` is deployment-owned JSON, supplied identically
