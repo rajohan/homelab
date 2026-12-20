@@ -1,6 +1,7 @@
 import {
     EmptyState,
     IconButton,
+    Inspector,
     LoadingState,
     QueryStatus,
     ScrollList,
@@ -45,6 +46,7 @@ export function ChangesSince({
     }, [key, asOf, query.isError]);
     if (disconnected && rows.length === 0 && !recent.data?.notifications.length)
         return null;
+    const close = () => show(undefined);
     const title = known ? "Since last visit" : "Last 24 hours";
     return (
         <>
@@ -102,12 +104,19 @@ export function ChangesSince({
                 )}
             </SectionPanel>
             {expanded && (
-                <Suspense fallback={<LoadingState label="Loading change history…" />}>
-                    <ChangeInspector
-                        since={since}
-                        known={known}
-                        onClose={() => show(undefined)}
-                    />
+                <Suspense
+                    fallback={
+                        <Inspector
+                            title="Change history"
+                            icon={History}
+                            returnTo="overview"
+                            onClose={close}
+                        >
+                            <LoadingState label="Loading change history…" />
+                        </Inspector>
+                    }
+                >
+                    <ChangeInspector since={since} known={known} onClose={close} />
                 </Suspense>
             )}
         </>

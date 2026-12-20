@@ -42,7 +42,7 @@ export function NotificationItem({
         : "text-primary-300 font-medium";
     return (
         <article
-            aria-label={notification.title}
+            aria-label={display.title}
             className="border-t border-primary-700 px-1 py-3"
         >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-primary-400">
@@ -71,7 +71,7 @@ export function NotificationItem({
                                     if ("onClick" in target) target.onClick(event);
                                     onNavigate();
                                 }}
-                                title={notification.title}
+                                title={display.title}
                                 aria-label={`${destination === "alerts" ? "Inspect incident" : "Open " + destination}: ${display.title}`}
                                 className="record-link inline-block py-1"
                             >
@@ -92,7 +92,7 @@ export function NotificationItem({
                     <IconButton
                         busy={pendingAction === (unread ? "read" : "unread")}
                         icon={unread ? CheckCheck : Mail}
-                        label={`${unread ? "Mark read" : "Mark unread"}: ${notification.title}`}
+                        label={`${unread ? "Mark read" : "Mark unread"}: ${display.title}`}
                         disabled={pending}
                         onClick={() =>
                             onAction(notification.id, unread ? "read" : "unread")
@@ -101,7 +101,7 @@ export function NotificationItem({
                     <IconButton
                         busy={pendingAction === "dismiss"}
                         icon={Trash2}
-                        label={`Delete notification: ${notification.title}`}
+                        label={`Delete notification: ${display.title}`}
                         disabled={pending}
                         onClick={() => onAction(notification.id, "dismiss")}
                         variant="danger"
