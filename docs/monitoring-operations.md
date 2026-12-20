@@ -22,6 +22,14 @@ only that person's notification inbox, never the incident.
 Resolved history sorts by resolution time, with the incident ID breaking ties.
 Cursor timestamps preserve PostgreSQL microseconds, including across retention deletions.
 
+On **Current incidents**, select an hourly bar to inspect openings (amber) or
+resolutions (green). The chart covers all recorded incidents, independent of the
+list filters. A resolved incident can appear in both lists for the same hour.
+The chart keeps the selected time boundaries until you close the panel. Agents
+can pass the exact `activity` start and `opened` or `resolved` as `hour.start` and
+`hour.kind` to `ops_alerts_list`. The interval includes its start and excludes
+the following hour.
+
 A failed, oversized, malformed or cancelled poll does not resolve anything or
 advance freshness. Three minutes without a successful observation is stale.
 History starts when collection is enabled: alerts that begin and end between

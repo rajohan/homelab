@@ -41,8 +41,7 @@
 }
 .backup-total:hover:enabled,
 .backup-total[aria-pressed="true"] {
-    background: radial-gradient(closest-side, #60a5fa22, transparent);
-    color: var(--color-accent-300);
+    @apply meter-glow;
 }
 .backup-total[aria-pressed="true"] {
     outline: 1px solid var(--color-accent-400);

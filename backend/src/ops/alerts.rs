@@ -4,6 +4,7 @@ use super::{
     snapshots::configured,
 };
 use crate::Error;
+use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder};
@@ -26,10 +27,31 @@ pub(super) fn schema(op: &str) -> Value {
             args["scope"] = json!({"enum":["active","suppressed"],"description":"Narrow the current feed. Counts remain global."});
             args["search"] = json!({"type":"string","maxLength":120,"description":"Find a rule, host or service across retained occurrences."});
             args["activity"] = json!({"type":"boolean","description":"Include hourly openings and resolutions for the last 24 hours on the first page."});
+            args["hour"] = object(
+                json!({
+                    "start": {"type":"string","format":"date-time","description":"Exact start from an activity bucket. The next hour is excluded."},
+                    "kind": {"enum":["opened","resolved"],"description":"Select a transition instead of state or scope. Openings include incidents that have since resolved."}
+                }),
+                &["start", "kind"],
+            );
             object(args, &[])
         }
         _ => unreachable!(),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Transition {
+    Opened,
+    Resolved,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Hour {
+    start: DateTime<Utc>,
+    kind: Transition,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +61,7 @@ struct List {
     scope: Option<String>,
     search: Option<String>,
     activity: Option<bool>,
+    hour: Option<Hour>,
     sort: Option<Sort>,
     cursor: Option<Cursor>,
     limit: Option<i32>,
@@ -62,9 +85,17 @@ fn field(key: &str, resolved: bool) -> Result<Field, Error> {
 }
 
 async fn list(pool: &PgPool, req: List) -> Result<Value, Error> {
-    let resolved = match req.state.as_deref().unwrap_or("current") {
-        "current" => false,
-        "resolved" => true,
+    let resolved = match (&req.hour, req.state.as_deref()) {
+        (Some(hour), None) if req.scope.is_none() => {
+            matches!(hour.kind, Transition::Resolved)
+        }
+        (Some(_), _) => {
+            return Err(Error::bad(
+                "An incident hour cannot be combined with state or scope.",
+            ));
+        }
+        (None, None | Some("current")) => false,
+        (None, Some("resolved")) => true,
         _ => return Err(Error::bad("Invalid incident state.")),
     };
     let n = page::limit(req.limit)?;
@@ -74,12 +105,31 @@ async fn list(pool: &PgPool, req: List) -> Result<Value, Error> {
     q.push(COLUMNS)
         .push(",")
         .push(by.sql)
-        .push(" AS __key FROM operational_incidents WHERE ")
-        .push(if resolved {
+        .push(" AS __key FROM operational_incidents WHERE ");
+    if let Some(hour) = req.hour {
+        // Match incident_activity.sql before pagination, preserving subsecond boundaries.
+        let end = hour
+            .start
+            .checked_add_signed(Duration::hours(1))
+            .ok_or_else(|| Error::bad("Invalid incident hour."))?;
+        if resolved {
+            q.push("state='resolved' AND ");
+        }
+        let column = field("time", resolved)?.sql;
+        q.push(column)
+            .push(" >= ")
+            .push_bind(hour.start)
+            .push(" AND ")
+            .push(column)
+            .push(" < ")
+            .push_bind(end);
+    } else {
+        q.push(if resolved {
             "state='resolved'"
         } else {
             "state!='resolved'"
         });
+    }
     if let Some(scope) = req.scope {
         if resolved || !matches!(scope.as_str(), "active" | "suppressed") {
             return Err(Error::bad("Invalid current incident filter."));

@@ -85,19 +85,6 @@
     }
 }
 
-/* Extend the scroll frame to the card edge, keeping rows aligned with the header. */
-div:has(> .overview-feed) {
-    @apply -mr-4 -mb-3 -ml-2 overflow-clip rounded-br-xl sm:-mr-5 sm:-mb-5;
-
-    &:first-child {
-        @apply -mt-3;
-    }
-}
-
-@utility overview-feed {
-    @apply max-h-[min(15rem,40dvh)] pr-2 sm:pr-3;
-}
-
 /* Balance the two headers above the welcome composer. On short screens the
    spacer gives up its space first. Pending requests use the bottom area. */
 .chat-welcome-scroll:has(> :only-child)::after {

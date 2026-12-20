@@ -17,10 +17,12 @@ export { Badge } from "./components/Badge/Badge";
 export { Checkbox } from "./components/Checkbox/Checkbox";
 export { Popover, type PopoverControl } from "./components/Popover/Popover";
 export {
+    availabilityInterval as formatChartInterval,
     availabilityRanges,
     type AvailabilityPeriod,
 } from "./components/Chart/availability";
 export { AvailabilityTimeline } from "./components/Chart/AvailabilityTimeline";
+export { IntervalTrack } from "./components/Chart/IntervalTrack";
 export { chartValueAxis } from "./components/Chart/chartValueAxis";
 export { TimeSeriesChart } from "./components/Chart/TimeSeriesChart";
 export { formatMetric, utilization, type MetricUnit } from "./lib/formatMetric";

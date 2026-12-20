@@ -36,18 +36,19 @@ export function RecurringIncidents() {
                 icon={Repeat2}
                 badge={<Badge>30 days</Badge>}
             />
-            <QueryStatus query={query} label="Checking previous occurrences…" />
-            {query.isSuccess && rows.length === 0 && (
-                <div className="p-4">
+            <div className="p-4 empty:hidden sm:p-5">
+                <QueryStatus query={query} label="Checking previous occurrences…" />
+                {query.isSuccess && rows.length === 0 && (
                     <EmptyState message="No repeated incidents in the last 30 days of recorded history." />
-                </div>
-            )}
+                )}
+            </div>
             {rows.length > 0 && (
                 <ScrollList
                     label="Most frequent incidents"
                     rows={rows}
                     getKey={(row) => row.id}
-                    itemClassName="border-t border-primary-700 first:border-0"
+                    framed
+                    className="rounded-none border-0 bg-transparent"
                     renderItem={(row) => {
                         const scope = [
                             resourceLabel(row.host),

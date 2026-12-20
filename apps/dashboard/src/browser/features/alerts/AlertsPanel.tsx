@@ -1,28 +1,17 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
-import {
-    EmptyState,
-    InventoryToolbar,
-    listContinuation,
-    LoadingState,
-    OpenArrow,
-    QueryStatus,
-    ScrollList,
-    SortControl,
-} from "@homelab/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { InventoryToolbar, OpenArrow, SortControl } from "@homelab/ui";
 import { useSearch } from "@tanstack/react-router";
 import { BellOff, BellRing, CheckCheck, History, Radio } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import * as v from "valibot";
 
 import { ObservationBadge } from "../operations/ObservationBadge";
-import { useExpired } from "../operations/useExpired";
 import { choice } from "../operator/savedViews";
 import { ViewSearch } from "../operator/ViewSearch";
 import { IncidentActivity } from "./IncidentActivity";
+import { IncidentList } from "./IncidentList";
 import { incidentLocation } from "./incidentLocation";
-import { incidentOptions } from "./incidentQueries";
-import { IncidentRow } from "./IncidentRow";
+import { useIncidentFeed } from "./incidentQueries";
 
 const scopes = [
     ["active", "Active", Radio],
@@ -58,18 +47,8 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
         ],
     };
     const needle = useDeferredValue(search.trim());
-    const query = useInfiniteQuery(incidentOptions(state, sort, needle, scope));
-    const data = query.data?.pages[0];
-    const rows = query.data?.pages.flatMap((page) => page.incidents) ?? [];
-    const expired = useExpired(
-        Math.min(Date.parse(data?.capturedAt ?? ""), query.dataUpdatedAt || Infinity) +
-            180_000
-    );
-    const unavailable =
-        query.isError ||
-        expired ||
-        !data?.capturedAt ||
-        query.data?.pages.some((page) => !page.configured || page.stale) === true;
+    const feed = useIncidentFeed(state, sort, needle, scope);
+    const { data, unavailable } = feed;
     const count = (value: string) =>
         data?.counts.find((item) => item.state === value)?.count ?? 0;
     const resolved = data?.capturedAt ? count("resolved") : "—";
@@ -126,9 +105,7 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                             <OpenArrow />
                         </a>
                     </div>
-                    {data?.activity?.length && !unavailable ? (
-                        <IncidentActivity hours={data.activity} />
-                    ) : null}
+                    <IncidentActivity hours={unavailable ? undefined : data?.activity} />
                 </div>
             )}
             <InventoryToolbar
@@ -188,34 +165,7 @@ export function AlertsPanel({ state }: { readonly state: "current" | "resolved" 
                     />
                 }
             />
-            {rows.length > 0 ? (
-                <ScrollList
-                    label={live ? "Current events" : "Resolved events"}
-                    rows={rows}
-                    framed
-                    className="rounded-none border-0 bg-transparent"
-                    getKey={(row) => row.id}
-                    triggerPrefix="incident"
-                    continuation={listContinuation(query, "Loading more incidents…")}
-                    renderItem={(row) => (
-                        <IncidentRow
-                            row={row}
-                            selected={row.id === incident}
-                            unavailable={unavailable}
-                        />
-                    )}
-                />
-            ) : (
-                <div className="p-4 sm:p-5">
-                    <QueryStatus query={query} label="Loading incidents…" />
-                    {query.isPlaceholderData && (
-                        <LoadingState label="Updating incidents…" />
-                    )}
-                    {query.isSuccess && !query.isPlaceholderData && (
-                        <EmptyState icon={live ? BellRing : History} message={empty} />
-                    )}
-                </div>
-            )}
+            <IncidentList feed={feed} live={live} empty={empty} incident={incident} />
         </div>
     );
 }
