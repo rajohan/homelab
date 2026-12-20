@@ -1,5 +1,7 @@
+import type { HistoryRange } from "@homelab/contracts/infrastructure";
 import { queryRefresh } from "@homelab/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useExpired } from "../operations/useExpired";
@@ -36,4 +38,12 @@ export function useInfrastructure() {
     const expired = useExpired(expires);
     const stale = query.isError || !configured || !inventory || expired;
     return { query, inventory, stale, configured };
+}
+
+/** Share the inspected window between the charts and the inspector's Ask Mira action.
+ * @returns Local range controls and the existing inventory's metrics capability.
+ */
+export function useHistoryRange() {
+    const [range, onChange] = useState<HistoryRange>("6h");
+    return { range, onChange, configured: useMetricsConfigured() };
 }

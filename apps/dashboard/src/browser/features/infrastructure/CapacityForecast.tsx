@@ -17,13 +17,6 @@ const sources = {
     databases: { label: "Database sizes", icon: Database },
     dumps: { label: "Database backups", icon: Archive },
 } as const;
-const notes = {
-    databases:
-        "Databases share disk space. Check the DB filesystem for remaining capacity.",
-    dumps: "Both the individual files and the complete set must fit. One file over its limit stops a new backup.",
-    pools: "Pools can share space. PBS estimates include the effects of pruning and garbage collection.",
-    filesystems: "Estimates use available space, excluding reserved blocks.",
-};
 const groups: readonly CapacityGroup[] = ["pools", "filesystems", "databases", "dumps"];
 
 function rank({ current, trend }: CapacityResource) {
@@ -145,11 +138,6 @@ export function CapacityForecast({
                                 />
                             ))}
                         </div>
-                        {!poolId && (
-                            <p className="text-xs leading-5 text-primary-400">
-                                {notes[group]}
-                            </p>
-                        )}
                     </>
                 ))}
         </div>

@@ -2,10 +2,9 @@ import type { ApplicationMetric } from "@homelab/contracts/infrastructure";
 import { DetailSection, formatMetric, Notice, Timestamp } from "@homelab/ui";
 import { Gauge } from "lucide-react";
 
-import { ApplicationHistory } from "./ApplicationHistory";
 import { ApplicationReadings } from "./ApplicationReadings";
 
-/** Present an application's measured runtime, effective capacity and sampled history.
+/** Present an application's measured runtime and effective capacity.
  * @returns Resource sections within the shared application inspector.
  */
 export function ApplicationMeasurements({
@@ -67,12 +66,6 @@ export function ApplicationMeasurements({
                     </p>
                 )}
             </DetailSection>
-            <ApplicationHistory
-                host={application.host}
-                anchor={prefix + "-history"}
-                id={application.id}
-                name={application.name}
-            />
         </>
     );
 }

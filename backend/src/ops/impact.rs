@@ -118,6 +118,7 @@ impl Impact {
 }
 
 struct Focus<'a> {
+    restart: bool,
     host: Option<&'a Asset>,
     app: Option<&'a Asset>,
     unit: Option<String>,
@@ -269,6 +270,7 @@ pub(super) async fn read(
     }
     let focus = match kind {
         Kind::Host => Focus {
+            restart: false,
             host: Some(
                 unique(data.hosts.iter().filter(|h| h.id == id))
                     .ok_or_else(unavailable)?,
@@ -280,6 +282,7 @@ pub(super) async fn read(
             let app = unique(data.applications.iter().filter(|a| a.id == id))
                 .ok_or_else(unavailable)?;
             Focus {
+                restart: false,
                 host: app.host.as_deref().and_then(|name| data.host(name)),
                 app: Some(app),
                 unit: None,
@@ -311,6 +314,7 @@ pub(super) async fn read(
                 _ => return Err(unavailable()),
             };
             Focus {
+                restart: true,
                 host: Some(host),
                 app: None,
                 unit,

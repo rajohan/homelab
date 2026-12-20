@@ -31,11 +31,12 @@ export function CodeHistory() {
     return (
         <>
             {rows.length === 0 ? (
-                query.isSuccess ? (
-                    <EmptyState message="No code runs or pull requests yet." />
-                ) : (
+                <div className="p-4 sm:p-5">
                     <QueryStatus query={query} label="Loading code history…" />
-                )
+                    {query.isSuccess && (
+                        <EmptyState message="No code runs or pull requests yet." />
+                    )}
+                </div>
             ) : (
                 <ScrollList
                     label="Code runs and pull requests"

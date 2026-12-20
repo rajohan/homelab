@@ -44,7 +44,7 @@ export function MetricStat({
                 "min-w-0",
                 appearance === "default" && "border-t border-primary-700 py-2 pr-2",
                 summary &&
-                    "@container/metric relative grid min-h-11 grid-cols-[auto_minmax(0,1fr)] content-start items-baseline gap-x-2 gap-y-0.5 rounded-md px-0.5 py-1.5 @min-[18rem]/summary:px-2 @min-[30rem]/summary:px-3 @min-[30rem]/summary:py-2",
+                    "@container/metric relative grid min-h-11 grid-cols-[auto_minmax(0,1fr)] content-start items-baseline gap-x-2 gap-y-0.5 rounded-md py-1.5 @min-[30rem]/summary:py-2",
                 toggle && "hover:bg-primary-700/55",
                 toggle?.pressed && "bg-accent-950 ring-1 ring-accent-400/70 ring-inset",
                 className

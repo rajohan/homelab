@@ -93,7 +93,7 @@ export function ApplicationActions({
                     description={
                         intent.operation === "start"
                             ? "This starts existing containers with their current images and configuration."
-                            : "This interrupts the selected applications."
+                            : ""
                     }
                     variant={intent.operation === "start" ? "primary" : "danger"}
                     confirmLabel={review.verb}
@@ -112,12 +112,6 @@ export function ApplicationActions({
                         </Notice>
                     ) : (
                         <>
-                            {intent.selection.kind === "project" && (
-                                <p className="text-sm text-primary-300">
-                                    This applies to the entire project, including
-                                    containers hidden by filters.
-                                </p>
-                            )}
                             {intent.selection.kind === "project" &&
                                 intent.operation === "restart" && (
                                     <Notice tone="warning">
@@ -130,12 +124,6 @@ export function ApplicationActions({
                                     Also affected: {review.related.join(", ")}.
                                     {intent.operation === "restart" &&
                                         " Stopped dependent services stay stopped."}
-                                </p>
-                            )}
-                            {intent.operation !== "start" && (
-                                <p className="text-sm text-primary-300">
-                                    Partial changes are never retried automatically. Check
-                                    the run before trying again.
                                 </p>
                             )}
                         </>

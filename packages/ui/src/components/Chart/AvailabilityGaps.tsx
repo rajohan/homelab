@@ -83,16 +83,16 @@ export function AvailabilityGaps({
                                 onClick={() => onInspect(gap.index)}
                                 className="group grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-2.5 text-left text-xs tabular-nums transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 motion-reduce:transition-none"
                             >
-                                <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                                <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_min(48%,7.5rem)] items-center gap-2 @min-[34rem]/timeline:grid-cols-[minmax(0,1fr)_auto]">
                                     <span className="leading-relaxed wrap-anywhere text-primary-200">
                                         {availabilityInterval(
                                             gap,
                                             grouped ? "dates" : "full"
                                         )}
                                     </span>
-                                    <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+                                    <span className="flex min-w-0 flex-col gap-x-3 gap-y-1 @min-[34rem]/timeline:flex-row">
                                         {gap.failed > 0 && (
-                                            <span className="inline-flex items-center gap-1 text-rose-300">
+                                            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-rose-300 [&>svg]:shrink-0">
                                                 <CircleAlert
                                                     size={13}
                                                     aria-hidden="true"
@@ -101,13 +101,13 @@ export function AvailabilityGaps({
                                             </span>
                                         )}
                                         {gap.missed > 0 && (
-                                            <span className="inline-flex items-center gap-1 text-amber-300">
+                                            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-amber-300 [&>svg]:shrink-0">
                                                 <Unplug size={13} aria-hidden="true" />
                                                 Missed {availabilityDuration(gap.missed)}
                                             </span>
                                         )}
                                         {gap.unknown > 0 && (
-                                            <span className="inline-flex items-center gap-1 text-primary-400">
+                                            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere text-primary-400 [&>svg]:shrink-0">
                                                 <CloudOff size={13} aria-hidden="true" />
                                                 Unknown{" "}
                                                 {availabilityDuration(gap.unknown)}
