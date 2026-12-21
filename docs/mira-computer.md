@@ -11,7 +11,7 @@ codes or account tokens. Browser cookies live in the current Windows user's
 `LocalAppData/Homelab/MiraComputer/WebView2` profile, outside versioned application
 files, so upgrades keep the sign-in. Sign out in the shared account menu as on web.
 
-Pairing is optional for Chat and other server work. In Windows, Settings > Computers
+Pairing is optional for Chat and other server work. In Windows, Settings > Connections > Computers
 also shows local connection status and Connect, Stop, Update app and
 Remove pairing. After creating a pairing code with the existing fresh verification,
 **Pair this Windows PC** passes that one-use code directly to the local companion;
@@ -23,7 +23,8 @@ entry too.
 No pairing form covers the chat when an already paired app starts.
 
 Minimizing keeps the app in the system tray. Open Homelab and Settings restore the same
-window; Exit shuts down the companion and local controllers. Screen lock/suspend
+window. Settings opens Connections at Computers, including when Windows started
+Homelab in the tray. Exit shuts down the companion and local controllers. Screen lock/suspend
 stops local access. Chat and automation jobs continue on Main independently of the
 window, network connection and PC power. Screen and input sharing needs separate
 local approval for the current chat.
@@ -119,7 +120,7 @@ The overlay itself does not configure DNS, TLS or firewall policy.
 
 For this homelab, computer traffic must use the existing NordVPN Meshnet route. Keep the dedicated TLS hostname on private DNS/routing, permit only the intended Meshnet peers or their existing routed LAN path, and expose no public reverse-proxy router or port forward. Binding a private address alone does not prove Meshnet isolation: qualify firewall rules, DNS, IPv6 and any proxy forwarding before activation. Loss of Meshnet must interrupt the companion, without a public fallback. The companion opens no listener on the PC. No network policy or production service is changed by building this PR.
 
-Settings > Computers creates a ten-minute, single-use pairing code and lists paired computers. An authenticated connection or heartbeat renews the pairing for 30 days. After 45 seconds without a heartbeat the computer shows as disconnected and may reconnect with its existing credential until the pairing expires. Revocation removes the computer from the list and invalidates its credential immediately. Historical access and audit records remain available. Closing the code dialog clears its transient UI state.
+Settings > Connections > Computers creates a ten-minute, single-use pairing code and lists paired computers. An authenticated connection or heartbeat renews the pairing for 30 days. After 45 seconds without a heartbeat the computer shows as disconnected and may reconnect with its existing credential until the pairing expires. Revocation removes the computer from the list and invalidates its credential immediately. Historical access and audit records remain available. Closing the code dialog clears its transient UI state.
 
 Build the release on the target operating system with `cargo xtask windows companion linux-x64` or `cargo xtask windows package <absolute-build-directory>`. The public `mira-computer` executable is Rust on both platforms. It owns enrollment, the OS credential store, connection lifetimes and updates. Linux reports presence. Windows starts the packaged `mira-device-work.exe` for local consent, input and browser features while the connection is active. The device worker shares the Rust companion binary and calls the packaged native driver. The native companion validates the pairing in Windows Credential Manager and sends the generation ID and credential through its private input pipe.
 
@@ -413,7 +414,7 @@ or network configuration is changed by building or publishing an archive.
 Open `mira-computer-desktop.exe` from the complete local package in a normal,
 non-administrator Windows session. The desktop app connects to the fixed private
 Homelab address `https://computer.home.rajohan.no` at home or through Meshnet.
-In **Settings → Computers**, select **Pair computer**, then **Pair this Windows PC**.
+In **Settings → Connections → Computers**, select **Pair computer**, then **Pair this Windows PC**.
 The desktop app [connects after successful pairing](../backend/windows/src/desktop/state.rs).
 The standalone CLI requires a separate `run` command. Neither flow grants
 screen or input access. An older pairing on port 3443 belongs to another
@@ -498,7 +499,7 @@ GitHub-reported digest must match that manifest. Legacy releases and incomplete 
 changed Windows assets leave downloads unavailable without invalidating container
 reporting.
 
-Settings → Computers offers **Download app** only while that snapshot is fresh
+Settings → Connections → Computers offers **Download app** only while that snapshot is fresh
 (20 minutes), belongs to the configured repository, and no newer check has failed.
 The button is an ordinary official GitHub release download; it does not verify the
 browser's downloaded bytes or install software. Windows x64 on Windows 10 or later
@@ -539,7 +540,7 @@ The Windows app checks release metadata at startup and every 15 minutes using
 the existing private pairing. When a verified newer release is available, a
 download icon appears in the title bar. Select it to download the installer.
 You can also select the update action in the tray or **Update app** under
-**Settings → Computers**. The Windows app shows progress, the result and the install
+**Settings → Connections → Computers**. The Windows app shows progress, the result and the install
 confirmation inside its main window, including while the dashboard is offline.
 Updates and startup notices use the shared dashboard dialog, packaged with the Windows
 client. Click outside, select the close button or press Escape to dismiss it. Dismissing

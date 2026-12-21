@@ -13,7 +13,7 @@ import {
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Monitor, Plus, Unplug } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useExpired } from "../operations/useExpired";
@@ -30,6 +30,23 @@ const platforms = { win32: "Windows", darwin: "macOS", linux: "Linux" };
  * @returns Device activity and versioned removal actions, with a verified download while it is fresh.
  */
 export function MiraComputers() {
+    const toolbar = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const url = new URL(globalThis.location.href);
+        if (url.hash !== "#connections" || url.searchParams.get("focus") !== "computers")
+            return;
+        const node = toolbar.current;
+        const section = node?.closest<HTMLElement>('[data-ui="section-body"]');
+        if (!section || !node) return;
+        // Consume the tray request once. Returning to this section keeps the
+        // reading position, while a later tray click asks for Computers again.
+        url.searchParams.delete("focus");
+        globalThis.history.replaceState(globalThis.history.state, "", url);
+        section.scrollTop +=
+            node.getBoundingClientRect().top -
+            section.getBoundingClientRect().top -
+            section.clientTop;
+    }, []);
     const [pairing, setPairing] = useState(false);
     const [selected, setSelected] = useState<MiraComputerSummary>();
     const { query, fresh } = useComputers(15_000);
@@ -61,6 +78,7 @@ export function MiraComputers() {
     return (
         <>
             <InventoryToolbar
+                ref={toolbar}
                 title="Computers"
                 icon={Monitor}
                 actions={
