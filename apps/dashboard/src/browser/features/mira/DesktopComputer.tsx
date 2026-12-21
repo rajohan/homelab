@@ -20,17 +20,25 @@ import { hasDesktopBridge, requestDesktop } from "./desktopClient";
 export function DesktopComputer() {
     const [forgetting, setForgetting] = useState(false);
     const queryClient = useQueryClient();
+    const stateKey = ["mira", "desktop"] as const;
     const state = useQuery({
-        queryKey: ["mira", "desktop"],
+        queryKey: stateKey,
         queryFn: ({ signal }) => requestDesktop({ action: "state" }, signal),
         enabled: hasDesktopBridge(),
         refetchInterval: 2000,
         retry: false,
     });
     const action = useMutation({
-        mutationFn: (action: "connect" | "stop" | "forget" | "update") =>
-            requestDesktop({ action }),
-        onSuccess: (value) => queryClient.setQueryData(["mira", "desktop"], value),
+        mutationFn: (
+            command:
+                | "connect"
+                | "stop"
+                | "forget"
+                | "update"
+                | { action: "setPrereleases"; enabled: boolean }
+        ) => requestDesktop(typeof command === "string" ? { action: command } : command),
+        onMutate: () => queryClient.cancelQueries({ queryKey: stateKey, exact: true }),
+        onSuccess: (value) => queryClient.setQueryData(stateKey, value),
     });
     const startupKey = ["mira", "desktop", "startup"] as const;
     const startup = useQuery({
@@ -107,6 +115,17 @@ export function DesktopComputer() {
                             />
                         )}
                     </div>
+                    {current.includePrereleases !== undefined && (
+                        <Switch
+                            label="Include pre-releases"
+                            description="Check for alpha, beta, preview and release candidate builds on this PC."
+                            checked={current.includePrereleases}
+                            disabled={!current.canChangePrereleases || action.isPending}
+                            onChange={(enabled) =>
+                                action.mutate({ action: "setPrereleases", enabled })
+                            }
+                        />
+                    )}
                     {!current.computerId && (
                         <p className="text-sm text-primary-400">
                             Use Pair computer to connect this PC. Chat and automations

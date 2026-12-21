@@ -41,6 +41,7 @@ pub(super) struct State {
     seq: u64,
     connection: Option<Running>,
     discovery: Option<Running>,
+    include_prereleases: bool,
     download: Option<Running>,
     update_message: Option<String>,
     verified: Option<Artifact>,
@@ -69,6 +70,7 @@ impl State {
             seq: 0,
             connection: None,
             discovery: None,
+            include_prereleases: super::installation::prereleases(None).unwrap_or(false),
             download: None,
             update_message: None,
             verified: None,
@@ -148,6 +150,10 @@ impl State {
             can_stop: self.can_stop(),
             can_update: self.can_open_update(),
             start_on_login: None,
+            include_prereleases: Some(self.include_prereleases),
+            can_change_prereleases: Some(
+                self.can_update() && self.dialog.model.is_none(),
+            ),
             native_browser: None,
             browser_attached: None,
         }
@@ -261,10 +267,25 @@ impl State {
             && self.discovery.is_none()
             && !self.installing
     }
+    pub fn set_prereleases(&mut self, enabled: bool) -> Result<(), &'static str> {
+        if !self.can_update() {
+            return Err("Finish or stop the current computer operation first.");
+        }
+        self.include_prereleases = super::installation::prereleases(Some(enabled))
+            .map_err(|_| "Could not save the Windows update preference.")?;
+        self.available = None;
+        self.check();
+        Ok(())
+    }
     pub fn check(&mut self) {
         if self.can_update() && self.discovery.is_none() {
-            self.discovery = Some(self.spawn(Operation::Discover, None));
+            self.discovery =
+                Some(self.spawn(Operation::Discover(self.include_prereleases), None));
         }
+    }
+    fn start_download(&mut self) {
+        self.download =
+            Some(self.spawn(Operation::Download(self.include_prereleases), None));
     }
     pub fn update(&mut self) {
         if self.dialog.model.is_some() {
@@ -282,7 +303,7 @@ impl State {
         if let Some(d) = &self.discovery {
             let _ = d.stop.send(());
         } else {
-            self.download = Some(self.spawn(Operation::Download, None));
+            self.start_download();
         }
     }
     fn progress(&mut self, s: String, open: bool) {
@@ -400,8 +421,8 @@ impl State {
     }
     pub fn process(&mut self, seq: u64, op: Operation, notice: Notice) {
         let slot = match op {
-            Operation::Discover => &mut self.discovery,
-            Operation::Download => &mut self.download,
+            Operation::Discover(_) => &mut self.discovery,
+            Operation::Download(_) => &mut self.download,
             _ => &mut self.connection,
         };
         if !slot.as_ref().is_some_and(|p| p.seq == seq) {
@@ -453,13 +474,16 @@ impl State {
                 "Process cleanup could not be confirmed. Close Homelab before reconnecting.".into();
         }
         match op {
-            Operation::Discover => {
+            Operation::Discover(previews) => {
                 if self.update_message.is_some() && self.download.is_none() {
                     if !self.blocked && !self.stopping && !self.closing {
-                        self.download = Some(self.spawn(Operation::Download, None));
+                        self.start_download();
                     } else {
                         self.end(None);
                     }
+                } else if previews != self.include_prereleases {
+                    // Ignore a background result from the previous channel.
+                    self.check();
                 } else {
                     self.available = match result {
                         Some(Output::Release(OfferResult::Available(v))) => Some(v),
@@ -467,7 +491,7 @@ impl State {
                     };
                 }
             }
-            Operation::Download => {
+            Operation::Download(_) => {
                 if stopped || self.closing {
                     self.end(None);
                     return;
@@ -487,7 +511,11 @@ impl State {
                         let (title, detail) = match s {
                             Status::Current => (
                                 "Homelab is up to date".into(),
-                                "There’s no newer Windows release to install.",
+                                if self.include_prereleases {
+                                    "There’s no newer Windows release or pre-release to install."
+                                } else {
+                                    "There’s no newer stable Windows release to install."
+                                },
                             ),
                             Status::Publishing => (
                                 format!("Homelab {version} is being published"),

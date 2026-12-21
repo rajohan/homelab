@@ -180,16 +180,24 @@ async fn handle(
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct UpdateRequest {
+    #[serde(default)]
+    include_prereleases: bool,
+}
+
 async fn check_update(
     pool: &PgPool,
     token: &str,
     input: Value,
     status: bool,
 ) -> Result<Value, crate::Error> {
-    let _: super::Empty = serde_json::from_value(input)?;
+    let request: UpdateRequest = serde_json::from_value(input)?;
     let mut tx = pool.begin().await?;
     device::require(&mut tx, token, None).await?;
-    let result = super::update::receipt(&mut tx, status).await?;
+    let result =
+        super::update::receipt(&mut tx, status, request.include_prereleases).await?;
     tx.commit().await?;
     Ok(result)
 }

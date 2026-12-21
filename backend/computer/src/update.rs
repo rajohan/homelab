@@ -50,21 +50,44 @@ async fn discover(
     endpoint: &Url,
     token: &str,
     installed: crate::product::Version,
+    include_prereleases: bool,
+) -> Result<Offer> {
+    let offer = lookup(http, endpoint, token, installed, include_prereleases).await?;
+    // A publishing or unverifiable preview must not hide a newer stable build.
+    // Preserve the original status when there is no verified upgrade.
+    if include_prereleases
+        && let Offer::Status(status) = &offer
+        && status["status"] != "current"
+        && let Ok(stable @ Offer::Available { .. }) =
+            lookup(http, endpoint, token, installed, false).await
+    {
+        return Ok(stable);
+    }
+    Ok(offer)
+}
+
+async fn lookup(
+    http: &Client,
+    endpoint: &Url,
+    token: &str,
+    installed: crate::product::Version,
+    include_prereleases: bool,
 ) -> Result<Offer> {
     let start = Instant::now();
-    let receipt: Receipt = private_post(http, endpoint.clone(), token).await?;
+    let receipt: Receipt =
+        private_post(http, endpoint.clone(), token, include_prereleases).await?;
     let status = match receipt {
         Receipt::Candidate { update: None } => json!({"status":"unavailable"}),
         Receipt::Candidate {
             update: Some(release),
         } => {
-            let asset = Url::parse(&release.asset_url()?)
+            let asset = Url::parse(&release.asset_url(include_prereleases)?)
                 .map_err(|_| "Invalid release location.")?;
             let expires = start + Duration::from_millis(release.valid_for_ms);
             if Instant::now() >= expires {
                 return Err("The update receipt expired.");
             }
-            if version(&release.version)? > installed {
+            if version(&release.version, include_prereleases)? > installed {
                 return Ok(Offer::Available {
                     release,
                     asset,
@@ -78,7 +101,7 @@ async fn discover(
             status,
             version: name,
         } => {
-            if version(&name)? > installed {
+            if version(&name, include_prereleases)? > installed {
                 json!({"status":status,"version":name})
             } else {
                 json!({"status":"current"})
@@ -181,13 +204,14 @@ pub(crate) async fn run(
     token: &str,
     installed: &str,
     download: bool,
+    include_prereleases: bool,
     out: &mut (impl AsyncWrite + Unpin),
 ) -> Result<()> {
     endpoint.set_path("/api/mira/computers/update");
     let installed =
         crate::product::parse(installed).ok_or("Invalid installed desktop version.")?;
     let (mut release, asset, expires) =
-        match discover(http, &endpoint, token, installed).await? {
+        match discover(http, &endpoint, token, installed, include_prereleases).await? {
             Offer::Status(status) => return line(out, &status).await,
             Offer::Available {
                 release,
@@ -203,7 +227,7 @@ pub(crate) async fn run(
     // Keep the verified file handle across the second private lookup and the handoff.
     let (mut file, confirmation, new_expiry) = timeout_at(expires, async {
         let file = stage(http, asset, &release).await?;
-        match discover(http, &endpoint, token, installed).await? {
+        match discover(http, &endpoint, token, installed, include_prereleases).await? {
             Offer::Available {
                 release: fresh,
                 expires: next,

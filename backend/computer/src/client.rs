@@ -121,8 +121,14 @@ pub(crate) async fn private_post<T: DeserializeOwned>(
     http: &Client,
     url: Url,
     credential: &str,
+    include_prereleases: bool,
 ) -> Result<T> {
-    post(http, url, credential, &serde_json::json!({}), true)
+    let request = if include_prereleases {
+        serde_json::json!({"includePrereleases":true})
+    } else {
+        serde_json::json!({})
+    };
+    post(http, url, credential, &request, true)
         .await
         .map_err(|e| match e {
             Failure::Unavailable => "The computer service is unavailable.",

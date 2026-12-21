@@ -285,11 +285,17 @@ impl<A: Api> Candidate<'_, A> {
         )
     }
 }
+enum Purpose {
+    Inventory,
+    Deployment,
+    Windows,
+}
+
 async fn read(
     api: &impl Api,
     repo: &str,
     prerelease: Option<&str>,
-    for_deployment: bool,
+    purpose: Purpose,
 ) -> Result<Value, Error> {
     let path = match prerelease {
         None => "/releases/latest".to_owned(),
@@ -409,6 +415,10 @@ async fn read(
         };
         if candidate.verified("release", &bytes).await? {
             result["verified"] = json!(true);
+            if matches!(purpose, Purpose::Windows) {
+                result["computer"] = candidate.computer().await.unwrap_or(Value::Null);
+                return Ok(result);
+            }
             let (browser, code, computer) = tokio::join!(
                 candidate.runtime("browser", &["mira-browser", "mira-browser-proxy"]),
                 candidate.runtime("code-check", &["code-check"]),
@@ -418,7 +428,7 @@ async fn read(
             result["code"] = code.unwrap_or(Value::Null);
             result["computer"] = computer.unwrap_or(Value::Null);
             // Keep deployment-only evidence out of the public release response.
-            if for_deployment && prerelease.is_some() {
+            if matches!(purpose, Purpose::Deployment) && prerelease.is_some() {
                 result["hostArchives"] = json!(candidate.archives().await.ok());
             }
         }
@@ -437,12 +447,12 @@ fn source() -> Result<(GitHub, String), Error> {
 
 pub(in crate::ops) async fn collect(prerelease: Option<&str>) -> Result<Value, Error> {
     let (api, repo) = source()?;
-    read(&api, &repo, prerelease, false).await
+    read(&api, &repo, prerelease, Purpose::Inventory).await
 }
 
 pub(super) async fn deployment(prerelease: Option<&str>) -> Result<Value, Error> {
     let (api, repo) = source()?;
-    read(&api, &repo, prerelease, true).await
+    read(&api, &repo, prerelease, Purpose::Deployment).await
 }
 
 /// Discovery supplies names only. Selecting one always verifies the exact tag.
@@ -468,9 +478,11 @@ fn previews<'a>(list: &'a Value, stable: &str) -> Option<Vec<&'a str>> {
 
 pub(in crate::ops) async fn overview() -> Result<Value, Error> {
     let (api, repo) = source()?;
-    // An unavailable index must never invalidate stable publication evidence.
+    // Reserve time for persistence within the 30-second job. Optional Windows
+    // evidence must never invalidate the stable release or select a deployment.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(23);
     let (release, recent) = tokio::join!(
-        read(&api, &repo, None, false),
+        read(&api, &repo, None, Purpose::Inventory),
         tokio::time::timeout(std::time::Duration::from_secs(5), api.json(RECENT))
     );
     let mut release = release?;
@@ -479,6 +491,24 @@ pub(in crate::ops) async fn overview() -> Result<Value, Error> {
             previews(&list, release["version"].as_str().ok_or_else(failed)?)
     {
         release["prereleases"] = json!(versions);
+        if let Some(&version) = versions.first()
+            && tokio::time::Instant::now() < deadline
+            && let Ok(Ok(mut preview)) = tokio::time::timeout_at(
+                deadline,
+                read(&api, &repo, Some(version), Purpose::Windows),
+            )
+            .await
+        {
+            // Share the stable sample's freshness without replacing the operator's
+            // manually selected pre-release or exposing another deployment target.
+            release["computerPrerelease"] = json!({
+                "version": version,
+                "revision": preview["revision"],
+                "verified": preview["verified"],
+                "tests": preview["tests"],
+                "computer": preview["computer"].take(),
+            });
+        }
     }
     Ok(release)
 }

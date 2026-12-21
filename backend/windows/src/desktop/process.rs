@@ -21,8 +21,8 @@ pub(super) enum Operation {
     Run,
     Pair,
     Forget,
-    Discover,
-    Download,
+    Discover(bool),
+    Download(bool),
 }
 impl Operation {
     fn command(self) -> &'static str {
@@ -30,8 +30,8 @@ impl Operation {
             Self::Run => "run",
             Self::Pair => "pair",
             Self::Forget => "forget",
-            Self::Discover => "check-update",
-            Self::Download => "download-update",
+            Self::Discover(_) => "check-update",
+            Self::Download(_) => "download-update",
         }
     }
 }
@@ -87,9 +87,12 @@ fn run(
     let mut args = vec![op.command().into(), COMPUTER.into()];
     if matches!(
         op,
-        Operation::Run | Operation::Download | Operation::Discover
+        Operation::Run | Operation::Download(_) | Operation::Discover(_)
     ) {
         args.push("--supervised".into());
+    }
+    if matches!(op, Operation::Discover(true) | Operation::Download(true)) {
+        args.push("--include-prereleases".into());
     }
     let mut job = match Job::spawn(&exe, &args, true) {
         Ok(job) => job,
@@ -121,8 +124,8 @@ fn run(
         true
     };
     let timeout = match op {
-        Operation::Discover => Some(Duration::from_secs(30)),
-        Operation::Download => Some(Duration::from_secs(300)),
+        Operation::Discover(_) => Some(Duration::from_secs(30)),
+        Operation::Download(_) => Some(Duration::from_secs(300)),
         _ => None,
     };
     let mut result = None;
@@ -139,7 +142,9 @@ fn run(
         // The local reader may still be flushing and verifying the installer
         // after the downloader exits. Its operation deadline and cancellation
         // remain in effect until the verified artifact is ready.
-        if job.exited()? && (op != Operation::Download || job.exit_code()? != 0) {
+        if job.exited()?
+            && (!matches!(op, Operation::Download(_)) || job.exit_code()? != 0)
+        {
             break;
         }
         if timeout.is_some_and(|dur| started.elapsed() >= dur) {
@@ -189,11 +194,15 @@ fn read_output(
     notify: impl Fn(Notice),
 ) -> io::Result<Output> {
     let mut stream = BufReader::new(stdout);
-    if matches!(op, Operation::Discover | Operation::Download) {
+    if let Operation::Discover(previews) | Operation::Download(previews) = op {
         let base = installation::data_directory().map_err(io::Error::other)?;
-        return update::offer(stream, op == Operation::Download, &base, |version| {
-            notify(Notice::Downloading(version.to_owned()))
-        })
+        return update::offer(
+            stream,
+            matches!(op, Operation::Download(_)),
+            previews,
+            &base,
+            |version| notify(Notice::Downloading(version.to_owned())),
+        )
         .map(Output::Release);
     }
     use io::Read;

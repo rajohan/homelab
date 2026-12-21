@@ -70,6 +70,26 @@ fn shortcut_exists(path: &Path) -> io::Result<bool> {
     }
 }
 
+/// Keep this Windows user's opt-in outside versioned binaries and WebView storage.
+pub(super) fn prereleases(change: Option<bool>) -> io::Result<bool> {
+    let path = installation::data_directory()
+        .map_err(io::Error::other)?
+        .join("include-prereleases");
+    installation::local_path(&path, true).map_err(io::Error::other)?;
+    let enabled = match fs::symlink_metadata(&path) {
+        Ok(m) if m.is_file() && m.len() == 0 => true,
+        Ok(_) => return Err(io::Error::other("Invalid Windows update preference.")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e),
+    };
+    match change {
+        Some(true) if !enabled => drop(fs::File::create_new(path)?),
+        Some(false) if enabled => fs::remove_file(path)?,
+        _ => {}
+    }
+    Ok(change.unwrap_or(enabled))
+}
+
 pub(super) fn start_on_login(change: Option<bool>) -> io::Result<Option<bool>> {
     let template = folder(&FOLDERID_LocalAppData)?
         .join(r"Programs\Homelab\MiraComputer\Homelab startup.lnk");

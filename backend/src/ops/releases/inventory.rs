@@ -6,6 +6,7 @@ pub(crate) struct Sample {
     pub repository: String,
     pub expires: DateTime<Utc>,
     pub value: Value,
+    pub computer_prerelease: Option<Value>,
     at: String,
     pub fresh: bool,
 }
@@ -60,7 +61,10 @@ async fn sample(
                 .and_then(product::parse)
                 .is_some_and(|v| (v.build != product::STABLE) == preview)
         })
-        .map(|(expires, at, value, fresh)| Sample {
+        .map(|(expires, at, mut value, fresh)| Sample {
+            computer_prerelease: value
+                .as_object_mut()
+                .and_then(|v| v.remove("computerPrerelease")),
             repository: repo.into(),
             expires,
             at,

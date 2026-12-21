@@ -387,7 +387,7 @@ provides local recovery controls. A renderer failure during active sharing ends 
 
 ## Qualified Windows release archive
 
-Stable Homelab releases attach three Windows files with the base name
+Stable Homelab releases and pre-releases attach three Windows files with the base name
 `mira-computer-<version>-windows-x64`. They are the archive (`.zip`),
 installer (`-setup.exe`) and manifest (`.json`). The release workflow builds the Windows package after
 formatting, lint, type and database baseline checks on the release commit. Publication
@@ -444,8 +444,8 @@ server access too. A failed or cancelled pairing must be revoked before retrying
 
 ## Per-user Windows installer
 
-Stable releases also attach `mira-computer-<version>-windows-x64-setup.exe`, built
-from the same verified payload as the ZIP. It installs into the current user's
+The installer `mira-computer-<version>-windows-x64-setup.exe` uses the same
+verified payload as the ZIP. It installs into the current user's
 `%LOCALAPPDATA%\Programs\Homelab\MiraComputer`, creates a Start-menu shortcut and
 registers a normal per-user uninstaller. It does not request elevation, enroll a
 computer or start a connection during installation. Startup at sign-in is an
@@ -507,11 +507,11 @@ is required. Run the per-user installer and then pair the computer. For a manual
 upgrade, exit Homelab, run the newer installer and reopen Homelab; pairing is retained.
 The Windows app also offers the authenticated update flow below. Recovery to a retained older installation remains a manual operation.
 
-A paired Windows computer with a lower stable version shows **Update available**.
-Unknown, prerelease or newer local versions are not called outdated. Each authenticated
-connection refreshes the self-reported version; this is inventory information, not
-attestation or permission to control the computer. Legacy connections without a
-version clear the old enrollment version rather than misleadingly retaining it.
+The **Update available** badge compares a paired PC with the stable download.
+For example, `2.0.0` is newer than `2.0.0-rc.1`. The badge does not track each
+Windows user's pre-release preference. Each authenticated connection refreshes
+the self-reported version. A missing version clears the old enrollment value.
+This inventory cannot authorize computer control.
 Release downloads do not add a listener, change private routing or grant input access.
 
 ### Authenticated Windows update transport
@@ -523,10 +523,19 @@ It does not return an arbitrary download URL, accept browser credentials, create
 connection generation or authorize computer control. The public dashboard returns
 404 for this route, as for other computer machine endpoints.
 
+With an empty request, the device receives only the stable channel. A device
+that sends `includePrereleases: true` can also receive the highest pre-release
+above stable in the worker's recent release index. The worker checks that exact
+tag, build and Windows manifest alongside the regular release check. This is
+independent of manual pre-release selection and automatic server deployments.
+If the index or candidate cannot be checked, the client offers a newer verified
+stable release when available. Otherwise it reports the missing evidence.
+
 The [Rust updater](../backend/computer/src/update.rs) checks the receipt on
-the private origin. It accepts a newer stable version and derives the official
-GitHub asset URL. Up to three redirects to approved GitHub storage hosts are
-allowed. The asset requests carry no pairing or GitHub credentials.
+the private origin. It accepts only a newer version on the selected channel
+and derives the official GitHub asset URL. Up to three redirects to approved
+GitHub storage hosts are allowed. The asset requests carry no pairing or GitHub
+credentials.
 
 The updater streams at most 512 MiB into a temporary file. It checks the size
 and SHA-256 digest and requests a second receipt for the same release before
@@ -535,6 +544,13 @@ handoff. It passes the verified bytes to the desktop manager from that same
 open file. The desktop manager checks its own copy before offering installation.
 
 ### Updating in the Windows app
+
+In the Windows app, turn on **Settings → Connections → Computers → This Windows PC
+→ Include pre-releases** to check for alpha, beta, preview and release candidate
+builds as well as stable releases. This preference is off by default and saved
+for the current Windows user on this PC. Switching it off never downgrades the
+installed version. If the switch is missing on an older client, install a
+version that supports it manually from **Updates → Releases** first.
 
 The Windows app checks release metadata at startup and every 15 minutes using
 the existing private pairing. When a verified newer release is available, a
