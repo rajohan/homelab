@@ -96,8 +96,8 @@ isolated synthetic preview before production deployment.
   Observed thinking/reply/tool stages and durable tool receipts can be displayed;
   local display preferences do not expose private reasoning or tool arguments.
   Jobs uses the shared responsive table for named conversations and run outcomes.
-- Uploads accept verified PNG/JPEG/GIF/WebP, PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP
-  and UTF-8 text (including source code) up to 25 MiB per file
+- Uploads accept PNG/JPEG/GIF/WebP, PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP,
+  supported audio and video, and UTF-8 text (including source code) up to 25 MiB per file
   and eight files per operator message. Storage uses owned paths, bounded quotas, content checks
   and garbage collection. Document extraction runs in a bounded child with no
   credentials. PDF text is limited to 100 pages and 256,000 UTF-16 code units.
@@ -1131,6 +1131,14 @@ text documents as extracted text. When the browser lacks a PDF viewer, the serve
 renders the selected page as an image, as it does for Mail. Use the page number
 and Enter to jump to a page. Arrow keys on the page controls turn pages. The
 file controls still switch files. **Text** shows a bounded PDF text preview.
+
+Chat, Mail and Files can play recordings in the inspector. Press play to start.
+The player uses the browser's controls, keeps arrow keys for seeking while focused
+and stops when you close the inspector or change files. The server identifies
+MP3, ADTS AAC, WAV, FLAC, Ogg, MP4 (including M4A), QuickTime, WebM and Matroska
+from the file bytes. Playback depends on the device and codec. If the browser
+cannot play a recording, the original is still available to download. Models
+receive the name and media type without audio, video frames or transcription.
 
 Chat, Files and Mail show the paragraphs, headings and tables from Word and
 OpenDocument text files. Select a worksheet or slide to see saved values and text

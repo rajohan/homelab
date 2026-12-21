@@ -175,6 +175,8 @@ pub(in crate::mira) async fn attached_file(
     }
     crate::attachments::read(pool, owner, id).await
 }
+pub(super) const MEDIA_NOTICE: &str = "Playback depends on the dashboard browser. No audio, video frames or transcript are provided to the model.";
+
 pub(super) async fn read_attached(pool: &PgPool, input: Value) -> Result<Value, Error> {
     let q: Attached = serde_json::from_value(input)?;
     if q.offset > crate::attachments::LIMIT {
@@ -185,6 +187,13 @@ pub(super) async fn read_attached(pool: &PgPool, input: Value) -> Result<Value, 
     if file.media_type.starts_with("image/") {
         return Ok(json!(output::Attached::Image {
             message: output::IMAGE_NOTICE
+        }));
+    }
+    if crate::attachments::recording::is_recording(&file.media_type) {
+        return Ok(json!(output::Attached::Recording {
+            name: &file.name,
+            media_type: &file.media_type,
+            message: MEDIA_NOTICE
         }));
     }
     let page = attachment_page(&file.media_type, &bytes, q.offset).await?;

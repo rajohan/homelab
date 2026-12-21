@@ -85,7 +85,7 @@ export function AttachmentDialog({
                                             : "Drop files here"}
                                     </p>
                                     <p className="text-xs leading-5 text-primary-400">
-                                        Images, documents or code ·{" "}
+                                        Documents, code or media ·{" "}
                                         {limits.totalBytes
                                             ? limits.totalBytes / (1024 * 1024) +
                                               " MiB total"

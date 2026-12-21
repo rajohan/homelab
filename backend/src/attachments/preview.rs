@@ -252,6 +252,9 @@ pub(crate) async fn content(
     if media_type.starts_with("image/") {
         return Err(Error::bad("Use the image preview for this file."));
     }
+    if super::recording::is_recording(media_type) {
+        return Err(Error::bad("Audio and video have no text preview."));
+    }
     let bounded = |source: &str, truncated: bool| {
         let (part, shortened) = TextPage::prefix(source, 64_000);
         Content::Text(Text {
