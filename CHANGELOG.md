@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0-alpha.3](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.2...v2.0.0-alpha.3) (2026-12-21)
+
+
+### Features
+
+* **chat:** switch the shared ChatGPT account through Mira ([#869](https://github.com/rajohan/homelab/issues/869)) ([d340cc2](https://github.com/rajohan/homelab/commit/d340cc2a558d7cb71a6607b2ee6d681d2820f035))
+* **ops:** check Cloudflare ranges and review both Edge lists together ([#868](https://github.com/rajohan/homelab/issues/868)) ([dd688dd](https://github.com/rajohan/homelab/commit/dd688ddcdb103ddd6ecb8cabec13641c81550a06))
+
+
+### Bug Fixes
+
+* **incidents:** distinguish the expected Watchdog heartbeat from alerts ([#866](https://github.com/rajohan/homelab/issues/866)) ([dd71340](https://github.com/rajohan/homelab/commit/dd71340af65b75e787fa764babe605fdfa56f037))
+* **mira:** guide both providers to verify delegated replies ([#865](https://github.com/rajohan/homelab/issues/865)) ([4e1f3e3](https://github.com/rajohan/homelab/commit/4e1f3e3fad1363de4a5aa69ac7151fdf7cac8f23))
+* **notifications:** keep clear-read confirmation alive after the inbox closes ([#861](https://github.com/rajohan/homelab/issues/861)) ([287db86](https://github.com/rajohan/homelab/commit/287db869c430bbd83961ad91ea21d74f289e3db7))
+* **ui:** fit menus between the page scrollbar gutters ([#870](https://github.com/rajohan/homelab/issues/870)) ([eb2ac22](https://github.com/rajohan/homelab/commit/eb2ac22947a852eea908535a958cca84e58f5549))
+* **updates:** defer container updates while a provider can replace them ([#864](https://github.com/rajohan/homelab/issues/864)) ([318889c](https://github.com/rajohan/homelab/commit/318889ca1fa195a7dc29f25d98ce2baf3c1ed32b))
+* **windows:** restore a visible outer window border ([#862](https://github.com/rajohan/homelab/issues/862)) ([33483bf](https://github.com/rajohan/homelab/commit/33483bfbda087411a57cd0c1509f34dca91897ae))
+
 ## [2.0.0-alpha.2](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.1...v2.0.0-alpha.2) (2026-12-20)
 
 
