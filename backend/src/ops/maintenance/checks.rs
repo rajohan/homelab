@@ -10,12 +10,14 @@ use crate::{
         updates::config::{self, Driver, Target},
     },
 };
+use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{
     collections::{BTreeMap, HashSet},
     time::Duration,
 };
+use tokio::time::{Instant, timeout, timeout_at};
 
 pub(super) fn report_owner<'a>(
     recipes: &'a [Recipe],
@@ -94,6 +96,7 @@ pub(super) type Readings = BTreeMap<String, Observation>;
 pub(super) async fn inspect(
     target: &Target,
     members: &[&Recipe],
+    deadline: Instant,
 ) -> Result<(Observation, Readings), Error> {
     let units = members
         .iter()
@@ -101,13 +104,13 @@ pub(super) async fn inspect(
         .collect::<HashSet<_>>();
     let mut readings = Readings::new();
     let request = json!({"unit":null, "full":true, "units":units});
-    let host = match host::call(
-        target,
-        "maintenance-inspect",
-        &request,
-        Duration::from_secs(40),
-    )
-    .await
+    let expired =
+        || Error::precondition("The host restart check exceeded its read budget.");
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(expired());
+    }
+    let host = match host::call(target, "maintenance-inspect", &request, remaining).await
     {
         Ok(mut data) => {
             let rows = data
@@ -127,12 +130,33 @@ pub(super) async fn inspect(
             }
             host
         }
-        Err(_) => {
-            let host = observe(target, None, true, false, &host::call).await?;
-            for name in units {
-                if let Ok(o) =
-                    observe(target, Some(name), false, false, &host::call).await
+        Err(error) => {
+            if Instant::now() >= deadline {
+                return Err(error);
+            }
+            let host =
+                timeout_at(deadline, observe(target, None, true, false, &host::call))
+                    .await
+                    .map_err(|_| expired())??;
+            // Use a small number of simultaneous, read-only SSH calls on old
+            // hosts. A slow unit must not discard the results of its peers.
+            let mut remaining = units.into_iter();
+            let mut pending = stream::FuturesUnordered::new();
+            while Instant::now() < deadline {
+                for name in remaining.by_ref().take(3 - pending.len()) {
+                    pending.push(async move {
+                        let read = observe(target, Some(name), false, false, &host::call);
+                        (name, timeout(Duration::from_secs(6), read).await)
+                    });
+                }
+                let Ok(Some((name, result))) = timeout_at(deadline, pending.next()).await
+                else {
+                    break;
+                };
+                if let Ok(Ok(o)) = result
                     && o.boot_id == host.boot_id
+                    && o.active.is_some()
+                    && o.fleet.is_none()
                 {
                     readings.insert(name.to_owned(), o);
                 }

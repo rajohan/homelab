@@ -233,6 +233,10 @@ pub(in crate::ops) async fn inspect(
     claim: &Claim,
     id: &str,
 ) -> Result<(), Error> {
+    // Start before configuration and progress writes. Leave five seconds of
+    // the job's own deadline to persist the host and any completed readings.
+    let deadline = tokio::time::Instant::now()
+        + Duration::from_millis(claim.timeout_ms.saturating_sub(5_000).max(0) as u64);
     empty(&claim.payload)?;
     let connections = config::load()?.targets;
     let recipes = recipe::load(&connections)?;
@@ -289,7 +293,7 @@ pub(in crate::ops) async fn inspect(
                 ),
             )
             .await?;
-        match checks::inspect(connection, &members).await {
+        match checks::inspect(connection, &members, deadline).await {
             Ok((host, readings)) => (Ok(host), readings),
             Err(e) => (Err(e), BTreeMap::new()),
         }
