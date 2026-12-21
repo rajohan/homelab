@@ -5,7 +5,7 @@ use sqlx::Row;
 
 pub(super) const OPS: &[Operation] = &[Operation::new::<Empty>(
     "mira_dashboard_state",
-    "Read recorded incidents, recent jobs, per-host restarts, installed Homelab container versions and the last successful backup per task. The results include timestamps and stale flags.",
+    "Read recorded incidents, recent jobs, per-host restarts, installed Homelab container versions and backup tasks with timestamps and stale flags. The pbs-verification task covers the scheduled PBS job. lastSuccessfulSnapshotCheck covers one dashboard-requested copy. Neither proves a restore.",
     "mira:observations:read",
 )];
 const HOST_FIELDS: &[&str] = &["name", "kind", "node", "state"];
@@ -118,6 +118,14 @@ struct Snapshot {
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SnapshotCheck {
+    job_id: Uuid,
+    snapshot_created_at: String,
+    finished_at: chrono::DateTime<Utc>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DashboardState {
     observed_at: String,
     incidents: Limited<Incident>,
@@ -127,6 +135,7 @@ struct DashboardState {
     hosts: Option<Inventory>,
     #[schemars(schema_with = "backups_schema")]
     backups: Option<Inventory>,
+    last_successful_snapshot_check: Option<SnapshotCheck>,
     host_restart_checks: Limited<RestartCheck>,
     installed_homelab_containers: Limited<InstalledContainer>,
 }
@@ -209,11 +218,29 @@ async fn restart_checks(pool: &PgPool) -> Result<Limited<RestartCheck>, Error> {
     }
     Ok(Limited { items, truncated })
 }
+async fn snapshot_check(pool: &PgPool) -> Result<Option<SnapshotCheck>, Error> {
+    let row = sqlx::query(
+        "SELECT id, payload->>'createdAt' AS snapshot_created_at, finished_at
+         FROM job_runs WHERE action='backups.control' AND payload->>'operation'='verify'
+         AND state='succeeded' AND finished_at IS NOT NULL
+         AND jsonb_typeof(payload->'createdAt')='string'
+         ORDER BY finished_at DESC, id DESC LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| SnapshotCheck {
+        job_id: r.get("id"),
+        snapshot_created_at: r.get("snapshot_created_at"),
+        finished_at: r.get("finished_at"),
+    }))
+}
+
 pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
     let _: Empty = serde_json::from_value(input)?;
-    let (hosts, backups, restarts, containers, incidents, jobs, snapshots) = tokio::try_join!(
+    let (hosts, backups, check, restarts, containers, incidents, jobs, snapshots) = tokio::try_join!(
         inventory(pool, "infrastructure.inventory", "hosts", HOST_FIELDS),
         inventory(pool, "backups", "backups", BACKUP_FIELDS),
+        snapshot_check(pool),
         restart_checks(pool),
         rows(pool, include_str!("observation_containers.sql"), 100),
         rows(
@@ -243,6 +270,7 @@ pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
         snapshots,
         hosts,
         backups,
+        last_successful_snapshot_check: check,
         host_restart_checks: restarts,
         installed_homelab_containers: containers,
     }))

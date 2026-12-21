@@ -5891,6 +5891,11 @@ export interface DashboardState {
         }[];
         truncated: boolean;
     };
+    lastSuccessfulSnapshotCheck: {
+        finishedAt: string;
+        jobId: string;
+        snapshotCreatedAt: string;
+    } | null;
     observedAt: string;
     snapshots: {
         items: {

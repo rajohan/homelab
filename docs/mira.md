@@ -960,6 +960,18 @@ Suppressed and resolved incidents remain available in Alerts. The tool's
 observation time records the read. Use the timestamps of the individual
 sources to judge how recent their measurements are.
 
+The `pbs-verification` backup task tracks the scheduled weekly job.
+`lastSuccessfulSnapshotCheck` reports the latest successful single-copy
+verification requested through the dashboard, even outside the 30 recent
+jobs. Use `finishedAt` for the check and `snapshotCreatedAt` for the copy.
+A null result means there is no matching retained receipt. Neither check
+establishes that recovery was tested.
+
+`mira_controls_list` reports current feature controls, installed skills and
+live schedules, including deliberate pauses. A disabled `mail:manage` grant
+restricts mailbox organization independently of mail delivery. Check computer
+access per device, voice through its provider and deployment policy in Updates.
+
 ## Dashboard job outcomes
 
 Worker activity and the originating chat share the same job receipt. Source
