@@ -143,6 +143,9 @@ async fn evaluate(
             .and_then(|v| i32::try_from(v).ok())
             .ok_or_else(|| Error::precondition("Invalid deployment policy."))?;
         let mut tx = claim.queue_transaction(pool).await?;
+        if tools::busy(&mut tx).await? {
+            return Ok(());
+        }
         if !policy::allowed(&mut tx, &t.id, &config, version, end).await?
             || attempted(&mut tx, &key, &t.id, revision).await?
         {

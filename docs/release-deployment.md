@@ -21,11 +21,19 @@ point an older application at a database that a preview has migrated.
    the original selection before proceeding. **Download app** uses only the
    selected version's verified Windows installer.
 3. For a configured target, open **Deploy pre-release**. Check the exact
-   version and target before confirming. Preparation and the final publication
-   check both read the same tag. A changed manifest or an invalid tag stops
-   the deployment. A published release that is still building must finish
-   before confirmation.
-4. To return to stable, select **Stable** and deploy a verified version newer
+   version, deployment target, Linux host names and Home Assistant programs.
+   The same confirmation covers only the listed tools. If no tools are listed,
+   the confirmation covers services alone. The Windows installer is separate.
+   Preparation and the last check before submission use the exact tag, build
+   attempt, service manifests and both archive hashes. A missing or changed
+   package blocks a deployment that needs it.
+4. Follow **Tools queued** or **Installing tools** in Releases. **View tools
+   job** opens the individual steps. After the configured services are
+   verified, one worker checks all destinations, installs the Linux tools
+   first and uses the updated hypervisor to install the two guest programs.
+   A tool already at the confirmed version is checked and skipped. Check
+   **Updates → Configuration** for guarded files and pending restarts.
+5. To return to stable, select **Stable** and deploy a verified version newer
    than the installed preview. The final `2.0.0` follows every `2.0.0-rc.N`.
    An older stable build requires the recovery procedure, including database
    recovery if migration started.
@@ -33,6 +41,32 @@ point an older application at a database that a preview has migrated.
 Selection lasts only for the open release panel. It does not change the
 deployment policy, paired computer feed or host update channel. Automatic
 deployment requires both the installed and proposed versions to be stable.
+
+### First upgrade from alpha.3
+
+Alpha.3 cannot confirm a combined installation. Before the next service
+deployment, follow the [host tool procedure](rust-backend.md#installing-the-host-tool)
+on Main and Edge to install the verified build with the
+[history correction](https://github.com/rajohan/homelab/pull/872). Keep the
+existing journals in place. Complete the manual upgrade of the remaining
+Linux hosts and the two guest programs, then verify the installed versions.
+Use the combined confirmation on a subsequent preview once the dashboard,
+worker and destination tools all support it. A previous service confirmation
+never creates a tools job.
+
+### Incomplete pre-release installation
+
+The tools job must start within 15 minutes of verified service completion and
+within three hours of the original confirmation. It uses one attempt. A full
+queue, expired confirmation or changed target may leave all tools untouched.
+An interrupted job may have updated some targets. The **Incomplete** status
+keeps the successful service result visible.
+
+Read the last job result, check the actual installed versions, catalog and
+pending file application on the affected hosts, then complete outstanding
+work manually against the same verified archives. If a host reply was lost,
+verify its state before issuing any command. Follow the ordinary recovery
+procedure if the service deployment itself has no final receipt.
 
 ## Configuration
 

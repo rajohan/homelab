@@ -58,7 +58,10 @@ impl Claim {
                 .filter(|v| self.policy_version.is_none() && published::is_prerelease(v));
             let publication = transport.publication(selected).await?;
             let manifest = preparation::manifest(target, &publication)?;
-            (manifest.as_ref()!=Some(&self.plan["release"])).then_some(Transition::finished("failed","publication","The published release changed. Prepare and confirm the current release."))
+            let unchanged = manifest.as_ref() == Some(&self.plan["release"])
+                && tools::prepare(cfg, &publication)
+                    .is_ok_and(|tools| tools.as_ref() == self.plan.get("tools"));
+            (!unchanged).then_some(Transition::finished("failed","publication","The published release or its tools changed. Prepare and confirm the current release."))
         };
         if let Some(step) = check {
             self.write(pool, step, None, None).await?;

@@ -233,7 +233,7 @@ fn merge_apt(out: &mut Value, mut fresh: Value) -> Result<(), Error> {
     Ok(())
 }
 
-async fn live_ha(target: &Target) -> Result<Value, Error> {
+pub(in crate::ops) async fn live_ha(target: &Target) -> Result<Value, Error> {
     let Driver::HomeAssistant { vmid, guest, .. } = &target.driver else {
         return Err(invalid());
     };

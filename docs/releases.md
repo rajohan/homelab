@@ -94,6 +94,11 @@ application source and managed native SDK.
 the images by immutable digest. The workflow retains the exact manifest bytes as
 evidence for its successful attempt. The updater checks the source revision,
 version and corresponding evidence before accepting each artifact.
+The Linux publisher also retains `host-manifest-ATTEMPT.json` for 90 days.
+It records the exact version and SHA-256 of both Linux archives. For a
+[combined preview deployment](release-deployment.md#manually-testing-a-pre-release)
+the worker matches both uploaded assets to that build's unexpired evidence.
+This manifest is an Actions artifact. The release asset list stays the same.
 The 2.0 publisher writes only the current code-check manifest and workflow
 evidence. Deployments with the original runtime role must complete the
 [coordinated switch](release-deployment.md) first.

@@ -116,10 +116,11 @@ pub(super) fn plan(v: &Value) -> bool {
     shape(
         v,
         &["configuration", "release", "expected"],
-        &["inventory", "authExpected"],
+        &["inventory", "authExpected", "tools"],
     ) && hash(&v["configuration"], 64)
         && release(&v["release"])
         && observation(&v["expected"])
+        && (v.get("tools").is_none() || tools::summary(v).is_some())
         && v.get("authExpected").is_none_or(observation)
         && v.get("inventory").is_none_or(|items| {
             items.as_array().is_some_and(|a| {

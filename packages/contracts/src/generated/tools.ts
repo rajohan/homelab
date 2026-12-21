@@ -9144,6 +9144,8 @@ export interface Deployments {
         phase: string;
         state: string;
         target: string;
+        toolsJob: string | null;
+        toolsState: string | null;
         version: string;
         [k: string]: unknown;
     }[];
@@ -9178,6 +9180,11 @@ export interface Deployments {
             [k: string]: unknown;
         } | null;
         revision: string | null;
+        tools: {
+            hosts: string[];
+            programs: string[];
+            [k: string]: unknown;
+        } | null;
         version: string | null;
         [k: string]: unknown;
     }[];
@@ -9201,6 +9208,7 @@ export interface OpsReleasesDeploymentPolicyInput {
     };
 }
 export interface OpsReleasesDeploymentStopMiraInput {
+    includeTools?: boolean;
     prerelease?: string;
     requestId: string;
     revision: string;

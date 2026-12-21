@@ -75,8 +75,21 @@ pub(in crate::ops) async fn overview(
         let item = prepared(&mut db, target, &configuration).await?;
         let policy = policy::summary(&mut db, &target.id, &configuration).await?;
         let repair = repair(&mut db, target, item.plan.as_ref()).await?;
-        targets.push(json!({"id":target.id,"label":target.label,"policy":policy,"revision":item.revision,"publication":item.publication,"version":item.plan.as_ref().map(|p|&p["release"]["version"]),"repair":repair}));
+        targets.push(json!({"id":target.id,"label":target.label,"policy":policy,"revision":item.revision,"publication":item.publication,"version":item.plan.as_ref().map(|p|&p["release"]["version"]),"repair":repair,"tools":item.plan.as_ref().and_then(tools::summary)}));
     }
-    let history:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'target',target,'version',plan->'release'->>'version','state',state,'phase',phase,'message',message,'active',finished_at IS NULL) FROM release_deployments ORDER BY id DESC LIMIT 10").fetch_all(&mut *db).await?;
+    let history:Vec<Value>=sqlx::query_scalar(
+        "SELECT jsonb_build_object('id',d.id,'target',d.target,'version',d.plan->'release'->>'version',
+          'state',d.state,'phase',d.phase,'active',d.finished_at IS NULL,
+          'message',CASE
+            WHEN d.phase='tools_pending' AND j.state='running' AND j.message IS NOT NULL THEN j.message
+            WHEN d.phase='tools_pending' AND j.state IN ('failed','cancelled','timed_out')
+              THEN 'Services verified. Check the tools job before continuing manually.'
+            WHEN d.phase='tools_pending' AND j.id IS NULL
+              THEN 'Services verified. The tools job is no longer available. Check installed versions manually.'
+            ELSE d.message END,
+          'toolsJob',j.id,'toolsState',CASE WHEN d.state='succeeded' AND d.plan ? 'tools'
+          THEN coalesce(j.state,CASE WHEN d.phase='tools_verified' THEN 'succeeded' ELSE 'review' END) END)
+         FROM release_deployments d LEFT JOIN job_runs j ON j.action=$1 AND j.idempotency_key=$1||':'||d.id::text
+         ORDER BY d.id DESC LIMIT 10").bind(tools::JOB).fetch_all(&mut *db).await?;
     Ok(json!({"targets":targets,"history":history}))
 }

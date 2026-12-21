@@ -27,6 +27,7 @@ pub(in crate::ops) fn register(
         retry_safe: bool,
         interval_seconds: Option<u32>,
     }
+    tools::definition().register(registry)?;
     let cfg = Deployment::load()?;
     let mut automatic_keys = vec!["homelab:deployment-policy".to_owned()];
     for target in &cfg.targets {
@@ -183,9 +184,11 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
             .strip_prefix("homelab.prepare.")
             .ok_or_else(invalid)?,
     )?;
-    let published = published::collect(prerelease).await?;
+    let published = published::deployment(prerelease).await?;
     let configuration = target.revision(&cfg.connections)?;
-    let prepared = if let Some(release) = manifest(target, &published)? {
+    let prepared = if let Some(release) = manifest(target, &published)?
+        && !tools::missing(&cfg, &published)?
+    {
         let observed = observe(&Host, &cfg, target, &release, false, false).await?;
         let mut plan =
             json!({"configuration":configuration,"release":release,"expected":observed});
@@ -193,6 +196,9 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
             let auth_observed = observe(&Host, &cfg, auth, &release, true, false).await?;
             auth_current(auth, &release, &auth_observed)?;
             plan["authExpected"] = auth_observed;
+        }
+        if let Some(tools) = tools::prepare(&cfg, &published)? {
+            plan["tools"] = tools;
         }
         if !evidence::plan(&plan) {
             return Err(invalid());
