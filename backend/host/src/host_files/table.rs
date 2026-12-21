@@ -295,26 +295,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/etc/systemd/system/code-server-gist-bridge.service",
-        mode: 0o644,
-        group: "root",
-        hosts: &["main"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/code-server-gist-bridge.service"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/systemd/system/code-server-gist-bridge.timer",
-        mode: 0o644,
-        group: "root",
-        hosts: &["main"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/code-server-gist-bridge.timer"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/etc/systemd/system/homelab-app-health.service",
         mode: 0o644,
         group: "root",
@@ -2902,7 +2882,7 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
     ("/etc/homelab-edge/dynamic/stremthru-proxy.yml", &["edge"]),
     // `homelab-host stack dashboard compose` delivers the worker's identities.
     ("/etc/homelab-dashboard/compose.py", &["main"]),
-    // `homelab-host code-server-gist-bridge` reads the settings Gist.
+    // Retired Node.js editor import scripts.
     (
         "/usr/local/lib/code-server-gist-bridge/gist-bridge/bridge.cjs",
         &["main"],

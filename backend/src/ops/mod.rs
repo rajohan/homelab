@@ -33,6 +33,7 @@ mod availability;
 mod capacity;
 pub(crate) mod cloudflare;
 pub(crate) mod dependencies;
+pub(crate) mod editor;
 mod history;
 mod host;
 pub(crate) mod http;

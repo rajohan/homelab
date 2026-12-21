@@ -5,3 +5,5 @@ export type MiraComputerAccessSummary =
 export type MiraComputerScope = NonNullable<MiraComputerAccessSummary["scope"]>;
 export type MiraComputerAccessRequest =
     ToolContracts["computers_access_request"]["input"];
+export type EditorStatus = NonNullable<ToolContracts["computers_editor"]["output"]>;
+export type EditorChange = ToolContracts["computers_editor_sync"]["input"];

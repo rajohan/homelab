@@ -12,6 +12,7 @@ import { Download, Monitor, Plug, Square, Unplug } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { hasDesktopBridge, requestDesktop } from "./desktopClient";
+import { stateKey, useDesktopState } from "./useDesktopState";
 
 /**
  * Render Windows-only connection controls using the shared Settings design.
@@ -20,14 +21,7 @@ import { hasDesktopBridge, requestDesktop } from "./desktopClient";
 export function DesktopComputer() {
     const [forgetting, setForgetting] = useState(false);
     const queryClient = useQueryClient();
-    const stateKey = ["mira", "desktop"] as const;
-    const state = useQuery({
-        queryKey: stateKey,
-        queryFn: ({ signal }) => requestDesktop({ action: "state" }, signal),
-        enabled: hasDesktopBridge(),
-        refetchInterval: 2000,
-        retry: false,
-    });
+    const state = useDesktopState(true);
     const action = useMutation({
         mutationFn: (
             command:

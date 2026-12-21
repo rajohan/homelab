@@ -76,6 +76,7 @@ fn registry() -> Result<Registry, Error> {
     }
     collectors::register(&mut entries)?;
     backups::control::register(&mut entries)?;
+    super::editor::register(&mut entries)?;
     let has_repository = super::releases::inventory::repository()?.is_some();
     if has_repository {
         super::cloudflare::register(&mut entries)?;
@@ -262,6 +263,7 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
         "applications.start" | "applications.stop" | "applications.restart" => {
             super::applications::worker::lifecycle(pool, claim).await
         }
+        super::editor::JOB => super::editor::sync(pool, claim).await,
         super::cloudflare::JOB => super::cloudflare::check(pool, claim).await,
         "homelab.dependencies" => {
             super::empty(&claim.payload)?;
@@ -442,7 +444,7 @@ async fn lanes(
     let mut poll = tokio::time::interval(Duration::from_millis(500));
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut next_control = Instant::now();
-    let mut next_dependency_check = Instant::now();
+    let mut next_integration_check = Instant::now();
     let mut startup = true;
     let mut accepting = true;
     // A one-shot worker reports every failure. A serving worker rides out a short database outage.
@@ -474,10 +476,13 @@ async fn lanes(
                         heartbeat(pool, id).await?;
                         if accepting {
                             schedule(pool, entries, &grouped).await?;
-                            if Instant::now() >= next_dependency_check {
+                            if Instant::now() >= next_integration_check {
+                                if let Some((job,raw))=entries.get(super::editor::JOB) {
+                                    super::editor::reconcile(pool,job,raw).await?;
+                                }
                                 let definition = &entries["homelab.dependencies"].0;
                                 if super::dependencies::reconcile(pool, definition, startup).await? { startup = false; }
-                                next_dependency_check = Instant::now() + Duration::from_secs(30);
+                                next_integration_check = Instant::now() + Duration::from_secs(30);
                             }
                         }
                         health.refresh(pool,&keys,&grouped).await?;

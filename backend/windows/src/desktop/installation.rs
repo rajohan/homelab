@@ -70,6 +70,28 @@ fn shortcut_exists(path: &Path) -> io::Result<bool> {
     }
 }
 
+/// A remote selection alone must never start a local profile read. This grant is
+/// specific to both the current pairing and a single verified activation.
+pub(super) fn editor_grant(
+    computer: uuid::Uuid,
+    grant: uuid::Uuid,
+    restore: bool,
+) -> io::Result<()> {
+    let path = installation::editor_grant_path(restore).map_err(io::Error::other)?;
+    let staged = path.with_extension(uuid::Uuid::new_v4().to_string());
+    let mut file = fs::File::create_new(&staged)?;
+    let save = (|| {
+        write!(file, "{computer}:{grant}")?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&staged, path)
+    })();
+    if save.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    save
+}
+
 /// Keep this Windows user's opt-in outside versioned binaries and WebView storage.
 pub(super) fn prereleases(change: Option<bool>) -> io::Result<bool> {
     let path = installation::data_directory()

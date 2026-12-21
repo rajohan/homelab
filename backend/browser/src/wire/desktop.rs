@@ -57,6 +57,15 @@ pub enum Action {
     SetStartup {
         enabled: bool,
     },
+    EditorSync {
+        restore: bool,
+        #[serde(deserialize_with = "canonical_uuid")]
+        #[schemars(schema_with = "uuid_schema")]
+        computer: Uuid,
+        #[serde(deserialize_with = "canonical_uuid")]
+        #[schemars(schema_with = "uuid_schema")]
+        grant: Uuid,
+    },
     SetPrereleases {
         enabled: bool,
     },

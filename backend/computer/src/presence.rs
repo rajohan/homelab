@@ -229,6 +229,27 @@ async fn stopping(supervised: bool) {
     tokio::select! { _=parent=>{}, _=terminate=>{}, _=tokio::signal::ctrl_c()=>{} }
 }
 
+// Optional editor work is independent of heartbeat and device supervision. Never
+// start a second process or let a failed profile read stop this connection.
+async fn editor_sync(
+    http: &Client,
+    origin: &Url,
+    token: &str,
+    computer: Uuid,
+    generation: Uuid,
+    supervised: bool,
+) -> std::convert::Infallible {
+    #[cfg(windows)]
+    if supervised
+        && origin.origin().ascii_serialization() == "https://computer.home.rajohan.no"
+    {
+        crate::editor_sync::run(http, origin, token, computer, generation).await;
+    }
+    #[cfg(not(windows))]
+    let _ = (http, origin, token, computer, generation, supervised);
+    pending().await
+}
+
 pub(crate) async fn run(origin: &Url, supervised: bool) -> Result<()> {
     if supervised && io::stdin().is_terminal() {
         return Err("Start the connection from Homelab.");
@@ -257,6 +278,7 @@ pub(crate) async fn run(origin: &Url, supervised: bool) -> Result<()> {
                     _=&mut stopped=>None,
                     error=work.unexpectedly_finished()=>Some(Err(error)),
                     value=heartbeat(&http,origin,&token,generation)=>Some(value),
+                    never=editor_sync(&http,origin,&token,id,generation,supervised)=> match never {},
                 };
                 work.retire().await?;
                 let Some(result) = result else { break };

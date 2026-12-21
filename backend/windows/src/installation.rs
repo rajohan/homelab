@@ -22,11 +22,23 @@ use windows_sys::Win32::{
 
 const UNAVAILABLE: &str =
     "The installed Windows package is unavailable or being maintained.";
+pub fn editor_grant_path(restore: bool) -> Result<PathBuf> {
+    let path = data_directory()?.join(if restore {
+        "editor-restore"
+    } else {
+        "editor-sync"
+    });
+    local_path(&path, true)?;
+    Ok(path)
+}
 pub fn data_directory() -> Result<PathBuf> {
+    Ok(known_folder(&FOLDERID_LocalAppData)?
+        .join("Homelab")
+        .join("MiraComputer"))
+}
+pub fn known_folder(id: &windows_sys::core::GUID) -> Result<PathBuf> {
     let mut raw = ptr::null_mut();
-    if unsafe {
-        SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, ptr::null_mut(), &mut raw)
-    } < 0
+    if unsafe { SHGetKnownFolderPath(id, 0, ptr::null_mut(), &mut raw) } < 0
         || raw.is_null()
     {
         return Err(UNAVAILABLE);
@@ -40,7 +52,7 @@ pub fn data_directory() -> Result<PathBuf> {
     unsafe {
         CoTaskMemFree(raw.cast());
     }
-    Ok(PathBuf::from(path).join("Homelab").join("MiraComputer"))
+    Ok(PathBuf::from(path))
 }
 
 pub fn local_path(path: &Path, settings: bool) -> Result<()> {

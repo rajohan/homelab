@@ -440,6 +440,19 @@ impl App {
                 }
                 return;
             }
+            Action::EditorSync {
+                computer,
+                grant,
+                restore,
+            } => {
+                if self.state.computer != Some(computer) || !self.state.can_stop() {
+                    Some("Connect this PC before using editor sync.")
+                } else {
+                    installation::editor_grant(computer, grant, restore)
+                        .err()
+                        .map(|_| "Could not save the editor sync preference on this PC.")
+                }
+            }
             Action::SetPrereleases { enabled } => {
                 self.state.set_prereleases(enabled).err()
             }
