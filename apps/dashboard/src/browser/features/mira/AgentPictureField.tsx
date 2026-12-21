@@ -27,6 +27,22 @@ const automaticTile =
 const choiceGrid =
     "grid grid-cols-4 gap-2 @min-[17rem]/picture:grid-cols-6 @min-[32rem]/picture:grid-cols-11";
 
+// Handle Escape from the summary or any of the controls before the editor
+// interprets it as a request to leave the profile.
+function bindPictureEscape(field: HTMLDetailsElement | null) {
+    if (!field) return;
+    const onKey = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+        if (!field.open && !event.repeat) return;
+        event.preventDefault();
+        if (event.repeat) return;
+        field.open = false;
+        field.querySelector("summary")?.focus();
+    };
+    field.addEventListener("keydown", onKey);
+    return () => field.removeEventListener("keydown", onKey);
+}
+
 /**
  * Choose an agent's picture: a colour and an icon, each automatic unless chosen, with a
  * random pick and a way back to the automatic picture.
@@ -55,7 +71,10 @@ export function AgentPictureField({
     const Icon = AGENT_ICONS[icon].icon;
     const group = useId();
     return (
-        <details className="group/picture @container/picture min-w-0 rounded-xl border border-primary-700 bg-surface-card">
+        <details
+            ref={bindPictureEscape}
+            className="group/picture @container/picture min-w-0 rounded-xl border border-primary-700 bg-surface-card"
+        >
             <summary
                 aria-label={`Picture for ${name.trim() || "new agent"}`}
                 className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl p-3 hover:bg-white/5 focus-visible:outline-accent-300 [&::-webkit-details-marker]:hidden"
