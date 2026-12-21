@@ -131,7 +131,7 @@ export function BrowserDownloadControls({
         >
             <FormField
                 label="File name"
-                description="Images, documents or code up to 25 MiB."
+                description="Documents, code or media up to 25 MiB."
             >
                 <Input
                     value={name}

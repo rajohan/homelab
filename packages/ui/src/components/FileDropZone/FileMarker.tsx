@@ -3,6 +3,8 @@ import type { FilePresentation } from "@homelab/contracts/files";
 import { fileTypeIcons } from "../../lib/fileTypeIcon";
 
 const shades = {
+    audio: "bg-sky-400/12 text-sky-300",
+    video: "bg-violet-400/12 text-violet-300",
     image: "bg-violet-400/12 text-violet-300",
     pdf: "bg-red-400/12 text-red-300",
     code: "bg-accent-400/12 text-accent-300",

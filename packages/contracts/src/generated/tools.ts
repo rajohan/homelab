@@ -210,6 +210,11 @@ export type Attached1 =
           message: "Images are supplied with their message. Ask the operator to reattach an older image when its pixels are needed.";
       }
     | {
+          mediaType: string;
+          message: "Playback depends on the dashboard browser. No audio, video frames or transcript are provided to the model.";
+          name: string;
+      }
+    | {
           extractionTruncated: boolean;
           name: string;
           nextOffset: number | null;

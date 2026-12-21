@@ -1,8 +1,10 @@
 import { describeFile } from "@homelab/contracts/files";
 import {
     FileCode2,
+    FileHeadphone,
     FileImage,
     FileJson,
+    FilePlay,
     FileSpreadsheet,
     FileText,
     FileType,
@@ -11,6 +13,8 @@ import {
 
 /** Stable shared file icons, selected without constructing a component during render. */
 export const fileTypeIcons = {
+    audio: FileHeadphone,
+    video: FilePlay,
     image: FileImage,
     pdf: FileText,
     markdown: FileType,

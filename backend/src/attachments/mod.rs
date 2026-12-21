@@ -2,6 +2,7 @@ mod helper;
 pub(crate) mod office;
 pub(crate) mod picture;
 pub(crate) mod preview;
+pub(crate) mod recording;
 pub(crate) mod resources;
 mod retention;
 pub(crate) mod thumbnail;
@@ -70,13 +71,16 @@ pub(crate) fn media(bytes: &[u8]) -> Result<&'static str, Error> {
     if bytes.starts_with(b"%PDF-") {
         return Ok("application/pdf");
     }
+    if let Some(media) = recording::detect(bytes) {
+        return Ok(media);
+    }
     if let Ok(text) = std::str::from_utf8(bytes)
         && !text.bytes().any(|c| c < 32 && !matches!(c, 9 | 10 | 13))
     {
         return Ok("text/plain; charset=utf-8");
     }
     Err(Error::bad(
-        "Use an image, PDF, supported Office or OpenDocument file or UTF-8 text up to 25 MiB.",
+        "Use a supported image, document, audio, video or UTF-8 text file up to 25 MiB.",
     ))
 }
 /// Whether a stored file is an SVG drawing: UTF-8 text named `.svg`, which the viewer shows
