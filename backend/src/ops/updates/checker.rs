@@ -722,17 +722,19 @@ pub(super) async fn refresh(
             let Some((index, source)) = pending.next() else {
                 break;
             };
-            claim
-                .progress(
-                    pool,
-                    &format!(
-                        "{} of {total} · Checking versions for {}.",
-                        index + 1,
-                        source.label
-                    ),
-                )
-                .await?;
+            // Progress and inventory writes lock the same claim. Keep polling
+            // peers that may hold that lock while a new source waits for it.
             checks.push(async move {
+                claim
+                    .progress(
+                        pool,
+                        &format!(
+                            "{} of {total} · Checking versions for {}.",
+                            index + 1,
+                            source.label
+                        ),
+                    )
+                    .await?;
                 let result = match observe(pool, source, config, lookups, claim).await? {
                     None => Check::Missing(source),
                     Some(o)
