@@ -1463,6 +1463,10 @@ export interface ToolContracts {
         input: Record;
         output: null;
     };
+    mira_chatgpt_change: {
+        input: ChatgptChange;
+        output: Requested;
+    };
     mira_chatgpt_login: {
         input: Empty;
         output: Requested;
@@ -4474,6 +4478,10 @@ export interface StepReference {
      */
     number: number;
 }
+export interface ChatgptChange {
+    action: "switch" | "logout";
+    revision: string;
+}
 export interface Requested {
     requestId: string;
 }
@@ -4510,6 +4518,7 @@ export interface Subscription {
     };
     canManage: boolean;
     login: {
+        action: "login" | "switch" | "logout";
         expiresAt: string;
         message: string | null;
         owner: string;
@@ -4525,6 +4534,10 @@ export interface Subscription {
         verificationUrl: string | null;
     } | null;
     online: boolean;
+    /**
+     * Opaque confirmation for this particular account and executor.
+     */
+    revision: string | null;
 }
 /**
  * Replace exact text in a file in the checkout.

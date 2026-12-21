@@ -54,8 +54,13 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 **Before installation or upgrade**, inspect each database with the tool
 from its current release and back up both databases. The 2.0 tool supports
-identity revision 1 and dashboard revisions 27 and 43. Homelab 1.18.0 and
-1.18.1 use revision 27. A fresh dashboard starts at 43. [Maintenance windows](monitoring-operations.md#maintenance-windows)
+identity revision 1 and dashboard revisions 27, 43 and 44. Homelab 1.18.0 and
+1.18.1 use revision 27. Alpha.2 uses revision 43. A fresh dashboard starts at 44.
+The [account change](../backend/sql/migrations/dashboard/0044-chatgpt-account.sql)
+keeps existing requests as sign-ins. Finish or cancel any device sign-in before
+the write pause. Upgrading from 43 runs only this step.
+
+[Maintenance windows](monitoring-operations.md#maintenance-windows)
 use the existing calendar. The new fields link windows to job lifetimes
 and pin a timed run to its selected automation version. Saved views use one bounded record per operator and list.
 
@@ -82,7 +87,7 @@ If removing these grants leaves an automation account without access, the
 upgrade disables it and revokes its credentials. Accounts with other grants
 keep them and retain their credentials.
 
-Run `inspect` as the respective application roles. Require dashboard 43
+Run `inspect` as the respective application roles. Require dashboard 44
 and identity 1 before starting services. Revisions 28–42 were development
 snapshots. Two preview builds used 38 with different job indexes. Recreate
 disposable previews from the current baseline. Keep a backup of any data
@@ -233,7 +238,7 @@ PostgreSQL 19 restore. Never run it on a live database.
 4. Commit the repair on the copy. Require a successful 1.18.1
    `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
    again at 27. Compare data and grants as above. For rollback to 1.18.1
-   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 43.
+   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 44.
    Discard the copy and investigate any unexpected result.
 
 ### Extension versions

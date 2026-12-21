@@ -56,7 +56,9 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_runs_read" => serialized_schema::<runs::Details>(),
         "mira_runs_usage" => serialized_schema::<runs::usage::History>(),
         "mira_task_work_history" => serialized_schema::<runs::TaskHistory>(),
-        "mira_chatgpt_login" => serialized_schema::<connection::Requested>(),
+        "mira_chatgpt_login" | "mira_chatgpt_change" => {
+            serialized_schema::<connection::Requested>()
+        }
         "mira_chatgpt_status" => serialized_schema::<connection::Subscription>(),
         "mira_runtime_status" => serialized_schema::<settings::RuntimeStatus>(),
         "mira_task_work_start" | "mira_automations_run" => {

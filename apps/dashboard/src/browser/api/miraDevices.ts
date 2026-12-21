@@ -9,6 +9,7 @@ export const miraDevices = {
     chatgpt: {
         status: query("mira_chatgpt_status"),
         login: mutation("mira_chatgpt_login"),
+        change: mutation("mira_chatgpt_change"),
         cancel: mutation("mira_chatgpt_cancel"),
     },
     computers: {

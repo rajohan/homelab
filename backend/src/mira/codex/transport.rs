@@ -213,7 +213,9 @@ impl Connection {
         self.sequence = self.sequence.checked_add(1).ok_or_else(broken)?;
         self.authentication_failed = false;
         let mut frame = json!({"id":self.sequence,"method":method});
-        frame["params"] = params;
+        if !params.is_null() {
+            frame["params"] = params;
+        }
         self.send(frame).await?;
         Ok(self.sequence)
     }

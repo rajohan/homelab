@@ -4,6 +4,9 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { describeConnection } from "./providerConnection";
 
+/** Bind an operator's choice to the connection shown by the menu. */
+export type ChatgptChange = Parameters<typeof api.mira.chatgpt.change.mutate>[0];
+
 /** Observe the shared ChatGPT sign-in and expose explicit actions for the current operator.
  * @returns The account's connection as every provider shows it, with the sign-in under
  * way, the owned verification code and the sign-in controls.
@@ -17,9 +20,10 @@ export function useChatgptConnection() {
             const next = await api.mira.chatgpt.status.query(undefined, { signal });
             const previous = client.getQueryData<typeof next>(key);
             if (
-                next.account.state === "connected" &&
-                (previous?.account.state !== "connected" ||
-                    previous.login?.requestId !== next.login?.requestId)
+                previous?.account.state !== next.account.state ||
+                (next.account.state === "connected" &&
+                    (previous.login?.state !== next.login?.state ||
+                        previous.login?.requestId !== next.login?.requestId))
             ) {
                 void client.invalidateQueries({
                     queryKey: ["operations", "mira", "models"],
@@ -38,6 +42,9 @@ export function useChatgptConnection() {
     const cancel = useOperation((id: string, signal) =>
         api.mira.chatgpt.cancel.mutate({ id }, { signal })
     );
+    const change = useOperation((request: ChatgptChange, signal) =>
+        api.mira.chatgpt.change.mutate(request, { signal })
+    );
     const data = status.isError ? undefined : status.data;
     const login = data?.login;
     const pending =
@@ -50,14 +57,29 @@ export function useChatgptConnection() {
     const needsSignIn = state === "expired" || state === "disconnected";
     const view = describeConnection(data?.account, data?.online, status.isError);
     let { label, description, tone } = view;
-    if (active) {
+    const leaving = active && login.action !== "login" && login.state !== "waiting";
+    const failedChange =
+        login?.state === "failed" && login.requestId === change.data?.requestId;
+    if (leaving) {
+        label = login.action === "switch" ? "Switching" : "Signing out";
+        description = "Signing out of the shared ChatGPT account…";
+        tone = "info";
+    } else if (active) {
         label = "Signing in";
         description = "Waiting for sign-in to finish.";
         tone = "info";
-    } else if (expiredCode) {
+    } else if (expiredCode && login.state === "waiting") {
         label = "Code expired";
         description = "Request a new code to continue.";
-    } else if (needsSignIn && login?.state === "failed" && login.message) {
+    } else if (failedChange && state === "connected") {
+        label = "Still connected";
+        tone = "warning";
+        description = login.message ?? "The account change could not be verified.";
+    } else if (
+        (needsSignIn || failedChange) &&
+        login?.state === "failed" &&
+        login.message
+    ) {
         description = login.message;
     }
     const canStart = !!(needsSignIn && data?.online && data.canManage && !pending);
@@ -74,8 +96,10 @@ export function useChatgptConnection() {
         label,
         description,
         tone,
-        attention: active || view.attention,
+        attention: active || view.attention || failedChange,
+        leaving,
         action,
+        change,
         start,
         cancel,
         /** Request a new one-time code, when the operator may and none is on its way. */

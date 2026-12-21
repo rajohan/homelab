@@ -78,6 +78,8 @@ pub(in crate::mira) struct Inspection {
     /// `connected`, `disconnected`, `expired` or `error`.
     pub state: &'static str,
     pub at: DateTime<Utc>,
+    /// Executor-local confirmation of the account, without its identity.
+    pub session: Option<String>,
     pub models: Vec<Value>,
     /// What is left of the account's allowance, each window as `{label, remainingPercent,
     /// resetsAt}`. A window read during a run, rather than at this check, also carries
@@ -90,6 +92,7 @@ impl Inspection {
             account,
             state,
             at: Utc::now(),
+            session: None,
             models: vec![],
             windows: vec![],
         }

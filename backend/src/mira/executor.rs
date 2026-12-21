@@ -150,6 +150,12 @@ async fn heartbeat(
     )
     .fetch_optional(&mut *tx)
     .await?;
+    let invalidated = sqlx::query_scalar::<_, DateTime<Utc>>(
+        "SELECT invalidated_at FROM mira_chatgpt_login
+         WHERE id=1 AND invalidated_at IS NOT NULL",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
     let stored = |column: &str| -> Vec<Value> {
         current
             .as_ref()
@@ -161,7 +167,11 @@ async fn heartbeat(
     let mut quotas = vec![];
     let now = Utc::now();
     let status = |i: &Inspection| {
-        if connection::recent(i.at, now) {
+        if i.account.id == super::codex::ACCOUNT.id
+            && invalidated.is_some_and(|at| i.at <= at)
+        {
+            "disconnected"
+        } else if connection::recent(i.at, now) {
             i.state
         } else {
             "error"
@@ -172,7 +182,7 @@ async fn heartbeat(
         // An account that could not be checked keeps what it offered at its last check.
         if status(inspection) == "error" {
             models.extend(stored_models.iter().filter(own).cloned());
-        } else {
+        } else if status(inspection) == "connected" {
             models.extend(inspection.models.iter().cloned());
         }
         quotas.extend(quota(
@@ -258,6 +268,7 @@ async fn heartbeat(
         .iter()
         .map(|i| {
             json!({"provider":i.account.id,"name":i.account.name,"signIn":i.account.sign_in,
+                "session":i.session.as_ref().filter(|_| status(i)=="connected"),
                 "state":status(i),"checkedAt":i.at.to_rfc3339_opts(SecondsFormat::Millis,true)})
         })
         .collect();
@@ -268,7 +279,10 @@ async fn heartbeat(
     let drained = if let Some(drain) = drain
         && let Ok(_drained) = integrations.active.try_write()
     {
-        sqlx::query("UPDATE mira_runtime_status SET deployment_drained_for=$2 WHERE id=1 AND worker_id=$1 AND NOT EXISTS(SELECT 1 FROM mira_runs WHERE state='running') AND NOT EXISTS(SELECT 1 FROM mira_chatgpt_login WHERE state IN ('starting','waiting') AND expires_at>now())")
+        sqlx::query("UPDATE mira_runtime_status SET deployment_drained_for=$2 WHERE id=1 AND worker_id=$1
+            AND NOT EXISTS(SELECT FROM mira_runs WHERE state='running')
+            AND NOT EXISTS(SELECT FROM mira_chatgpt_login WHERE state IN ('starting','waiting')
+                OR (state='requested' AND action<>'login'))")
             .bind(worker).bind(drain).execute(&mut *tx).await?.rows_affected() == 1
     } else {
         false
@@ -322,7 +336,8 @@ async fn heartbeat(
 }
 
 async fn expire_logins(pool: &PgPool, worker: Uuid) -> Result<(), Error> {
-    sqlx::query("UPDATE mira_chatgpt_login SET state='failed',verification_url=NULL,user_code=NULL,message='Sign-in interrupted by executor restart. Sign in again.' WHERE state IN ('starting','waiting') AND worker_id IS DISTINCT FROM $1").bind(worker).execute(pool).await?;
+    sqlx::query("UPDATE mira_chatgpt_login SET state='failed',verification_url=NULL,user_code=NULL,message='Mira restarted. Check the ChatGPT connection before trying again.'
+        WHERE (state IN ('starting','waiting') OR (state='requested' AND action<>'login')) AND worker_id IS DISTINCT FROM $1").bind(worker).execute(pool).await?;
     Ok(())
 }
 

@@ -179,6 +179,8 @@ pub(super) async fn claim(
       JOIN mira_runtime_status s ON s.id=1 AND s.worker_id=$1 AND s.ready AND ", recent_db_time!("s.heartbeat_at", "30 seconds"), "
       ", run_model_sources!(), "
       WHERE r.state='queued' AND NOT r.cancel_requested
+      AND NOT EXISTS(SELECT FROM mira_chatgpt_login l WHERE l.invalidated_at>=s.heartbeat_at
+        OR (l.action<>'login' AND l.state IN ('requested','starting')))
       AND ((a.id IS NOT NULL AND (r.task_id IS NULL OR (NOT r.manual AND a.schedule->>'event' IN ('task_changed','task_due'))))
         OR (r.automation_id IS NULL AND ((e.id IS NOT NULL AND NOT r.manual AND r.task_id IS NULL) OR (r.manual AND e.id IS NULL))))
       AND (SELECT count(*) FROM mira_runs WHERE state='running' AND lane=$2)<CASE WHEN $2='delegated' THEN 8 ELSE 4 END

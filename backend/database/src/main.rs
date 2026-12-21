@@ -13,11 +13,18 @@ struct Migration {
 }
 
 // Revision 27 is the last shipped 1.x schema. Revisions 28–42 were development only.
-const MIGRATIONS: &[Migration] = &[Migration {
-    component: "dashboard",
-    revision: 43,
-    sql: include_str!("../../sql/migrations/dashboard/0043-from-1.18.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        component: "dashboard",
+        revision: 43,
+        sql: include_str!("../../sql/migrations/dashboard/0043-from-1.18.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 44,
+        sql: include_str!("../../sql/migrations/dashboard/0044-chatgpt-account.sql"),
+    },
+];
 
 #[derive(Deserialize)]
 struct Signature {
