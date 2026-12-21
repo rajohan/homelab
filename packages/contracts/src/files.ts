@@ -31,6 +31,21 @@ const languages: Readonly<Record<string, readonly [string, string]>> = {
     patch: ["Patch", "diff"],
 };
 
+/** Offer every highlighted language in native file pickers, including Rust. */
+export const codeFileExtensions = Object.keys(languages).map((key) => "." + key);
+
+const documents = new Map([
+    ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+    ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
+    ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"],
+    ["application/vnd.oasis.opendocument.text", "odt"],
+    ["application/vnd.oasis.opendocument.spreadsheet", "ods"],
+    ["application/vnd.oasis.opendocument.presentation", "odp"],
+]);
+
+/** Supported document suffixes for the picker and pending attachment labels. */
+export const documentExtensions = [...documents.values()].map((key) => "." + key);
+
 const mediaExtensions: Readonly<Record<string, string>> = {
     "text/javascript": "js",
     "application/javascript": "js",
@@ -59,6 +74,15 @@ export function describeFile(file: {
         return { kind: "image", label: "Image", language: "text" };
     if (media === "application/pdf")
         return { kind: "pdf", label: "PDF", language: "text" };
+    const document = media ? documents.get(media) : undefined;
+    if (document || (!media && documentExtensions.includes("." + extension))) {
+        const format = document ?? extension;
+        return {
+            kind: format === "xlsx" || format === "ods" ? "table" : "text",
+            label: format.toUpperCase(),
+            language: "text",
+        };
+    }
     if (media === "image/svg+xml") return { kind: "code", label: "SVG", language: "xml" };
     if (media === "application/json" || media?.endsWith("+json"))
         return { kind: "json", label: "JSON", language: "json" };

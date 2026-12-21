@@ -7,8 +7,12 @@
 WITH owned AS MATERIALIZED (
     SELECT a.id,a.name,a.media_type,a.bytes,a.created_at,a.work_run_id,a.work_job_id,
         CASE WHEN a.media_type LIKE 'image/%' THEN 'image'
-            WHEN a.media_type LIKE 'audio/%' OR a.media_type LIKE 'video/%' OR n.extension=ANY($8) THEN 'audioVideo'
-            WHEN a.media_type='application/pdf' OR n.extension=ANY($9) THEN 'document'
+            WHEN a.media_type LIKE 'audio/%' OR a.media_type LIKE 'video/%' THEN 'audioVideo'
+            WHEN a.media_type IN ('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.oasis.opendocument.spreadsheet') THEN 'spreadsheet'
+            WHEN a.media_type='application/pdf' OR a.media_type LIKE 'application/vnd.openxmlformats-officedocument.%'
+                OR a.media_type LIKE 'application/vnd.oasis.opendocument.%' THEN 'document'
+            WHEN n.extension=ANY($8) THEN 'audioVideo'
+            WHEN n.extension=ANY($9) THEN 'document'
             WHEN n.extension=ANY($10) THEN 'spreadsheet'
             WHEN n.extension=ANY($11) OR n.base=ANY($12) OR n.base LIKE ANY($13) THEN 'code'
             ELSE 'other' END AS category

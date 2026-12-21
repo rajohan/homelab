@@ -37,7 +37,7 @@ async function imageSource(response: Response, signal: AbortSignal) {
  * @param representation - Automatic detection for mail, or explicit document text.
  * @param signal - Cancels the download when the viewer closes.
  * @param page - A one-based PDF page. Mail detects page one during the initial read.
- * @returns Verified text, an image or one passive PDF page and the page count.
+ * @returns Verified text, document sections, an image or a passive PDF page and count.
  */
 export async function readFilePreview(
     file: ReadableFile,
@@ -54,6 +54,7 @@ export async function readFilePreview(
         const content: unknown = await response.json();
         if (!attachmentText.checkOutput(content))
             throw new Error("The document preview could not be verified.");
+        if ("sections" in content) return { kind: "document", content } as const;
         return { kind: "text", content } as const;
     }
     if (representation !== "inline" || !media || !images.has(media))

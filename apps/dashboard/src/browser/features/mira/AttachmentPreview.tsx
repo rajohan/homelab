@@ -24,12 +24,13 @@ import { AttachmentImage } from "./AttachmentImage";
 import { fileUrl, type ReadableFile } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
 import { isDrawing } from "./libraryFile";
+import { OfficeDocument } from "./OfficeDocument";
 import { PdfDocument } from "./PdfDocument";
 import { readFilePreview } from "./readFilePreview";
 
 /**
  * Show images and SVG drawings as passive images in the library or a chat,
- * PDFs as a passive page or in the native viewer, and documents as bounded text.
+ * PDFs as a passive page or in the native viewer, and documents as text and tables.
  * Groups of files can be browsed using the navigation
  * buttons and the left and right arrow keys.
  * @returns A safe preview and a direct authenticated download of the original file.
@@ -173,6 +174,7 @@ export function AttachmentPreview({
                     source="File preview"
                 />
             )}
+            {preview?.kind === "document" && <OfficeDocument content={preview.content} />}
             {doc &&
                 (doc.text.startsWith("diff --git ") ? (
                     <ChatDiffPreview text={doc.text} truncated={doc.truncated} />

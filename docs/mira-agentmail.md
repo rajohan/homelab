@@ -36,7 +36,9 @@ viewer uses detected media types and a sandbox. For PDFs, the confined helper
 renders one page at a time as an image. Use the arrows or enter a page number
 and press Enter. Each additional page repeats the mailbox and attachment checks.
 **Text** shows up to 64,000 UTF-16 units from the first 100 pages. These limits
-do not restrict page navigation or the original download. Unrecognized binary
+do not restrict page navigation or the original download. DOCX, XLSX, PPTX,
+ODT, ODS and ODP attachments use the same [document reader](mira.md#file-library)
+as Chat and Files. Previewing does not import the file into a chat. Unrecognized binary
 formats are download-only. Provider messages and files are untrusted.
 
 The operator reviews the exact recipients, content and reply target before
@@ -258,7 +260,11 @@ Downloads accept only HTTPS on the documented `cdn.agentmail.to` host at its def
 
 The same 25 MiB passive-file limit, content classification, owner quotas, private storage, digest checks and deletion controls apply as ordinary chat files. Sender filenames become bounded display names, never disk paths. The source is treated as untrusted data. The import attaches the file to the current assistant response only when the integration binding, control version, run lease and conversation remain valid. At most 100 files attach to one run, with each file staying on the reply that produced it. Repeating an import within the same run reuses its file identity; a later explicitly requested run can import its own copy. Interrupted unready files follow existing bounded cleanup.
 
-Imported text and PDF content can be read with the current conversation's file tool. Images remain downloadable and previewable; the operator must attach an imported image to a new user message to provide it to the model's visual input. Importing never sends mail or executes file content.
+After `mira_mail_attachment_import`, agents can read text, PDF, Office and
+OpenDocument files in the current conversation with `mira_attachment_read`.
+Images remain downloadable and previewable. The operator must attach an imported
+image to a new user message to provide it to the model's visual input. Importing
+never sends mail or executes file content.
 
 References: [attachment metadata and download contract](https://docs.agentmail.to/api-reference/inboxes/messages/get-attachment), [documented CDN origin](https://docs.agentmail.to/api-reference/inboxes/files/get).
 

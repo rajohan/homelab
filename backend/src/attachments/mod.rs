@@ -1,4 +1,5 @@
 mod helper;
+pub(crate) mod office;
 pub(crate) mod picture;
 pub(crate) mod preview;
 pub(crate) mod resources;
@@ -75,7 +76,7 @@ pub(crate) fn media(bytes: &[u8]) -> Result<&'static str, Error> {
         return Ok("text/plain; charset=utf-8");
     }
     Err(Error::bad(
-        "Use a PNG, JPEG, GIF, WebP, PDF or UTF-8 text file, up to 25 MiB.",
+        "Use an image, PDF, supported Office or OpenDocument file or UTF-8 text up to 25 MiB.",
     ))
 }
 /// Whether a stored file is an SVG drawing: UTF-8 text named `.svg`, which the viewer shows
@@ -232,7 +233,11 @@ impl<'a> PendingFile<'a> {
             ));
         }
         let root = directory().await?;
-        let kind = media(body)?;
+        let kind = if office::candidate(body) {
+            office::read(body).await?.media()
+        } else {
+            media(body)?
+        };
         let hash = crate::ops::sha256(body);
         let id = match identity {
             FileIdentity::Upload(id) => id,

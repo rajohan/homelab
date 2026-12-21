@@ -96,10 +96,12 @@ isolated synthetic preview before production deployment.
   Observed thinking/reply/tool stages and durable tool receipts can be displayed;
   local display preferences do not expose private reasoning or tool arguments.
   Jobs uses the shared responsive table for named conversations and run outcomes.
-- Uploads accept verified PNG/JPEG/GIF/WebP, PDF and UTF-8 text up to 25 MiB per file
+- Uploads accept verified PNG/JPEG/GIF/WebP, PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP
+  and UTF-8 text (including source code) up to 25 MiB per file
   and eight files per operator message. Storage uses owned paths, bounded quotas, content checks
-  and garbage collection. PDF extraction runs in a credential-free bounded child;
-  text extraction is limited to 100 pages / 256,000 characters. Images and extracted
+  and garbage collection. Document extraction runs in a bounded child with no
+  credentials. PDF text is limited to 100 pages and 256,000 UTF-16 code units.
+  Images and extracted
   document context were exercised with the real isolated runtime. Claude reads a GIF
   as it is; OpenAI models read no animated GIF, so Codex gets a PNG of its first frame,
   made by the thumbnail helper (see File library), or a note when that fails. The
@@ -1129,6 +1131,30 @@ text documents as extracted text. When the browser lacks a PDF viewer, the serve
 renders the selected page as an image, as it does for Mail. Use the page number
 and Enter to jump to a page. Arrow keys on the page controls turn pages. The
 file controls still switch files. **Text** shows a bounded PDF text preview.
+
+Chat, Files and Mail show the paragraphs, headings and tables from Word and
+OpenDocument text files. Select a worksheet or slide to see saved values and text
+in workbook or presentation order. Large tables use the inspector's scroll area.
+These views omit embedded objects, drawings, notes and page layout. Dates and
+formatted numbers in Excel can appear as their underlying numbers. A formula
+shows only its saved result, which may be stale or absent. No macros, external
+links or formulas run. Download the original for full fidelity. Encrypted files
+and legacy binary DOC, XLS and PPT files have no reader.
+
+Two web requests at a time can buffer uploads or open document previews.
+Additional requests receive HTTP 429 before reading file bytes. Upload bodies
+have a two-minute timeout. The document helper also limits concurrency to two
+without queuing complete files in memory.
+
+The reader checks the package contents and reads only relevant XML parts in
+memory. It limits each package to 4,096 parts, 32 MiB of inflated XML across
+all reads and 500,000 XML nodes per part. The preview stops at 256 sections,
+256 columns, 16,384 section titles, paragraphs and cells combined, or 256,000
+UTF-16 code units. A shortened preview carries a warning. Agents receive plain
+text with section names and tab-separated rows in chunks of up to 48,000 units.
+Use `mira_attachment_read` with `nextOffset` until it is null, and check
+`extractionTruncated` for the overall limit. Files are always untrusted input.
+
 Files keep the sandboxing content security policy of every file response, and a
 drawing opened on its own downloads. **Select** chooses several files to download, delete or attach together;
 a message still carries at most eight. Up to 100 selected files are deleted in one
@@ -1166,7 +1192,8 @@ carries belongs to the job's or run's work. Files in no live conversation, such 
 upload that was never sent or a file of a deleted chat, are **Not in a chat**. Sources
 overlap: Automations and Tasks contain agents' files, and Not in a chat keeps a file's
 agent.
-Images and PDFs are grouped by their verified type; the extension sorts the rest into
+Images, PDFs, Office and OpenDocument files are grouped by verified type.
+The extension sorts the rest into
 documents, code, spreadsheets and audio and video. `mira_files_list` gives MCP clients
 the same filters, pages and counts as the dashboard, and never returns storage paths.
 What a file's source names is read under its own grant as well as `mira:files:read`: a

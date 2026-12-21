@@ -67,7 +67,7 @@ pub(crate) fn transports() -> Vec<serde_json::Value> {
         json!({"name":"attachmentDownload", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
             "paramsSchema":item, "querySchema":schemars::schema_for!(Options), "inlinePreview":INLINE_PREVIEW, "pagesHeader":PDF_PAGES, "responseBody":"bytes"}),
         json!({"name":"attachmentText", "transport":"http", "method":Method::GET.as_str(), "path":ITEM, "paramsSchema":item,
-            "preview":TEXT_PREVIEW,"outputSchema":serialized_schema::<attachments::preview::Text>()}),
+            "preview":TEXT_PREVIEW,"outputSchema":serialized_schema::<attachments::preview::Content>()}),
         json!({"name":"attachmentThumbnail", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
             "paramsSchema":item, "preview":THUMBNAIL_PREVIEW, "responseBody":"bytes"}),
         json!({"name":"attachmentDelete", "transport":"http", "method":Method::DELETE.as_str(), "path":ITEM,
@@ -151,6 +151,20 @@ async fn authorize(
 }
 #[derive(Clone)]
 struct Owner(String);
+
+// Admit requests before reading an upload, a stored document or a provider
+// attachment. The content type is unknown at this point. Keep the permit
+// through validation and storage, including failures before quota reservation.
+fn document_slot() -> Result<tokio::sync::SemaphorePermit<'static>, crate::Error> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    SLOTS.try_acquire().map_err(|_| {
+        crate::Error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "File processing is busy. Try again shortly.".into(),
+        )
+    })
+}
+
 async fn upload(
     State((app, _)): State<Web>,
     axum::Extension(Owner(owner)): axum::Extension<Owner>,
@@ -180,14 +194,21 @@ async fn upload(
         .decode_utf8()
         .map_err(|_| crate::Error::bad("Invalid filename."))?
         .into_owned();
-    let bytes = to_bytes(req.into_body(), attachments::LIMIT)
-        .await
-        .map_err(|_| {
-            crate::Error(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "Files must be 25 MiB or smaller.".into(),
-            )
-        })?;
+    let _slot = document_slot()?;
+    let bytes = tokio::time::timeout(
+        std::time::Duration::from_secs(120),
+        to_bytes(req.into_body(), attachments::LIMIT),
+    )
+    .await
+    .map_err(|_| {
+        crate::Error(StatusCode::REQUEST_TIMEOUT, "File upload timed out.".into())
+    })?
+    .map_err(|_| {
+        crate::Error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Files must be 25 MiB or smaller.".into(),
+        )
+    })?;
     let file = attachments::save(
         &app.pool,
         &owner,
@@ -260,6 +281,9 @@ async fn read(
         )
             .into_response());
     }
+    let _slot = (opts.preview.as_deref() == Some(TEXT_PREVIEW))
+        .then(document_slot)
+        .transpose()?;
     let (file, bytes) = attachments::read(&app.pool, &owner, id).await?;
     if let Some(number) = opts.page {
         return pdf_page(&file.media_type, &bytes, number).await;
@@ -277,6 +301,9 @@ async fn read_mail(
     if !matches!(preview, None | Some(TEXT_PREVIEW | INLINE_PREVIEW)) {
         return Err(crate::Error::bad("Unknown mail preview."));
     }
+    let _slot = (preview.is_some() && q.page.is_none())
+        .then(document_slot)
+        .transpose()?;
     let (name, bytes) = crate::mira::mail_attachment(
         &app.pool,
         &owner,
@@ -287,6 +314,9 @@ async fn read_mail(
     .await?;
     // The sender controls the declared MIME type. Only verified bytes can be
     // previewed. Unknown formats can only be explicitly downloaded as binary.
+    if preview.is_some() && q.page.is_none() && attachments::office::candidate(&bytes) {
+        return Ok(Json(attachments::office::read(&bytes).await?).into_response());
+    }
     let media = match attachments::media(&bytes) {
         Ok(media) => media,
         Err(_) if preview.is_none() => "application/octet-stream",
@@ -315,7 +345,7 @@ async fn serve(
 ) -> Result<Response, crate::Error> {
     if representation == Some(TEXT_PREVIEW) {
         return Ok(
-            Json(attachments::preview::text(&name, &media, &bytes).await?)
+            Json(attachments::preview::content(&name, &media, &bytes).await?)
                 .into_response(),
         );
     }
