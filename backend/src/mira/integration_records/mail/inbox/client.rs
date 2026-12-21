@@ -148,7 +148,6 @@ struct Letter {
     reply_to: Vec<String>,
     attachments: Vec<Attached>,
     content: String,
-    truncated: bool,
     html: Option<String>,
     can_reply: bool,
 }
@@ -269,19 +268,21 @@ async fn browse(p: &Provider, q: Browse) -> Result<Mailbox, Error> {
 }
 impl Detail {
     fn letter(self, can_reply: bool) -> Letter {
-        let (plain, markup) = self.bodies();
-        let (text, shortened) = Page::prefix(plain.unwrap_or(""), 48_000);
-        let content = text.to_owned();
-        let (fragment, clipped) = Page::prefix(markup.unwrap_or(""), 48_000);
-        let html = markup.map(|_| fragment.to_owned());
+        // The operator reads the original alternatives. The provider response
+        // and individual fields have already been bounded by get and validate.
+        // Never slice through markup or apply the agent context budget here.
+        let body = |original: Option<String>, extracted: Option<String>| {
+            original
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| extracted.filter(|s| !s.trim().is_empty()))
+        };
         Letter {
             envelope: self.message.envelope(),
             cc: self.cc,
             reply_to: self.reply_to,
             attachments: self.attachments,
-            content,
-            truncated: shortened || clipped,
-            html,
+            content: body(self.text, self.extracted_text).unwrap_or_default(),
+            html: body(self.html, self.extracted_html),
             can_reply,
         }
     }

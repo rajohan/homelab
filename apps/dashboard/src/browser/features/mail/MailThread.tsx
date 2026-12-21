@@ -1,16 +1,13 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
-    Button,
-    Card,
     EmptyState,
     Inspector,
     listContinuation,
-    Notice,
     QueryStatus,
     ScrollList,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Mail, Reply } from "lucide-react";
+import { Mail } from "lucide-react";
 import { useState } from "react";
 
 import { api, requiresStepUp } from "../../api/client";
@@ -18,9 +15,8 @@ import type { ReadableFile } from "../mira/attachmentUrl";
 import { useAttachmentViewer } from "../mira/useAttachmentViewer";
 import type { MailControls } from "./MailActions";
 import { MailAttachments } from "./MailAttachments";
-import { MailBody } from "./MailBody";
 import { MailComposer } from "./MailComposer";
-import { MailHeader } from "./MailHeader";
+import { MailMessage } from "./MailMessage";
 import type { MailRowData } from "./MailRow";
 
 export type Letter = ToolContracts["mira_mail_thread"]["output"]["messages"][number];
@@ -114,30 +110,19 @@ export function MailThread({
                             mail: { inboxId, messageId: m.messageId },
                         }));
                         return (
-                            <Card className="@container/mail-item space-y-3 text-sm wrap-anywhere">
-                                <MailHeader message={m} controls={controls} />
-                                <MailBody text={m.content} html={m.html} />
-                                {m.truncated && (
-                                    <Notice tone="warning">
-                                        This message exceeds the display limit. Only the
-                                        first part is shown.
-                                    </Notice>
-                                )}
+                            <MailMessage
+                                message={m}
+                                controls={controls}
+                                onReply={
+                                    latest?.messageId === m.messageId
+                                        ? () => setReply(m)
+                                        : undefined
+                                }
+                            >
                                 {files.length > 0 && (
                                     <MailAttachments files={files} onOpen={viewer.open} />
                                 )}
-                                {latest?.messageId === m.messageId && (
-                                    <div className="flex justify-end">
-                                        <Button
-                                            size="sm"
-                                            icon={Reply}
-                                            onClick={() => setReply(m)}
-                                        >
-                                            Reply
-                                        </Button>
-                                    </div>
-                                )}
-                            </Card>
+                            </MailMessage>
                         );
                     }}
                 />

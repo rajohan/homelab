@@ -18,10 +18,19 @@ includes it. Trash uses AgentMail's reversible `trash` label. Restore preserves
 earlier labels. There is no permanent delete operation. The list, thread and
 delivery history fetch additional pages as they scroll.
 Held mail is excluded. Opening a thread in the dashboard leaves its labels unchanged.
-The reader displays a restricted HTML fragment when present and falls back to
-plain text. Only explicit links and opt-in external HTTPS images survive. Formatting
-is parsed without creating a live document or running sender-provided code. Select the sender to see complete addresses and
-the subject. An explicit preview or download uses the same bounded attachment
+The dashboard prefers the original body, including quoted correspondence.
+Select the sender for full addresses, subject and a choice of formatted or
+plain text when both are available. The reader reconstructs text, tables,
+bounded spacing and readable colors. Links require an explicit click and
+external HTTPS images require consent. Sender CSS, scripts and other active
+content never run. Excessive nesting or markup falls back to plain text when available.
+
+The provider response is limited to 2 MiB per page and each body field to
+1,000,000 UTF-16 units. Above 160,000 units, select **Show full message**
+to render the complete alternative. The separate 48,000-unit limit on text
+passed to an agent is unchanged.
+
+An explicit preview or download uses the same bounded attachment
 reader as a chat import, without adding the file to the library. The operator's
 session must remain verified and the integration must remain enabled. The file
 viewer uses detected media types and a sandbox. For PDFs, the confined helper
