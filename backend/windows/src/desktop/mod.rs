@@ -11,7 +11,7 @@ mod update;
 mod window;
 
 use crate::{browser::surface, dialog::LocalDialog, view::wide};
-use page::Dashboard;
+use page::{Dashboard, Destination};
 use process::{Notice, Operation};
 use protocol::{Action, Request};
 use serde_json::{Value, json};
@@ -113,6 +113,7 @@ impl Failure {
 
 struct App {
     page: Option<Dashboard>,
+    destination: Destination,
     slot: slot::Slot,
     dialog: Option<LocalDialog>,
     dialog_fallback: bool,
@@ -141,7 +142,7 @@ impl App {
         match Dashboard::open(
             self.win.id,
             &self.profile,
-            None,
+            self.destination,
             self.page_attempt,
             self.events.clone(),
         ) {
@@ -285,18 +286,23 @@ impl App {
         match cmd {
             window::OPEN | window::SETTINGS | window::UPDATE => {
                 self.win.restore();
-                if self.page.is_none() {
-                    self.open();
+                if cmd == window::SETTINGS {
+                    self.destination = Destination::Computers;
                 }
-                if cmd == window::SETTINGS
-                    && let Some(p) = &self.page
-                {
-                    unsafe {
-                        let _ = p.view.core.Navigate(&wide(&format!(
-                            "{}/settings",
-                            protocol::DASHBOARD
-                        )));
-                    }
+                // A tray-only launch must start on the requested page. Starting
+                // Chat first would race two navigations and the sign-in redirect.
+                let needs_page = match &self.page {
+                    None => true,
+                    Some(p) if cmd == window::SETTINGS => unsafe {
+                        p.view
+                            .core
+                            .Navigate(&wide(&self.destination.url()))
+                            .is_err()
+                    },
+                    Some(_) => false,
+                };
+                if needs_page {
+                    self.open();
                 }
                 if cmd == window::UPDATE {
                     self.state.update();
@@ -465,6 +471,7 @@ impl App {
             }
             Event::PageReady(attempt) if attempt == self.page_attempt => {
                 self.page_ready = true;
+                self.destination = Destination::Chat;
                 self.failure = None;
                 let has_dialog = self.state.dialog.model.is_some();
                 if !has_dialog {
@@ -654,7 +661,7 @@ fn verification(id: Uuid, parent: HWND) -> Result {
     let view = Dashboard::open(
         win.id,
         &crate::installation::data_directory()?,
-        Some(id),
+        Destination::Verification(id),
         0,
         events.clone(),
     )?;
@@ -879,6 +886,7 @@ fn start(args: &[String]) -> Result {
     let state = State::new(lease, events.clone());
     let mut app = App {
         page: None,
+        destination: Destination::Chat,
         slot,
         dialog: None,
         dialog_fallback: false,

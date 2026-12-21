@@ -69,6 +69,24 @@ fn next_document() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Destination {
+    Chat,
+    Computers,
+    Verification(Uuid),
+}
+
+impl Destination {
+    pub(super) fn url(self) -> String {
+        let root = protocol::DASHBOARD;
+        match self {
+            Self::Chat => format!("{root}/mira"),
+            Self::Computers => format!("{root}/settings?focus=computers#connections"),
+            Self::Verification(id) => format!("{root}/browser-verification/{id}"),
+        }
+    }
+}
+
 pub(super) struct Dashboard {
     pub view: Surface,
     host: PageHost,
@@ -80,10 +98,14 @@ impl Dashboard {
     pub fn open(
         parent: HWND,
         directory: &Path,
-        challenge: Option<Uuid>,
+        destination: Destination,
         attempt: u64,
         events: Events,
     ) -> Result<Self, Box<dyn Error>> {
+        let challenge = match destination {
+            Destination::Verification(id) => Some(id),
+            _ => None,
+        };
         let env = Surface::environment(None, &directory.join("WebView2"), None)?;
         let host = PageHost::new(parent)?;
         let view = Surface::new(
@@ -92,8 +114,8 @@ impl Dashboard {
             challenge.map(|_| "BrowserVerification"),
         )?;
         let serial = Rc::new(Cell::new(next_document()));
-        let verification = challenge
-            .map(|id| format!("{}/browser-verification/{id}", protocol::DASHBOARD));
+        let url = destination.url();
+        let verification = challenge.map(|_| url.clone());
         let core = &view.core;
         let mut token = 0;
         unsafe {
@@ -280,11 +302,7 @@ impl Dashboard {
                 })),
                 &mut token,
             )?;
-            core.Navigate(&wide(
-                &verification
-                    .clone()
-                    .unwrap_or_else(|| format!("{}/mira", protocol::DASHBOARD)),
-            ))?;
+            core.Navigate(&wide(&url))?;
         }
         Ok(Self {
             view,
