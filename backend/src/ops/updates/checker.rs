@@ -17,10 +17,13 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::{sync::OnceCell, time::Instant};
+use tokio::{
+    sync::{OnceCell, Semaphore},
+    time::Instant,
+};
 
 pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
     let config = config::load()?;
@@ -81,8 +84,21 @@ fn unknown(item: &mut Value) {
     }
 }
 
-type Lookups = HashMap<String, Arc<OnceCell<Option<Value>>>>;
-async fn resolve(mut report: Value, lookups: &mut Lookups) -> Result<Value, Error> {
+// Hosts can overlap, but all of them share the same feed cache and request budget.
+type Lookup = Arc<OnceCell<Option<Value>>>;
+struct Lookups {
+    entries: Mutex<HashMap<String, Lookup>>,
+    requests: Semaphore,
+}
+impl Lookups {
+    fn new() -> Self {
+        Self {
+            entries: Mutex::default(),
+            requests: Semaphore::new(4),
+        }
+    }
+}
+async fn resolve(mut report: Value, lookups: &Lookups) -> Result<Value, Error> {
     let deadline = Instant::now() + Duration::from_secs(30);
     let work = items_mut(&mut report)?.iter_mut().filter_map(|item| {
         // APT, firmware and Nextcloud apps use the candidate observed on this host.
@@ -114,40 +130,51 @@ async fn resolve(mut report: Value, lookups: &mut Lookups) -> Result<Value, Erro
             ))
         }
         .expect("JSON lookup key");
-        let cell = lookups.entry(key).or_default().clone();
+        let cell = lookups
+            .entries
+            .lock()
+            .expect("lookup cache")
+            .entry(key)
+            .or_default()
+            .clone();
         Some((item, cell))
     });
     stream::iter(work)
         .for_each_concurrent(4, |(item, cell)| async move {
             unknown(item);
-            let found = cell
-                .get_or_init(|| async {
-                    for _ in 0..2 {
-                        let finish =
-                            (Instant::now() + Duration::from_secs(8)).min(deadline);
-                        if Instant::now() >= finish {
-                            break;
-                        }
-                        let check = async {
-                            if let Some(release) = item["release"].as_str() {
-                                let latest = feeds::latest(
-                                    release,
-                                    item["installed"].as_str().ok_or_else(invalid)?,
-                                )
-                                .await?;
-                                Ok(json!({"available":latest,"candidateVerified":true}))
-                            } else {
-                                oci::update(item).await
-                            }
-                        };
-                        if let Ok(Ok(data)) = tokio::time::timeout_at(finish, check).await
-                        {
-                            return Some(data);
-                        }
+            let lookup = cell.get_or_init(|| async {
+                let _permit = lookups
+                    .requests
+                    .acquire()
+                    .await
+                    .expect("open request budget");
+                for _ in 0..2 {
+                    let finish = (Instant::now() + Duration::from_secs(8)).min(deadline);
+                    if Instant::now() >= finish {
+                        break;
                     }
-                    None
-                })
-                .await;
+                    let check = async {
+                        if let Some(release) = item["release"].as_str() {
+                            let latest = feeds::latest(
+                                release,
+                                item["installed"].as_str().ok_or_else(invalid)?,
+                            )
+                            .await?;
+                            Ok(json!({"available":latest,"candidateVerified":true}))
+                        } else {
+                            oci::update(item).await
+                        }
+                    };
+                    if let Ok(Ok(data)) = tokio::time::timeout_at(finish, check).await {
+                        return Some(data);
+                    }
+                }
+                None
+            });
+            // A source timing out in the queue must not cache a miss for the others.
+            let Ok(found) = tokio::time::timeout_at(deadline, lookup).await else {
+                return;
+            };
             if let Some(fields) = found.as_ref().and_then(Value::as_object) {
                 item.as_object_mut().unwrap().extend(fields.clone());
                 if item["release"].is_string() {
@@ -395,7 +422,7 @@ async fn observe<'a>(
     pool: &PgPool,
     source: &'a Source,
     config: &'a Config,
-    lookups: &mut Lookups,
+    lookups: &Lookups,
     claim: &Claim,
 ) -> Result<Option<Observation<'a>>, Error> {
     let owned = source.publisher.is_none();
@@ -473,7 +500,171 @@ async fn observe<'a>(
     }))
 }
 
+/// Only revalidate a single candidate against an existing complete report.
+/// Unknown candidates, old host tools and multi-item targets use the regular
+/// source check. Never advance the source timestamp for a partial reading.
+async fn confirm_target(
+    pool: &PgPool,
+    claim: &Claim,
+    target: &Target,
+) -> Result<bool, Error> {
+    if target
+        .home_assistant_update()
+        .is_some_and(|kind| kind != ha::Update::Checksummed)
+    {
+        return Ok(false);
+    }
+    let source = &target.source;
+    let Some(original) = sqlx::query_scalar::<_, Value>(
+        "SELECT value FROM operation_snapshots WHERE key='updates:'||$1",
+    )
+    .bind(source)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(false);
+    };
+    let Some(report) = report::read(pool, source).await? else {
+        return Ok(false);
+    };
+    if report["checkedAt"].is_null()
+        || report::stale(&report)
+        || original["capturedAt"] != report["capturedAt"]
+    {
+        return Ok(false);
+    }
+
+    let mut packages = None;
+    if matches!(target.driver, Driver::Apt) {
+        // Package planning needs holds and dependencies together. Refresh only
+        // that set, preserving both the publisher and release-check timestamps.
+        let mut updated = report.clone();
+        if live_apt(target, &mut updated).await.is_err() || report::stale(&updated) {
+            return Ok(false);
+        }
+        updated
+            .as_object_mut()
+            .ok_or_else(invalid)?
+            .remove("checkedAt");
+        packages = Some(updated);
+    } else if !candidate_matches(target, &report).await? {
+        return Ok(false);
+    }
+
+    let mut tx = claim.queue_transaction(pool).await?;
+    let unchanged = sqlx::query_scalar::<_,String>(
+        "SELECT key FROM operation_snapshots WHERE key='updates:'||$1 AND value=$2 FOR UPDATE"
+    ).bind(source).bind(&original).fetch_optional(&mut *tx).await?.is_some();
+    if !unchanged || report::read(&mut *tx, source).await?.as_ref() != Some(&report) {
+        let digest = ops::sha256(&serde_json::to_vec(&original)?);
+        report::queue_check(
+            &mut tx,
+            &format!("updates-superseded:{}:{source}:{digest}", claim.id),
+        )
+        .await?;
+        tx.commit().await?;
+        return Err(Error::conflict(
+            "Update inventory changed during preparation.",
+        ));
+    }
+    if let Some(updated) = packages {
+        sqlx::query(
+            "UPDATE operation_snapshots SET value=$2 WHERE key='updates.resolved:'||$1",
+        )
+        .bind(source)
+        .bind(updated)
+        .execute(&mut *tx)
+        .await?;
+        crate::events::append(&mut tx, "system:operations", "updates.observed", source)
+            .await?;
+    }
+    tx.commit().await?;
+    claim.finish_report(
+        &format!("Checked the update plan for {}.", target.label),
+        Some(json!([])),
+    )?;
+    Ok(true)
+}
+
+async fn candidate_matches(target: &Target, report: &Value) -> Result<bool, Error> {
+    let mut matches = report["items"]
+        .as_array()
+        .ok_or_else(invalid)?
+        .iter()
+        .filter(|i| super::selection::owns(target, i));
+    let Some(previous) = matches.next() else {
+        return Ok(false);
+    };
+    if matches.next().is_some()
+        || super::selection::control(target, report, previous)["allowed"] != true
+    {
+        return Ok(false);
+    }
+
+    let fresh = match &target.driver {
+        Driver::HomeAssistant {
+            vmid, guest, item, ..
+        } => {
+            let Ok(mut response) = host::call(
+                target,
+                "ha-inventory",
+                &json!({"vmid":vmid,"guest":guest,"item":item}),
+                Duration::from_secs(90),
+            )
+            .await
+            else {
+                // Older tools accept only full inventory requests.
+                return Ok(false);
+            };
+            if response["item"].is_null() {
+                return Ok(false);
+            }
+            let mut row = response["item"].take();
+            report::checked_item(&mut row, true)?;
+            row
+        }
+        Driver::Docker { .. } | Driver::Native { .. } => {
+            let Ok(mut local) = local_software(target, report).await else {
+                return Ok(false);
+            };
+            if local["complete"] != true {
+                return Ok(false);
+            }
+            let rows = items_mut(&mut local)?;
+            rows.retain(|i| super::selection::owns(target, i));
+            if rows.len() != 1 {
+                return Ok(false);
+            }
+            let mut resolved = resolve(local, &Lookups::new()).await?;
+            resolved["items"][0].take()
+        }
+        _ => return Ok(false),
+    };
+    Ok(&fresh == previous)
+}
+
 pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
+    if let Some(id) = claim.payload["target"].as_str() {
+        let conf = config::load()?;
+        let target = conf
+            .targets
+            .iter()
+            .find(|t| {
+                t.id == id
+                    && claim.payload["source"] == t.source
+                    && claim.payload["purpose"] == "prepare"
+            })
+            .ok_or_else(|| Error::bad("Unknown update target."))?;
+        claim
+            .progress(
+                pool,
+                &format!("Checking the selected update for {}.", target.label),
+            )
+            .await?;
+        if confirm_target(pool, claim, target).await? {
+            return Ok(());
+        }
+    }
     refresh(
         pool,
         claim,
@@ -512,57 +703,76 @@ pub(super) async fn refresh(
             .copied()
             .unwrap_or(0)
     });
-    let mut lookups = Lookups::new();
-    let mut apt = Vec::new();
+    let lookups = &Lookups::new();
     let mut coverage = Coverage::default();
+    // Keep the five-minute APT observation window close to bulk/automatic
+    // admission even when another host is slow.
+    enum Check<'a> {
+        Missing(&'a Source),
+        Packages(Observation<'a>),
+        Saved((&'a Source, bool, Value)),
+    }
+    let mut packages = Vec::new();
     let total = sources.len();
-    for (index, source) in sources.into_iter().enumerate() {
-        claim
-            .progress(
-                pool,
-                &format!(
-                    "{} of {total} · Checking versions for {}.",
-                    index + 1,
-                    source.label
-                ),
-            )
-            .await?;
-        if let Some(observation) =
-            observe(pool, source, &conf, &mut lookups, claim).await?
-        {
-            if observation.apt.is_some() {
-                apt.push(observation);
-            } else {
-                coverage.record(observation.save(pool, claim).await?);
+    let config = &conf;
+    let mut pending = sources.into_iter().enumerate();
+    let mut checks = stream::FuturesUnordered::new();
+    loop {
+        while checks.len() < 4 {
+            let Some((index, source)) = pending.next() else {
+                break;
+            };
+            // Progress and inventory writes lock the same claim. Keep polling
+            // peers that may hold that lock while a new source waits for it.
+            checks.push(async move {
+                claim
+                    .progress(
+                        pool,
+                        &format!(
+                            "{} of {total} · Checking versions for {}.",
+                            index + 1,
+                            source.label
+                        ),
+                    )
+                    .await?;
+                let result = match observe(pool, source, config, lookups, claim).await? {
+                    None => Check::Missing(source),
+                    Some(o)
+                        if o.apt.is_some()
+                            && (prepare || claim.action == "updates.automatic") =>
+                    {
+                        Check::Packages(o)
+                    }
+                    Some(o) => Check::Saved(o.save(pool, claim).await?),
+                };
+                Ok::<_, Error>(result)
+            });
+        }
+        let Some(result) = checks.next().await else {
+            break;
+        };
+        match result? {
+            Check::Saved(saved) => coverage.record(saved),
+            Check::Packages(observation) => packages.push(observation),
+            Check::Missing(_) if prepare && requested.is_some() => {
+                return Err(Error::precondition(
+                    "A current source inventory is required to prepare updates.",
+                ));
             }
-        } else if prepare && requested.is_some() {
-            return Err(Error::precondition(
-                "A current source inventory is required to prepare updates.",
-            ));
-        } else {
-            coverage.warn(source, "No current inventory was received.");
+            Check::Missing(source) => {
+                coverage.warn(source, "No current inventory was received.")
+            }
         }
     }
-    if !apt.is_empty() {
-        claim
-            .progress(
-                pool,
-                &format!(
-                    "Saving package checks for {} of {total} sources.",
-                    apt.len()
-                ),
-            )
-            .await?;
-    }
-    let mut pending = apt.into_iter();
-    let mut checking = futures_util::stream::FuturesUnordered::new();
+    let mut pending = packages.into_iter();
+    let mut saves = stream::FuturesUnordered::new();
     for item in pending.by_ref().take(8) {
-        checking.push(item.save(pool, claim));
+        saves.push(item.save(pool, claim));
     }
-    while let Some(result) = checking.next().await {
+    while let Some(result) = saves.next().await {
         coverage.record(result?);
         if let Some(item) = pending.next() {
-            checking.push(item.save(pool, claim));
+            saves.push(item.save(pool, claim));
         }
     }
     if prepare && coverage.superseded {

@@ -176,8 +176,21 @@ worker reads the installed applications, runtimes and containers again before co
 upstream versions. It uses the publisher's local configuration without installing
 software or refreshing APT repositories. Push-only sources use their latest report.
 
-Manual single, per-host bulk and global bulk confirmations run the same scoped,
-read-only worker check before showing versions. It reads installed APT packages,
+One scheduled check reads up to four sources concurrently. All sources share
+the same cache for that run and at most four external release lookups. Bulk
+and automatic checks collect APT observations last, up to eight at a time,
+so those observations are fresh when the worker selects updates.
+
+Single-package confirmations recheck the selected target on its own source.
+For a uniquely matched application or container the worker verifies the live
+candidate against the last complete report. Local Home Assistant items with
+checksums use the Supervisor health check and their own provider. APT reads
+the host's packages and holds together. These partial checks never advance the
+source-wide freshness timestamp. Changed application candidates, incomplete
+reports, older host tools and ambiguous selections use a full source check.
+
+Per-host and global bulk confirmations run the scoped, read-only worker check
+before showing versions. It reads installed APT packages,
 current local candidates and holds through each configured SSH target, then resolves
 application/image releases. It does not run `apt-get update` or install software.
 The source's publisher timestamp remains unchanged; only the worker can record

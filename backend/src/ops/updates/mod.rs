@@ -204,6 +204,9 @@ async fn check(
         if let Some(s) = source {
             args["source"] = json!(s);
         }
+        if let Some(target) = target {
+            args["target"] = json!(target.id);
+        }
         (format!("{actor}:prepare-update:{}", p.request_id), args)
     } else {
         let key = format!("{actor}:check-updates:{}", p.request_id);
