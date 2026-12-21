@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-alpha.7](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.6...v2.0.0-alpha.7) (2026-12-21)
+
+
+### Bug Fixes
+
+* **files:** pass PDF page numbers through the preview input stream ([#907](https://github.com/rajohan/homelab/issues/907)) ([e4b61a2](https://github.com/rajohan/homelab/commit/e4b61a2a61aa349825439206e967a4ee25cb3fab))
+
 ## [2.0.0-alpha.6](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.5...v2.0.0-alpha.6) (2026-12-21)
 
 
