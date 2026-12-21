@@ -8,7 +8,6 @@ import {
     ActivityPanel,
     Button,
     ChoiceBar,
-    ConfirmDialog,
     EmptyState,
     ErrorNotice,
     listContinuation,
@@ -25,19 +24,25 @@ import { useState } from "react";
 
 import { NotificationItem } from "./NotificationItem";
 import { notificationHistoryOptions } from "./queries";
-import { useNotificationActions } from "./useNotificationActions";
+import type { useNotificationActions } from "./useNotificationActions";
 
 /**
  * Browse and acknowledge a bounded notification inbox with server-side filters.
- * @returns Cursor-paginated history and explicit confirmation for clearing read items.
+ * @returns Cursor-paginated history with actions scoped to the current filter.
  */
-export function NotificationPanel({ onClose }: { readonly onClose: () => void }) {
+export function NotificationPanel({
+    actions,
+    onClose,
+    onClear,
+}: {
+    readonly actions: ReturnType<typeof useNotificationActions>;
+    readonly onClose: () => void;
+    readonly onClear: (input: NotificationBulkInput) => void;
+}) {
     const [state, setState] = useState<NotificationFilter["state"]>("all");
     const [severity, setSeverity] = useState<NotificationSeverity | "all">("all");
-    const [clear, setClear] = useState<NotificationBulkInput>();
     const filters = { state, ...(severity === "all" ? {} : { severity }) };
     const query = useInfiniteQuery(notificationHistoryOptions(filters));
-    const actions = useNotificationActions();
     const latest = query.data?.pages[0];
     const rows = [
         ...new Map(
@@ -104,7 +109,7 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                     />
                 </div>
             </div>
-            {!clear && (actions.acknowledge.error || actions.bulk.error) && (
+            {(actions.acknowledge.error || actions.bulk.error) && (
                 <ErrorNotice error={actions.acknowledge.error ?? actions.bulk.error} />
             )}
             {query.isPending && !failed && (
@@ -154,7 +159,7 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                         !latest?.readCount
                     }
                     onClick={() => {
-                        if (input) setClear({ ...input, action: "dismissRead" });
+                        if (input) onClear({ ...input, action: "dismissRead" });
                     }}
                 >
                     <Trash2 size={16} aria-hidden="true" />
@@ -180,21 +185,6 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                     Mark all as read
                 </Button>
             </ActionGroup>
-            {clear && (
-                <ConfirmDialog
-                    title="Clear read notifications?"
-                    description="Remove the read notifications matching this filter from your inbox. Other operators’ notifications are unchanged."
-                    confirmLabel="Clear read"
-                    onClose={() => {
-                        actions.bulk.reset();
-                        setClear(undefined);
-                    }}
-                    onConfirm={async () => {
-                        await actions.bulk.mutateAsync(clear);
-                        setClear(undefined);
-                    }}
-                />
-            )}
         </ActivityPanel>
     );
 }
