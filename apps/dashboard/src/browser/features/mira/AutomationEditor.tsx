@@ -168,6 +168,12 @@ export function AutomationEditor({
             automation.kind === "custom" ||
             automation.kind === "improvement");
     const timedCustom = custom && schedule.kind !== "event";
+    const codeLabel = (
+        <span className="inline-flex items-center gap-2">
+            <Code2 size={15} aria-hidden="true" />
+            Code changes
+        </span>
+    );
     const triggerOptions =
         timedCustom && code ? triggers.filter((t) => t.value !== "event") : triggers;
     const windowEnabled = timedCustom && planned && !code;
@@ -516,20 +522,28 @@ export function AutomationEditor({
                     notifications.
                 </p>
             )}
-            {timedCustom && (
+            {(timedCustom || cloudflare) && (
                 <div className="space-y-2 rounded-xl border border-primary-700 bg-surface-card p-3">
-                    <Switch
-                        label={
-                            <span className="inline-flex items-center gap-2">
-                                <Code2 size={15} aria-hidden="true" />
-                                Code changes
-                            </span>
-                        }
-                        checked={code}
-                        disabled={save.isPending || windowEnabled}
-                        onChange={setCode}
-                    />
-                    {code && (
+                    {cloudflare ? (
+                        <>
+                            <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-primary-200">
+                                {codeLabel}
+                                <Badge tone="info">Required</Badge>
+                            </div>
+                            <p className="text-sm text-primary-300">
+                                Only confirmed range changes in the two Edge lists can go
+                                into a draft PR. Review permission after saving.
+                            </p>
+                        </>
+                    ) : (
+                        <Switch
+                            label={codeLabel}
+                            checked={code}
+                            disabled={save.isPending || windowEnabled}
+                            onChange={setCode}
+                        />
+                    )}
+                    {timedCustom && code && (
                         <p className="text-sm text-primary-300">
                             Review permission after saving. Checked changes can open a
                             draft PR.

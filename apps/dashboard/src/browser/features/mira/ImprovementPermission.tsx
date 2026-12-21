@@ -94,8 +94,10 @@ export function ImprovementPermission({
                         </Notice>
                     </div>
                     <p className="text-sm leading-6 text-primary-300">
-                        Scheduled runs can check changes on Main and open draft PRs. You
-                        control merge and deployment.
+                        {ranges
+                            ? "Confirmed Cloudflare range changes can open a draft PR for the two Edge lists."
+                            : "Scheduled runs can check changes on Main and open draft PRs."}{" "}
+                        You control merge and deployment.
                     </p>
                     {error && <ErrorNotice error={error} />}
                     <ActionGroup>
@@ -135,21 +137,21 @@ export function ImprovementPermission({
                     check changes on Main and open a draft PR after a successful check and
                     cleanup. You control merge and deployment.
                 </p>
-                {ranges && !active && (
-                    <Notice tone="neutral">
-                        Cloudflare changes wait for permission.
-                    </Notice>
-                )}
                 <Fieldset legend="Scope and limits">
                     <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-primary-300">
                         <li>
-                            Any repository path. Changes to workflows or local actions
-                            need your approval in Jobs before publication.
+                            {ranges
+                                ? "Only confirmed Cloudflare range changes in traefik.yml and edge-sources.yml."
+                                : "Any repository path. Changes to workflows or local actions need your approval in Jobs before publication."}
                         </li>
                         <li>
-                            Up to {policy.maximumFiles} text files,{" "}
-                            {policy.maximumFileBytes / 1024} KiB each. The edit plan must
-                            fit within {policy.maximumPlanBytes / 1024} KiB.
+                            Up to{" "}
+                            {ranges
+                                ? Math.min(2, policy.maximumFiles)
+                                : policy.maximumFiles}{" "}
+                            text files, {policy.maximumFileBytes / 1024} KiB each. The
+                            edit plan must fit within {policy.maximumPlanBytes / 1024}{" "}
+                            KiB.
                         </li>
                         <li>
                             One {policy.minutesPerCheck}-minute check per run. Up to{" "}
