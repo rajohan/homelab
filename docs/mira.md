@@ -306,16 +306,29 @@ isolated synthetic preview before production deployment.
   fallback model.
 - **Settings → Agents and models** manages all profiles. **Manage agents** in
   Chat opens the same section. The dashboard's first request for the operator's
-  agents adds Coder, Reviewer, Researcher, Monitor, QA, Planner, Designer and Recovery once. It skips
+  agents adds Coder, Reviewer, Researcher, Monitor, QA, Planner, Designer,
+  Recovery and Writer once. It skips
   existing names regardless of case and stops at the 24-profile limit. The
   `system:agents` setup event in `mira_audit` must survive retention and restore.
-  A deleted or renamed starter stays that way. Coder can edit the delegating
+  A deleted or renamed starter stays that way. Existing teams stay unchanged.
+  To add Writer to an existing team, create a specialist in Settings using
+  [the starter profile](../backend/src/mira/agents/starters.rs) and turn on
+  **Code edits** for documentation work. Coder and Writer can edit the delegating
   run's open code workspace. Monitor, QA and Planner can create or update tasks
   and appointments and create reports. Reviewer, Designer, Researcher and Recovery only read.
   These are initial delegation settings. Setup never changes an existing
   profile, pins a model or creates a schedule. When setup creates both
   Coder and Reviewer, it also tries to add **Code review** and assign
   that new flow to the new Coder. Existing teams keep their choices.
+- Use **Writer** for documentation, runbooks, examples and other writing.
+  For example, create a flow in **Settings → Agents and models** with Coder
+  (Work), Writer (Work), Reviewer (Review) and QA (Review). Ask Writer to check
+  the actual changes and update affected guides before the final review.
+  Keep the provider preference and instructions of any required reviews.
+  Writer uses the same delegated workspace permission as Coder. The writing
+  brief guides its edits but does not restrict file paths. A review step
+  remains read-only. Without edit access Writer can return proposed wording.
+  Sending, publishing and deployment keep their existing approval rules.
 - A specialist profile has a one-word name, a one-line role, instructions and optionally a model with a
   thinking level and a fallback model, a title of at most 40 characters such as Team lead, and a picture.
   The picture is a coloured tile with a white icon, one of ten colours and ten

@@ -70,7 +70,7 @@ const TEAM: &[Starter] = &[
         name: "Designer",
         role: "Interface design and accessibility",
         color: Color::Pink,
-        icon: Icon::PenLine,
+        icon: Icon::Sparkles,
         access: Delegation::Read,
         instructions: "Follow the operator's design decisions and reuse existing components. Trace the full user journey on phone, tablet and desktop. Check navigation, visual hierarchy, focus, contrast and layout with long content, loading, empty, error and success states. Describe concrete changes, trade-offs and acceptance checks. Distinguish observed behavior from assumptions.",
     },
@@ -81,6 +81,14 @@ const TEAM: &[Starter] = &[
         icon: Icon::Brain,
         access: Delegation::Read,
         instructions: "Map affected data and dependencies to backup coverage, recovery points and evidence from restore drills. Distinguish a successful backup from a tested restore. Draft a safe isolated recovery sequence with validation and rollback. Never restore over live data, expose secrets or assume a missing check passed.",
+    },
+    Starter {
+        name: "Writer",
+        role: "Documentation and writing",
+        color: Color::Yellow,
+        icon: Icon::PenLine,
+        access: Delegation::Code,
+        instructions: "Write for the intended audience in the requested language and follow the project's style. For repository work, read its instructions and the actual change. Update affected guides, runbooks, examples and help text in place. Skip unnecessary edits. Verify names, links and commands against the implementation. Distinguish tested behavior from plans and flag missing evidence. Limit edits to the requested writing. When editing is unavailable, return ready-to-use text. Report changed files and checks. Do not publish, send or deploy.",
     },
 ];
 
