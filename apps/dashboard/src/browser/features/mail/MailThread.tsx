@@ -1,7 +1,5 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
-    Button,
-    Card,
     EmptyState,
     Inspector,
     listContinuation,
@@ -9,7 +7,7 @@ import {
     ScrollList,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Mail, Reply } from "lucide-react";
+import { Mail } from "lucide-react";
 import { useState } from "react";
 
 import { api, requiresStepUp } from "../../api/client";
@@ -112,23 +110,19 @@ export function MailThread({
                             mail: { inboxId, messageId: m.messageId },
                         }));
                         return (
-                            <Card className="@container/mail-item space-y-3 text-sm wrap-anywhere">
-                                <MailMessage message={m} controls={controls} />
+                            <MailMessage
+                                message={m}
+                                controls={controls}
+                                onReply={
+                                    latest?.messageId === m.messageId
+                                        ? () => setReply(m)
+                                        : undefined
+                                }
+                            >
                                 {files.length > 0 && (
                                     <MailAttachments files={files} onOpen={viewer.open} />
                                 )}
-                                {latest?.messageId === m.messageId && (
-                                    <div className="flex justify-end">
-                                        <Button
-                                            size="sm"
-                                            icon={Reply}
-                                            onClick={() => setReply(m)}
-                                        >
-                                            Reply
-                                        </Button>
-                                    </div>
-                                )}
-                            </Card>
+                            </MailMessage>
                         );
                     }}
                 />
