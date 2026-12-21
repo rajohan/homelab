@@ -9,6 +9,7 @@ import {
     CalendarClock,
     CircleAlert,
     Clock,
+    CloudCheck,
     FileDiff,
     HardDrive,
     ListX,
@@ -125,6 +126,11 @@ export const automationEvents = {
         label: "AgentMail message",
         icon: Mail,
         sample: "A new message arrives in the connected inbox.",
+    },
+    cloudflare_changed: {
+        label: "Cloudflare ranges changed",
+        icon: CloudCheck,
+        sample: "The daily Cloudflare check confirms a change to the Edge IP ranges.",
     },
     task_due: {
         label: "Task due",

@@ -72,6 +72,9 @@ const investigatePrompt =
 const investigationTitle = (event: Investigation) =>
     "Investigate · " + operationsEvents[event].label;
 const updateTitle = "Update report";
+const edgeTitle = "Review Cloudflare ranges";
+const edgePrompt =
+    "Review the confirmed Cloudflare IP changes and prepare one draft pull request covering both Edge lists. Leave deployment to the operator.";
 const updatePrompt =
     "Review the latest software inventory and source dependency checks. Use ops_updates_inventory and ops_releases_dependencies. Separate security updates, other host updates and source changes requiring a pull request. Flag missing, stale or unavailable checks. Recommend next steps only. Do not install, restart or publish changes.";
 
@@ -119,19 +122,30 @@ export function AutomationEditor({
         schedule.kind === "event" && isInvestigation(schedule.event)
             ? schedule.event
             : undefined;
+    const cloudflare =
+        schedule.kind === "event" && schedule.event === "cloudflare_changed";
     const chooseEvent = (event: EventSchedule["event"]) => {
         const next = isInvestigation(event) ? event : undefined;
+        const edge = event === "cloudflare_changed";
         if (!automation) {
+            const defaultTitle = edge ? edgeTitle : "";
+            const defaultPrompt = edge ? edgePrompt : "";
             if (
                 !title ||
+                title === edgeTitle ||
                 title === updateTitle ||
                 (active && title === investigationTitle(active))
             )
-                setTitle(next ? investigationTitle(next) : "");
-            if (!prompt || prompt === updatePrompt || prompt === investigatePrompt)
-                setPrompt(next ? investigatePrompt : "");
+                setTitle(next ? investigationTitle(next) : defaultTitle);
+            if (
+                !prompt ||
+                prompt === updatePrompt ||
+                prompt === investigatePrompt ||
+                prompt === edgePrompt
+            )
+                setPrompt(next ? investigatePrompt : defaultPrompt);
         }
-        if (next) setReport(false);
+        if (next || edge) setReport(false);
         setSchedule(next ? investigation(next) : { kind: "event", event });
     };
     const [planned, setPlanned] = useState(!!automation?.maintenance);
@@ -168,6 +182,10 @@ export function AutomationEditor({
             dateTimePickerTimestamp(once) !== Date.parse(schedule.at));
     const changeTrigger = (kind: MiraSchedule["kind"]) => {
         if (kind === schedule.kind) return;
+        if (cloudflare && !automation) {
+            if (title === edgeTitle) setTitle("");
+            if (prompt === edgePrompt) setPrompt("");
+        }
 
         if (kind === "daily") setSchedule(initial);
         else if (kind === "interval") setSchedule({ kind, intervalSeconds: 1800 });
@@ -187,6 +205,7 @@ export function AutomationEditor({
             : schedule;
     const runKind = (): MiraAutomation["kind"] => {
         if (active) return "summary";
+        if (cloudflare) return "improvement";
         if (schedule.kind === "event" && schedule.event === "chat_idle") return "memory";
         return automation?.kind ?? (report ? "summary" : "custom");
     };
@@ -224,7 +243,7 @@ export function AutomationEditor({
             onSave={() => save.mutateAsync(undefined)}
             onClose={onClose}
         >
-            {!automation && !active && (
+            {!automation && !active && !cloudflare && (
                 <Fieldset
                     legend="Automation type"
                     className="@max-[21rem]/record-editor:[&_button]:px-1 @max-[18rem]/record-editor:[&_button]:text-xs @max-[21rem]/record-editor:[&_svg]:hidden"
@@ -349,6 +368,11 @@ export function AutomationEditor({
                             value={schedule.event}
                             options={Object.entries(automationEvents)
                                 .filter(([key]) => {
+                                    if (key === "cloudflare_changed")
+                                        return (
+                                            !automation ||
+                                            automation.kind === "improvement"
+                                        );
                                     if (key === "chat_idle")
                                         return (
                                             !report &&
@@ -501,7 +525,7 @@ export function AutomationEditor({
                     settings={settings}
                     onChange={setSettings}
                     disabled={save.isPending}
-                    restricted={automation?.kind === "improvement"}
+                    restricted={runKind() === "improvement"}
                 />
             </WorkSettings>
         </RecordEditor>

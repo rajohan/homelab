@@ -16,6 +16,7 @@ mod alerts;
 mod applications;
 mod availability;
 mod capacity;
+pub(crate) mod cloudflare;
 pub(crate) mod dependencies;
 mod history;
 mod host;

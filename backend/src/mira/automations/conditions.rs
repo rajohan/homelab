@@ -52,7 +52,11 @@ impl Event {
             Self::BackupFailed => "ops_backups_inventory",
             Self::SecurityUpdate => "ops_updates_list",
             Self::ConfigurationDrift => "ops_updates_configuration",
-            Self::Agentmail | Self::ChatIdle | Self::TaskChanged | Self::TaskDue => {
+            Self::Agentmail
+            | Self::CloudflareChanged
+            | Self::ChatIdle
+            | Self::TaskChanged
+            | Self::TaskDue => {
                 return None;
             }
         })

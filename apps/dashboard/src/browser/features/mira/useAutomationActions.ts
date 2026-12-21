@@ -87,23 +87,29 @@ export function useAutomationActions(onHistory: (item: MiraAutomation) => void) 
             disabled: stale,
             onSelect: () => setConfirm({ kind: "delete", automation: item }),
         });
-        const menu: DropdownMenuAction[] = [
-            {
+        const canRun =
+            item.schedule.kind !== "event" ||
+            item.schedule.event !== "cloudflare_changed";
+        const menu: DropdownMenuAction[] = [];
+        if (canRun)
+            menu.push({
                 id: "run",
                 label: "Run now",
                 icon: Play,
                 onSelect: start,
                 disabled: run.isPending || stale || flowChanged,
-            },
+            });
+        menu.push(
             { id: "history", label: "Run history", icon: History, onSelect: history },
             { id: "edit", label: "Edit", icon: Pencil, onSelect: edit, disabled: stale },
-            ...more,
-        ];
+            ...more
+        );
         const error =
             (run.variables?.id === item.id && run.error) ||
             (control && enable.variables?.key === control.key && enable.error) ||
             null;
         return {
+            canRun,
             start,
             history,
             edit,

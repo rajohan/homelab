@@ -2033,6 +2033,7 @@ dependencies = [
  "image",
  "imagesize",
  "indexmap 2.15.0",
+ "ipnet",
  "jose-rs",
  "libc",
  "lopdf",

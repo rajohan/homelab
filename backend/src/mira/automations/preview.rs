@@ -98,6 +98,9 @@ fn simulate(
                     "A newly received message from the configured inbox matches."
                 }
                 Event::TaskDue => "The open sample task has reached its due time.",
+                Event::CloudflareChanged => {
+                    "Both Cloudflare publications agree on a change to the Edge ranges."
+                }
                 Event::TaskChanged => {
                     "An operator edited the sample task and no work is running."
                 }
@@ -161,6 +164,7 @@ pub(super) async fn forecast(
       EXISTS(SELECT FROM mira_switches w WHERE w.owner=a.owner AND w.key='automation:'||a.id::text AND w.enabled) AS enabled,
       NOT EXISTS(SELECT FROM mira_switches w WHERE w.owner=a.owner AND w.key='autonomy' AND NOT w.enabled) AS autonomous,
       EXISTS(SELECT FROM mira_switches w WHERE w.owner=a.owner AND w.key='integration:agentmail' AND w.enabled) AS mail,
+      EXISTS(SELECT FROM mira_improvement_grants g WHERE g.owner=a.owner AND g.automation_id=a.id AND g.enabled AND g.automation_version=a.version) AS coding,
       EXISTS(SELECT FROM mira_runs r WHERE r.owner=a.owner AND r.automation_id=a.id AND r.state IN ('queued','running')) AS busy,
       COALESCE(s.ready AND ",fresh_heartbeat!("s.heartbeat_at")," AND ",automation_ready!("NULL::jsonb"),",false) AS ready
       FROM mira_automations a LEFT JOIN mira_agents g ON g.owner=a.owner AND g.id::text=a.settings->>'agent'
@@ -197,6 +201,17 @@ pub(super) async fn forecast(
         }
         if row.get::<bool, _>("memory_off") {
             blockers.push("Saved memory is disabled.");
+        }
+        if matches!(
+            schedule,
+            MiraSchedule::Trigger(Trigger::Event {
+                event: Event::CloudflareChanged,
+                ..
+            })
+        ) && !row.get::<bool, _>("coding")
+        {
+            blockers
+                .push("Review Code permissions before requesting a Cloudflare draft PR.");
         }
         if !row.get::<bool, _>("ready") {
             blockers.push("No ready executor and connected model are available.");

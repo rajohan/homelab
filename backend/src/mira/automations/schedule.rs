@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 #[serde(rename_all = "snake_case")]
 pub(super) enum Event {
     Agentmail,
+    CloudflareChanged,
     TaskDue,
     TaskChanged,
     /// An operator conversation that has gone quiet with new messages since it was
@@ -46,6 +47,11 @@ impl MiraSchedule {
     pub(super) fn for_kind(&self, kind: &Kind) -> Result<(), Error> {
         if let Self::Trigger(Trigger::Event { event, conditions }) = self {
             event.validate(conditions.as_ref())?;
+            if *event == Event::CloudflareChanged && !matches!(kind, Kind::Improvement) {
+                return Err(Error::bad(
+                    "Cloudflare changes require an improvement automation.",
+                ));
+            }
             if *event == Event::ChatIdle && !matches!(kind, Kind::Memory) {
                 return Err(Error::bad(
                     "Only a memory automation can review an idle conversation.",

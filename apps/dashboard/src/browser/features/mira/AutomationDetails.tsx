@@ -99,14 +99,16 @@ export function AutomationDetails({
                             >
                                 Edit
                             </Button>
-                            <Button
-                                icon={Play}
-                                onClick={commands.start}
-                                busy={commands.busy}
-                                disabled={commands.disabled}
-                            >
-                                Run now
-                            </Button>
+                            {commands.canRun && (
+                                <Button
+                                    icon={Play}
+                                    onClick={commands.start}
+                                    busy={commands.busy}
+                                    disabled={commands.disabled}
+                                >
+                                    Run now
+                                </Button>
+                            )}
                         </ActionGroup>
                     </div>
                 </div>
