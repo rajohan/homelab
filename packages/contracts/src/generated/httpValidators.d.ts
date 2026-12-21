@@ -21,9 +21,13 @@ export declare const attachmentDeleteMany: {
 export declare function checkAttachmentDownloadParams(
     value: unknown
 ): value is HttpContracts["attachmentDownload"]["params"];
+export declare function checkAttachmentDownloadQuery(
+    value: unknown
+): value is HttpContracts["attachmentDownload"]["query"];
 export declare const attachmentDownload: {
     readonly name: "attachmentDownload";
     readonly checkParams: typeof checkAttachmentDownloadParams;
+    readonly checkQuery: typeof checkAttachmentDownloadQuery;
 };
 export declare function checkAttachmentTextOutput(
     value: unknown
