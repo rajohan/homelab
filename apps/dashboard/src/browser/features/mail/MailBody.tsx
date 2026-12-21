@@ -17,6 +17,9 @@ export function MailBody({
     ) : (
         <EmptyState message="No message text." className="px-3 py-2.5 text-start" />
     );
-    if (html) return <MessageHtml fallback={plain}>{html}</MessageHtml>;
+    if (html)
+        return (
+            <MessageHtml fallback={text.trim() ? plain : undefined}>{html}</MessageHtml>
+        );
     return plain;
 }

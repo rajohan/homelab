@@ -7152,7 +7152,6 @@ export interface ThreadPage {
         timestamp: string;
         to: string[];
         trashed: boolean;
-        truncated: boolean;
         unread: boolean;
     }[];
     nextCursor: string | null;

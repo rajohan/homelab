@@ -118,6 +118,32 @@
 .markdown-content th {
     background: var(--color-surface-card);
 }
+
+.message-html {
+    isolation: isolate;
+    overflow-wrap: anywhere;
+}
+.markdown-content.message-html
+    :is(p, strong, b, em, h1, h2, h3, h4, h5, h6, li, td, th, blockquote) {
+    color: inherit;
+}
+.markdown-content.message-html :is(th, blockquote) {
+    background: none;
+}
+.message-html .markdown-image-placeholder {
+    background: var(--color-surface-card);
+}
+.message-html a:hover {
+    filter: brightness(1.12);
+}
+.message-layout {
+    display: flex;
+    flex-wrap: wrap;
+}
+.message-layout > div {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
 .markdown-content .markdown-code-block {
     margin-block: 0.4rem;
     font-family: var(--font-mono, monospace);

@@ -9,6 +9,7 @@ import { EmptyState } from "../EmptyState/EmptyState";
 import { markdownContentStyles } from "./markdownContentStyles";
 import { MarkdownImage } from "./MarkdownImage";
 import { MarkdownImageLink } from "./MarkdownImageLink";
+import { messageStyle } from "./messageStyle";
 
 // Parse a fragment without creating a browser document. Nothing supplied by
 // the sender can load while parsing, including image srcsets and stylesheets.
@@ -21,6 +22,7 @@ const reader = unified()
             "blockquote",
             "br",
             "caption",
+            "center",
             "code",
             "dd",
             "del",
@@ -28,6 +30,7 @@ const reader = unified()
             "dl",
             "dt",
             "em",
+            "font",
             "h1",
             "h2",
             "h3",
@@ -59,6 +62,8 @@ const reader = unified()
             "ul",
         ],
         attributes: {
+            "*": ["style", "align", "bgColor"],
+            font: ["color"],
             a: ["href"],
             img: [
                 "src",
@@ -108,28 +113,41 @@ function elements(node: Element) {
     return node.children.filter((child) => child.type === "element");
 }
 
+function hasContent(cell: Element) {
+    return cell.children.some((child) => child.type !== "text" || child.value.trim());
+}
+
 // Mail templates nest tables for spacing. Keep captions, headers and data grids
 // intact, even when they sit inside a layout cell.
-function layoutCells(table: Element) {
+function layoutRows(table: Element) {
     const sections = elements(table);
     if (sections.some((part) => part.tagName !== "tbody")) return;
     const rows = sections.flatMap((section) => elements(section));
     if (rows.some((row) => row.tagName !== "tr")) return;
     const cells = rows.flatMap((row) => elements(row));
     if (cells.some((cell) => cell.tagName !== "td")) return;
-    const content = cells.filter((cell) =>
-        cell.children.some((child) => child.type !== "text" || child.value.trim())
-    );
+    const content = cells.filter((cell) => hasContent(cell));
     const role = table.properties.role;
     if (content.length > 1 && role !== "presentation" && role !== "none") return;
-    return content;
+    return rows.filter((row) => elements(row).some((cell) => hasContent(cell)));
 }
 
 function documentBody(source: string) {
+    // Bound the work before the HTML parser expands a dense message into nodes.
+    // Large messages with sparse markup still render in full.
+    let count = 0;
+    for (let i = source.indexOf("<"); i >= 0; i = source.indexOf("<", i + 1)) {
+        if (++count > 24_000) return null;
+    }
     const tree: Root = { type: "root", children: [{ type: "raw", value: source }] };
     const body = reader.runSync(tree);
     let visible = false;
-    function render(node: RootContent, depth: number, key: number): ReactNode {
+    function render(
+        node: RootContent,
+        depth: number,
+        key: number,
+        paper?: string
+    ): ReactNode {
         if (depth > 64) throw new Error("Message markup is too deeply nested.");
         if (node.type === "text") {
             if (node.value.trim()) visible = true;
@@ -137,14 +155,6 @@ function documentBody(source: string) {
         }
         if (node.type !== "element") return null;
         const { tagName, properties } = node;
-        if (tagName === "table") {
-            const cells = layoutCells(node);
-            // Count the skipped tbody and tr toward the original depth limit.
-            if (cells)
-                return cells.map((cell, i) =>
-                    render({ ...cell, tagName: "div" }, depth + 3, i)
-                );
-        }
         if (tagName === "img") {
             const src = destination(properties.src, true);
             // An enclosing image link looks up consent in this same parsed tree.
@@ -170,7 +180,39 @@ function documentBody(source: string) {
             );
         }
         if (tagName === "hr" || tagName === "br") return createElement(tagName, { key });
-        const children = node.children.map((child, i) => render(child, depth + 1, i));
+        const { style, surface } = messageStyle(node, paper);
+        if (tagName === "table") {
+            const rows = layoutRows(node);
+            if (rows)
+                return (
+                    <div key={key} style={style}>
+                        {rows.map((row, i) => {
+                            const hints = messageStyle(row, surface);
+                            return (
+                                <div
+                                    key={i}
+                                    className="message-layout"
+                                    style={hints.style}
+                                >
+                                    {elements(row)
+                                        .filter((cell) => hasContent(cell))
+                                        .map((cell, j) =>
+                                            render(
+                                                { ...cell, tagName: "div" },
+                                                depth + 3,
+                                                j,
+                                                hints.surface
+                                            )
+                                        )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                );
+        }
+        const children = node.children.map((child, i) =>
+            render(child, depth + 1, i, surface)
+        );
         if (tagName === "a") {
             const href = destination(properties.href);
             return href ? (
@@ -178,6 +220,7 @@ function documentBody(source: string) {
                     key={key}
                     node={node}
                     href={href}
+                    style={style}
                     title={href}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -193,7 +236,17 @@ function documentBody(source: string) {
             tagName === "ol" && typeof properties.start === "number"
                 ? properties.start
                 : undefined;
-        return createElement(tagName, { key, start }, children);
+        if (tagName === "center")
+            return (
+                <div key={key} style={{ ...style, textAlign: "center" }}>
+                    {children}
+                </div>
+            );
+        return createElement(
+            tagName === "font" ? "span" : tagName,
+            { key, start, style },
+            children
+        );
     }
     const content = body.children.map((node, i) => render(node, 0, i));
     return visible ? content : null;
@@ -218,7 +271,10 @@ export function MessageHtml({
     }
     if (!body) return fallback ?? <EmptyState message="No readable message text." />;
     return (
-        <div className={`${markdownContentStyles()} [&_table]:text-base`} dir="auto">
+        <div
+            className={`${markdownContentStyles()} message-html [&_table]:text-base`}
+            dir="auto"
+        >
             {body}
         </div>
     );

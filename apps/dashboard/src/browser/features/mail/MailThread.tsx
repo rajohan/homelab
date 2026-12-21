@@ -5,7 +5,6 @@ import {
     EmptyState,
     Inspector,
     listContinuation,
-    Notice,
     QueryStatus,
     ScrollList,
 } from "@homelab/ui";
@@ -18,9 +17,8 @@ import type { ReadableFile } from "../mira/attachmentUrl";
 import { useAttachmentViewer } from "../mira/useAttachmentViewer";
 import type { MailControls } from "./MailActions";
 import { MailAttachments } from "./MailAttachments";
-import { MailBody } from "./MailBody";
 import { MailComposer } from "./MailComposer";
-import { MailHeader } from "./MailHeader";
+import { MailMessage } from "./MailMessage";
 import type { MailRowData } from "./MailRow";
 
 export type Letter = ToolContracts["mira_mail_thread"]["output"]["messages"][number];
@@ -115,14 +113,7 @@ export function MailThread({
                         }));
                         return (
                             <Card className="@container/mail-item space-y-3 text-sm wrap-anywhere">
-                                <MailHeader message={m} controls={controls} />
-                                <MailBody text={m.content} html={m.html} />
-                                {m.truncated && (
-                                    <Notice tone="warning">
-                                        This message exceeds the display limit. Only the
-                                        first part is shown.
-                                    </Notice>
-                                )}
+                                <MailMessage message={m} controls={controls} />
                                 {files.length > 0 && (
                                     <MailAttachments files={files} onOpen={viewer.open} />
                                 )}

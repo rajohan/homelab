@@ -282,22 +282,18 @@ impl Detail {
             subject: m.subject.clone(),
         }
     }
-    fn bodies(&self) -> (Option<&str>, Option<&str>) {
+    fn projection(&self) -> Value {
+        let m = &self.message;
         let plain = self
             .extracted_text
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .or(self.text.as_deref().filter(|s| !s.trim().is_empty()));
-        let html = self
+        let markup = self
             .extracted_html
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .or(self.html.as_deref().filter(|s| !s.trim().is_empty()));
-        (plain, html)
-    }
-    fn projection(&self) -> Value {
-        let m = &self.message;
-        let (plain, markup) = self.bodies();
         let source = plain.or(markup).unwrap_or("");
         let html = plain.is_none() && markup.is_some();
         let (body, truncated) = Page::prefix(source, 48_000);
