@@ -1151,10 +1151,13 @@ shows only its saved result, which may be stale or absent. No macros, external
 links or formulas run. Download the original for full fidelity. Encrypted files
 and legacy binary DOC, XLS and PPT files have no reader.
 
-Two web requests at a time can buffer uploads or open document previews.
-Additional requests receive HTTP 429 before reading file bytes. Upload bodies
-have a two-minute timeout. The document helper also limits concurrency to two
-without queuing complete files in memory.
+The dashboard accepts up to three concurrent uploads, at most two per owner.
+Each upload must finish or advance by at least 256 KiB within ten seconds,
+with a two-minute limit for the whole transfer. A timeout returns HTTP 408.
+Two separate slots remain available for stored document and mail previews.
+Requests over their concurrency limit receive HTTP 429 before reading file
+bytes. The document helper processes at most two complete files at a time
+without queuing additional buffers.
 
 The reader checks the package contents and reads only relevant XML parts in
 memory. It limits each package to 4,096 parts, 32 MiB of inflated XML across
