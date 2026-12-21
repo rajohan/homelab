@@ -11,6 +11,7 @@ pub(in crate::ops) mod preparation;
 pub(in crate::ops) mod published;
 mod reconcile;
 pub(in crate::ops) mod repair;
+pub(in crate::ops) mod tools;
 mod transport;
 
 use super::*;

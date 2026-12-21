@@ -57,6 +57,13 @@ pub(super) struct Publication {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct Tools {
+    hosts: Vec<String>,
+    programs: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Target {
     id: String,
     label: String,
@@ -65,6 +72,7 @@ pub(super) struct Target {
     revision: Option<String>,
     repair: Option<Repair>,
     publication: Option<Publication>,
+    tools: Option<Tools>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -77,6 +85,8 @@ pub(super) struct Deployment {
     phase: String,
     message: Option<String>,
     active: bool,
+    tools_job: Option<String>,
+    tools_state: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

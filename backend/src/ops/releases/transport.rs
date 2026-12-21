@@ -17,7 +17,7 @@ pub(super) trait Transport {
 pub(super) struct Host;
 impl Transport for Host {
     async fn publication(&self, prerelease: Option<&str>) -> Result<Value, Error> {
-        published::collect(prerelease).await
+        published::deployment(prerelease).await
     }
     async fn call(
         &self,

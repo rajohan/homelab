@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::{collections::BTreeSet, time::Duration};
 
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(1480);
+pub(in crate::ops) const INSTALL_TIMEOUT: Duration = Duration::from_secs(1480);
 
 fn sources(t: &Target, c: &Config) -> Result<BTreeSet<String>, Error> {
     if matches!(t.driver, Driver::Docker { .. }) {
@@ -207,7 +207,7 @@ async fn warning(
     publish_notification(tx, "updates", &notice, None).await?;
     Ok(())
 }
-async fn record(
+pub(in crate::ops) async fn record(
     claim: &Claim,
     pool: &PgPool,
     target: &Target,
@@ -411,6 +411,39 @@ fn interruption(target: &Target, item: &str) -> Option<Interruption> {
     Some(Interruption::services(title, host, [service], seconds))
 }
 
+/// Build only the registered host operation. Preview authorization, when
+/// applicable, is added separately by the release worker after consent.
+pub(in crate::ops) async fn install_request(
+    target: &Target,
+    id: &str,
+    item: &Value,
+    automatic: bool,
+) -> Result<(&'static str, Value), Error> {
+    Ok(match &target.driver {
+        Driver::Apt => (
+            "apt-install",
+            json!({"item":{"name":id.strip_prefix("apt:").ok_or_else(changed)?,"installed":item["installed"],"available":item["available"]},"automatic":automatic}),
+        ),
+        Driver::Native { release, .. } => (
+            "native-install",
+            json!({"recipe":target.revision(),"item":id,"installed":item["installed"],"available":item["available"],"release":release,"automatic":automatic,"githubToken":crate::ops::http::github_token().await?}),
+        ),
+        Driver::Docker { .. } => (
+            "docker-install",
+            json!({"recipe":target.revision(),"mode":if !automatic{"manual"}else if selection::change(item)=="digest"{"digest"}else{"automatic"},"item":{"id":item["id"],"image":item["image"],"installed":item["installed"],"available":item["available"],"availableImage":item["availableImage"]}}),
+        ),
+        Driver::HomeAssistant {
+            guest,
+            vmid,
+            tls_server_name,
+            ..
+        } => (
+            "ha-install",
+            json!({"guest":{"guest":guest,"vmid":vmid},"item":id,"installed":item["installed"],"available":item["available"],"mode":if target.latest(){"latest"}else if automatic{"automatic"}else{"manual"},"tlsServerName":tls_server_name,"checksum":item["availableChecksum"]}),
+        ),
+    })
+}
+
 async fn apply(
     pool: &PgPool,
     claim: &Claim,
@@ -432,29 +465,8 @@ async fn apply(
             &format!("{prefix}Preparing the approved update for {name}."),
         )
         .await?;
-    let (operation, request) = match &target.driver {
-        Driver::Apt => (
-            "apt-install",
-            json!({"item":{"name":input.item.strip_prefix("apt:").ok_or_else(changed)?,"installed":item["installed"],"available":item["available"]},"automatic":input.automatic}),
-        ),
-        Driver::Native { release, .. } => (
-            "native-install",
-            json!({"recipe":target.revision(),"item":input.item,"installed":item["installed"],"available":item["available"],"release":release,"automatic":input.automatic,"githubToken":crate::ops::http::github_token().await?}),
-        ),
-        Driver::Docker { .. } => (
-            "docker-install",
-            json!({"recipe":target.revision(),"mode":if !input.automatic{"manual"}else if selection::change(&item)=="digest"{"digest"}else{"automatic"},"item":{"id":item["id"],"image":item["image"],"installed":item["installed"],"available":item["available"],"availableImage":item["availableImage"]}}),
-        ),
-        Driver::HomeAssistant {
-            guest,
-            vmid,
-            tls_server_name,
-            ..
-        } => (
-            "ha-install",
-            json!({"guest":{"guest":guest,"vmid":vmid},"item":input.item,"installed":item["installed"],"available":item["available"],"mode":if target.latest(){"latest"}else if input.automatic{"automatic"}else{"manual"},"tlsServerName":tls_server_name,"checksum":item["availableChecksum"]}),
-        ),
-    };
+    let (operation, request) =
+        install_request(target, &input.item, &item, input.automatic).await?;
     let waiting = format!(
         "{prefix}Waiting for {} to report the update result for {name}",
         target.source

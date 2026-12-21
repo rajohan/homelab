@@ -96,7 +96,7 @@ struct Stored {
     error: Option<String>,
 }
 
-async fn observe(target: &Target) -> Result<HostFiles, Error> {
+pub(in crate::ops) async fn observe(target: &Target) -> Result<HostFiles, Error> {
     let data =
         host::call(target, "host-files", &Value::Null, Duration::from_secs(45)).await?;
     // A connection that leads to another machine must not show that machine's files

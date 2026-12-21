@@ -2,16 +2,18 @@ import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     Badge,
     Button,
+    buttonStyles,
     ErrorNotice,
     queryRefresh,
     QueryStatus,
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Rocket, Square } from "lucide-react";
+import { ListChecks, Rocket, Square } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { RelatedLink } from "../../layout/RelatedLink";
 import { useOperation } from "../operations/useOperation";
 import { DeploymentDialog } from "./DeploymentDialog";
 import { DeploymentPolicyControl } from "./DeploymentPolicyControl";
@@ -24,6 +26,9 @@ const labels: Record<string, string> = {
     failed: "Deployment failed",
     cancelled: "Cancelled",
     unknown: "Recovery required",
+    queuedTools: "Tools queued",
+    installingTools: "Installing tools",
+    incomplete: "Incomplete",
 };
 const tones: Record<string, "positive" | "warning" | "danger" | "info"> = {
     succeeded: "positive",
@@ -32,6 +37,9 @@ const tones: Record<string, "positive" | "warning" | "danger" | "info"> = {
     submitting: "info",
     running: "info",
     unknown: "warning",
+    queuedTools: "info",
+    installingTools: "info",
+    incomplete: "warning",
 };
 
 /**
@@ -66,6 +74,12 @@ export function DeploymentPanel({
     }>();
     const active = query.data?.history.find((entry) => entry.active);
     const run = active ?? query.data?.history[0];
+    const tools = run?.toolsState;
+    const busy = tools === "queued" || tools === "running";
+    let state: string | undefined = run?.state;
+    if (tools === "queued") state = "queuedTools";
+    else if (tools === "running") state = "installingTools";
+    else if (tools && tools !== "succeeded") state = "incomplete";
     const previousDeployment =
         run?.state === "succeeded" && !run.active && run.version !== dashboardVersion;
     const targets = query.data?.targets ?? [];
@@ -84,7 +98,12 @@ export function DeploymentPanel({
                         <div className="flex w-full flex-col gap-2 @min-[40rem]/deployment:w-auto @min-[40rem]/deployment:flex-row">
                             <Button
                                 icon={Rocket}
-                                disabled={Boolean(active) || query.isError || unavailable}
+                                disabled={
+                                    Boolean(active) ||
+                                    busy ||
+                                    query.isError ||
+                                    unavailable
+                                }
                                 onClick={() =>
                                     setSelected({
                                         id: target.id,
@@ -104,8 +123,8 @@ export function DeploymentPanel({
                     />
                 </div>
             ))}
-            {run && (
-                <output className="block space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm">
+            {run && state && (
+                <output className="@container/deployment block space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm">
                     <SectionHeader
                         icon={Rocket}
                         title={
@@ -114,8 +133,8 @@ export function DeploymentPanel({
                                 : `Release ${run.version}`
                         }
                         badge={
-                            <Badge tone={tones[run.state] ?? "neutral"}>
-                                {labels[run.state] ?? "Checking deployment"}
+                            <Badge tone={tones[state] ?? "neutral"}>
+                                {labels[state] ?? "Checking deployment"}
                             </Badge>
                         }
                         actions={
@@ -137,6 +156,19 @@ export function DeploymentPanel({
                     />
                     {run.message && (
                         <p className="wrap-anywhere text-primary-300">{run.message}</p>
+                    )}
+                    {run.toolsJob && (
+                        <RelatedLink
+                            detail={{ kind: "job", id: run.toolsJob }}
+                            className={buttonStyles({
+                                variant: "secondary",
+                                size: "sm",
+                                className: "w-full @min-[40rem]/deployment:w-auto",
+                            })}
+                        >
+                            <ListChecks size={16} aria-hidden="true" />
+                            View tools job
+                        </RelatedLink>
                     )}
                 </output>
             )}

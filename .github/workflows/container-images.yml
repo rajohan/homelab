@@ -171,6 +171,24 @@ jobs:
                   publisher="$RUNNER_TEMP/amd64/homelab-release"
                   chmod 0755 "$publisher"
                   for arch in amd64 arm64; do "$publisher" linux-host "$arch" "$RUNNER_TEMP/$arch"; done
+            - name: Bind both Linux archives to this build attempt
+              run: |
+                  set -euo pipefail
+                  version="${RELEASE_TAG#v}"
+                  archive_hash() {
+                    local digest
+                    digest=$(sha256sum "$RUNNER_TEMP/$1/homelab-host-$version-linux-$1.tar.gz") || return 1
+                    printf '%s' "${digest%% *}"
+                  }
+                  amd64=$(archive_hash amd64)
+                  arm64=$(archive_hash arm64)
+                  printf '{"version":"%s","amd64":"%s","arm64":"%s"}' "$version" "$amd64" "$arm64" > "host-manifest-$GITHUB_RUN_ATTEMPT.json"
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  path: host-manifest-${{ github.run_attempt }}.json
+                  archive: false
+                  retention-days: 90
+                  if-no-files-found: error
 
     computer:
         name: Publish the Windows installer

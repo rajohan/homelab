@@ -1,5 +1,6 @@
 use super::*;
 use crate::ops::http::failed;
+use homelab_versions::preview::Archives;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, future::Future};
 use url::Url;
@@ -225,6 +226,35 @@ impl<A: Api> Candidate<'_, A> {
             json!({"platform":m.platform,"version":m.version,"revision":m.revision,"images":m.images}),
         )
     }
+    /// The workflow uploads the two release checksums as one uncompressed artifact.
+    /// Neither a replacement GitHub asset nor an earlier build attempt can supply it.
+    async fn archives(&self) -> Result<Archives, Error> {
+        let digest = |arch: &str| {
+            let name = format!("homelab-host-{}-linux-{arch}.tar.gz", self.version);
+            one(&self.publication.assets, &name)
+                .filter(|a| {
+                    a.state.as_deref() == Some("uploaded")
+                        && a.size.is_some_and(|n| (1..=512 << 20).contains(&n))
+                })
+                .and_then(|a| a.digest.as_deref()?.strip_prefix("sha256:"))
+                .map(str::to_owned)
+                .ok_or_else(failed)
+        };
+        let archives = Archives {
+            version: self.version.into(),
+            amd64: digest("amd64")?,
+            arm64: digest("arm64")?,
+        };
+        if self.repo != "rajohan/homelab"
+            || !archives.matches(self.version)
+            || !self
+                .verified("host", &serde_json::to_vec(&archives)?)
+                .await?
+        {
+            return Err(failed());
+        }
+        Ok(archives)
+    }
     async fn computer(&self) -> Result<Value, Error> {
         let version = self.version;
         let stem = format!("mira-computer-{version}-windows-x64");
@@ -259,6 +289,7 @@ async fn read(
     api: &impl Api,
     repo: &str,
     prerelease: Option<&str>,
+    for_deployment: bool,
 ) -> Result<Value, Error> {
     let path = match prerelease {
         None => "/releases/latest".to_owned(),
@@ -386,6 +417,10 @@ async fn read(
             result["browser"] = browser.unwrap_or(Value::Null);
             result["code"] = code.unwrap_or(Value::Null);
             result["computer"] = computer.unwrap_or(Value::Null);
+            // Keep deployment-only evidence out of the public release response.
+            if for_deployment && prerelease.is_some() {
+                result["hostArchives"] = json!(candidate.archives().await.ok());
+            }
         }
     }
     Ok(result)
@@ -402,7 +437,12 @@ fn source() -> Result<(GitHub, String), Error> {
 
 pub(in crate::ops) async fn collect(prerelease: Option<&str>) -> Result<Value, Error> {
     let (api, repo) = source()?;
-    read(&api, &repo, prerelease).await
+    read(&api, &repo, prerelease, false).await
+}
+
+pub(super) async fn deployment(prerelease: Option<&str>) -> Result<Value, Error> {
+    let (api, repo) = source()?;
+    read(&api, &repo, prerelease, true).await
 }
 
 /// Discovery supplies names only. Selecting one always verifies the exact tag.
@@ -430,7 +470,7 @@ pub(in crate::ops) async fn overview() -> Result<Value, Error> {
     let (api, repo) = source()?;
     // An unavailable index must never invalidate stable publication evidence.
     let (release, recent) = tokio::join!(
-        read(&api, &repo, None),
+        read(&api, &repo, None, false),
         tokio::time::timeout(std::time::Duration::from_secs(5), api.json(RECENT))
     );
     let mut release = release?;

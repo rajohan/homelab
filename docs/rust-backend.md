@@ -67,8 +67,9 @@ The `native-backend` target in `deploy/Dockerfile` packages the Rust web server,
 ### Installing the host tool
 
 Stable releases and previews ship `homelab-host-VERSION-linux-ARCH.tar.gz` for
-AMD64 and ARM64. For first setup and every preview, install the matching build
-manually.
+AMD64 and ARM64. Use these steps for first setup, for a preview that predates
+[combined confirmation](release-deployment.md#first-upgrade-from-alpha3), or
+when completing an interrupted installation after checking the target.
 
 1. Download the archive for the exact release and destination architecture.
    Check its SHA-256 digest against the asset on the GitHub release **before**
@@ -83,8 +84,10 @@ The archive also contains the static `homelab-core-restart` observer for the
 Home Assistant Core container and the static `homelab-certificate-receive`
 for its SSH container. The `native-host` Docker target exports the same three
 executables for local builds. A host can read its matching preview archive to
-identify its Home Assistant programs. Installing programs from that archive
-requires manual approval.
+identify its Home Assistant programs. A manual **Deploy pre-release**
+confirmation can cover both programs when the dialog lists them. The
+hypervisor checks its archive against the exact approved version and digest.
+Unknown program builds and downgrades require operator review.
 
 The host reports `application:homelab-host` in its software inventory. The
 `*-homelab-host` targets in Updates download the newer stable archive, check

@@ -11,6 +11,8 @@ pub(super) struct Confirmation {
     pub revision: String,
     pub request_id: Uuid,
     pub prerelease: Option<String>,
+    #[serde(default)]
+    pub include_tools: bool,
 }
 impl Confirmation {
     /// An operator checking stable cannot accidentally confirm another session's preview.
@@ -19,6 +21,7 @@ impl Confirmation {
             .as_str()
             .filter(|v| published::is_prerelease(v));
         selected == self.prerelease.as_deref()
+            && self.include_tools == plan.get("tools").is_some()
     }
     pub fn parse(input: Value) -> Result<Self, Error> {
         let req: Self = serde_json::from_value(input)?;
@@ -41,6 +44,7 @@ pub(super) fn schema() -> Value {
             "target":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,49}$"},
             "revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},
             "prerelease":{"type":"string","minLength":7,"maxLength":32},
+            "includeTools":{"type":"boolean"},
             "requestId":{"type":"string","format":"uuid"}
         }),
         &["target", "revision", "requestId"],
@@ -163,6 +167,11 @@ pub(super) async fn store(
         .fetch_one(&mut **tx).await? {
         return Err(Error::conflict("A deployment already requires completion or recovery."));
     }
+    if tools::busy(tx).await? {
+        return Err(Error::conflict(
+            "Wait for the confirmed pre-release tools job to finish.",
+        ));
+    }
     let capable:Option<bool>=sqlx::query_scalar("SELECT bool_and(deployment_protocol=1) FROM workers WHERE heartbeat_at>clock_timestamp()-interval '30 seconds' AND NOT draining")
         .fetch_one(&mut **tx).await?;
     if capable != Some(true) {
@@ -178,6 +187,12 @@ pub(super) async fn store(
     {
         return Err(Error::precondition(
             "Pre-releases require manual confirmation.",
+        ));
+    }
+    tools::confirm(cfg, &plan)?;
+    if plan.get("tools").is_some() && !input.actor.starts_with("human:") {
+        return Err(Error::forbidden(
+            "An operator must confirm pre-release tools.",
         ));
     }
     let configuration = target.revision(&cfg.connections)?;

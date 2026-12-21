@@ -149,8 +149,8 @@ async fn schedule(pool: &PgPool, entries: &Registry) -> Result<(), Error> {
     .await?;
     if !paused {
         let due=sqlx::query("SELECT id,action,schedule,next_run_at,EXISTS(SELECT 1 FROM job_runs j WHERE j.action=s.action AND j.state IN('queued','running')) AS active,
-            EXISTS(SELECT 1 FROM job_runs j WHERE j.state IN('queued','running') AND (starts_with(j.action,'updates.install.') OR starts_with(j.action,'updates.batch.'))) AS installing FROM job_schedules s WHERE enabled AND action=ANY($1) AND next_run_at<=now() ORDER BY next_run_at,id LIMIT 50 FOR UPDATE OF s")
-            .bind(&keys).fetch_all(&mut *tx).await?;
+            EXISTS(SELECT 1 FROM job_runs j WHERE j.state IN('queued','running') AND (starts_with(j.action,'updates.install.') OR starts_with(j.action,'updates.batch.') OR j.action=$2)) AS installing FROM job_schedules s WHERE enabled AND action=ANY($1) AND next_run_at<=now() ORDER BY next_run_at,id LIMIT 50 FOR UPDATE OF s")
+            .bind(&keys).bind(super::releases::tools::JOB).fetch_all(&mut *tx).await?;
         for row in due {
             let id: Uuid = row.try_get("id")?;
             let anchor: DateTime<Utc> = row.try_get("next_run_at")?;
@@ -361,6 +361,8 @@ async fn execute(
     let run = async {
         if claim.action == "backups.control" {
             backups::control::run(&pool, &claim).await
+        } else if claim.action == super::releases::tools::JOB {
+            super::releases::tools::run(&pool, &claim).await
         } else if claim.action.starts_with("updates.install.") {
             super::updates::worker::install(&pool, &claim).await
         } else if claim.action.starts_with("updates.batch.") {
