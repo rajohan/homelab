@@ -137,19 +137,26 @@ async fn report(
     Ok(())
 }
 
-/// A delayed delivery must still describe the last successful daily check.
-pub(crate) async fn current(
-    db: &mut PgConnection,
-    event: Uuid,
-) -> Result<Option<Vec<String>>, Error> {
-    let saved=sqlx::query_scalar::<_,Json<Observation>>(
-        "SELECT s.value FROM operation_snapshots s JOIN mira_events e ON e.source_key=s.value->>'episode'
-         WHERE s.key=$1 AND e.id=$2 AND e.kind='cloudflare_changed'
-         AND s.captured_at BETWEEN clock_timestamp()-interval '24 hours' AND clock_timestamp()
+pub(crate) enum Review {
+    Superseded,
+    AwaitingCheck,
+    Current(Vec<String>),
+}
+
+/// A failed check prevents work without ending the last confirmed difference.
+pub(crate) async fn current(db: &mut PgConnection, event: Uuid) -> Result<Review, Error> {
+    let saved=sqlx::query_as::<_,(Json<Observation>,bool)>(
+        "SELECT s.value,s.captured_at BETWEEN clock_timestamp()-interval '24 hours' AND clock_timestamp()
          AND NOT EXISTS (SELECT FROM job_runs j WHERE j.action=$1 AND j.state IN ('failed','timed_out')
-             AND j.finished_at>s.captured_at)")
+             AND j.finished_at>s.captured_at)
+         FROM operation_snapshots s JOIN mira_events e ON e.source_key=s.value->>'episode'
+         WHERE s.key=$1 AND e.id=$2 AND e.kind='cloudflare_changed'")
         .bind(JOB).bind(event).fetch_optional(db).await?;
-    Ok(saved.map(|x| x.0.ranges))
+    Ok(match saved {
+        Some((Json(observation), true)) => Review::Current(observation.ranges),
+        Some((_, false)) => Review::AwaitingCheck,
+        None => Review::Superseded,
+    })
 }
 
 /// Reject stale base files, unrelated edits, and proposals that update only

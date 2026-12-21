@@ -191,11 +191,13 @@ pub(in crate::mira) async fn submit(
     .fetch_optional(&mut **tx)
     .await?
     {
-        let ranges = crate::ops::cloudflare::current(tx, event)
-            .await?
-            .ok_or_else(|| {
-                Error::conflict("The Cloudflare check is stale or superseded.")
-            })?;
+        let crate::ops::cloudflare::Review::Current(ranges) =
+            crate::ops::cloudflare::current(tx, event).await?
+        else {
+            return Err(Error::conflict(
+                "The Cloudflare check is stale or superseded.",
+            ));
+        };
         crate::ops::cloudflare::verify(
             &ranges,
             proposal.plan.files.iter().map(|f| {
