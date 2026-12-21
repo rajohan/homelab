@@ -541,7 +541,7 @@ impl Runtime {
             workspace::CURRENT
                 .try_with(Option::is_some)
                 .unwrap_or(false),
-            claim.images && principal.allows("mira_computer_observe"),
+            principal,
             skills::catalog(&packages).as_deref(),
         )?;
         // The session identifier doubles as the turn the run records, which every tool
@@ -1254,8 +1254,6 @@ fn limits(search: bool, images: bool, checkout: bool) -> String {
             "Not available in this run: {named}. Say so when a request needs one of them. "
         ));
     }
-    // Delegated work is a Homelab tool, so it works the same on every provider.
-    text.push_str("To hand work to one of the operator's specialist agents or to a helper, use mira_agents_delegate when it is offered, and mira_wait for the answers.");
     text
 }
 
@@ -1267,7 +1265,7 @@ fn instructions(
     search: bool,
     images: bool,
     checkout: bool,
-    assistance: bool,
+    principal: &RunPrincipal,
     catalog: Option<&str>,
 ) -> Result<tempfile::NamedTempFile, Error> {
     let mut file = tempfile::Builder::new()
@@ -1279,10 +1277,10 @@ fn instructions(
         "{}\n{}\n{}",
         POLICY.trim_end(),
         limits(search, images, checkout),
-        input::task(claim)?
+        input::task(claim, principal)?
     )
     .and_then(|()| {
-        if assistance {
+        if claim.images && principal.allows("mira_computer_observe") {
             write!(file, "\n{}", continuation::ASSISTANCE_POLICY)
         } else {
             Ok(())
