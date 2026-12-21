@@ -40,6 +40,19 @@ impl Release {
     fn label(&self) -> String {
         format!("{}+{}", self.version, &self.revision[..8])
     }
+
+    async fn files_match(&self, session: &Session) -> Result<bool> {
+        let mut args = vec!["/bin/sh", "-c", CHECK, "ha-app", DIRECTORY];
+        let hashes = self
+            .files
+            .iter()
+            .map(|(_, _, body)| bytes_hash(body))
+            .collect::<Vec<_>>();
+        for ((name, _, _), hash) in self.files.iter().zip(&hashes) {
+            args.extend([*name, hash]);
+        }
+        Ok(session.guest(&args).await?.trim() == "verified")
+    }
 }
 fn release() -> Result<Release> {
     let docker = std::str::from_utf8(DOCKERFILE)?;
@@ -79,6 +92,7 @@ fn release() -> Result<Release> {
 }
 
 /// The app as Supervisor and Docker report it.
+#[derive(PartialEq)]
 struct Installed {
     version: String,
     state: String,
@@ -98,6 +112,9 @@ impl Installed {
 /// The installed app, or `None` when Home Assistant has no such app installed.
 async fn installed(session: &Session) -> Result<Option<Installed>> {
     let info = session.cli(&["apps", "info", SLUG]).await?;
+    installed_from(session, &info).await
+}
+async fn installed_from(session: &Session, info: &Value) -> Result<Option<Installed>> {
     let Some(version) = info["version"].as_str().filter(|v| valid_version(v)) else {
         return Ok(None);
     };
@@ -214,6 +231,75 @@ done
 sync
 "#;
 
+const CHECK: &str = r#"
+set -eu
+directory=$1; shift
+[ -d "$directory" ] && [ ! -L "$directory" ] || exit 1
+while [ $# -gt 0 ]; do
+    file=$directory/$1
+    [ -f "$file" ] && [ ! -L "$file" ] || exit 0
+    got=$(sha256sum "$file")
+    [ "${got%% *}" = "$2" ] || exit 0
+    shift 2
+done
+echo verified
+"#;
+
+fn ready(info: &Value, release: &Release, rebuild: bool) -> bool {
+    info["available"] == true
+        && info["version_latest"] == release.version
+        && info["update_available"] == !rebuild
+}
+
+/// The CLI can time out while Supervisor is still refreshing other repositories.
+/// Poll only for a new offer. A cached offer or a same-version rebuild cannot
+/// prove that Supervisor read changed files after a lost reply.
+async fn confirm_store(
+    session: impl Fn() -> Result<Session>,
+    app: &Installed,
+    release: &Release,
+    previous: &Value,
+    staged: bool,
+) -> Result<&'static str> {
+    let rebuild = app.version == release.version;
+    if staged {
+        let reload = session()?;
+        reload.verify_guest().await?;
+        if reload.cli(&["store", "reload"]).await.is_err()
+            && (rebuild || previous["version_latest"] == release.version)
+        {
+            return Err("ha_app_store_unverified".into());
+        }
+    }
+    loop {
+        let check = session()?;
+        check.verify_guest().await?;
+        if let Ok(info) = check.cli(&["apps", "info", SLUG]).await {
+            if info["slug"] != SLUG
+                || !local(&info)
+                || info["version"] != app.version
+                || info["state"] != app.state
+            {
+                return Err("ha_app_candidate_changed".into());
+            }
+            if ready(&info, release, rebuild) {
+                if installed_from(&check, &info).await?.as_ref() != Some(app)
+                    || !release.files_match(&check).await?
+                {
+                    return Err("ha_app_candidate_changed".into());
+                }
+                return Ok(if rebuild { "rebuild" } else { "update" });
+            }
+            if info["version_latest"] != previous["version_latest"]
+                && info["version_latest"] != release.version
+            {
+                return Err("ha_app_candidate_changed".into());
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
 /// Writes this release's files into the app and has Supervisor build and start the
 /// image from them, as an update when the Alloy release changes and as a rebuild when
 /// only the files do.
@@ -236,9 +322,13 @@ pub(super) async fn install(
     let release = release()?;
     let first = session()?;
     first.verify_guest().await?;
-    let app = installed_app(&first).await?;
+    let previous = first.cli(&["apps", "info", SLUG]).await?;
+    let app = installed_from(&first, &previous)
+        .await?
+        .ok_or("ha_app_missing")?;
     let item = json!({"kind":"application","installed":installed,"available":available});
-    if release.revision != checksum
+    if !local(&previous)
+        || release.revision != checksum
         || release.label() != available
         || app.label() != installed
         || app.revision.as_deref() == Some(&release.revision)
@@ -247,37 +337,38 @@ pub(super) async fn install(
     {
         return Err("ha_app_candidate_changed".into());
     }
-    let mut args = vec![
-        "/bin/sh".to_owned(),
-        "-c".to_owned(),
-        WRITE.to_owned(),
-        "ha-app".to_owned(),
-        DIRECTORY.to_owned(),
-        STAGE.to_owned(),
-    ];
-    for (name, mode, body) in &release.files {
-        args.extend([
-            (*name).to_owned(),
-            (*mode).to_owned(),
-            STANDARD.encode(body),
-            bytes_hash(body),
-        ]);
-    }
     first.verify_guest().await?;
-    first
-        .guest(&args.iter().map(String::as_str).collect::<Vec<_>>())
-        .await?;
-    first.cli(&["store", "reload"]).await?;
-    let info = first.cli(&["apps", "info", SLUG]).await?;
-    let command = if info["version"] == release.version.as_str() {
-        "rebuild"
-    } else if info["version_latest"] == release.version.as_str()
-        && info["update_available"] == true
-    {
-        "update"
-    } else {
-        return Err("ha_app_unverified".into());
-    };
+    let staged = app.version == release.version
+        || !ready(&previous, &release, false)
+        || !release.files_match(&first).await?;
+    if staged {
+        let mut args = vec![
+            "/bin/sh".to_owned(),
+            "-c".to_owned(),
+            WRITE.to_owned(),
+            "ha-app".to_owned(),
+            DIRECTORY.to_owned(),
+            STAGE.to_owned(),
+        ];
+        for (name, mode, body) in &release.files {
+            args.extend([
+                (*name).to_owned(),
+                (*mode).to_owned(),
+                STANDARD.encode(body),
+                bytes_hash(body),
+            ]);
+        }
+        first.verify_guest().await?;
+        first
+            .guest(&args.iter().map(String::as_str).collect::<Vec<_>>())
+            .await?;
+    }
+    let command = tokio::time::timeout_at(
+        deadline.min(Instant::now() + Duration::from_secs(180)),
+        confirm_store(session, &app, &release, &previous, staged),
+    )
+    .await
+    .map_err(|_| "ha_app_store_unverified")??;
     let pid = start_once(&session()?, &["apps", command, SLUG]).await?;
     while Instant::now() < deadline {
         sleep_until(deadline.min(Instant::now() + Duration::from_secs(6))).await;
@@ -321,8 +412,7 @@ async fn installed_app(session: &Session) -> Result<Installed> {
         .ok_or_else(|| "ha_app_missing".into())
 }
 
-/// Whether Home Assistant lists the app among the ones it can update itself. A local
-/// app is built from its files, so Supervisor never offers it a newer version.
+/// Local apps need staged files before Supervisor can offer a new version.
 pub(super) fn local(addon: &Value) -> bool {
     addon["repository"] == "local"
 }

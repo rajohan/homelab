@@ -72,14 +72,20 @@ start of the revision. Installing it:
 
 1. writes the files into `/mnt/data/supervisor/apps/local/homelab_alloy`, each checked
    against its SHA-256 in a staging directory first;
-2. reloads the app store;
+2. requests one store reload and allows up to three minutes for Supervisor to
+   offer the selected version. The CLI can time out before the store finishes.
+   A new offer can confirm a version change after that timeout. A same-version
+   rebuild requires an acknowledged reload. If an earlier attempt already staged
+   the exact files and the store offers the update, neither step is repeated;
 3. has Supervisor update the app when the Alloy release changes, or rebuild it when
    only the files do;
 4. waits for a new image with that revision and the app's earlier state. A started app
    must also run a container from that image; Supervisor leaves a stopped app without one.
 
-A local app is left out of the add-on list, because Supervisor never offers one a
-newer version. The ingestion password stays in the app's options and is not part of
+Immediately before the single build request the tool rechecks the installed app,
+its image, state and all five file hashes. An unconfirmed store refresh stops
+before the build. Local apps are excluded from generic add-on updates because a
+new version first needs local files. The ingestion password stays in the app's options and is not part of
 these files. The automatic policy covers minor and patch releases. The first update
 from the hand-made `1.19.2-1` needs a manual start.
 
