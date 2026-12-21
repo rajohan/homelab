@@ -23,10 +23,14 @@ pub(super) fn read(package: &mut Package<'_>) -> Result<Output> {
         .and_then(|body| child(body, kind))
         .ok_or("Invalid document body")?;
     let mut out = Output::new(format);
+    let mut budget = Expansion {
+        remaining: MAX_UNITS,
+        truncated: false,
+    };
     match format {
         Format::Odt => {
             out.section("");
-            blocks(body, &mut out)?;
+            blocks(body, &mut out, &mut budget)?;
         }
         Format::Ods | Format::Odp => {
             let (element, label) = if kind == "spreadsheet" {
@@ -43,37 +47,59 @@ pub(super) fn read(package: &mut Package<'_>) -> Result<Output> {
                 ) {
                     break;
                 }
-                blocks(page, &mut out)?;
+                blocks(page, &mut out, &mut budget)?;
+                if budget.truncated {
+                    break;
+                }
             }
         }
         _ => unreachable!(),
     }
+    out.document.truncated |= budget.truncated;
     Ok(out)
 }
 
-fn paragraph(node: Node<'_, '_>) -> String {
-    let mut value = String::new();
-    for n in node.descendants().skip(1) {
-        if n.ancestors()
-            .any(|a| matches!(tag(a), "annotation" | "tracked-changes" | "notes"))
-        {
-            continue;
-        }
-        match tag(n) {
-            "s" => value.extend(std::iter::repeat_n(
-                ' ',
-                attr(n, "c")
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(1)
-                    .min(256),
-            )),
-            "tab" => value.push('\t'),
-            "line-break" => value.push('\n'),
-            _ if n.is_text() => value.push_str(n.text().unwrap_or_default()),
-            _ => (),
-        }
+// Count expanded characters even when Output later trims a blank paragraph.
+// A cell shares the same allowance across its paragraphs and the whole file.
+struct Expansion {
+    remaining: usize,
+    truncated: bool,
+}
+
+impl Expansion {
+    fn append(&mut self, value: &mut String, text: &str) {
+        let (prefix, cut) = TextPage::prefix(text, self.remaining);
+        self.remaining -= prefix.encode_utf16().count();
+        self.truncated |= cut;
+        value.push_str(prefix);
     }
-    value
+
+    fn paragraph(&mut self, node: Node<'_, '_>, value: &mut String) -> Result<()> {
+        for n in node.descendants().skip(1) {
+            if self.truncated {
+                break;
+            }
+            if n.ancestors()
+                .any(|a| matches!(tag(a), "annotation" | "tracked-changes" | "notes"))
+            {
+                continue;
+            }
+            match tag(n) {
+                "s" => {
+                    let requested = repeated(n, "c")?;
+                    let count = requested.min(self.remaining);
+                    self.remaining -= count;
+                    self.truncated = requested > count;
+                    value.extend(std::iter::repeat_n(' ', count));
+                }
+                "tab" => self.append(value, "\t"),
+                "line-break" => self.append(value, "\n"),
+                _ if n.is_text() => self.append(value, n.text().unwrap_or_default()),
+                _ => (),
+            }
+        }
+        Ok(())
+    }
 }
 
 fn repeated(n: Node<'_, '_>, name: &str) -> Result<usize> {
@@ -83,16 +109,16 @@ fn repeated(n: Node<'_, '_>, name: &str) -> Result<usize> {
         .get())
 }
 
-fn blocks(root: Node<'_, '_>, out: &mut Output) -> Result<()> {
+fn blocks(root: Node<'_, '_>, out: &mut Output, budget: &mut Expansion) -> Result<()> {
     for node in root.descendants().filter(Node::is_element) {
-        if out.full() {
+        if out.full() || budget.truncated {
             break;
         }
         if !matches!(tag(node), "p" | "h" | "table" | "table-row")
             || node.ancestors().skip(1).any(|a| {
                 matches!(
                     tag(a),
-                    "table-row" | "annotation" | "notes" | "tracked-changes"
+                    "p" | "h" | "table-row" | "annotation" | "notes" | "tracked-changes"
                 )
             })
         {
@@ -102,8 +128,11 @@ fn blocks(root: Node<'_, '_>, out: &mut Output) -> Result<()> {
             out.separate_table = true;
             continue;
         }
+        budget.remaining = budget.remaining.min(out.units);
         if tag(node) != "table-row" {
-            out.line(&paragraph(node), tag(node) == "h");
+            let mut text = String::new();
+            budget.paragraph(node, &mut text)?;
+            out.line(&text, tag(node) == "h");
             continue;
         }
         // Exporters pad a sparse sheet with repeated empty cells and rows.
@@ -116,14 +145,22 @@ fn blocks(root: Node<'_, '_>, out: &mut Output) -> Result<()> {
             .filter(|n| matches!(tag(*n), "table-cell" | "covered-table-cell"))
         {
             let count = repeated(cell, "number-columns-repeated")?;
-            let mut text = cell
-                .descendants()
-                .filter(|n| matches!(tag(*n), "p" | "h"))
-                .map(paragraph)
-                .collect::<Vec<_>>()
-                .join(" ");
-            if text.is_empty() {
-                text = [
+            let mut text = String::new();
+            for p in cell.descendants().filter(|n| matches!(tag(*n), "p" | "h")) {
+                // A nested paragraph already contributed its text to the outer one.
+                if p.ancestors().skip(1).any(|n| matches!(tag(n), "p" | "h")) {
+                    continue;
+                }
+                if !text.is_empty() {
+                    budget.append(&mut text, " ");
+                }
+                budget.paragraph(p, &mut text)?;
+                if budget.truncated {
+                    break;
+                }
+            }
+            if text.is_empty() && !budget.truncated {
+                let saved = [
                     "string-value",
                     "date-value",
                     "time-value",
@@ -132,10 +169,13 @@ fn blocks(root: Node<'_, '_>, out: &mut Output) -> Result<()> {
                 ]
                 .iter()
                 .find_map(|key| attr(cell, key))
-                .unwrap_or_default()
-                .to_owned();
+                .unwrap_or_default();
+                budget.append(&mut text, saved);
             }
             if text.is_empty() {
+                if budget.truncated {
+                    break;
+                }
                 blanks = blanks.saturating_add(count);
                 continue;
             }
@@ -149,7 +189,7 @@ fn blocks(root: Node<'_, '_>, out: &mut Output) -> Result<()> {
                 bytes += text.len();
                 cells.push(text.clone());
             }
-            if cells.len() > MAX_COLUMNS || bytes > 3 * MAX_UNITS {
+            if budget.truncated || cells.len() > MAX_COLUMNS || bytes > 3 * MAX_UNITS {
                 break;
             }
         }

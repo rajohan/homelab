@@ -241,7 +241,11 @@ fn prose(body: Node<'_, '_>, out: &mut Output) {
                     let end = (cells.len() + span).min(MAX_COLUMNS + 1);
                     let value = tc
                         .descendants()
-                        .filter(|n| tag(*n) == "p")
+                        // Runs already include text inside nested paragraphs.
+                        .filter(|n| {
+                            tag(*n) == "p"
+                                && !n.ancestors().skip(1).any(|parent| tag(parent) == "p")
+                        })
                         .map(runs)
                         .collect::<Vec<_>>()
                         .join(" ");
