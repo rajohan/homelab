@@ -33,8 +33,11 @@ An explicit preview or download uses the same bounded attachment
 reader as a chat import, without adding the file to the library. The operator's
 session must remain verified and the integration must remain enabled. The file
 viewer uses detected media types and a sandbox. For PDFs, the confined helper
-renders the first page or extracts bounded text. Unrecognized binary formats are
-download-only. Provider messages and files are untrusted.
+renders one page at a time as an image. Use the arrows or enter a page number
+and press Enter. Each additional page repeats the mailbox and attachment checks.
+**Text** shows up to 64,000 UTF-16 units from the first 100 pages. These limits
+do not restrict page navigation or the original download. Unrecognized binary
+formats are download-only. Provider messages and files are untrusted.
 
 The operator reviews the exact recipients, content and reply target before
 dispatch. Local delivery history includes pending approvals, which are separate

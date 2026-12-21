@@ -1,7 +1,7 @@
 import { LoadingState, Notice, RetryNotice } from "@homelab/ui";
 import { useState } from "react";
 
-import { attachmentUrl, fileUrl, type ReadableFile } from "./attachmentUrl";
+import { fileUrl, type ReadableFile } from "./attachmentUrl";
 
 /** Decode the authenticated file as a passive image, including drawings.
  * @param props - The selected attachment and optional verified image data for mail.
@@ -10,9 +10,11 @@ import { attachmentUrl, fileUrl, type ReadableFile } from "./attachmentUrl";
 export function AttachmentImage({
     file,
     src,
+    alt,
 }: {
     readonly file: ReadableFile;
     readonly src?: string | undefined;
+    readonly alt?: string;
 }) {
     const [state, setState] = useState<"loading" | "ready" | "failed" | "retrying">(
         "loading"
@@ -33,13 +35,8 @@ export function AttachmentImage({
             )}
             {state !== "failed" && (
                 <img
-                    src={
-                        src ??
-                        (file.mediaType === "application/pdf" && !file.mail
-                            ? attachmentUrl(file.id, "thumbnail")
-                            : fileUrl(file, "inline"))
-                    }
-                    alt={file.name}
+                    src={src ?? fileUrl(file, "inline")}
+                    alt={alt ?? file.name}
                     hidden={state !== "ready"}
                     onLoad={() => setState("ready")}
                     onError={() => setState("failed")}

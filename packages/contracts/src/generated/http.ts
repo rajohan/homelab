@@ -690,6 +690,7 @@ export interface HttpContracts {
     };
     attachmentDownload: {
         params: FileId;
+        query: Options;
     };
     attachmentText: {
         output: Text;
@@ -1154,6 +1155,14 @@ export interface Selection {
      * @maxItems 100
      */
     ids: [string, ...string[]];
+}
+export interface Options {
+    /**
+     * Render this PDF page instead of embedding the original document.
+     */
+    page?: number | null;
+    preview?: string | null;
+    [k: string]: unknown;
 }
 export interface Text {
     text: string;
@@ -1985,6 +1994,10 @@ export interface MailFile {
     attachmentId: string;
     inboxId: string;
     messageId: string;
+    /**
+     * One-based PDF page for an inline preview.
+     */
+    page?: number | null;
     preview?: string | null;
 }
 export interface ChatWatched {
@@ -2121,6 +2134,7 @@ export const httpOperations = {
     attachmentDownload: {
         inlinePreview: "1",
         method: "GET",
+        pagesHeader: "x-homelab-pages",
         path: "/api/mira/files/{id}",
         responseBody: "bytes",
         transport: "http",
@@ -2418,6 +2432,7 @@ export const httpOperations = {
         inlinePreview: "1",
         maxBytes: 26214400,
         method: "GET",
+        pagesHeader: "x-homelab-pages",
         path: "/api/mira/mail/attachment",
         responseBody: "bytes",
         textPreview: "text",

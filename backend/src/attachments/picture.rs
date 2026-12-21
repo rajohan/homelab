@@ -1,6 +1,6 @@
 //! The `picture` helper: it reads a stored file on standard input and writes a picture of
-//! it, either a thumbnail of a raster image, an SVG drawing or a PDF's first page, or the
-//! first frame of an image as a PNG. It runs only as a confined child of the server.
+//! it, either a thumbnail, a requested PDF page or the first frame of an image as a PNG.
+//! It runs only as a confined child of the server.
 
 use super::LIMIT;
 use hayro::{
@@ -13,6 +13,7 @@ use resvg::{tiny_skia, usvg};
 use std::{
     error::Error,
     io::{Cursor, Read, Write},
+    num::NonZeroU32,
     sync::Arc,
 };
 
@@ -40,15 +41,24 @@ pub(crate) fn helper(kind: &str) -> Result<(), Box<dyn Error>> {
     let body = match kind {
         "raster" => encode(raster(&original, EDGE)?)?,
         "svg" => encode(drawing(&original)?)?,
-        "pdf" => encode(page(original, EDGE)?)?,
-        "pdf-preview" => encode(page(original, 1600)?)?,
+        "pdf" => encode(page(original, EDGE, NonZeroU32::MIN)?.0)?,
         "still" => {
             let mut body = Vec::new();
             raster(&original, STILL_EDGE)?
                 .write_with_encoder(codecs::png::PngEncoder::new(&mut body))?;
             body
         }
-        _ => return Err("Unknown picture kind.".into()),
+        _ => {
+            let number = kind
+                .strip_prefix("pdf-preview:")
+                .ok_or("Unknown picture kind.")?
+                .parse()?;
+            let (picture, pages) = page(original, 1600, number)?;
+            let mut body = encode(picture)?;
+            // Private helper protocol. The server strips and verifies this count.
+            body.extend_from_slice(&pages.to_be_bytes());
+            body
+        }
     };
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(&body)?;
@@ -161,14 +171,19 @@ fn embedded(data: Arc<Vec<u8>>) -> Option<usvg::ImageKind> {
     }
 }
 
-/// Draw the first page of a PDF on white at the requested size.
-fn page(original: Vec<u8>, edge: u32) -> Result<DynamicImage, Box<dyn Error>> {
+/// Draw one page on white and report the page count from the same document.
+fn page(
+    original: Vec<u8>,
+    edge: u32,
+    number: NonZeroU32,
+) -> Result<(DynamicImage, u32), Box<dyn Error>> {
     let document = hayro::hayro_syntax::Pdf::new(original)
         .map_err(|_| "The document could not be read.")?;
-    let page = document
-        .pages()
-        .first()
-        .ok_or("The document has no pages.")?;
+    let pages = document.pages();
+    let count = u32::try_from(pages.len())?;
+    let page = pages
+        .get((number.get() - 1) as usize)
+        .ok_or("No such page.")?;
     let (width, height) = page.render_dimensions();
     let scale = edge as f32 / width.max(height);
     if !(scale.is_finite() && width * scale >= 1.0 && height * scale >= 1.0) {
@@ -192,8 +207,9 @@ fn page(original: Vec<u8>, edge: u32) -> Result<DynamicImage, Box<dyn Error>> {
     )
     .ok_or("The page has no usable size.")?;
     // The white background leaves no transparent pixel.
-    Ok(DynamicImage::ImageRgb8(
-        DynamicImage::ImageRgba8(picture).into_rgb8(),
+    Ok((
+        DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(picture).into_rgb8()),
+        count,
     ))
 }
 

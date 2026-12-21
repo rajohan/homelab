@@ -36,17 +36,21 @@ async function imageSource(response: Response, signal: AbortSignal) {
  * @param file - The attachment, including its inbox and message for mail.
  * @param representation - Automatic detection for mail, or explicit document text.
  * @param signal - Cancels the download when the viewer closes.
- * @returns Verified text, an image, or the rendered first page of a PDF.
+ * @param page - A one-based PDF page. Mail detects page one during the initial read.
+ * @returns Verified text, an image or one passive PDF page and the page count.
  */
 export async function readFilePreview(
     file: ReadableFile,
     representation: "inline" | "text",
-    signal: AbortSignal
+    signal: AbortSignal,
+    page?: number
 ) {
-    const response = await fetch(fileUrl(file, representation), { signal });
+    const url = new URL(fileUrl(file, representation), globalThis.location.href);
+    if (page !== undefined) url.searchParams.set("page", String(page));
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(unavailable);
     const media = response.headers.get("content-type")?.split(";")[0]?.trim();
-    if (media === "application/json") {
+    if (media === "application/json" && page === undefined) {
         const content: unknown = await response.json();
         if (!attachmentText.checkOutput(content))
             throw new Error("The document preview could not be verified.");
@@ -54,9 +58,19 @@ export async function readFilePreview(
     }
     if (representation !== "inline" || !media || !images.has(media))
         throw new Error(unavailable);
-    const pdf = response.headers.get("x-homelab-preview") === "pdf";
-    return {
-        kind: pdf ? "pdf" : "image",
-        src: await imageSource(response, signal),
-    } as const;
+    if (response.headers.get("x-homelab-preview") === "pdf") {
+        const pages = Number(
+            response.headers.get(httpOperations.mailAttachment.pagesHeader)
+        );
+        if (
+            media !== "image/jpeg" ||
+            !Number.isSafeInteger(pages) ||
+            pages < (page ?? 1) ||
+            pages > 0xff_ff_ff_ff
+        )
+            throw new Error(unavailable);
+        return { kind: "pdf", pages, src: await imageSource(response, signal) } as const;
+    }
+    if (page !== undefined) throw new Error(unavailable);
+    return { kind: "image", src: await imageSource(response, signal) } as const;
 }
