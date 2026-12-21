@@ -29,6 +29,7 @@ pub(crate) struct Request {
     release: String,
     automatic: bool,
     github_token: Option<String>,
+    preview: Option<homelab_versions::preview::Archives>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -225,6 +226,9 @@ async fn readiness(check: &[String], failure: &'static str) -> Result<()> {
 }
 
 pub(crate) async fn install(req: Request) -> Result<Value> {
+    if req.preview.is_some() && req.release != "homelab-host" {
+        return Err("native_version_requires_review".into());
+    }
     let driver: Driver = match software::recipe(&req.recipe, "native") {
         // Self updates can cross a target revision. Only use this host's own
         // compiled installer when the later recipe is not yet known here.
@@ -275,17 +279,7 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
             return Err("native_version_requires_review".into());
         }
     } else if req.release == "homelab-host" {
-        use homelab_versions::product::{STABLE, parse};
-        let before = parse(old).ok_or("native_version_requires_review")?;
-        let after = parse(new).ok_or("native_version_requires_review")?;
-        // A manually staged host may return to stable, never via automatic changes.
-        if after.build != STABLE
-            || after <= before
-            || req.automatic
-                && (before.build != STABLE || before.core[0] != after.core[0])
-        {
-            return Err("native_version_requires_review".into());
-        }
+        req.check_host_version(old, new)?;
     } else {
         if old.contains('-') {
             return Err("native_version_requires_review".into());
@@ -337,6 +331,7 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
                     service: recipe["service"].as_str(),
                     health: &driver.health,
                     automatic: req.automatic,
+                    preview: req.preview.as_ref(),
                 },
                 old,
                 new,
@@ -366,6 +361,26 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
     Ok(
         json!({"installed":req.available,"health":health,"restartChanges":changes,"rebootRequired":Path::new("/var/run/reboot-required").try_exists().ok()}),
     )
+}
+
+impl Request {
+    fn check_host_version(&self, old: &str, new: &str) -> Result<()> {
+        use homelab_versions::product::{STABLE, parse};
+        let before = parse(old).ok_or("native_version_requires_review")?;
+        let after = parse(new).ok_or("native_version_requires_review")?;
+        let approved = match &self.preview {
+            Some(p) => !self.automatic && p.matches(&self.available),
+            None => {
+                after.build == STABLE
+                    && (!self.automatic
+                        || before.build == STABLE && before.core[0] == after.core[0])
+            }
+        };
+        if !approved || after <= before {
+            return Err("native_version_requires_review".into());
+        }
+        Ok(())
+    }
 }
 
 /// One release of the host tool's archive: its published digest, its size and the

@@ -136,6 +136,7 @@ pub(super) async fn install(
     expected: &str,
     wanted: &str,
     approved: &str,
+    preview: Option<&homelab_versions::preview::Archives>,
     automatic: bool,
 ) -> Result<Value> {
     let program = PROGRAMS
@@ -151,6 +152,9 @@ pub(super) async fn install(
             .map(|v| v.core[0])
     };
     if own.version != wanted
+        || preview.is_some_and(|p| {
+            p.digest(wanted, &own.architecture) != Some(own.digest.as_str())
+        })
         || own.programs.get(program.file).map(String::as_str) != Some(approved)
         || label(&archives, program, &old) != expected
         || old == approved

@@ -1,6 +1,7 @@
 //! Shared package versions and release identities for dashboard and host verification.
 pub mod exporter;
 pub mod github;
+pub mod preview;
 pub mod product;
 pub mod targets;
 

@@ -248,6 +248,7 @@ async fn release(
     parent: &Path,
     new: &str,
     fetch: &Fetch<'_>,
+    preview: Option<&homelab_versions::preview::Archives>,
 ) -> Result<(tempfile::TempDir, std::path::PathBuf)> {
     let (repo, asset, member, _, sums) =
         spec(component).ok_or("unknown_native_provider")?;
@@ -259,7 +260,17 @@ async fn release(
     let sums = sums.map(render);
     let tag = format!("v{new}");
     let base = format!("https://github.com/{repo}/releases/download/{tag}/");
-    let (url, checksum) = if adguard {
+    let (url, checksum) = if let Some(preview) = preview {
+        let approved = preview
+            .digest(new, &arch)
+            .filter(|_| component == "homelab-host")
+            .ok_or("native_version_requires_review")?;
+        let published = fetch.github_asset(repo, &tag, &asset, None, true).await?;
+        if published.1 != approved {
+            return Err("release_metadata_changed".into());
+        }
+        published
+    } else if adguard {
         (
             format!("{base}{asset}"),
             fetch.sums(&format!("{base}checksums.txt"), &asset).await?,
@@ -322,7 +333,7 @@ pub(super) async fn first(
         }
     };
     absent(path)?;
-    let (dir, staged) = release(component, parent, new, fetch).await?;
+    let (dir, staged) = release(component, parent, new, fetch, None).await?;
     if version(&staged, arg, component).await? != new {
         return Err("native_version_changed".into());
     }
@@ -353,6 +364,7 @@ pub(super) struct Activation<'a> {
     pub service: Option<&'a str>,
     pub health: &'a [String],
     pub automatic: bool,
+    pub preview: Option<&'a homelab_versions::preview::Archives>,
 }
 
 pub(super) async fn install(
@@ -367,6 +379,7 @@ pub(super) async fn install(
         service,
         health,
         automatic,
+        preview,
     } = activation;
     let (_, _, _, arg, _) = spec(component).ok_or("unknown_native_provider")?;
     let parent = path.parent().ok_or("invalid_native_path")?;
@@ -409,7 +422,7 @@ pub(super) async fn install(
     } else {
         None
     };
-    let (dir, staged) = release(component, parent, new, fetch).await?;
+    let (dir, staged) = release(component, parent, new, fetch, preview).await?;
     if version(&staged, arg, component).await? != new
         || version(path, arg, component).await? != old
         || active(service).await? != was
