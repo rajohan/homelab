@@ -39,7 +39,11 @@ pub(super) async fn parse<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
 ) -> Result<T, Error> {
     static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-    let _permit = READERS.acquire().await.map_err(|_| failed())?;
+    // Internal callers can also arrive with a complete file. Never queue
+    // an unbounded number of those buffers behind the two child processes.
+    let _permit = READERS.try_acquire().map_err(|_| {
+        Error::precondition("The document reader is busy. Try again shortly.")
+    })?;
     let result = super::helper::run(&[mode], bytes, 2_000_000)
         .await
         .map_err(|_| failed())?
