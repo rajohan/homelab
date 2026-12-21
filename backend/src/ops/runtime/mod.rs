@@ -78,6 +78,7 @@ fn registry() -> Result<Registry, Error> {
     backups::control::register(&mut entries)?;
     let has_repository = super::releases::inventory::repository()?.is_some();
     if has_repository {
+        super::cloudflare::register(&mut entries)?;
         let raw = super::releases::published::DEFINITION;
         let def: Definition = serde_json::from_str(raw)?;
         entries.insert(def.key.clone(), (def, raw.into()));
@@ -254,6 +255,7 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
         "applications.start" | "applications.stop" | "applications.restart" => {
             super::applications::worker::lifecycle(pool, claim).await
         }
+        super::cloudflare::JOB => super::cloudflare::check(pool, claim).await,
         "homelab.dependencies" => {
             super::empty(&claim.payload)?;
             let observation = super::dependencies::collect(pool, claim).await?;

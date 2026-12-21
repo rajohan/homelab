@@ -56,6 +56,11 @@ async fn permission(
       LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner AND p.content_hash=i.publication_hash
       WHERE i.id=$1 AND i.owner=$2 AND (NOT $5 OR j.id IS NOT NULL) AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND ", recent_db_time!("i.created_at", "1 hour"), "
       AND g.enabled AND g.version=i.grant_version AND g.binding_hash=i.binding_hash AND a.kind='improvement' AND a.version=g.automation_version AND a.deleted_at IS NULL
+      AND (a.schedule->>'event' IS DISTINCT FROM 'cloudflare_changed' OR EXISTS(
+        SELECT FROM mira_event_deliveries d JOIN mira_events e ON d.event_id=e.id AND e.owner=i.owner AND e.kind='cloudflare_changed'
+        JOIN operation_snapshots snapshot ON snapshot.key='homelab.cloudflare' AND snapshot.value->>'episode'=e.source_key
+        WHERE d.run_id=i.run_id AND ", recent_db_time!("snapshot.captured_at", "24 hours"), "
+          AND NOT EXISTS(SELECT FROM job_runs run WHERE run.action=snapshot.key AND run.state IN ('failed','timed_out') AND run.finished_at>snapshot.captured_at)))
       AND s.enabled AND s.version=i.automation_control AND coalesce(u.enabled,true) AND coalesce(u.version,1)=i.autonomy_control
       AND NOT r.cancel_requested AND r.state IN ('running','completed','failed','interrupted','needs_attention') AND c.deleted_at IS NULL
       AND EXISTS(SELECT FROM mira_switches d JOIN mira_integration_receivers h ON h.key=d.key AND h.binding_hash=d.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), " WHERE d.owner=i.owner AND d.key='code:main' AND d.enabled AND d.version=i.code_control AND (NOT $5 OR d.binding_hash=j.binding_hash))
@@ -162,6 +167,21 @@ async fn block(
         } else if !inspected {
             "Use Inspect GitHub on the existing code proposal first; the observation must be less than 15 minutes old."
         } else { "Review the existing attempt in Jobs before closing this block. No provider write will be retried." }}))
+}
+
+/// Avoid spending a model turn on an Edge proposal while its existing
+/// Main or GitHub permission is unavailable. Submission checks again.
+pub(super) async fn ready(
+    db: &mut PgConnection,
+    owner: &str,
+    id: Uuid,
+) -> Result<bool, Error> {
+    let binding = Binding::load(owner)?;
+    let permission = read(db, owner, id, &binding).await?;
+    Ok(permission.enabled
+        && permission.current
+        && permission.available
+        && permission.blocked.is_none())
 }
 
 async fn read(

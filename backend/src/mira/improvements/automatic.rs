@@ -182,6 +182,33 @@ pub(in crate::mira) async fn submit(
         }
         return Ok(json!(Submitted::Existing {id:old,state:state.0}));
     }
+    if let Some(event) = sqlx::query_scalar::<_, Uuid>(
+        "SELECT e.id FROM mira_events e JOIN mira_event_deliveries d ON d.event_id=e.id
+         WHERE d.run_id=$1 AND e.owner=$2 AND e.kind='cloudflare_changed'",
+    )
+    .bind(run.id())
+    .bind(owner)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        let crate::ops::cloudflare::Review::Current(ranges) =
+            crate::ops::cloudflare::current(tx, event).await?
+        else {
+            return Err(Error::conflict(
+                "The Cloudflare check is stale or superseded.",
+            ));
+        };
+        crate::ops::cloudflare::verify(
+            &ranges,
+            proposal.plan.files.iter().map(|f| {
+                (
+                    f.path.as_str(),
+                    f.before_sha256.as_deref(),
+                    f.content.as_deref(),
+                )
+            }),
+        )?;
+    }
     let binding = Binding::load(owner)?;
     let grant = read(tx, owner, a, &binding).await?;
     if !(grant.enabled && grant.current && grant.available) {

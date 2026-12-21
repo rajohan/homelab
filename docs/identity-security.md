@@ -190,6 +190,24 @@ headers, because application paths carry tokens. The file is separate from the j
 hide Traefik's own warnings; logrotate bounds it and Alloy ships it as `traefik-access`. Stream links are limited
 to 20 requests a second per source address, and the refused requests are not logged.
 
+### Cloudflare range review
+
+On workers with a release repository, **Jobs → Schedules → Check Cloudflare IP ranges**
+compares the release's two Edge files daily with the [IPv4 list](https://www.cloudflare.com/ips-v4/),
+[IPv6 list](https://www.cloudflare.com/ips-v6/) and [public API](https://api.cloudflare.com/client/v4/ips).
+A failed or conflicting response fails the check. A confirmed change produces one notification
+until the difference changes or clears. The check uses the files shipped with the worker.
+Use the host configuration check separately to find local edits on Edge.
+
+To request a single [draft PR from Mira](mira-improvements.md), create an automation with
+the **Cloudflare ranges changed** event, review its **Code permissions** and enable it.
+Keep automatic work enabled. Run the check in Jobs to pick up an outstanding change.
+The fixed proposal check accepts only the required public CIDR lines in
+`traefik.yml` and `edge-sources.yml` against their exact original files. Local clients stay
+off the trusted proxy list. A stale observation or changed base file stops submission.
+Inspect the result in Automations and Jobs if an attempt is blocked. Merge, release
+and activation on Edge require separate review.
+
 Public exceptions are exact paths, segment prefixes, or ordered path rules anchored with Rust's `regex` crate.
 Unknown origins are denied; registered origins default to MFA with allowed groups.
 Ambiguous encoded separators, malformed encoding and control characters are denied. Inventory media manifests, catalog/meta/stream/subtitle APIs, StremThru stream links,

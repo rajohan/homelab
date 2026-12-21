@@ -1,4 +1,5 @@
 use super::*;
+use crate::ops::cloudflare::Review;
 use chrono::Duration;
 
 pub(super) async fn observe(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
@@ -262,6 +263,39 @@ pub(super) async fn record(
     )
     .await
 }
+/// The worker holds the owner's controls lock. Leave the episode available
+/// for the next check if automatic work or the coding grant is off.
+pub(crate) async fn cloudflare_event(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    episode: Uuid,
+    ranges: &[String],
+) -> Result<bool, Error> {
+    let Some(id)=sqlx::query_scalar::<_,Uuid>("SELECT a.id FROM mira_automations a
+        JOIN mira_switches s ON s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled
+        JOIN mira_improvement_grants g ON g.owner=a.owner AND g.automation_id=a.id AND g.enabled AND g.automation_version=a.version
+        WHERE a.owner=$1 AND a.deleted_at IS NULL AND a.kind='improvement' AND a.schedule->>'event'='cloudflare_changed'
+          AND NOT EXISTS(SELECT FROM mira_switches u WHERE u.owner=a.owner AND u.key='autonomy' AND NOT u.enabled)")
+        .bind(owner).fetch_optional(&mut **tx).await? else { return Ok(false) };
+    let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&mut **tx)
+        .await?;
+    record(
+        tx,
+        owner,
+        Occurrence {
+            task: None,
+            kind: "cloudflare_changed",
+            key: &episode.to_string(),
+            reference: &serde_json::to_string(ranges)?,
+            at: now,
+            subscriber: Some((id, episode)),
+        },
+        now,
+    )
+    .await?;
+    Ok(true)
+}
 async fn mail_budget(
     tx: &mut Tx<'_>,
     owner: &str,
@@ -340,9 +374,18 @@ pub(super) async fn dispatch(
             AND NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='autonomy' AND NOT s.enabled)
             AND (e.kind<>'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled)))")
             .bind(event).bind(automation).fetch_one(&mut **tx).await?;
+        let cloudflare = if valid && trigger == "cloudflare_changed" {
+            Some(crate::ops::cloudflare::current(tx, event).await?)
+        } else {
+            None
+        };
         let valid = valid
             && match task {
                 Some(task) => current_task_event(tx, &owner, task, event, now).await?,
+                None if cloudflare.is_some() => {
+                    p.get::<String, _>("kind") == "improvement"
+                        && !matches!(cloudflare, Some(Review::Superseded))
+                }
                 None => {
                     conditions.is_some()
                         || matches!(trigger.as_str(), "agentmail" | "chat_idle")
@@ -362,14 +405,24 @@ pub(super) async fn dispatch(
         let valid = valid && (trigger != "chat_idle" || excerpt.is_some());
         let mut state = "skipped";
         let mut run = None;
-        if valid && p.get::<DateTime<Utc>, _>("created_at") >= now - Duration::days(1) {
+        // A daily check renews the observation while the same ranges are
+        // missing. Its freshness was checked above, independently of event age.
+        if valid
+            && (cloudflare.is_some()
+                || p.get::<DateTime<Utc>, _>("created_at") >= now - Duration::days(1))
+        {
             // The run could read no mail while the receiver is away or the account differs,
             // so the delivery waits instead of being used up.
-            let offline = trigger == "agentmail"
-                && !sqlx::query_scalar::<_, bool>(MAIL_CURRENT)
-                    .bind(&owner)
-                    .fetch_one(&mut **tx)
-                    .await?;
+            let offline = if let Some(review) = &cloudflare {
+                matches!(review, Review::AwaitingCheck)
+                    || !super::super::improvements::ready(tx, &owner, automation).await?
+            } else {
+                trigger == "agentmail"
+                    && !sqlx::query_scalar::<_, bool>(MAIL_CURRENT)
+                        .bind(&owner)
+                        .fetch_one(&mut **tx)
+                        .await?
+            };
             if let Some(rule) = conditions.as_ref()
                 && rule.cooldown_minutes > 0
                 && let Some(until) = sqlx::query_scalar::<_, DateTime<Utc>>(
@@ -417,6 +470,9 @@ pub(super) async fn dispatch(
                 if trigger == "task_changed" {
                     text.push_str("\nAssess the current task and its progress. Report meaningful findings. Task execution requires an operator request.");
                 }
+                if cloudflare.is_some() {
+                    text.push_str("\nThe reference is the verified public CIDR list in Cloudflare order. Read current main and open PRs. If needed, use mira_improvement_submit once for the changed copies in backend/host/files/all/etc/homelab-edge/traefik.yml (websecure forwardedHeaders.trustedIPs) and backend/host/files/edge/etc/homelab-edge/dynamic/edge-sources.yml (edge-sources ipAllowList.sourceRange). Replace only public CIDR lines in the supplied order. Preserve formatting, private networks and every other byte. Stop if an existing PR covers it. Never merge or deploy.");
+                }
                 sqlx::query("INSERT INTO mira_conversations(id,owner,title,settings) VALUES($1,$2,$3,$4)").bind(chat).bind(&owner).bind(p.get::<String,_>("title")).bind(p.get::<Value,_>("settings")).execute(&mut **tx).await?;
                 let hash = turns::fingerprint(&(chat, request, &text))?;
                 run = Some(
@@ -457,8 +513,11 @@ pub(in crate::mira) async fn cleanup(pool: &PgPool) -> Result<usize, Error> {
     .execute(&mut *tx)
     .await?;
     let rows=sqlx::query_as::<_,(Uuid,String)>("SELECT id,owner FROM mira_events WHERE (kind='agentmail' AND received_at<now()-interval '7 days')
-        OR (kind IN('incident_opened','incident_resolved','job_failed','application_unhealthy','backup_failed','security_update','storage_threshold','configuration_drift')
+        OR (kind IN('incident_opened','incident_resolved','job_failed','application_unhealthy','backup_failed','security_update','storage_threshold','configuration_drift','cloudflare_changed')
           AND received_at<now()-interval '30 days'
+          AND NOT (kind='cloudflare_changed' AND EXISTS(SELECT FROM mira_event_deliveries d
+              JOIN operation_snapshots s ON s.key='homelab.cloudflare' AND s.value->>'episode'=mira_events.source_key
+              WHERE d.event_id=mira_events.id AND d.state='pending'))
           AND NOT EXISTS(SELECT FROM mira_event_deliveries d JOIN mira_runs r ON r.id=d.run_id
              WHERE d.event_id=mira_events.id AND r.state IN('queued','running'))) ORDER BY received_at,id LIMIT 1000 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
     let ids: Vec<_> = rows.iter().map(|(id, _)| *id).collect();

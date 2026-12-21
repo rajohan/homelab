@@ -29,6 +29,7 @@ icu_locale_core.workspace = true
 image.workspace = true
 imagesize.workspace = true
 indexmap.workspace = true
+ipnet.workspace = true
 jose-rs.workspace = true
 lopdf.workspace = true
 markdown.workspace = true

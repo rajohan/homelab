@@ -183,6 +183,26 @@ async fn save(
     let now = Utc::now();
     let next = d.schedule.next(now, now)?;
     d.schedule.for_kind(&d.kind)?;
+    if matches!(
+        d.schedule,
+        schedule::MiraSchedule::Trigger(schedule::Trigger::Event {
+            event: schedule::Event::CloudflareChanged,
+            ..
+        })
+    ) && sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT FROM mira_automations
+         WHERE owner=$1 AND deleted_at IS NULL AND schedule->>'event'='cloudflare_changed'
+           AND id IS DISTINCT FROM $2)",
+    )
+    .bind(owner)
+    .bind(current.map(|(id, _)| id))
+    .fetch_one(&mut *tx)
+    .await?
+    {
+        return Err(Error::conflict(
+            "Edit the existing Cloudflare review automation.",
+        ));
+    }
     if let Some(scope) = &mut d.maintenance {
         if !matches!(d.kind, Kind::Custom)
             || matches!(
@@ -290,6 +310,11 @@ async fn launch(
     if manual_version.is_some_and(|v| v != config.get::<i32, _>("version")) {
         return Err(Error::conflict(
             "The automation changed. Review it before running.",
+        ));
+    }
+    if config.get::<Option<String>, _>("event").as_deref() == Some("cloudflare_changed") {
+        return Err(Error::precondition(
+            "Run Check Cloudflare IP ranges from Jobs to refresh this trigger.",
         ));
     }
     if config.get::<Option<String>, _>("event").as_deref() == Some("agentmail")

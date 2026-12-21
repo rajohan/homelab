@@ -3773,6 +3773,7 @@ export interface Definition {
                     event:
                         | (
                               | "agentmail"
+                              | "cloudflare_changed"
                               | "task_due"
                               | "task_changed"
                               | "incident_opened"
@@ -4006,6 +4007,7 @@ export interface Schedules {
                         event:
                             | (
                                   | "agentmail"
+                                  | "cloudflare_changed"
                                   | "task_due"
                                   | "task_changed"
                                   | "incident_opened"
@@ -4072,6 +4074,7 @@ export interface Preview {
                     event:
                         | (
                               | "agentmail"
+                              | "cloudflare_changed"
                               | "task_due"
                               | "task_changed"
                               | "incident_opened"
@@ -4115,6 +4118,7 @@ export interface Preview {
                     event:
                         | (
                               | "agentmail"
+                              | "cloudflare_changed"
                               | "task_due"
                               | "task_changed"
                               | "incident_opened"
@@ -4212,6 +4216,7 @@ export interface Update1 {
                     event:
                         | (
                               | "agentmail"
+                              | "cloudflare_changed"
                               | "task_due"
                               | "task_changed"
                               | "incident_opened"

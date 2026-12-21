@@ -172,6 +172,7 @@ mod flows;
 pub(crate) use activity::record::tool as tool_evidence;
 pub(crate) mod authority;
 mod automations;
+pub(crate) use automations::events::cloudflare_event;
 #[cfg(unix)]
 pub(crate) mod browser_host;
 pub(crate) mod changes;
