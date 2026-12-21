@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.0.0-alpha.4](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.3...v2.0.0-alpha.4) (2026-12-21)
+
+
+### Features
+
+* **automations:** review scheduled code changes under Custom ([#884](https://github.com/rajohan/homelab/issues/884)) ([83aa1f3](https://github.com/rajohan/homelab/commit/83aa1f3c689766c4361d0c1252e20a125c5c03e7))
+* **releases:** accept pinned preview archives for manual host upgrades ([#883](https://github.com/rajohan/homelab/issues/883)) ([318d215](https://github.com/rajohan/homelab/commit/318d2151d7f41a777e7b643109da3d375cfc4faf))
+* **releases:** confirm host tools with a manual pre-release ([#886](https://github.com/rajohan/homelab/issues/886)) ([e5f2787](https://github.com/rajohan/homelab/commit/e5f2787a2f58a8a93cd5df1ed2cd72a505e3b639))
+
+
+### Bug Fixes
+
+* **automations:** show coding permission before resuming improvements ([#881](https://github.com/rajohan/homelab/issues/881)) ([98d6753](https://github.com/rajohan/homelab/commit/98d6753ce8471ab30a5c1af9981484d8bc28f4fe))
+* **automations:** show the required Cloudflare code scope ([#885](https://github.com/rajohan/homelab/issues/885)) ([42eec29](https://github.com/rajohan/homelab/commit/42eec292f02a467d5f8df981fae7a6b541296ce5))
+* **browser:** keep Squid diagnostics on inherited stderr ([#882](https://github.com/rajohan/homelab/issues/882)) ([0d2ef6a](https://github.com/rajohan/homelab/commit/0d2ef6ac095330996d580404318a220214fd7a7d))
+* **mail:** keep nested HTML messages readable ([#887](https://github.com/rajohan/homelab/issues/887)) ([b9cc9f4](https://github.com/rajohan/homelab/commit/b9cc9f4621ca3efd59ae0e6c9702fd96b66720fe))
+* **mail:** send UTC window boundaries accepted by AgentMail ([#877](https://github.com/rajohan/homelab/issues/877)) ([ecad41d](https://github.com/rajohan/homelab/commit/ecad41d9c9e0776e60a70b057a0e9dd5b8e92b1d))
+* **maintenance:** report shared restart evidence in service checks ([#879](https://github.com/rajohan/homelab/issues/879)) ([9e9d8d0](https://github.com/rajohan/homelab/commit/9e9d8d0fccbc659c495369b8cf92503b83e649b0))
+* **mira:** distinguish snapshot checks and report active controls ([#880](https://github.com/rajohan/homelab/issues/880)) ([9653ba7](https://github.com/rajohan/homelab/commit/9653ba7cefedbdc83655a003f646eb503d47f4d7))
+* **releases:** verify completed journals against their original image packages ([#872](https://github.com/rajohan/homelab/issues/872)) ([867ca08](https://github.com/rajohan/homelab/commit/867ca08d060dc72d89659dba7b13614d57369f46))
+* **ui:** show accepted checks immediately and stabilize activity panels ([#874](https://github.com/rajohan/homelab/issues/874)) ([319e31d](https://github.com/rajohan/homelab/commit/319e31d4a7e4bd651e3712ac6252aec19cef7c7b))
+* **windows:** open computer settings directly from the tray ([#876](https://github.com/rajohan/homelab/issues/876)) ([2d9f378](https://github.com/rajohan/homelab/commit/2d9f37844fd9751e59d80bc00d90d36df72c605f))
+
+
+### Dependencies
+
+* **deps:** bump grafana/alloy in /deploy/home-assistant/alloy-app ([#878](https://github.com/rajohan/homelab/issues/878)) ([47a6aa6](https://github.com/rajohan/homelab/commit/47a6aa6eaad42339ff75bdb1faefd46623e2fb51))
+
 ## [2.0.0-alpha.3](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.2...v2.0.0-alpha.3) (2026-12-21)
 
 
