@@ -13,6 +13,18 @@ restarts go before routine checks. Jobs waiting at least two minutes take preced
 in arrival order so background checks continue to run. Queued jobs identify a conflicting host job,
 a maintenance pause, an unavailable worker, or the slot they are waiting for.
 
+Jobs → Schedules groups restart checks under **Check restart status**. Expand a
+host to inspect its services, or search directly. The menu opens the host's run
+history. Each service retains its own manual run, history, schedule and pause.
+When the host and service both use the enabled one-minute interval and the same
+Linux endpoint, source and SSH credentials, the host job reads the service state
+alongside the host report. The worker records a separate observation per service.
+Missing or transitioning units remain unknown and appear in the job warnings.
+Changing either interval or pausing either schedule separates the checks. They
+share a run again when both return to the enabled one-minute interval. Home
+Assistant keeps its separate guest probe. Restart actions and approvals do not
+change.
+
 Run details distinguish elapsed time, last progress and worker responsiveness.
 Quiet package managers are not classified as stuck. Update jobs retain bounded,
 verified per-item receipts even if a later item fails. Missing health probes remain

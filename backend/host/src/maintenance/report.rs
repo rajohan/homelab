@@ -206,12 +206,87 @@ async fn kernel_owner() -> Option<bool> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Request {
     unit: Option<String>,
+    #[serde(default)]
+    units: BTreeSet<String>,
     full: bool,
     #[serde(default)]
     include_fleet: bool,
 }
 
+fn unit_state<'a>(
+    p: &BTreeMap<&str, &'a str>,
+) -> Result<(&'a str, &'static str, Option<&'a str>)> {
+    let name = p
+        .get("Id")
+        .copied()
+        .filter(|name| unit_name(name))
+        .ok_or("unknown_service")?;
+    let id = p
+        .get("InvocationID")
+        .filter(|id| !id.is_empty() && **id != "00000000000000000000000000000000")
+        .copied();
+    if id.is_some_and(|id| !invocation(id)) {
+        return Err("invalid_invocation".into());
+    }
+    let active = match p.get("ActiveState").copied() {
+        Some("active") if id.is_some() => "active",
+        Some("inactive") => "inactive",
+        _ => return Err("service_unstable".into()),
+    };
+    Ok((name, active, id))
+}
+
+// Match canonical names and aliases explicitly. A missing or transitioning
+// service must not shift later readings or turn into a stopped service.
+fn readings(
+    units: &BTreeSet<String>,
+    boot: Uuid,
+    reboot: Option<bool>,
+    data: &str,
+) -> Value {
+    let mut results = serde_json::Map::new();
+    for block in data.trim().split("\n\n") {
+        let p = fields(block);
+        if p.get("LoadState") != Some(&"loaded") {
+            continue;
+        }
+        let Ok((name, active, invocation)) = unit_state(&p) else {
+            continue;
+        };
+        let evidence = (active == "inactive").then_some("stopped");
+        let value = json!({"bootId":boot,"active":active,"invocationId":invocation,
+            "canonicalUnit":name,"serviceEvidence":evidence,"rebootRequired":reboot,
+            "serviceRestartRequired":null,"health":false});
+        for alias in std::iter::once(name).chain(
+            p.get("Names")
+                .into_iter()
+                .flat_map(|v| v.split_whitespace()),
+        ) {
+            if units.contains(alias) {
+                results
+                    .entry(alias.to_owned())
+                    .and_modify(|prior| {
+                        if prior != &value {
+                            *prior = Value::Null;
+                        }
+                    })
+                    .or_insert_with(|| value.clone());
+            }
+        }
+    }
+    Value::Object(results)
+}
+
 pub async fn inspect(req: Request) -> Result<Value> {
+    if !req.units.is_empty()
+        && (!req.full
+            || req.unit.is_some()
+            || req.include_fleet
+            || req.units.len() > 100
+            || req.units.iter().any(|u| !unit_name(u)))
+    {
+        return Err("invalid_service_selection".into());
+    }
     let local = Location::Local;
     let inspection_deadline = Instant::now() + Duration::from_secs(35);
     let before = local.identity(None).await?;
@@ -234,26 +309,9 @@ pub async fn inspect(req: Request) -> Result<Value> {
                     8,
                 )
                 .await?;
-            let p = fields(&raw);
-            let name = p
-                .get("Id")
-                .copied()
-                .filter(|name| unit_name(name))
-                .ok_or("unknown_service")?;
+            let (name, active, id) = unit_state(&fields(&raw))?;
             canonical = Some(name.into());
-            let id = p
-                .get("InvocationID")
-                .filter(|id| !id.is_empty() && **id != "00000000000000000000000000000000")
-                .copied();
-            if id.is_some_and(|id| !invocation(id)) {
-                return Err("invalid_invocation".into());
-            }
-            let active = match p.get("ActiveState").copied() {
-                Some("active") if id.is_some() => Some("active"),
-                Some("inactive") => Some("inactive"),
-                _ => return Err("service_unstable".into()),
-            };
-            (active, id.map(str::to_owned))
+            (Some(active), id.map(str::to_owned))
         }
         _ => return Err("invalid_service".into()),
     };
@@ -326,6 +384,32 @@ pub async fn inspect(req: Request) -> Result<Value> {
     }
     if let Some(f) = fleet {
         result["fleet"] = f;
+    }
+    if !req.units.is_empty() {
+        let args = [
+            "show",
+            "--all",
+            "--property=Id,Names,LoadState,ActiveState,InvocationID",
+            "--",
+        ]
+        .into_iter()
+        .chain(req.units.iter().map(String::as_str));
+        // systemctl may return a non-zero status for one missing unit while
+        // still providing complete blocks for the other requested units.
+        let remaining = inspection_deadline.saturating_duration_since(Instant::now());
+        let output = command::capture_with_timeout(
+            SYSTEMCTL,
+            args,
+            false,
+            remaining.min(Duration::from_secs(5)),
+        )
+        .await
+        .map(|(_, text)| text)
+        .unwrap_or_default();
+        result["units"] = readings(&req.units, boot, reboot, &output);
+        if local.identity(None).await?.boot_id != boot {
+            return Err("host_boot_changed".into());
+        }
     }
     Ok(result)
 }

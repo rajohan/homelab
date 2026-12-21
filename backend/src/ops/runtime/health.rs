@@ -91,17 +91,24 @@ impl Health {
             server: Some(server),
         })
     }
-    pub async fn refresh(&self, pool: &PgPool, keys: &[String]) -> Result<(), Error> {
+    pub async fn refresh(
+        &self,
+        pool: &PgPool,
+        keys: &[String],
+        grouped: &serde_json::Value,
+    ) -> Result<(), Error> {
         if self.server.is_none() {
             return Ok(());
         }
-        let rows=sqlx::query(r#"WITH control AS (
+        let rows=sqlx::query(concat!("WITH ", inspection_groups!(), ", control AS (
                 SELECT EXISTS(SELECT 1 FROM worker_control WHERE id=1 AND paused) AS paused,
                        EXISTS(SELECT 1 FROM job_runs WHERE state IN ('failed','timed_out')
                               AND finished_at > now()-interval '15 minutes') AS recent_failure)
             SELECT paused,recent_failure,s.action,s.enabled,s.enabled AND NOT paused AND s.next_run_at<now()-interval '60 seconds' AND NOT EXISTS(
                 SELECT 1 FROM job_runs j WHERE j.action=s.action AND j.state IN('queued','running')) AS overdue
-            FROM control LEFT JOIN job_schedules s ON s.action=ANY($1) ORDER BY s.action"#).bind(keys).fetch_all(pool).await?;
+            FROM control LEFT JOIN job_schedules s ON s.action=ANY($2)
+                AND NOT EXISTS (SELECT FROM inspection_groups g WHERE g.action=s.action)
+                ORDER BY s.action")).bind(grouped).bind(keys).fetch_all(pool).await?;
         let paused = rows[0].try_get("paused")?;
         let recent_failure = rows[0].try_get("recent_failure")?;
         let mut schedules = Vec::new();

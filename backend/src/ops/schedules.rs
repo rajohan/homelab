@@ -207,14 +207,19 @@ pub(super) async fn call(
     match op {
         "ops_schedules_list" => {
             super::empty(&input)?;
-            let rows:Vec<Value>=sqlx::query_scalar(with_worker_catalog!(r#"SELECT to_jsonb(r) FROM (SELECT s.id,s.action,s.enabled,s.schedule,
-                s.disable_reason AS "disableReason",s.disabled_until::text AS "disabledUntil",s.next_run_at::text AS "nextRunAt",s.version,
-                (SELECT jsonb_build_object('id',j.id,'state',j.state) FROM job_runs j WHERE j.action=s.action AND j.state IN ('queued','running') ORDER BY j.id LIMIT 1) AS "activeRun",
+            let groups = super::maintenance::checks::groups()?;
+            let rows:Vec<Value>=sqlx::query_scalar(with_worker_catalog!(concat!(", ", inspection_groups!(), r#"SELECT to_jsonb(r) FROM (SELECT s.id,s.action,g.follows,s.enabled,s.schedule,
+                s.disable_reason AS "disableReason",s.disabled_until::text AS "disabledUntil",
+                coalesce(host.next_run_at,s.next_run_at)::text AS "nextRunAt",s.version,
+                (SELECT jsonb_build_object('id',j.id,'state',j.state) FROM job_runs j WHERE j.action IN(s.action,host.action) AND j.state IN ('queued','running') ORDER BY j.id LIMIT 1) AS "activeRun",
                 d->>'label' AS label,d->>'description' AS description,d->>'resourceClass' AS "resourceClass",
                 (d->>'attemptLimit')::int AS "attemptLimit",(d->>'timeoutMs')::int AS "timeoutMs",true AS "manualRunAvailable"
                 FROM job_schedules s JOIN LATERAL (SELECT (value->>s.action)::jsonb AS d FROM catalogs
                     WHERE value ? s.action ORDER BY started_at DESC,id DESC LIMIT 1) def ON true
-                WHERE d->>'intervalSeconds' IS NOT NULL ORDER BY s.action LIMIT 100) r ORDER BY r.action"#)).fetch_all(pool).await?;
+                LEFT JOIN inspection_groups g ON g.action=s.action
+                LEFT JOIN job_schedules host ON host.action=g.follows
+                WHERE d->>'intervalSeconds' IS NOT NULL ORDER BY s.action LIMIT 300) r ORDER BY r.action"#)))
+                .bind(groups).fetch_all(pool).await?;
             Ok(json!(rows))
         }
         "ops_schedules_preview" => {

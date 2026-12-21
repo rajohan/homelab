@@ -36,7 +36,8 @@ export function MaintenanceResults({
                     {result.operation === "restart-not-started" ? (
                         <p>Restart did not start.</p>
                     ) : (
-                        result.operation !== "version-check" && (
+                        result.operation !== "version-check" &&
+                        result.operation !== "restart-check" && (
                             <>
                                 <p>Health: {healthLabels[result.health]}</p>
                                 <p>Host restart: {restartLabel(result.rebootRequired)}</p>

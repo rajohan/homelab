@@ -1,4 +1,5 @@
 use super::{
+    checks,
     evidence::Observation,
     recipe::{self, Kind},
 };
@@ -16,8 +17,12 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    time::Duration,
+};
 
+pub(super) const PREFIX: &str = "maintenance.inspect.";
 fn inspection(
     key: String,
     label: &str,
@@ -50,7 +55,7 @@ pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
         let mut keys = vec![format!("snapshot:maintenance:{}", recipe.id)];
         keys.extend(target.resource_keys());
         inspection(
-            format!("maintenance.inspect.{}", recipe.id),
+            format!("{PREFIX}{}", recipe.id),
             &recipe.label,
             "Read restart requirements and service state without changing the host.",
             keys,
@@ -162,12 +167,16 @@ fn restart_summary(
     target: &str,
     required: Option<bool>,
 ) -> Result<(), Error> {
-    let status = match required {
+    let status = restart_status(required);
+    claim.summary(&format!("{target} · {status}."))
+}
+
+fn restart_status(required: Option<bool>) -> &'static str {
+    match required {
         Some(true) => "restart required",
         Some(false) => "no restart required",
         None => "restart requirement unknown",
-    };
-    claim.summary(&format!("{target} · {status}."))
+    }
 }
 
 pub(super) async fn observe(
@@ -236,12 +245,7 @@ pub(in crate::ops) async fn inspect(
         .find(|c| c.id == recipe.connection)
         .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
     let is_host = recipe.kind == Kind::Host;
-    let shared_report = recipes.iter().rfind(|r| {
-        r.kind == Kind::Host
-            && connections
-                .iter()
-                .any(|c| c.id == r.connection && c.same_endpoint(connection))
-    });
+    let shared_report = checks::report_owner(&recipes, &connections, connection);
     claim
         .progress(
             pool,
@@ -257,14 +261,39 @@ pub(in crate::ops) async fn inspect(
     } else {
         None
     };
-    let result = observe(
-        connection,
-        recipe.service.as_deref(),
-        is_host || shared_report.is_none(),
-        false,
-        &host::call,
-    )
-    .await;
+    let members = if is_host {
+        checks::members(pool, recipe, &recipes, &connections).await?
+    } else {
+        Vec::new()
+    };
+    let (result, readings) = if members.is_empty() {
+        (
+            observe(
+                connection,
+                recipe.service.as_deref(),
+                is_host || shared_report.is_none(),
+                false,
+                &host::call,
+            )
+            .await,
+            BTreeMap::new(),
+        )
+    } else {
+        claim
+            .progress(
+                pool,
+                &format!(
+                    "Checking restart requirements for {} and {} services.",
+                    recipe.label,
+                    members.len()
+                ),
+            )
+            .await?;
+        match checks::inspect(connection, &members).await {
+            Ok((host, readings)) => (Ok(host), readings),
+            Err(e) => (Err(e), BTreeMap::new()),
+        }
+    };
     let mut tx = claim.transaction(pool).await?;
     save(
         &mut tx,
@@ -286,6 +315,25 @@ pub(in crate::ops) async fn inspect(
         report::restart(&mut tx, &connection.source, json!(required), observed_at)
             .await?;
     }
+    let mut warnings = Vec::new();
+    for service in &members {
+        let state = service
+            .service
+            .as_deref()
+            .and_then(|unit| readings.get(unit));
+        save(
+            &mut tx,
+            &service.id,
+            &service.revision(&connections, None)?,
+            state,
+            false,
+        )
+        .await?;
+        if state.is_none() {
+            warnings.push(json!({"label":service.label,"operation":"restart-check","installed":null,
+                "health":"not-checked","rebootRequired":null,"warnings":["The service state could not be verified."]}));
+        }
+    }
     let required = match (&result, shared_report) {
         (Err(_), _) => None,
         (Ok(observed), _) if is_host => observed.reboot_required,
@@ -298,5 +346,17 @@ pub(in crate::ops) async fn inspect(
     };
     tx.commit().await?;
     result?;
-    restart_summary(claim, &recipe.label, required)
+    if members.is_empty() {
+        return restart_summary(claim, &recipe.label, required);
+    }
+    let status = restart_status(required);
+    claim.finish_report(
+        &format!(
+            "{} · Host: {status}. Checked {} of {} services.",
+            recipe.label,
+            members.len() - warnings.len(),
+            members.len()
+        ),
+        Some(Value::Array(warnings)),
+    )
 }

@@ -284,6 +284,7 @@ pub(crate) fn public_results(values: &Value) -> bool {
                         Some(
                             "update"
                                 | "version-check"
+                                | "restart-check"
                                 | "service-restart"
                                 | "host-restart"
                                 | "restart-not-started"
