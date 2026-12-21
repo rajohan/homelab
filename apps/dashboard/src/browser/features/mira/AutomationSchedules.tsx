@@ -349,6 +349,7 @@ export function AutomationSchedules({
             {confirm?.kind === "coding" && (
                 <ImprovementPermission
                     automation={confirm.automation}
+                    resume={confirm.resume}
                     onClose={dismiss}
                 />
             )}
