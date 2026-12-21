@@ -60,7 +60,7 @@ export function ChatContextMeter({
             triggerStyle="label"
             layout="feed"
             triggerClassName="min-w-11 px-1.5 py-1"
-            panelClassName="w-[min(21rem,calc(100vw-1rem))]"
+            panelClassName="w-84"
             trigger={
                 <span
                     className={`flex items-center gap-1.5 text-xs font-medium tabular-nums ${warning ? "text-amber-300" : "text-primary-300"}`}

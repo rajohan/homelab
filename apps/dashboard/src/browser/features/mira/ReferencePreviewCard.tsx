@@ -42,7 +42,7 @@ export function ReferencePreviewCard({
     return createPortal(
         <div
             {...props}
-            className="not-prose invisible fixed z-85 max-h-(--suggestion-room) w-max max-w-[min(19rem,calc(100vw-1.5rem))] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-card px-3 py-2 text-sm text-primary-100 shadow-lg"
+            className="not-prose invisible fixed z-85 max-h-(--suggestion-room) w-max max-w-[min(19rem,calc(100%-1.5rem))] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-card px-3 py-2 text-sm text-primary-100 shadow-lg"
         >
             {kind === "task" ? (
                 <TaskReferencePreview number={Number(value)} />

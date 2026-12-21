@@ -54,7 +54,7 @@ export function ChatConnectionsMenu({ auth }: { readonly auth: ChatgptConnection
                 label={`Connection status: ${runtimeLabel}`}
                 triggerStyle="label"
                 layout="feed"
-                panelClassName="w-[min(21rem,calc(100vw-1rem))]"
+                panelClassName="w-84"
                 trigger={
                     <>
                         <span

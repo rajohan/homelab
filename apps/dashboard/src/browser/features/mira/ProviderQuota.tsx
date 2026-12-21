@@ -107,7 +107,7 @@ export function ProviderQuota({
             triggerStyle="label"
             triggerClassName="px-1.5 py-1 @max-[36rem]/chat-tools:min-w-11 @max-[36rem]/chat-tools:justify-center"
             layout="feed"
-            panelClassName="w-[min(21rem,calc(100vw-1rem))]"
+            panelClassName="w-84"
             trigger={
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-300">
                     <Gauge

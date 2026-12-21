@@ -32,11 +32,9 @@
     }
 }
 
-/* Header feeds already fit the viewport by width. Keep both limits in CSS
-   so the anchor's inline measurements cannot resize the panel a second time.
-   Reserve the header and the two 8px gaps around the open panel. */
+/* The shared popover caps the width inside the scrollbar gutters.
+   Keep the header feed height stable while its anchor moves. */
 .shell-feed {
-    max-width: none !important;
     max-height: calc(100dvh - var(--spacing-shell-header) - 16px) !important;
 }
 

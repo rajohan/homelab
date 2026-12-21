@@ -20,9 +20,13 @@ export function followAnchor(
         cancelAnimationFrame(frame);
         frame = 0;
         const box = (reference?.() ?? button).getBoundingClientRect();
+        // Fixed panels size to the space between the root scrollbar gutters.
+        // Anchor coordinates also include those gutters, even when empty.
+        const page = document.documentElement.getBoundingClientRect();
         const top = (view?.offsetTop ?? 0) + 8;
-        const left = (view?.offsetLeft ?? 0) + 8;
-        const right = left + (view?.width ?? document.documentElement.clientWidth) - 16;
+        const left = Math.max(page.left, view?.offsetLeft ?? 0) + 8;
+        const right =
+            Math.min(page.right, view ? view.offsetLeft + view.width : page.right) - 8;
         const bottom = top + (view?.height ?? document.documentElement.clientHeight) - 16;
         const above = box.top - top - 6;
         const below = bottom - box.bottom - 6;

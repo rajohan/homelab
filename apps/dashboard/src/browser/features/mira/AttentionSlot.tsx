@@ -99,7 +99,7 @@ export function AttentionSlot({
                                         {index + 1} / {queue.length}
                                     </>
                                 }
-                                panelClassName="w-[min(23rem,calc(100vw-1rem))] rounded-2xl"
+                                panelClassName="w-92 rounded-2xl"
                             >
                                 {({ close }) => (
                                     <ul

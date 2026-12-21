@@ -272,7 +272,7 @@ export function DropdownMenu({
                 {...popup.panel}
                 role="menu"
                 aria-label={label}
-                className="z-60 w-max max-w-[min(22rem,calc(100vw-1rem))] min-w-28 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field p-1 shadow-xl shadow-black/35 outline-none"
+                className="z-60 w-max max-w-[min(22rem,calc(100%-1rem))] min-w-28 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field p-1 shadow-xl shadow-black/35 outline-none"
             >
                 {popup.open &&
                     sections(actions).map((group, index) =>

@@ -28,7 +28,7 @@ export function ReactionPicker({
             trigger={<SmilePlus size={20} aria-hidden="true" />}
             anchor={anchor}
             triggerClassName={`${MESSAGE_ACTION} data-open:text-primary-50`}
-            panelClassName="w-[min(22rem,calc(100vw-1rem))] p-3 sm:p-3"
+            panelClassName="w-88 p-3 sm:p-3"
         >
             {({ close }) => (
                 <ReactionChoices

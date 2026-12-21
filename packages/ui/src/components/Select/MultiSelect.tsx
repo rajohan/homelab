@@ -130,7 +130,7 @@ export function MultiSelect({
                     if (event.newState === "closed") setSearch("");
                 }}
                 className={cn(
-                    "z-70 w-(--button-width) max-w-[calc(100vw-1rem)] min-w-[min(16rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field text-sm text-primary-100 shadow-xl shadow-black/35 outline-none [--popup-limit:24rem]",
+                    "z-70 w-(--button-width) max-w-[calc(100%-1rem)] min-w-[min(16rem,calc(100%-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field text-sm text-primary-100 shadow-xl shadow-black/35 outline-none [--popup-limit:24rem]",
                     searchable && "data-[side=top]:h-96"
                 )}
             >

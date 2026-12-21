@@ -115,7 +115,7 @@ export function ChatModelControl({
             disabled={archived}
             label={archived ? label : `Model for this chat. ${label}`}
             anchor="bottom start"
-            panelClassName="w-[min(24rem,calc(100vw-1rem))]"
+            panelClassName="w-96"
         >
             {children}
         </Popover>

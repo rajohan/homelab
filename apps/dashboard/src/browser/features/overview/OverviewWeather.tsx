@@ -76,7 +76,7 @@ export function OverviewWeather() {
             layout="feed"
             triggerStyle="label"
             triggerClassName="@max-[30rem]/page-header:px-2"
-            panelClassName="w-[min(24rem,calc(100vw-1rem))]"
+            panelClassName="w-96"
             trigger={
                 <>
                     <WeatherIcon
