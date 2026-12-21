@@ -1,9 +1,8 @@
-import { InfiniteScrollTrigger, QueryStatus } from "@homelab/ui";
+import { QueryStatus } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { api } from "../../api/client";
-import { AttachmentFileActions } from "./AttachmentFileActions";
+import { AttachmentList } from "./AttachmentList";
 import { useAttachmentViewer } from "./useAttachmentViewer";
 
 /**
@@ -20,7 +19,6 @@ export function MessageAttachments(
               readonly records: readonly { id: string; name: string }[];
           }
 ) {
-    const [visible, setVisible] = useState(8);
     const viewer = useAttachmentViewer("chat");
     const ids = "ids" in props ? props.ids : props.records.map((file) => file.id);
     const files = useQuery({
@@ -36,31 +34,13 @@ export function MessageAttachments(
         <div className="space-y-2">
             <QueryStatus query={files} label="Loading attachments…" />
             {available.length > 0 && (
-                <div
-                    className={
-                        records
-                            ? "-mx-1.5 divide-y divide-primary-700"
-                            : "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2"
-                    }
-                >
-                    {available.slice(0, visible).map((file) => (
-                        <AttachmentFileActions
-                            key={file.id}
-                            file={file}
-                            path={records?.find((item) => item.id === file.id)?.name}
-                            compact={!records}
-                            onPreview={() => viewer.open(file, available)}
-                        />
-                    ))}
-                </div>
+                <AttachmentList
+                    layout={records ? "job" : "chat"}
+                    files={available}
+                    records={records}
+                    onOpen={viewer.open}
+                />
             )}
-            <InfiniteScrollTrigger
-                itemCount={visible}
-                hasMore={available.length > visible}
-                loading={false}
-                onLoadMore={() => setVisible((count) => count + 8)}
-                loadingLabel="Loading more attachments…"
-            />
             {!!unresolved?.length && (
                 <p className="text-sm wrap-anywhere text-primary-300">
                     {files.isSuccess ? "Unavailable" : "Recorded"} ·{" "}
