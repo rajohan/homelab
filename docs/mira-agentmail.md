@@ -27,8 +27,7 @@ content never run. Excessive nesting or markup falls back to plain text when ava
 
 The provider response is limited to 2 MiB per page and each body field to
 1,000,000 UTF-16 units. Above 160,000 units, select **Show full message**
-to render the complete alternative. The separate 48,000-unit limit on text
-passed to an agent is unchanged.
+to render the complete alternative. Agent reads use a separate text budget per page.
 
 An explicit preview or download uses the same bounded attachment
 reader as a chat import, without adding the file to the library. The operator's
@@ -120,8 +119,18 @@ prevents automatic dispatch. Receipts and pause reasons remain available.
 `mira_mail_list` and `mira_mail_read` use a fixed provider origin. They recheck
 account binding, the integration control and the current run lease before and
 after provider access. Metadata listing is bounded to 100 messages and a 31-day
-window per request. Omit both times on the first page to read the last 24 hours by the server clock. Reuse the returned `after` and `before` times with `nextCursor` for later pages. The client sends UTC timestamps ending in `Z` because AgentMail rejects numeric UTC offsets. Listing never acknowledges messages. Message text is limited to 48,000 characters. HTML is passive
-text; remote images are not fetched. Attachment metadata is listed without downloading bytes. Spam, blocked, unauthenticated
+window per request. Omit both times on the first page to read the last 24 hours by the server clock. Reuse the returned `after` and `before` times with `nextCursor` for later pages. The client sends UTC timestamps ending in `Z` because AgentMail rejects numeric UTC offsets. Listing never acknowledges messages. Agent reads prefer the new plain text in a reply. With only HTML available,
+the backend extracts untrusted text, link destinations and image descriptions,
+omitting markup, scripts and style blocks. It never follows links or loads remote images.
+Use `includeQuoted: true` to request the original body with earlier correspondence.
+
+`mira_mail_read` defaults to 12,000 UTF-16 units per page. Set `limit` from 2 to
+48,000 for shorter excerpts or fewer calls on a long read. Pass the returned
+`nextOffset` as `offset` with the same `messageId` and `includeQuoted` setting until
+`nextOffset` is null. Offsets apply to readable text, including decoded entities.
+Each request rechecks the run, mailbox and message. Only a successful first-page
+read can attempt to mark mail read. Later pages leave the shared label unchanged.
+Attachment metadata is listed without downloading bytes. Spam, blocked, unauthenticated
 and `agent-armor-held` messages are excluded. Normal reads exclude Trash.
 For recovery, only a run with mail change access can explicitly list the
 metadata of received messages in Trash. When Agent Armor metadata is

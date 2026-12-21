@@ -6983,7 +6983,19 @@ export interface Draft {
     to: string[];
 }
 export interface ById {
+    /**
+     * Request the original including quoted history. Keep this choice across pages.
+     */
+    includeQuoted?: boolean;
+    /**
+     * Text budget in UTF-16 units. Defaults to 12,000. Increase for a long read.
+     */
+    limit?: number | null;
     messageId: string;
+    /**
+     * Continue at the nextOffset from the last response for this message.
+     */
+    offset?: number;
 }
 export interface MessageDetail {
     attachments: {
@@ -6994,16 +7006,17 @@ export interface MessageDetail {
     }[];
     cc: string[];
     content: string;
-    format: "untrusted_text" | "untrusted_html_text";
     from: string;
     inboxId: string;
+    includeQuoted: boolean;
     messageId: string;
+    nextOffset: number | null;
+    offset: number;
     readStatus: "already_read" | "marked_read" | "unchanged" | "unconfirmed";
     replyTo: string[];
     subject: string;
     threadId: string;
     to: string[];
-    truncated: boolean;
     trust: "untrusted_mail";
 }
 export interface Outgoing {

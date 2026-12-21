@@ -38,9 +38,10 @@ struct MessageDetail {
     to: Vec<String>,
     cc: Vec<String>,
     subject: String,
-    format: BodyFormat,
+    offset: usize,
+    next_offset: Option<usize>,
+    include_quoted: bool,
     content: String,
-    truncated: bool,
     attachments: Vec<mail::inbox::Attached>,
 }
 
@@ -58,12 +59,6 @@ struct Imported {
     source: MailSource,
     #[schemars(extend("const"="untrusted_mail_attachment"))]
     trust: String,
-}
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-enum BodyFormat {
-    UntrustedText,
-    UntrustedHtmlText,
 }
 
 pub(super) fn schema(name: &str) -> Option<Value> {
