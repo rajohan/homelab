@@ -1,5 +1,5 @@
 import { imageSize } from "@homelab/markdown/imageLayout";
-import type { Root, RootContent } from "hast";
+import type { Element, Root, RootContent } from "hast";
 import { createElement, type ReactNode } from "react";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
@@ -67,6 +67,7 @@ const reader = unified()
                 ["style", "display:block", "display:inline-block"],
             ],
             ol: ["start"],
+            table: [["role", "presentation", "none"]],
         },
         strip: [
             "script",
@@ -103,6 +104,27 @@ function destination(value: unknown, image = false) {
     return null;
 }
 
+function elements(node: Element) {
+    return node.children.filter((child) => child.type === "element");
+}
+
+// Mail templates nest tables for spacing. Keep captions, headers and data grids
+// intact, even when they sit inside a layout cell.
+function layoutCells(table: Element) {
+    const sections = elements(table);
+    if (sections.some((part) => part.tagName !== "tbody")) return;
+    const rows = sections.flatMap((section) => elements(section));
+    if (rows.some((row) => row.tagName !== "tr")) return;
+    const cells = rows.flatMap((row) => elements(row));
+    if (cells.some((cell) => cell.tagName !== "td")) return;
+    const content = cells.filter((cell) =>
+        cell.children.some((child) => child.type !== "text" || child.value.trim())
+    );
+    const role = table.properties.role;
+    if (content.length > 1 && role !== "presentation" && role !== "none") return;
+    return content;
+}
+
 function documentBody(source: string) {
     const tree: Root = { type: "root", children: [{ type: "raw", value: source }] };
     const body = reader.runSync(tree);
@@ -115,6 +137,14 @@ function documentBody(source: string) {
         }
         if (node.type !== "element") return null;
         const { tagName, properties } = node;
+        if (tagName === "table") {
+            const cells = layoutCells(node);
+            // Count the skipped tbody and tr toward the original depth limit.
+            if (cells)
+                return cells.map((cell, i) =>
+                    render({ ...cell, tagName: "div" }, depth + 3, i)
+                );
+        }
         if (tagName === "img") {
             const src = destination(properties.src, true);
             // An enclosing image link looks up consent in this same parsed tree.
@@ -188,7 +218,7 @@ export function MessageHtml({
     }
     if (!body) return fallback ?? <EmptyState message="No readable message text." />;
     return (
-        <div className={markdownContentStyles()} dir="auto">
+        <div className={`${markdownContentStyles()} [&_table]:text-base`} dir="auto">
             {body}
         </div>
     );
