@@ -376,6 +376,10 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
     if op == "mira_proposals_decide" {
         return input.get("approve").and_then(Value::as_bool) != Some(false);
     }
+    if op == "mira_improvements_allow" {
+        // Only a standalone revocation can proceed without fresh verification.
+        return input["enabled"] != false || input.get("resume").is_some();
+    }
     !matches!(
         op,
         "mira_automations_list"
@@ -383,7 +387,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_integrations"
             | "mira_improvements_grant"
             | "mira_improvements_resolve"
-            | "mira_improvements_allow"
             | "mira_code_history"
             | "mira_code_jobs_list"
             | "mira_code_list"
