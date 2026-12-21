@@ -93,9 +93,9 @@
     "config": {
         "windows": {
             "browserRuntime": {
-                "version": "159.0.4402.72",
-                "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/79919857-ef64-47b5-8809-78bb08e2e537/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.72.x64.cab",
-                "sha256": "6b8a580170cdf6e49d984178564ab298d95069d57165627f623da4b5a2d80192",
+                "version": "159.0.4402.78",
+                "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/bedba21e-005c-4139-81c2-3d01146d4940/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.78.x64.cab",
+                "sha256": "d54077f554cd2c9091184320396a4264dc21507c21c5985b487287ab9840682a",
                 "update": {
                     "kind": "webview2-runtime"
                 }
