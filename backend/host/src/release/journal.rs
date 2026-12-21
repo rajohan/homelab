@@ -70,6 +70,23 @@ fn read_journal(dir: &Path) -> Result<(Value, Value)> {
     Ok((intent, receipt))
 }
 
+/// Only a completed, dump-free record may use the publisher's former package names.
+/// These pins can prove what ran. They cannot construct a deployable Release.
+fn recorded_package(version: product::Version, role: &str) -> Option<&str> {
+    if version.build == product::STABLE && version.core < [2, 0, 0] {
+        // 0.19.1 combined four images. 1.0 moved code checks to their own image.
+        match role {
+            "mira" | "mira-browser" | "daytona-check" if version.core < [0, 19, 1] => {
+                return Some(role);
+            }
+            "daytona-check" if version.core < [1, 0, 0] => return Some("dashboard"),
+            "daytona-check" => return Some("code-check"),
+            _ => {}
+        }
+    }
+    current_package(role)
+}
+
 fn settle(dir: &Path) -> Result<bool> {
     let (intent, receipt) = read_journal(dir)?;
     let backup = dir.join("database.dump");
@@ -87,23 +104,29 @@ fn settle(dir: &Path) -> Result<bool> {
         return Err("operation_changed".into());
     }
     let rel = &intent["release"];
-    let release =
-        Release::new(rel, rel["repository"].as_str().ok_or("release_invalid")?)?;
     if receipt["state"] != "succeeded"
         || receipt["phase"] != "complete"
         || receipt["migrationStarted"] != true
         || receipt["version"] != rel["version"]
         || receipt["revision"] != rel["revision"]
         || recipe.services.is_empty()
-        || !recipe.services.iter().all(|s| {
-            let c = &receipt["containers"][&s.name];
-            c["running"] == true
-                && c["health"] == "healthy"
-                && c["image"]
-                    .as_str()
-                    .is_some_and(|v| release.images.get(s.app.as_str()) == Some(&v))
-        })
     {
+        return Ok(false);
+    }
+    let repo = rel["repository"].as_str().ok_or("release_invalid")?;
+    let pins = if has_backup {
+        Release::new(rel, repo)?.images
+    } else {
+        manifest(rel, repo, recorded_package)?.1
+    };
+    if !recipe.services.iter().all(|s| {
+        let c = &receipt["containers"][&s.name];
+        c["running"] == true
+            && c["health"] == "healthy"
+            && c["image"]
+                .as_str()
+                .is_some_and(|v| pins.get(s.app.as_str()) == Some(&v))
+    }) {
         return Ok(false);
     }
     if has_backup {
