@@ -47,6 +47,11 @@ impl MiraSchedule {
     pub(super) fn for_kind(&self, kind: &Kind) -> Result<(), Error> {
         if let Self::Trigger(Trigger::Event { event, conditions }) = self {
             event.validate(conditions.as_ref())?;
+            if matches!(kind, Kind::Improvement) && *event != Event::CloudflareChanged {
+                return Err(Error::bad(
+                    "Code changes need a timed schedule or a Cloudflare review.",
+                ));
+            }
             if *event == Event::CloudflareChanged && !matches!(kind, Kind::Improvement) {
                 return Err(Error::bad(
                     "Cloudflare changes require an improvement automation.",

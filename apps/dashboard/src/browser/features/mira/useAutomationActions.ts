@@ -10,9 +10,10 @@ import { useOperation } from "../operations/useOperation";
 import { useEnableControl } from "./useEnableControl";
 
 type Selection = { inspect: MiraAutomation } | { edit: MiraAutomation | "new" };
+export type CodeSchedule = Pick<MiraAutomation, "id" | "title" | "schedule" | "version">;
 type Confirmation =
     | { kind: "pause"; control: MiraSwitch; title: string }
-    | { kind: "coding"; automation: MiraAutomation; resume?: MiraSwitch }
+    | { kind: "coding"; automation: CodeSchedule; resume?: MiraSwitch }
     | { kind: "delete"; automation: MiraAutomation };
 
 /** Own actions above the virtual list so changing filters never loses a pending request or dialog.

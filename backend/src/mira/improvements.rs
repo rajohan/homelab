@@ -99,6 +99,17 @@ struct Grant {
     version: i32,
     enabled: bool,
     policy_version: i32,
+    /// Resume only the exact paused schedule reviewed by the operator.
+    resume: Option<Resume>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Resume {
+    #[schemars(range(min = 1))]
+    version: i32,
+    /// An ordinary resume must never replace a missing or stale permission.
+    require_current: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -234,6 +245,26 @@ async fn save(tx: &mut Tx<'_>, owner: &str, q: Grant) -> Result<Value, Error> {
         return Err(Error::precondition(
             "Automatic code changes require Main and GitHub to be qualified and enabled.",
         ));
+    }
+    if q.resume.is_some() && (!q.enabled || current.blocked.is_some()) {
+        return Err(Error::precondition(
+            "Review the code change before enabling this schedule.",
+        ));
+    }
+    if let Some(ref resume) = q.resume {
+        if resume.require_current && !(current.enabled && current.current) {
+            return Err(Error::conflict("Review the changed coding permission."));
+        }
+        automations::controls::enable_schedule(
+            tx,
+            owner,
+            q.automation_id,
+            resume.version,
+        )
+        .await?;
+        if resume.require_current {
+            return Ok(json!(current));
+        }
     }
     sqlx::query("INSERT INTO mira_improvement_grants(automation_id,owner,enabled,version,automation_version,binding_hash,approved_by)
         VALUES($1,$2,$3,1,$4,$5,$6) ON CONFLICT(automation_id) DO UPDATE SET enabled=excluded.enabled,version=mira_improvement_grants.version+1,

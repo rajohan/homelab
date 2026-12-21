@@ -6689,6 +6689,17 @@ export interface Grant1 {
     automationVersion: number;
     enabled: boolean;
     policyVersion: number;
+    /**
+     * Resume only the exact paused schedule reviewed by the operator.
+     */
+    resume?: Resume2 | null;
+    version: number;
+}
+export interface Resume2 {
+    /**
+     * An ordinary resume must never replace a missing or stale permission.
+     */
+    requireCurrent: boolean;
     version: number;
 }
 export interface Permission {
