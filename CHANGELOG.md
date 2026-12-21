@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.0-alpha.6](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.5...v2.0.0-alpha.6) (2026-12-21)
+
+
+### Features
+
+* **windows:** opt into verified pre-release updates per PC ([#903](https://github.com/rajohan/homelab/issues/903)) ([7f25581](https://github.com/rajohan/homelab/commit/7f255814d8a399cc2b1f4f84c4a9c37713e61cda))
+
+
+### Bug Fixes
+
+* **releases:** align the tools job action with the right edge ([#904](https://github.com/rajohan/homelab/issues/904)) ([4ce171a](https://github.com/rajohan/homelab/commit/4ce171adba98a4bcc4998c680d1a2388986f0af9))
+
 ## [2.0.0-alpha.5](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.4...v2.0.0-alpha.5) (2026-12-21)
 
 
