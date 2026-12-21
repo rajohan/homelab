@@ -4,7 +4,7 @@ use crate::mira::{integration_records::mail::inbox::organize, skills};
 pub(in crate::mira) const OPS: &[Operation] = &[
     Operation::new::<Empty>(
         "mira_controls_list",
-        "Read feature switches and deliberate pauses.",
+        "Read feature switches and deliberate pauses. Disabled optional permissions are not failures. Mail organization is separate from receiving mail.",
         "mira:automations:read",
     ),
     Operation::operator::<Change>(
@@ -18,10 +18,7 @@ const KEYS: &[&str] = &[
     organize::CONTROL,
     "code:main",
     "integration:github",
-    "computer:windows",
     "computer:browser",
-    "voice",
-    "self-update",
 ];
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -53,7 +50,7 @@ pub(in crate::mira) struct Switch {
 async fn list(pool: &PgPool, owner: &str) -> Result<Value, Error> {
     let mut rows=sqlx::query_scalar::<_,sqlx::types::Json<Switch>>("SELECT jsonb_build_object('key',s.key,'enabled',s.enabled,'reason',s.reason,'until',coalesce(s.skill_resume_at,s.until),'version',s.version) FROM mira_switches s WHERE s.owner=$1 AND (s.key NOT LIKE 'automation:%' OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=s.owner AND a.deleted_at IS NULL AND s.key='automation:'||a.id::text)) ORDER BY s.key").bind(owner).fetch_all(pool).await?;
     let keys = known()?;
-    rows.retain(|row| !row.key.starts_with("skill:") || keys.contains(&row.key));
+    rows.retain(|row| row.key.starts_with("automation:") || keys.contains(&row.key));
     for key in keys {
         if !rows.iter().any(|r| r.key == key) {
             let default = key == "autonomy";
