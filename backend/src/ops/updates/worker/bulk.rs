@@ -120,10 +120,14 @@ pub(in crate::ops) async fn run(
     let mut pending = selected;
     let mut selected = Vec::with_capacity(pending.len());
     while !pending.is_empty() {
-        let index=pending.iter().position(|(target,_)|{
-            let Driver::Docker{project, namespace_dependents:Some(dependents),..}=&target.driver else{return true;};
-            !pending.iter().any(|(other,_)|other.same_endpoint(target)&&matches!(&other.driver, Driver::Docker{project:peer,service,..} if peer==project&&dependents.contains(service)))
-        }).ok_or_else(changed)?;
+        let index = pending
+            .iter()
+            .position(|(target, _)| {
+                !pending
+                    .iter()
+                    .any(|(other, _)| selection::recreates(target, other))
+            })
+            .ok_or_else(changed)?;
         selected.push(pending.remove(index));
     }
     let keys = keys.into_iter().collect::<Vec<_>>();

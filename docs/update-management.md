@@ -407,6 +407,12 @@ again after recovery, without exposing their output. They can verify paths such 
 internal DNS and proxy connectivity that Docker's own health check does not cover.
 
 Within a confirmed host batch, eligible consumers update before their provider.
+Across separate requests, a queued or running provider blocks new updates to
+its namespace consumers. For example, wait for Gluetun to finish before
+confirming a separate GOST update. Automatic checks defer those consumers
+without spending an installation attempt. A missing inventory ID at dispatch
+stops the job before it contacts the host. Refresh Software and review the new
+observation instead of reusing approval for the old container.
 Verified recreation receipts remap retained inventory IDs without losing those
 consumers' installed versions. A failed dependency recovery or functional probe does
 not report success, and remaining items on that host are not started. There is no
