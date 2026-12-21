@@ -1,6 +1,7 @@
 pub(super) mod admission;
 pub(crate) use admission::reviewed_service;
 pub(in crate::ops) mod batch;
+pub(in crate::ops) mod checks;
 pub(in crate::ops) mod coordinator;
 mod discovered;
 mod evidence;

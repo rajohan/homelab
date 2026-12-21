@@ -39,6 +39,32 @@
     background-color: #60a5fa12;
     box-shadow: inset 3px 0 var(--color-accent-400);
 }
+.schedule-check {
+    background: rgb(255 255 255 / 2%);
+}
+.schedule-check .inventory-open {
+    --inventory-inset: clamp(1.25rem, 5vw, 2.5rem);
+}
+.schedule-service {
+    background: rgb(255 255 255 / 4%);
+}
+.schedule-service .inventory-open {
+    --inventory-inset: clamp(1.75rem, 7vw, 4.5rem);
+}
+:is(.schedule-check, .schedule-service) .inventory-name {
+    display: flex;
+    align-items: flex-start;
+}
+:is(.schedule-check, .schedule-service) .inventory-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+:is(.schedule-check, .schedule-service) .inventory-name > svg {
+    margin-block-start: 0.125rem;
+    flex-shrink: 0;
+}
 .inventory-open {
     display: grid;
     flex: 1;
@@ -102,7 +128,11 @@
     align-self: center;
     min-width: 0;
 }
-.inventory-open > [data-ui="open-arrow"] {
+.inventory-open > .inventory-fold {
+    position: absolute;
+    inset-inline-end: var(--arrow-inset);
+}
+.inventory-open > :is([data-ui="open-arrow"], .inventory-fold) {
     top: calc(50% - 0.5rem);
 }
 .inventory-action {
@@ -142,7 +172,7 @@
         gap: 0.375rem;
         margin-top: 0.25rem;
     }
-    .inventory-open > [data-ui="open-arrow"] {
+    .inventory-open > :is([data-ui="open-arrow"], .inventory-fold) {
         top: 1.125rem;
     }
     .inventory-action {
@@ -164,7 +194,7 @@
     .inventory-action {
         top: 0.125rem;
     }
-    .inventory-open > [data-ui="open-arrow"] {
+    .inventory-open > :is([data-ui="open-arrow"], .inventory-fold) {
         top: 1rem;
     }
 }

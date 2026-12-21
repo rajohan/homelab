@@ -86,6 +86,7 @@ pub(super) struct JobHistory {
 #[serde(rename_all = "kebab-case")]
 pub(super) enum Operation {
     HostRestart,
+    RestartCheck,
     RestartNotStarted,
     ServiceRestart,
     Update,
@@ -161,6 +162,8 @@ pub(super) struct ActiveRun {
 pub(super) struct JobSchedule {
     id: String,
     action: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    follows: Option<String>,
     label: String,
     description: String,
     resource_class: ResourceClass,

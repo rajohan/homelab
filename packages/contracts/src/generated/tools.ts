@@ -1021,6 +1021,7 @@ export type ArrayOf_JobSchedule = {
     disableReason: string | null;
     disabledUntil: string | null;
     enabled: boolean;
+    follows?: string | null;
     id: string;
     label: string;
     manualRunAvailable: boolean;
@@ -8823,6 +8824,7 @@ export interface JobDetail {
             label: string;
             operation:
                 | "host-restart"
+                | "restart-check"
                 | "restart-not-started"
                 | "service-restart"
                 | "update"

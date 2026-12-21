@@ -1,6 +1,6 @@
 import type { ScheduleSummary } from "@homelab/contracts/operations";
 import { DropdownMenu } from "@homelab/ui";
-import { CalendarClock, Pause, Pencil, Play } from "lucide-react";
+import { CalendarClock, History, Pause, Pencil, Play } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -16,11 +16,13 @@ export function ScheduleActions({
     stale,
     onError,
     onEdit,
+    onHistory,
     onDisable,
 }: {
     readonly stale: boolean;
     readonly schedule: ScheduleSummary;
     readonly onEdit: () => void;
+    readonly onHistory?: (() => void) | undefined;
     readonly onDisable: () => void;
     readonly onError: (error: Error) => void;
 }) {
@@ -50,6 +52,18 @@ export function ScheduleActions({
                             onSuccess: () => setRequestId(crypto.randomUUID()),
                         }),
                 },
+                ...(onHistory
+                    ? [
+                          {
+                              id: "history",
+                              label: schedule.follows
+                                  ? "Host run history"
+                                  : "Run history",
+                              icon: History,
+                              onSelect: onHistory,
+                          },
+                      ]
+                    : []),
                 {
                     id: "edit",
                     label: "Edit schedule",

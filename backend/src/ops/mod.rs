@@ -1,6 +1,6 @@
 // Keep admission and schedule visibility on the same snapshot of worker registrations.
 macro_rules! with_worker_catalog {
-    ($query:literal) => {
+    ($query:expr) => {
         concat!(
             include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -8,6 +8,21 @@ macro_rules! with_worker_catalog {
             )),
             $query
         )
+    };
+}
+
+// $1 maps eligible service actions to host actions. A pause or custom cadence
+// must have the same effect on dispatch, observations, health and the UI.
+macro_rules! inspection_groups {
+    () => {
+        r#"inspection_groups AS (
+            SELECT s.action, h.action AS follows
+            FROM jsonb_each_text($1::jsonb) m
+            JOIN job_schedules s ON s.action=m.key
+            JOIN job_schedules h ON h.action=m.value
+            WHERE s.enabled AND h.enabled AND s.schedule=h.schedule
+                AND s.schedule='{"kind":"interval","intervalSeconds":60}'::jsonb
+        ) "#
     };
 }
 

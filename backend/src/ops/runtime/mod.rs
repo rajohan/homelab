@@ -103,7 +103,11 @@ fn configured_number(key: &str, default: i32, maximum: i32) -> Result<i32, Error
         .ok_or_else(|| Error::bad(&format!("Invalid {key}.")))
 }
 
-async fn schedule(pool: &PgPool, entries: &Registry) -> Result<(), Error> {
+async fn schedule(
+    pool: &PgPool,
+    entries: &Registry,
+    grouped: &Value,
+) -> Result<(), Error> {
     let mut tx = pool.begin().await?;
     lock_queue(&mut tx).await?;
     // Keep existing IDs, operator schedules and disabled switches untouched.
@@ -148,9 +152,12 @@ async fn schedule(pool: &PgPool, entries: &Registry) -> Result<(), Error> {
     .fetch_one(&mut *tx)
     .await?;
     if !paused {
-        let due=sqlx::query("SELECT id,action,schedule,next_run_at,EXISTS(SELECT 1 FROM job_runs j WHERE j.action=s.action AND j.state IN('queued','running')) AS active,
-            EXISTS(SELECT 1 FROM job_runs j WHERE j.state IN('queued','running') AND (starts_with(j.action,'updates.install.') OR starts_with(j.action,'updates.batch.') OR j.action=$2)) AS installing FROM job_schedules s WHERE enabled AND action=ANY($1) AND next_run_at<=now() ORDER BY next_run_at,id LIMIT 50 FOR UPDATE OF s")
-            .bind(&keys).bind(super::releases::tools::JOB).fetch_all(&mut *tx).await?;
+        let due=sqlx::query(concat!("WITH ", inspection_groups!(),
+            "SELECT id,action,schedule,next_run_at,EXISTS(SELECT 1 FROM job_runs j WHERE j.action=s.action AND j.state IN('queued','running')) AS active,
+            EXISTS(SELECT 1 FROM job_runs j WHERE j.state IN('queued','running') AND (starts_with(j.action,'updates.install.') OR starts_with(j.action,'updates.batch.') OR j.action=$3)) AS installing FROM job_schedules s WHERE enabled AND action=ANY($2) AND next_run_at<=now()
+            AND NOT EXISTS (SELECT FROM inspection_groups g WHERE g.action=s.action)
+            ORDER BY next_run_at,id LIMIT 50 FOR UPDATE OF s"))
+            .bind(grouped).bind(&keys).bind(super::releases::tools::JOB).fetch_all(&mut *tx).await?;
         for row in due {
             let id: Uuid = row.try_get("id")?;
             let anchor: DateTime<Utc> = row.try_get("next_run_at")?;
@@ -431,6 +438,7 @@ async fn lanes(
     let (stop, _) = watch::channel(false);
     let mut running = JoinSet::<Result<(), Error>>::new();
     let keys: Vec<_> = entries.keys().cloned().collect();
+    let grouped = super::maintenance::checks::groups()?;
     let mut poll = tokio::time::interval(Duration::from_millis(500));
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut next_control = Instant::now();
@@ -465,14 +473,14 @@ async fn lanes(
                     if Instant::now() >= next_control {
                         heartbeat(pool, id).await?;
                         if accepting {
-                            schedule(pool, entries).await?;
+                            schedule(pool, entries, &grouped).await?;
                             if Instant::now() >= next_dependency_check {
                                 let definition = &entries["homelab.dependencies"].0;
                                 if super::dependencies::reconcile(pool, definition, startup).await? { startup = false; }
                                 next_dependency_check = Instant::now() + Duration::from_secs(30);
                             }
                         }
-                        health.refresh(pool,&keys).await?;
+                        health.refresh(pool,&keys,&grouped).await?;
                         next_control = Instant::now() + Duration::from_secs(5);
                     }
                     if !accepting { return Ok(()); }
