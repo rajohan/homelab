@@ -20,6 +20,7 @@ homelab-logging = { workspace = true, features = ["http"] }
 homelab-mcp-client.workspace = true
 homelab-versions.workspace = true
 homelab-workspace.workspace = true
+html5gum.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
