@@ -1,4 +1,3 @@
-import type { MiraSwitch } from "@homelab/contracts/mira";
 import { miraImprovementPolicy as policy } from "@homelab/contracts/miraImprovement";
 import {
     ActionGroup,
@@ -30,7 +29,7 @@ export function ImprovementPermission({
     onClose,
 }: {
     readonly automation: CodeSchedule;
-    readonly resume?: MiraSwitch | undefined;
+    readonly resume?: number | null | undefined;
     readonly onClose: () => void;
 }) {
     const [reason, setReason] = useState("");
@@ -59,7 +58,7 @@ export function ImprovementPermission({
             ...(enabled &&
                 resume && {
                     resume: {
-                        version: resume.version,
+                        version: resume,
                         requireCurrent: grant.enabled && grant.current,
                     },
                 }),

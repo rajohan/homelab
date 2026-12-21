@@ -100,6 +100,9 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_memory_search" => serialized_schema::<memory::Found>(),
         "mira_reports_list" => serialized_schema::<Page<reports::Report>>(),
         "mira_reports_read" => serialized_schema::<reports::Detail>(),
+        "mira_automations_create" | "mira_automations_update" => {
+            serialized_schema::<automations::SavedAutomation>()
+        }
         "mira_flows_save"
         | "mira_agents_save"
         | "mira_channels_save"
@@ -107,8 +110,6 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         | "mira_memory_update"
         | "mira_memory_restore"
         | "mira_reports_create"
-        | "mira_automations_create"
-        | "mira_automations_update"
         | "mira_conversations_create"
         | "mira_chat_send" => serialized_schema::<Record>(),
         "mira_improvements_allow" | "mira_improvements_grant" => {

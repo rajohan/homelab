@@ -336,26 +336,9 @@ export function AutomationSchedules({
                             : undefined
                     }
                     automation={selected.edit === "new" ? undefined : selected.edit}
-                    onCodeSaved={(automation) => {
-                        // Both records start paused at revision one. A concurrent change
-                        // makes the server reject this review instead of starting new work.
-                        const key = "automation:" + automation.id;
-                        const control =
-                            selected.edit === "new"
-                                ? {
-                                      key,
-                                      version: 1,
-                                      enabled: false,
-                                      reason: null,
-                                      until: null,
-                                  }
-                                : switches.get(key);
-                        setConfirm({
-                            kind: "coding",
-                            automation,
-                            ...(control && !control.enabled && { resume: control }),
-                        });
-                    }}
+                    onCodeSaved={(automation, pausedVersion) =>
+                        setConfirm({ kind: "coding", automation, resume: pausedVersion })
+                    }
                     onClose={close}
                 />
             )}

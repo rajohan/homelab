@@ -1389,7 +1389,7 @@ export interface ToolContracts {
     };
     mira_automations_create: {
         input: Definition;
-        output: Record1;
+        output: SavedAutomation;
     };
     mira_automations_delete: {
         input: Versioned;
@@ -1413,7 +1413,7 @@ export interface ToolContracts {
     };
     mira_automations_update: {
         input: Update1;
-        output: Record1;
+        output: SavedAutomation;
     };
     mira_backup_propose: {
         input: BackupSelection;
@@ -3864,6 +3864,16 @@ export interface Settings {
     serviceTier: string | null;
     useHistory?: boolean | null;
     useMemory?: boolean | null;
+}
+/**
+ * Return both revisions from the save transaction. Changing an event also
+ * replaces its control window, even while the schedule is paused.
+ */
+export interface SavedAutomation {
+    id: string;
+    pausedVersion: number | null;
+    version: number;
+    [k: string]: unknown;
 }
 export interface List {
     cursor?: Cursor | null;

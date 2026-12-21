@@ -91,7 +91,10 @@ export function AutomationEditor({
 }: {
     readonly preset?: Investigation | undefined;
     readonly automation?: MiraAutomation | undefined;
-    readonly onCodeSaved: (automation: CodeSchedule) => void;
+    readonly onCodeSaved: (
+        automation: CodeSchedule,
+        pausedVersion: number | null
+    ) => void;
     readonly onClose: () => void;
 }) {
     const [settings, setSettings] = useState<MiraChatSettings>(
@@ -237,7 +240,7 @@ export function AutomationEditor({
             budgetSeconds: Number(budget),
             kind: runKind(),
         };
-        const { id } = await (automation
+        const { id, version, pausedVersion } = await (automation
             ? api.mira.automations.update.mutate({
                   ...input,
                   id: automation.id,
@@ -245,12 +248,10 @@ export function AutomationEditor({
               })
             : api.mira.automations.create.mutate(input));
         if (input.kind === "improvement") {
-            onCodeSaved({
-                id,
-                version: (automation?.version ?? 0) + 1,
-                title,
-                schedule: selectedSchedule,
-            });
+            onCodeSaved(
+                { id, version, title, schedule: selectedSchedule },
+                pausedVersion
+            );
         }
     });
     return (
