@@ -1,6 +1,7 @@
 //! Data shared by the authenticated dashboard and the Windows shell.
 pub mod desktop;
 pub mod packaged;
+pub mod ssh;
 pub mod tabs;
 pub mod viewer;
 use schemars::{JsonSchema, Schema, SchemaGenerator};

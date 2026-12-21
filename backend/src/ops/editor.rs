@@ -6,7 +6,7 @@ use super::{
     runtime::{Registry, claims::Claim},
     updates::config::{self, Driver, Target},
 };
-use crate::{Error, companion::editor};
+use crate::{Error, companion::workstation};
 use homelab_versions::editor_sync::{LEGACY, Outcome, Report, Request};
 use serde_json::json;
 use sqlx::{PgPool, Row, types::Json};
@@ -26,7 +26,7 @@ fn target() -> Result<Option<Target>, Error> {
 }
 
 pub(super) fn register(entries: &mut Registry) -> Result<(), Error> {
-    if editor::owner().is_none() {
+    if workstation::owner().is_none() {
         return Ok(());
     }
     let Some(main) = target()? else {
@@ -54,7 +54,7 @@ pub(super) async fn reconcile(
     job: &Definition,
     raw: &str,
 ) -> Result<(), Error> {
-    let Some(owner) = editor::owner() else {
+    let Some(owner) = workstation::owner() else {
         return Ok(());
     };
     let revision:Option<Uuid>=sqlx::query_scalar("SELECT e.revision FROM mira_editor_sync e JOIN mira_computers c
@@ -94,7 +94,7 @@ pub(super) async fn reconcile(
 }
 
 pub(super) async fn sync(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
-    let owner = editor::owner()
+    let owner = workstation::owner()
         .ok_or_else(|| Error::precondition("Editor sync is not configured."))?;
     let main = target()?
         .ok_or_else(|| Error::precondition("Main is not configured for editor sync."))?;

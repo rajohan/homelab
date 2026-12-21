@@ -5,6 +5,7 @@ mod installation;
 mod page;
 mod process;
 mod protocol;
+mod setup;
 mod slot;
 mod state;
 mod update;
@@ -51,6 +52,7 @@ enum Event {
     Address(u64),
     Process(u64, Operation, Notice),
     Installed(String, io::Result<bool>),
+    SetupFinished(setup::Outcome),
     Decision(String),
     DialogFailed,
     DialogDeadline,
@@ -359,6 +361,42 @@ impl App {
             s.browser_attached = Some(self.slot.attached())
         });
     }
+    fn start_setup(
+        &mut self,
+        computer: Option<Uuid>,
+    ) -> std::result::Result<(), &'static str> {
+        if !self.page_ready
+            || !self.win.visible()
+            || !self.state.can_setup()
+            || unsafe { GetForegroundWindow() } != self.win.id.0
+        {
+            return Err(
+                "Open Homelab on this PC and finish any current operation first.",
+            );
+        }
+        if let Some(id) = computer
+            && (self.state.computer != Some(id) || !self.state.can_stop())
+        {
+            return Err("Connect this PC before setting up SSH.");
+        }
+        let desktop = crate::browser::ready_desktop()
+            .map_err(|_| "Unlock this PC before starting setup.")?;
+        let handle = self.win.id.0 as usize;
+        let events = self.events.clone();
+        thread::Builder::new()
+            .name("windows-setup".to_owned())
+            .spawn(move || {
+                let result = setup::run(handle, desktop, computer);
+                events.push(Event::SetupFinished(result));
+            })
+            .map_err(|_| "Windows setup could not start.")?;
+        self.state.setup = setup::Status::Running(if computer.is_some() {
+            "Complete SSH setup on this PC."
+        } else {
+            "Complete the NAS connection in Windows."
+        });
+        Ok(())
+    }
     fn request(&mut self, doc: u64, request: Request) {
         let Some(page) = &self.page else {
             return;
@@ -440,6 +478,8 @@ impl App {
                 }
                 return;
             }
+            Action::SetUpSsh { computer } => self.start_setup(Some(computer)).err(),
+            Action::ConnectNas {} => self.start_setup(None).err(),
             Action::EditorSync {
                 computer,
                 grant,
@@ -603,6 +643,9 @@ impl App {
             }
             Event::Decision(s) => self.state.decision(&s),
             Event::Installed(v, result) => self.state.installed(v, result),
+            Event::SetupFinished(result) => {
+                self.state.setup = setup::Status::Finished(result);
+            }
             Event::DialogFailed => {
                 self.dialog.take();
                 self.dialog_fallback = true;

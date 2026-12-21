@@ -7,3 +7,4 @@ pub(crate) mod identity;
 pub(crate) mod layout;
 pub(crate) mod protocol;
 pub use job::Job;
+pub(crate) use job::environment;

@@ -57,6 +57,12 @@ pub enum Action {
     SetStartup {
         enabled: bool,
     },
+    SetUpSsh {
+        #[serde(deserialize_with = "canonical_uuid")]
+        #[schemars(schema_with = "uuid_schema")]
+        computer: Uuid,
+    },
+    ConnectNas {},
     EditorSync {
         restore: bool,
         #[serde(deserialize_with = "canonical_uuid")]
@@ -178,6 +184,16 @@ impl Request {
     }
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Setup {
+    pub available: bool,
+    pub running: bool,
+    pub failed: bool,
+    #[schemars(extend("x-maxUtf16Length"=512))]
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(extend("additionalProperties"=true))]
 pub struct State {
@@ -188,6 +204,9 @@ pub struct State {
     pub can_start: bool,
     pub can_stop: bool,
     pub can_update: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Setup")]
+    pub setup: Option<Setup>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub start_on_login: Option<bool>,

@@ -9,6 +9,7 @@ mod output;
 pub(crate) use output::{Computer, Installer, output_schema};
 mod receiver;
 mod update;
+pub(crate) mod workstation;
 
 use crate::{Empty, Error};
 use chrono::{DateTime, Utc};

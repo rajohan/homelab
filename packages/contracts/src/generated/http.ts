@@ -200,6 +200,19 @@ export type DesktopRequest =
           type: "mira-desktop";
       }
     | {
+          action: "setUpSsh";
+          computer: string;
+          id: string;
+          protocol: 1;
+          type: "mira-desktop";
+      }
+    | {
+          action: "connectNas";
+          id: string;
+          protocol: 1;
+          type: "mira-desktop";
+      }
+    | {
           action: "editorSync";
           computer: string;
           grant: string;
@@ -1745,6 +1758,12 @@ export interface Reply {
         includePrereleases?: boolean;
         message: string;
         nativeBrowser?: boolean;
+        setup?: {
+            available: boolean;
+            failed: boolean;
+            message: string;
+            running: boolean;
+        };
         startOnLogin?: boolean;
         [k: string]: unknown;
     };

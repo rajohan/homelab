@@ -38,6 +38,7 @@ pub(super) struct State {
     pub computer: Option<Uuid>,
     pub available: Option<String>,
     pub dialog: Dialog,
+    pub setup: super::setup::Status,
     seq: u64,
     connection: Option<Running>,
     discovery: Option<Running>,
@@ -62,6 +63,7 @@ impl State {
             message: "Disconnected".into(),
             computer: None,
             available: None,
+            setup: super::setup::Status::Idle,
             dialog: Dialog {
                 session: 0,
                 revision: 0,
@@ -94,16 +96,21 @@ impl State {
             || self.installing
     }
     pub fn can_start(&self) -> bool {
-        !self.busy() && !self.stopping && !self.blocked && !self.closing
+        !self.setup.running()
+            && !self.busy()
+            && !self.stopping
+            && !self.blocked
+            && !self.closing
     }
     pub fn can_stop(&self) -> bool {
         self.busy() && !self.stopping && !self.installing
     }
     pub fn can_exit(&self) -> bool {
-        !self.installing && !self.closing
+        !self.installing && !self.closing && !self.setup.running()
     }
     pub fn can_update(&self) -> bool {
-        !self.blocked
+        !self.setup.running()
+            && !self.blocked
             && !self.stopping
             && !self.closing
             && self.update_message.is_none()
@@ -113,6 +120,9 @@ impl State {
                 .connection
                 .as_ref()
                 .is_none_or(|c| c.op == Operation::Run)
+    }
+    pub fn can_setup(&self) -> bool {
+        self.can_update() && self.dialog.model.is_none()
     }
     pub fn can_open_update(&self) -> bool {
         self.can_update() || (self.update_message.is_some() && !self.closing)
@@ -149,6 +159,7 @@ impl State {
             can_start: self.can_start(),
             can_stop: self.can_stop(),
             can_update: self.can_open_update(),
+            setup: Some(self.setup.snapshot(self.can_setup())),
             start_on_login: None,
             include_prereleases: Some(self.include_prereleases),
             can_change_prereleases: Some(
