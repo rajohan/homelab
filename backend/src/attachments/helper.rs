@@ -12,12 +12,13 @@ use tokio::{
 /// How long a helper may run before it is killed.
 const TIME: Duration = Duration::from_secs(10);
 
-/// Run the helper mode `args` of this binary on `input` and collect its output, at most
-/// `limit` bytes. `Err` means the helper could not start. `Ok(None)` means it failed,
+/// Run a fixed helper mode of this binary. Write request data to stdin in order,
+/// without copying a whole file to prepend a header. Collect at most `limit` bytes.
+/// `Err` means the helper could not start. `Ok(None)` means it failed,
 /// crashed, hit a limit, timed out or wrote more than `limit`. Dropping the future kills it.
 pub(super) async fn run(
-    args: &[&str],
-    input: &[u8],
+    args: &[&'static str],
+    input: &[&[u8]],
     limit: usize,
 ) -> Result<Option<Vec<u8>>, Error> {
     let unavailable = || Error::precondition("The file helper could not start.");
@@ -38,7 +39,9 @@ pub(super) async fn run(
     };
     let finished = tokio::time::timeout(TIME, async {
         let send = async {
-            stdin.write_all(input).await?;
+            for part in input {
+                stdin.write_all(part).await?;
+            }
             stdin.shutdown().await?;
             drop(stdin);
             Ok::<_, std::io::Error>(())

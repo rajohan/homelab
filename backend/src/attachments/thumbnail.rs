@@ -141,7 +141,7 @@ pub(crate) async fn read(
     let original = verified_bytes(id, bytes, &sha256).await?;
     // An empty file records that the helper failed, crashed, hit a limit or timed out, so
     // the file is not tried again. A helper that cannot start leaves no record.
-    let body = helper::run(&["picture", kind], &original, CACHED as usize)
+    let body = helper::run(&["picture", kind], &[&original], CACHED as usize)
         .await?
         .filter(|body| matches!(media(body), Ok("image/jpeg" | "image/png")))
         .unwrap_or_default();
@@ -166,7 +166,7 @@ pub(crate) async fn read(
 /// a model that cannot read the image itself. `None` when the helper cannot make it.
 pub(crate) async fn still(original: &[u8]) -> Option<Vec<u8>> {
     let _permit = DECODING.acquire().await.ok()?;
-    helper::run(&["picture", "still"], original, LIMIT)
+    helper::run(&["picture", "still"], &[original], LIMIT)
         .await
         .ok()
         .flatten()
@@ -181,10 +181,14 @@ pub(crate) async fn pdf_preview(
     let _permit = DECODING
         .try_acquire()
         .map_err(|_| Error::precondition("The preview service is busy. Try again."))?;
-    let kind = format!("pdf-preview:{number}");
-    let mut image = helper::run(&["picture", &kind], original, CACHED as usize + 4)
-        .await?
-        .ok_or_else(unsupported)?;
+    // The request starts with the page number, the reply ends with the page count.
+    let mut image = helper::run(
+        &["picture", "pdf-preview"],
+        &[&number.get().to_be_bytes(), original],
+        CACHED as usize + 4,
+    )
+    .await?
+    .ok_or_else(unsupported)?;
     let footer = image.last_chunk::<4>().ok_or_else(unsupported)?;
     let pages = u32::from_be_bytes(*footer);
     image.truncate(image.len() - 4);
