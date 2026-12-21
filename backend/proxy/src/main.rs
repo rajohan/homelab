@@ -99,7 +99,9 @@ fn start(args: &[String]) -> io::Result<()> {
         None
     };
     let mut proxy = dropped();
-    proxy.args(["/usr/sbin/squid", "-N", "-f", squid]);
+    // Write normal diagnostics to the inherited descriptor. Once unprivileged,
+    // Squid cannot reopen the container runtime's pipe through /dev/stderr.
+    proxy.args(["/usr/sbin/squid", "-N", "-d1", "-f", squid]);
     #[cfg(unix)]
     let err = std::os::unix::process::CommandExt::exec(&mut proxy);
     #[cfg(not(unix))]
