@@ -18,6 +18,8 @@ struct Inbox {
     #[schemars(extend("const"="untrusted_mail"))]
     trust: String,
     inbox_id: String,
+    after: chrono::DateTime<chrono::Utc>,
+    before: chrono::DateTime<chrono::Utc>,
     messages: Vec<Message>,
     next_cursor: Option<String>,
 }
