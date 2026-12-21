@@ -305,6 +305,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("ha-install", "ha_app_candidate_changed" | "ha_app_missing") => {
             "The Home Assistant app or its files changed since the last check. Refresh Home Assistant and review the available version."
         }
+        ("ha-install", "ha_app_store_unverified") => {
+            "Home Assistant did not confirm the new Alloy files in the app store. No update or rebuild was started. Refresh Home Assistant and check the offered version before retrying."
+        }
         ("ha-install", "ha_app_unverified") => {
             "Home Assistant has the app's new files, but the rebuilt app could not be verified. Check the app's log in Home Assistant before retrying."
         }
