@@ -2,16 +2,21 @@ use super::{Failure, Identity, principal};
 use crate::{App, attachments};
 use axum::{
     Json, Router,
-    body::to_bytes,
+    body::Body,
     extract::{Path, Query, Request, State, rejection::JsonRejection},
     http::{HeaderMap, Method, StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use http_body_util::BodyExt;
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use serde::Deserialize;
-use std::{num::NonZeroU32, sync::Arc};
+use std::{
+    num::NonZeroU32,
+    sync::{Arc, Mutex, PoisonError},
+};
+use tokio::time::{Duration, Instant, timeout_at};
 use uuid::Uuid;
 
 type Web = (Arc<App>, Arc<Identity>);
@@ -152,10 +157,9 @@ async fn authorize(
 #[derive(Clone)]
 struct Owner(String);
 
-// Admit requests before reading an upload, a stored document or a provider
-// attachment. The content type is unknown at this point. Keep the permit
-// through validation and storage, including failures before quota reservation.
-fn document_slot() -> Result<tokio::sync::SemaphorePermit<'static>, crate::Error> {
+// Preview requests never compete with incoming bodies. The document helper
+// separately limits parsing once complete files are available.
+fn preview_slot() -> Result<tokio::sync::SemaphorePermit<'static>, crate::Error> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     SLOTS.try_acquire().map_err(|_| {
         crate::Error(
@@ -163,6 +167,73 @@ fn document_slot() -> Result<tokio::sync::SemaphorePermit<'static>, crate::Error
             "File processing is busy. Try again shortly.".into(),
         )
     })
+}
+
+// Allow two tabs to upload together, leaving room for another owner. Keep
+// each slot through validation and storage, even before quota reservation.
+static UPLOADS: Mutex<[Option<String>; 3]> = Mutex::new([None, None, None]);
+struct UploadSlot(usize);
+
+impl UploadSlot {
+    fn acquire(owner: &str) -> Result<Self, crate::Error> {
+        let mut slots = UPLOADS.lock().unwrap_or_else(PoisonError::into_inner);
+        let busy = || {
+            crate::Error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Uploads are busy. Try again shortly.".into(),
+            )
+        };
+        if slots.iter().flatten().filter(|id| *id == owner).count() >= 2 {
+            return Err(busy());
+        }
+        let index = slots.iter().position(Option::is_none).ok_or_else(busy)?;
+        slots[index] = Some(owner.to_owned());
+        Ok(Self(index))
+    }
+}
+
+impl Drop for UploadSlot {
+    fn drop(&mut self) {
+        UPLOADS.lock().unwrap_or_else(PoisonError::into_inner)[self.0] = None;
+    }
+}
+
+async fn read_upload(mut body: Body) -> Result<Vec<u8>, crate::Error> {
+    const WINDOW: Duration = Duration::from_secs(10);
+    const PROGRESS: usize = 256 * 1024;
+    let timeout =
+        || crate::Error(StatusCode::REQUEST_TIMEOUT, "File upload timed out.".into());
+    let start = Instant::now();
+    let end = start + Duration::from_secs(120);
+    let mut deadline = start + WINDOW;
+    let mut bytes = Vec::new();
+    let mut checkpoint = 0;
+    loop {
+        let frame = timeout_at(deadline, body.frame())
+            .await
+            .map_err(|_| timeout())?;
+        if Instant::now() >= deadline {
+            return Err(timeout());
+        }
+        let Some(frame) = frame else { return Ok(bytes) };
+        let frame =
+            frame.map_err(|_| crate::Error::bad("File upload was interrupted."))?;
+        let Ok(part) = frame.into_data() else {
+            continue;
+        };
+        if part.len() > attachments::LIMIT - bytes.len() {
+            return Err(crate::Error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Files must be 25 MiB or smaller.".into(),
+            ));
+        }
+        bytes.extend_from_slice(&part);
+        // A single byte or an empty frame must not reset the progress window.
+        if bytes.len() - checkpoint >= PROGRESS {
+            checkpoint = bytes.len();
+            deadline = end.min(Instant::now() + WINDOW);
+        }
+    }
 }
 
 async fn upload(
@@ -194,21 +265,8 @@ async fn upload(
         .decode_utf8()
         .map_err(|_| crate::Error::bad("Invalid filename."))?
         .into_owned();
-    let _slot = document_slot()?;
-    let bytes = tokio::time::timeout(
-        std::time::Duration::from_secs(120),
-        to_bytes(req.into_body(), attachments::LIMIT),
-    )
-    .await
-    .map_err(|_| {
-        crate::Error(StatusCode::REQUEST_TIMEOUT, "File upload timed out.".into())
-    })?
-    .map_err(|_| {
-        crate::Error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "Files must be 25 MiB or smaller.".into(),
-        )
-    })?;
+    let _slot = UploadSlot::acquire(&owner)?;
+    let bytes = read_upload(req.into_body()).await?;
     let file = attachments::save(
         &app.pool,
         &owner,
@@ -282,7 +340,7 @@ async fn read(
             .into_response());
     }
     let _slot = (opts.preview.as_deref() == Some(TEXT_PREVIEW))
-        .then(document_slot)
+        .then(preview_slot)
         .transpose()?;
     let (file, bytes) = attachments::read(&app.pool, &owner, id).await?;
     if let Some(number) = opts.page {
@@ -302,7 +360,7 @@ async fn read_mail(
         return Err(crate::Error::bad("Unknown mail preview."));
     }
     let _slot = (preview.is_some() && q.page.is_none())
-        .then(document_slot)
+        .then(preview_slot)
         .transpose()?;
     let (name, bytes) = crate::mira::mail_attachment(
         &app.pool,
