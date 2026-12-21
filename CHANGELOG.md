@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.0.0-alpha.5](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.4...v2.0.0-alpha.5) (2026-12-21)
+
+
+### Features
+
+* **agents:** include Writer in the starter team for documentation and copy ([#896](https://github.com/rajohan/homelab/issues/896)) ([19c7c79](https://github.com/rajohan/homelab/commit/19c7c79ea7a7d48d4c71af4ad3abd172c8c3f138))
+* **files:** play audio and video in Chat, Mail and Files ([#899](https://github.com/rajohan/homelab/issues/899)) ([a95cc23](https://github.com/rajohan/homelab/commit/a95cc231059d4529f1cecd308f849bff21d63cf0))
+* **files:** read Office and OpenDocument attachments across Chat, Mail and Files ([#898](https://github.com/rajohan/homelab/issues/898)) ([e6b07de](https://github.com/rajohan/homelab/commit/e6b07dead9e195919927832a8202bc9156c1380f))
+
+
+### Bug Fixes
+
+* **files:** bound long attachment lists inside messages ([#900](https://github.com/rajohan/homelab/issues/900)) ([1e32cbb](https://github.com/rajohan/homelab/commit/1e32cbb10207a8f221fd33627e1b95178219b68e))
+* **files:** isolate slow uploads from attachment previews ([#901](https://github.com/rajohan/homelab/issues/901)) ([90aafe2](https://github.com/rajohan/homelab/commit/90aafe254b7adc5662f6e7d7661b8cd138ab66c7))
+* **files:** navigate PDF pages in Mail and stored attachment previews ([#895](https://github.com/rajohan/homelab/issues/895)) ([b1bb833](https://github.com/rajohan/homelab/commit/b1bb83347bc0ea56f3f17b2dcfbac3e3dade0574))
+* **mail:** let agents continue long messages as readable text ([#894](https://github.com/rajohan/homelab/issues/894)) ([3f960b4](https://github.com/rajohan/homelab/commit/3f960b40bc634e757011aaf23143f39a154372b3))
+* **mail:** show complete messages and preserve safe formatting ([#893](https://github.com/rajohan/homelab/issues/893)) ([9cb158e](https://github.com/rajohan/homelab/commit/9cb158efba0a91d9c47b2de5d48dd10524875867))
+* **settings:** close the agent picture picker before leaving the editor ([#897](https://github.com/rajohan/homelab/issues/897)) ([6cdc0e8](https://github.com/rajohan/homelab/commit/6cdc0e82c7fe6fc1b20494df0171851ffb712f02))
+* **updates:** confirm the Alloy store offer after a slow reload ([#889](https://github.com/rajohan/homelab/issues/889)) ([0dfc44b](https://github.com/rajohan/homelab/commit/0dfc44ba2781bc1296690c56c9dd099dba06f126))
+
+
+### Performance Improvements
+
+* **jobs:** share minute restart checks by host ([#892](https://github.com/rajohan/homelab/issues/892)) ([a8a1755](https://github.com/rajohan/homelab/commit/a8a175561dce3d9385c5417af8791cc1fd4ce10c))
+* **updates:** verify single targets and overlap host checks ([#890](https://github.com/rajohan/homelab/issues/890)) ([07e62b0](https://github.com/rajohan/homelab/commit/07e62b06557e9a73d5a6a7958e499ca8efc48937))
+
 ## [2.0.0-alpha.4](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.3...v2.0.0-alpha.4) (2026-12-21)
 
 
