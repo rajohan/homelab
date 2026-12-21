@@ -35,7 +35,7 @@ pub(crate) async fn pdf(bytes: &[u8]) -> Result<Text, Error> {
     parse("pdf-text", bytes).await
 }
 pub(super) async fn parse<T: serde::de::DeserializeOwned>(
-    mode: &str,
+    mode: &'static str,
     bytes: &[u8],
 ) -> Result<T, Error> {
     static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -44,7 +44,7 @@ pub(super) async fn parse<T: serde::de::DeserializeOwned>(
     let _permit = READERS.try_acquire().map_err(|_| {
         Error::precondition("The document reader is busy. Try again shortly.")
     })?;
-    let result = super::helper::run(&[mode], bytes, 2_000_000)
+    let result = super::helper::run(&[mode], &[bytes], 2_000_000)
         .await
         .map_err(|_| failed())?
         .ok_or_else(failed)?;

@@ -30,35 +30,38 @@ const EMBEDDED_PIXELS: u64 = 16_000_000;
 /// Run the helper for `kind`: `raster`, `svg` or `pdf` for a thumbnail, a full-size PDF page preview or a still frame. A file it cannot read makes it fail.
 pub(crate) fn helper(kind: &str) -> Result<(), Box<dyn Error>> {
     super::helper::confine()?;
+    let mut input = std::io::stdin().lock();
+    // Only page previews carry a header. The file size limit applies to the PDF itself.
+    let number = if kind == "pdf-preview" {
+        let mut header = [0; 4];
+        input.read_exact(&mut header)?;
+        NonZeroU32::new(u32::from_be_bytes(header)).ok_or("Invalid PDF page.")?
+    } else {
+        NonZeroU32::MIN
+    };
     let mut original = Vec::new();
-    std::io::stdin()
-        .lock()
-        .take(LIMIT as u64 + 1)
-        .read_to_end(&mut original)?;
+    input.take(LIMIT as u64 + 1).read_to_end(&mut original)?;
     if original.len() > LIMIT {
         return Err("The file is larger than any stored file.".into());
     }
     let body = match kind {
         "raster" => encode(raster(&original, EDGE)?)?,
         "svg" => encode(drawing(&original)?)?,
-        "pdf" => encode(page(original, EDGE, NonZeroU32::MIN)?.0)?,
+        "pdf" => encode(page(original, EDGE, number)?.0)?,
         "still" => {
             let mut body = Vec::new();
             raster(&original, STILL_EDGE)?
                 .write_with_encoder(codecs::png::PngEncoder::new(&mut body))?;
             body
         }
-        _ => {
-            let number = kind
-                .strip_prefix("pdf-preview:")
-                .ok_or("Unknown picture kind.")?
-                .parse()?;
+        "pdf-preview" => {
             let (picture, pages) = page(original, 1600, number)?;
             let mut body = encode(picture)?;
             // Private helper protocol. The server strips and verifies this count.
             body.extend_from_slice(&pages.to_be_bytes());
             body
         }
+        _ => return Err("Unknown picture kind.".into()),
     };
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(&body)?;
