@@ -24,6 +24,7 @@ pub struct Request {
     mode: Mode,
     tls_server_name: Option<String>,
     checksum: Option<String>,
+    preview: Option<homelab_versions::preview::Archives>,
 }
 
 struct Component<'a> {
@@ -209,6 +210,14 @@ fn restart_changes(before: &Value, after: &Value) -> Option<Value> {
     Some(json!({"bootId":after["bootId"],"services":services}))
 }
 pub async fn apply(req: Request) -> Result<Value> {
+    if let Some(preview) = &req.preview
+        && (req.mode != Mode::Manual
+            || !super::programs::known(&req.item)
+            || !preview.matches(&req.available)
+            || !preview.newer_than(&req.installed))
+    {
+        return Err("ha_program_candidate_changed".into());
+    }
     if req.item == "ha:card:bubble-card" {
         if req.mode == Mode::Latest {
             return Err("ha_candidate_changed".into());
@@ -249,6 +258,7 @@ pub async fn apply(req: Request) -> Result<Value> {
             &req.installed,
             &req.available,
             req.checksum.as_deref().ok_or("missing_program_checksum")?,
+            req.preview.as_ref(),
             req.mode == Mode::Automatic,
         )
         .await;

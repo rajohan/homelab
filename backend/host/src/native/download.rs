@@ -181,7 +181,7 @@ impl<'a> Fetch<'a> {
         )
         .await
     }
-    async fn github_asset(
+    pub(super) async fn github_asset(
         &self,
         repo: &str,
         tag: &str,
@@ -208,7 +208,10 @@ impl<'a> Fetch<'a> {
             .iter()
             .filter(|a| a["name"] == name);
         let asset = assets.next().ok_or("missing_release_artifact")?;
-        if assets.next().is_some() || asset["browser_download_url"] != url {
+        if assets.next().is_some()
+            || asset["browser_download_url"] != url
+            || prerelease && asset["state"] != "uploaded"
+        {
             return Err("ambiguous_release_artifact".into());
         }
         let hash = if let Some(s) = asset["digest"]
