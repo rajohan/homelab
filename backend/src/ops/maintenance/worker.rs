@@ -236,10 +236,11 @@ pub(in crate::ops) async fn inspect(
         .find(|c| c.id == recipe.connection)
         .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
     let is_host = recipe.kind == Kind::Host;
-    let shared_report = recipes.iter().filter(|r| r.kind == Kind::Host).any(|r| {
-        connections
-            .iter()
-            .any(|c| c.id == r.connection && c.same_endpoint(connection))
+    let shared_report = recipes.iter().rfind(|r| {
+        r.kind == Kind::Host
+            && connections
+                .iter()
+                .any(|c| c.id == r.connection && c.same_endpoint(connection))
     });
     claim
         .progress(
@@ -259,7 +260,7 @@ pub(in crate::ops) async fn inspect(
     let result = observe(
         connection,
         recipe.service.as_deref(),
-        is_host || !shared_report,
+        is_host || shared_report.is_none(),
         false,
         &host::call,
     )
@@ -285,12 +286,17 @@ pub(in crate::ops) async fn inspect(
         report::restart(&mut tx, &connection.source, json!(required), observed_at)
             .await?;
     }
-    tx.commit().await?;
-    let observed = result?;
-    let required = if is_host {
-        observed.reboot_required
-    } else {
-        observed.service_restart_required
+    let required = match (&result, shared_report) {
+        (Err(_), _) => None,
+        (Ok(observed), _) if is_host => observed.reboot_required,
+        (Ok(_), Some(host))
+            if !matches!(connection.driver, Driver::HomeAssistant { .. }) =>
+        {
+            super::plans::shared_requirement(&mut tx, recipe, host, &connections).await?
+        }
+        (Ok(observed), _) => observed.service_restart_required,
     };
+    tx.commit().await?;
+    result?;
     restart_summary(claim, &recipe.label, required)
 }
