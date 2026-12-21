@@ -485,7 +485,15 @@ pub fn release_image_version<'a>(
     role: &str,
     image: &'a str,
 ) -> Option<&'a str> {
-    let package = release_package(role);
+    pinned_image_version(repo, release_package(role), image)
+}
+
+/// Read the exact tag only when the registry, repository, package and digest match.
+pub fn pinned_image_version<'a>(
+    repo: &str,
+    package: &str,
+    image: &'a str,
+) -> Option<&'a str> {
     let (tag, digest) = image
         .strip_prefix(&format!("ghcr.io/{}/{package}:", repo.to_ascii_lowercase()))?
         .split_once("@sha256:")?;

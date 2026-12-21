@@ -8,7 +8,9 @@ pub(crate) use files::require_space;
 
 use crate::digest::{bytes_hash, json_hash};
 use crate::{Result, command};
-use homelab_versions::{product, release_image_version};
+use homelab_versions::{
+    pinned_image_version, product, release_image_version, release_package,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::{
@@ -73,11 +75,21 @@ fn hex(s: &str, len: usize) -> bool {
 fn image_id(s: &str) -> bool {
     s.strip_prefix("sha256:").is_some_and(|s| hex(s, 64))
 }
+type ImagePins<'a> = BTreeMap<&'a str, &'a str>;
+
+fn current_package(role: &str) -> Option<&str> {
+    match role {
+        "dashboard" | "auth" | "mira" | "mira-browser" | "mira-browser-proxy"
+        | "code-check" => Some(release_package(role)),
+        _ => None,
+    }
+}
+
 struct Release<'a> {
     value: &'a Value,
     repo: &'a str,
     version: product::Version,
-    images: BTreeMap<&'a str, &'a str>,
+    images: ImagePins<'a>,
 }
 impl<'a> Release<'a> {
     fn new(value: &'a Value, repository: &str) -> Result<Self> {
@@ -85,38 +97,7 @@ impl<'a> Release<'a> {
             .as_str()
             .filter(|s| *s == repository)
             .ok_or("release_invalid")?;
-        let tag = value["version"].as_str().ok_or("release_invalid")?;
-        let version = product::parse(tag).ok_or("release_invalid")?;
-        if !value["revision"].as_str().is_some_and(|s| hex(s, 40))
-            || ["authSchema", "dashboardSchema"].iter().any(|k| {
-                value
-                    .get(k)
-                    .is_some_and(|v| !v.as_str().is_some_and(|s| hex(s, 64)))
-            })
-        {
-            return Err("release_invalid".into());
-        }
-        let mut images = BTreeMap::new();
-        for im in value["images"].as_array().ok_or("release_invalid")? {
-            let role = im["app"].as_str().ok_or("release_invalid")?;
-            let reference = im["reference"].as_str().ok_or("release_invalid")?;
-            if !matches!(
-                role,
-                "dashboard"
-                    | "auth"
-                    | "mira"
-                    | "mira-browser"
-                    | "mira-browser-proxy"
-                    | "code-check"
-            ) || release_image_version(repo, role, reference) != Some(tag)
-                || images.insert(role, reference).is_some()
-            {
-                return Err("release_invalid".into());
-            }
-        }
-        if !images.contains_key("dashboard") {
-            return Err("release_incomplete".into());
-        }
+        let (version, images) = manifest(value, repo, |_, role| current_package(role))?;
         Ok(Self {
             value,
             repo,
@@ -124,6 +105,39 @@ impl<'a> Release<'a> {
             images,
         })
     }
+}
+
+fn manifest<'a>(
+    value: &'a Value,
+    repo: &str,
+    package: impl Fn(product::Version, &'a str) -> Option<&'a str>,
+) -> Result<(product::Version, ImagePins<'a>)> {
+    let tag = value["version"].as_str().ok_or("release_invalid")?;
+    let version = product::parse(tag).ok_or("release_invalid")?;
+    if !value["revision"].as_str().is_some_and(|s| hex(s, 40))
+        || ["authSchema", "dashboardSchema"].iter().any(|k| {
+            value
+                .get(k)
+                .is_some_and(|v| !v.as_str().is_some_and(|s| hex(s, 64)))
+        })
+    {
+        return Err("release_invalid".into());
+    }
+    let mut images = BTreeMap::new();
+    for im in value["images"].as_array().ok_or("release_invalid")? {
+        let role = im["app"].as_str().ok_or("release_invalid")?;
+        let reference = im["reference"].as_str().ok_or("release_invalid")?;
+        let name = package(version, role).ok_or("release_invalid")?;
+        if pinned_image_version(repo, name, reference) != Some(tag)
+            || images.insert(role, reference).is_some()
+        {
+            return Err("release_invalid".into());
+        }
+    }
+    if !images.contains_key("dashboard") {
+        return Err("release_incomplete".into());
+    }
+    Ok((version, images))
 }
 impl Recipe {
     async fn execute(&self, argv: &[String], seconds: u64) -> Result<()> {

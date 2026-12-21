@@ -182,6 +182,14 @@ If restoring the original proxy images recreates their containers, restore the o
 
 The runner has a thirty-minute systemd lifetime and an 8 GiB backup ceiling. Backups stream directly to the private file; ordinary command output remains limited to 2 MB. Each backup write checks that at least 1 GiB remains free on its filesystem. A size or space refusal stops the backup before migration and verifies recovery of the previous services. After a verified host deployment, the runner records its durable success receipt and removes its temporary database dump. Each new submission retries cleanup of completed deployments before checking free space. Journals and original configuration files remain available for reconciliation and replay detection. PBS provides the homelab’s retained backups. Admission requires 1 GiB free space and fewer than 100 unresolved entries or entries still holding recovery data. Failed and interrupted operations retain their recovery files for operator review.
 
+When counting completed 0.x and 1.x deployments without a dump, the host
+checks the package names used by that release's publisher. The request hash,
+version, revision and every service's healthy pinned image must still match.
+Submitting a release or removing a dump always requires the current image
+rules. Keep all journal directories in place. Hosts running alpha.3 or earlier
+that report `history_limit` need the corrected host tool on both deployment
+targets before their next deployment.
+
 ## Manual verification
 
 After an authorized deployment, confirm the durable receipt, service readiness,
