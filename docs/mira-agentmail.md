@@ -111,7 +111,7 @@ prevents automatic dispatch. Receipts and pause reasons remain available.
 `mira_mail_list` and `mira_mail_read` use a fixed provider origin. They recheck
 account binding, the integration control and the current run lease before and
 after provider access. Metadata listing is bounded to 100 messages and a 31-day
-window per request; message text is limited to 48,000 characters. HTML is passive
+window per request. Omit both times on the first page to read the last 24 hours by the server clock. Reuse the returned `after` and `before` times with `nextCursor` for later pages. The client sends UTC timestamps ending in `Z` because AgentMail rejects numeric UTC offsets. Listing never acknowledges messages. Message text is limited to 48,000 characters. HTML is passive
 text; remote images are not fetched. Attachment metadata is listed without downloading bytes. Spam, blocked, unauthenticated
 and `agent-armor-held` messages are excluded. Normal reads exclude Trash.
 For recovery, only a run with mail change access can explicitly list the

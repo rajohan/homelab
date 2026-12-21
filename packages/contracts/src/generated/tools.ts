@@ -6889,12 +6889,14 @@ export interface Page9 {
     }[];
 }
 export interface Window {
-    after: string;
-    before: string;
+    after?: string | null;
+    before?: string | null;
     cursor?: string | null;
     trash?: boolean;
 }
 export interface Inbox {
+    after: string;
+    before: string;
     inboxId: string;
     messages: {
         flags: {
