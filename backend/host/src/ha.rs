@@ -170,7 +170,7 @@ async fn inventory(session: &Session) -> Result<Value> {
             .expect("inventory array")
             .push(card);
     }
-    let programs = programs::observe(session).await;
+    let programs = programs::observe(session, None).await;
     data["items"]
         .as_array_mut()
         .expect("inventory array")
@@ -246,9 +246,38 @@ async fn supervisor_inventory(session: &Session) -> Result<Value> {
     Ok(json!({"items":items,"complete":complete}))
 }
 
-pub async fn observe(request: Guest) -> Result<Value> {
-    let session = Session::new(request, Duration::from_secs(75))?;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inventory {
+    vmid: u16,
+    guest: String,
+    item: Option<String>,
+}
+
+pub async fn observe(request: Inventory) -> Result<Value> {
+    let guest = Guest {
+        vmid: request.vmid,
+        guest: request.guest,
+    };
+    let session = Session::new(guest, Duration::from_secs(75))?;
     session.verify_guest().await?;
+    // Supervisor's refresh-updates does not supply these local candidates.
+    // Return a distinct shape so a partial reading can never replace inventory.
+    if let Some(id) = request.item {
+        if session.cli(&["supervisor", "info"]).await?["healthy"] != true {
+            return Err("unhealthy_ha_supervisor".into());
+        }
+        let item = match id.as_str() {
+            app::ID => app::observe(&session).await,
+            "ha:card:bubble-card" => card::observe(&session).await,
+            _ if programs::known(&id) => programs::observe(&session, Some(&id))
+                .await
+                .into_iter()
+                .next(),
+            _ => return Err("invalid_ha_item".into()),
+        };
+        return Ok(json!({"item":item}));
+    }
     for attempt in 0..2 {
         let result = async {
             session.cli(&["refresh-updates"]).await?;

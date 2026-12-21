@@ -52,6 +52,8 @@ struct UpdateCheck {
     source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     purpose: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
 }
 
 fn encode_payload(job: &Definition, payload: Value) -> Result<String, Error> {
@@ -66,6 +68,12 @@ fn encode_payload(job: &Definition, payload: Value) -> Result<String, Error> {
             .as_ref()
             .is_some_and(|s| s.is_empty() || s.encode_utf16().count() > 100)
             || parsed.purpose.as_deref().is_some_and(|p| p != "prepare")
+            || parsed.target.as_ref().is_some_and(|id| {
+                id.is_empty()
+                    || id.encode_utf16().count() > 64
+                    || parsed.purpose.as_deref() != Some("prepare")
+                    || parsed.source.is_none()
+            })
         {
             return Err(Error::bad("The job input is invalid."));
         }

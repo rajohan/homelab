@@ -94,7 +94,7 @@ fn label(archives: &[native::Archive], program: &Program, sum: &str) -> String {
         .map_or_else(|| format!("build {}", &sum[..12]), |a| a.version.clone())
 }
 
-pub(super) async fn observe(session: &Session) -> Vec<Value> {
+pub(super) async fn observe(session: &Session, selected: Option<&str>) -> Vec<Value> {
     let wait = session
         .remaining()
         .map_or(Duration::ZERO, |t| {
@@ -105,6 +105,9 @@ pub(super) async fn observe(session: &Session) -> Vec<Value> {
     let archives = archives.ok().and_then(Result::ok).unwrap_or_default();
     let mut items = Vec::new();
     for program in &PROGRAMS {
+        if selected.is_some_and(|id| id != program.id) {
+            continue;
+        }
         let mut item = json!({"id":program.id,"name":program.name,"kind":"application","installed":"Unknown","available":null,"status":"unknown","candidateVerified":false});
         if let Ok(sum) = checksum(session, program).await
             && let Some(own) = archives.first()
