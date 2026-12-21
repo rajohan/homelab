@@ -1,4 +1,8 @@
-import { codeFileExtensions, documentExtensions } from "@homelab/contracts/files";
+import {
+    codeFileExtensions,
+    documentExtensions,
+    recordingTypes,
+} from "@homelab/contracts/files";
 import { httpOperations } from "@homelab/contracts/generated/http";
 import { attachmentUpload } from "@homelab/contracts/generated/httpValidators";
 
@@ -25,6 +29,7 @@ export function fitsAttachmentLimit(file: File): boolean {
 export const chatAttachmentAccept = [
     "image/png,image/jpeg,image/gif,image/webp,application/pdf",
     ...documentExtensions,
+    ...[...recordingTypes.values()].flat(),
     "text/plain,text/csv,application/json,.txt,.log,.csv,.tsv,.json,.jsonl,.ndjson,.md,.mdown,.markdown",
     ...codeFileExtensions,
 ].join(",");
@@ -96,6 +101,6 @@ function uploadError(status: number) {
     if (status === 412 || status === 429) return "Upload limit reached. Try again later.";
     if (status === 413) return "File exceeds " + attachmentSizeLabel + ".";
     if (status === 400 || status === 415 || status === 422)
-        return "Choose a supported image, PDF, Office or OpenDocument file, or UTF-8 text.";
+        return "Choose a supported image, document, audio, video or UTF-8 text file.";
     return "Upload failed. Check your connection and try again.";
 }

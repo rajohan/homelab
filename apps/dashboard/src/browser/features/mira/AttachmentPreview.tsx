@@ -21,6 +21,7 @@ import {
 } from "react";
 
 import { AttachmentImage } from "./AttachmentImage";
+import { AttachmentMedia } from "./AttachmentMedia";
 import { fileUrl, type ReadableFile } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
 import { isDrawing } from "./libraryFile";
@@ -29,8 +30,8 @@ import { PdfDocument } from "./PdfDocument";
 import { readFilePreview } from "./readFilePreview";
 
 /**
- * Show images and SVG drawings as passive images in the library or a chat,
- * PDFs as a passive page or in the native viewer, and documents as text and tables.
+ * Show passive images and SVGs, paged PDFs and document text and tables.
+ * Open audio and video in a player that waits for the user to start playback.
  * Groups of files can be browsed using the navigation
  * buttons and the left and right arrow keys.
  * @returns A safe preview and a direct authenticated download of the original file.
@@ -75,7 +76,11 @@ export function AttachmentPreview({
     // server choose a representation during the first download.
     const stored = file.mail ? undefined : describeFile(file).kind;
     const nativePDF = stored === "pdf" && navigator.pdfViewerEnabled;
-    const inspect = !!file.mail || (stored === "pdf" && !nativePDF);
+    const inspect =
+        !!file.mail ||
+        stored === "audio" ||
+        stored === "video" ||
+        (stored === "pdf" && !nativePDF);
     const first = useQuery({
         queryKey: [
             "operations",
@@ -89,7 +94,7 @@ export function AttachmentPreview({
         retry: false,
         staleTime: Infinity,
         queryFn: ({ signal }) =>
-            readFilePreview(file, "inline", signal, file.mail ? undefined : 1),
+            readFilePreview(file, "inline", signal, stored === "pdf" ? 1 : undefined),
     });
     const detected = inspect ? first.data : undefined;
     const kind = detected?.kind ?? stored;
@@ -97,7 +102,7 @@ export function AttachmentPreview({
     const pdf = kind === "pdf";
     const [textFile, setTextFile] = useState<string>();
     const asText = pdf && textFile === identity;
-    const requestText = asText || (!file.mail && !image && !pdf);
+    const requestText = asText || (!inspect && !image && !pdf);
     const text = useQuery({
         queryKey: file.mail
             ? ["operations", "mail", "file-text", file.mail, file.id]
@@ -121,6 +126,7 @@ export function AttachmentPreview({
             event.metaKey ||
             event.shiftKey ||
             target.isContentEditable ||
+            target.closest("audio,video") ||
             ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)
         )
             return;
@@ -170,9 +176,12 @@ export function AttachmentPreview({
             {(inspect || requestText) && (
                 <QueryStatus
                     query={requestText ? text : first}
-                    label="Reading document…"
+                    label="Opening file…"
                     source="File preview"
                 />
+            )}
+            {preview?.kind === "recording" && (
+                <AttachmentMedia name={file.name} blob={preview.blob} />
             )}
             {preview?.kind === "document" && <OfficeDocument content={preview.content} />}
             {doc &&

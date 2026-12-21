@@ -1,5 +1,14 @@
 export interface FilePresentation {
-    readonly kind: "image" | "pdf" | "markdown" | "json" | "code" | "table" | "text";
+    readonly kind:
+        | "image"
+        | "pdf"
+        | "markdown"
+        | "json"
+        | "code"
+        | "table"
+        | "text"
+        | "audio"
+        | "video";
     readonly label: string;
     readonly language: string;
 }
@@ -46,6 +55,28 @@ const documents = new Map([
 /** Supported document suffixes for the picker and pending attachment labels. */
 export const documentExtensions = [...documents.values()].map((key) => "." + key);
 
+/** Audio and video containers supported by the file reader. Playback depends on device codecs. */
+export const recordingTypes = new Map([
+    ["audio/mpeg", [".mp3"]],
+    ["audio/aac", [".aac"]],
+    ["audio/wav", [".wav"]],
+    ["audio/flac", [".flac"]],
+    ["audio/ogg", [".ogg", ".oga", ".opus"]],
+    ["audio/mp4", [".m4a"]],
+    ["audio/webm", [".weba"]],
+    ["audio/x-matroska", [".mka"]],
+    ["video/mp4", [".mp4", ".m4v"]],
+    ["video/quicktime", [".mov"]],
+    ["video/webm", [".webm"]],
+    ["video/ogg", [".ogv"]],
+    ["video/x-matroska", [".mkv"]],
+]);
+const recordingExtensions = new Map(
+    [...recordingTypes].flatMap(([type, extensions]) =>
+        extensions.map((extension) => [extension, type] as const)
+    )
+);
+
 const mediaExtensions: Readonly<Record<string, string>> = {
     "text/javascript": "js",
     "application/javascript": "js",
@@ -74,6 +105,12 @@ export function describeFile(file: {
         return { kind: "image", label: "Image", language: "text" };
     if (media === "application/pdf")
         return { kind: "pdf", label: "PDF", language: "text" };
+    const recording = media ?? recordingExtensions.get("." + extension);
+    if (recording && recordingTypes.has(recording)) {
+        return recording.startsWith("audio/")
+            ? { kind: "audio", label: "Audio", language: "text" }
+            : { kind: "video", label: "Video", language: "text" };
+    }
     const document = media ? documents.get(media) : undefined;
     if (document || (!media && documentExtensions.includes("." + extension))) {
         const format = document ?? extension;

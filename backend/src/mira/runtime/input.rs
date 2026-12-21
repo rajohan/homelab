@@ -551,7 +551,13 @@ pub(in crate::mira) async fn prepare(
             json!(&file.name),
             id
         )));
-        if file.media_type.starts_with("image/") {
+        if attachments::recording::is_recording(&file.media_type) {
+            items.push(text(format!(
+                "{} · {}",
+                file.media_type,
+                crate::mira::files::MEDIA_NOTICE
+            )));
+        } else if file.media_type.starts_with("image/") {
             if !claim.images {
                 // A fallback model that reads images can run the request instead.
                 *refused = Some(super::Unavailable::Images);

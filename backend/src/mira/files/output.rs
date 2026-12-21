@@ -50,6 +50,12 @@ pub(super) enum Attached<'a> {
         #[schemars(extend("const" = IMAGE_NOTICE))]
         message: &'a str,
     },
+    Recording {
+        name: &'a str,
+        media_type: &'a str,
+        #[schemars(extend("const" = MEDIA_NOTICE))]
+        message: &'a str,
+    },
     Text {
         name: &'a str,
         text: &'a str,

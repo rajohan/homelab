@@ -1,3 +1,4 @@
+import { recordingTypes } from "@homelab/contracts/files";
 import { httpOperations } from "@homelab/contracts/generated/http";
 import { attachmentText } from "@homelab/contracts/generated/httpValidators";
 
@@ -10,8 +11,7 @@ const images = new Set([
     "image/webp",
     "image/svg+xml",
 ]);
-const unavailable =
-    "The document preview is unavailable. You can download the original file.";
+const unavailable = "This preview is unavailable. You can download the original file.";
 
 async function imageSource(response: Response, signal: AbortSignal) {
     const blob = await response.blob();
@@ -34,10 +34,10 @@ async function imageSource(response: Response, signal: AbortSignal) {
 
 /** Read the representation selected by the authenticated file endpoint.
  * @param file - The attachment, including its inbox and message for mail.
- * @param representation - Automatic detection for mail, or explicit document text.
+ * @param representation - Detect mail, media or a PDF page, or request document text.
  * @param signal - Cancels the download when the viewer closes.
  * @param page - A one-based PDF page. Mail detects page one during the initial read.
- * @returns Verified text, document sections, an image or a passive PDF page and count.
+ * @returns Verified text, document sections, media, an image or a passive PDF page and count.
  */
 export async function readFilePreview(
     file: ReadableFile,
@@ -57,8 +57,15 @@ export async function readFilePreview(
         if ("sections" in content) return { kind: "document", content } as const;
         return { kind: "text", content } as const;
     }
-    if (representation !== "inline" || !media || !images.has(media))
-        throw new Error(unavailable);
+    if (representation !== "inline" || !media) throw new Error(unavailable);
+    if (page === undefined && recordingTypes.has(media)) {
+        const blob = await response.blob();
+        signal.throwIfAborted();
+        if (blob.size === 0 || blob.size > httpOperations.mailAttachment.maxBytes)
+            throw new Error(unavailable);
+        return { kind: "recording", blob: blob.slice(0, blob.size, media) } as const;
+    }
+    if (!images.has(media)) throw new Error(unavailable);
     if (response.headers.get("x-homelab-preview") === "pdf") {
         const pages = Number(
             response.headers.get(httpOperations.mailAttachment.pagesHeader)

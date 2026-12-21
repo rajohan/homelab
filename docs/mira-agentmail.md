@@ -262,6 +262,10 @@ The same 25 MiB passive-file limit, content classification, owner quotas, privat
 
 After `mira_mail_attachment_import`, agents can read text, PDF, Office and
 OpenDocument files in the current conversation with `mira_attachment_read`.
+Mail previews supported audio and video on request, without importing them
+into a chat or starting playback automatically. Playback requires a compatible
+browser codec. Importing a recording gives the agent its name and media type
+without audio, frames or transcription.
 Images remain downloadable and previewable. The operator must attach an imported
 image to a new user message to provide it to the model's visual input. Importing
 never sends mail or executes file content.
