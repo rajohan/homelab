@@ -124,7 +124,7 @@ export function DeploymentPanel({
                 </div>
             ))}
             {run && state && (
-                <output className="@container/deployment block space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm">
+                <output className="block space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm">
                     <SectionHeader
                         icon={Rocket}
                         title={
@@ -158,17 +158,18 @@ export function DeploymentPanel({
                         <p className="wrap-anywhere text-primary-300">{run.message}</p>
                     )}
                     {run.toolsJob && (
-                        <RelatedLink
-                            detail={{ kind: "job", id: run.toolsJob }}
-                            className={buttonStyles({
-                                variant: "secondary",
-                                size: "sm",
-                                className: "w-full @min-[40rem]/deployment:w-auto",
-                            })}
-                        >
-                            <ListChecks size={16} aria-hidden="true" />
-                            View tools job
-                        </RelatedLink>
+                        <div className="flex justify-end">
+                            <RelatedLink
+                                detail={{ kind: "job", id: run.toolsJob }}
+                                className={buttonStyles({
+                                    variant: "secondary",
+                                    size: "sm",
+                                })}
+                            >
+                                <ListChecks size={16} aria-hidden="true" />
+                                View tools job
+                            </RelatedLink>
+                        </div>
                     )}
                 </output>
             )}
