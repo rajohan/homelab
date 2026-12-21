@@ -8,7 +8,7 @@ import { LibraryFileName } from "./LibraryFileName";
 
 /**
  * Preview or download the selected message attachment or reviewed file.
- * @param props - Readable file, optional destination name and compact chat presentation.
+ * @param props - Readable file, optional destination name and compact message presentation.
  * @returns Preview and download controls with the full file name available before opening.
  */
 export function AttachmentFileActions({
@@ -25,14 +25,7 @@ export function AttachmentFileActions({
     const Icon = fileTypeIcons[describeFile(file).kind];
     const description = useId();
     return (
-        <div
-            className={
-                "@container/file flex min-w-0 items-center gap-1 " +
-                (compact
-                    ? "rounded-xl border border-white/10 bg-white/5 p-1"
-                    : "py-1 first:pt-0 last:pb-0")
-            }
-        >
+        <div className="@container/file flex min-w-0 items-center gap-1">
             <button
                 type="button"
                 className={buttonStyles({
@@ -67,7 +60,10 @@ export function AttachmentFileActions({
                             <BreakableName>{path ?? file.name}</BreakableName>
                         </span>
                     )}
-                    <span id={description} className="block text-xs text-primary-400">
+                    <span
+                        id={description}
+                        className={`block text-xs text-primary-400 ${compact ? "truncate" : ""}`}
+                    >
                         {path && path !== file.name && (
                             <>
                                 <BreakableName>{file.name}</BreakableName> ·{" "}
@@ -76,9 +72,10 @@ export function AttachmentFileActions({
                         <span className="whitespace-nowrap">
                             {formatMetric(file.bytes, "bytes")}
                         </span>
-                        {!compact && file.mediaType !== "application/octet-stream" && (
-                            <> · {file.mediaType}</>
-                        )}
+                        {(!compact || file.mail) &&
+                            file.mediaType !== "application/octet-stream" && (
+                                <> · {file.mediaType}</>
+                            )}
                     </span>
                 </span>
                 {!compact && (

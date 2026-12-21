@@ -1097,8 +1097,10 @@ or less, red when it is spent.
 Generated, imported and browser-downloaded files allow up to 100 attachments per run.
 Files retain their originating reply even as more commentary arrives; files created before
 the first reply attach to that first reply. Existing artifact links are backfilled using file
-creation time and reply boundaries. Message previews initially show eight files, with **Show
-more files** for the rest. Attach up to eight files per message, each up to 25 MiB.
+creation time and reply boundaries. Long attachment lists in Chat and Mail show a
+count and scroll within the message. More rows appear as you scroll. The inspector
+can step through the entire set of available files from the first preview.
+Attach up to eight files per chat message, each up to 25 MiB.
 Choose files, drag them into the composer or paste supported files.
 Individual uploads show progress and can be cancelled or retried. A
 retry of the same upload reuses its file ID. Provider image-context

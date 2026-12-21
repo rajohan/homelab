@@ -11,10 +11,10 @@ import { Mail } from "lucide-react";
 import { useState } from "react";
 
 import { api, requiresStepUp } from "../../api/client";
+import { AttachmentList } from "../mira/AttachmentList";
 import type { ReadableFile } from "../mira/attachmentUrl";
 import { useAttachmentViewer } from "../mira/useAttachmentViewer";
 import type { MailControls } from "./MailActions";
-import { MailAttachments } from "./MailAttachments";
 import { MailComposer } from "./MailComposer";
 import { MailMessage } from "./MailMessage";
 import type { MailRowData } from "./MailRow";
@@ -120,7 +120,11 @@ export function MailThread({
                                 }
                             >
                                 {files.length > 0 && (
-                                    <MailAttachments files={files} onOpen={viewer.open} />
+                                    <AttachmentList
+                                        layout="mail"
+                                        files={files}
+                                        onOpen={viewer.open}
+                                    />
                                 )}
                             </MailMessage>
                         );

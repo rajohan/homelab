@@ -12,10 +12,10 @@ import { CircleX, FileText, Mail, Paperclip, PenLine, Send, Text } from "lucide-
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { MailAttachments } from "../mail/MailAttachments";
 import { MailBody } from "../mail/MailBody";
 import { useOperation } from "../operations/useOperation";
 import { ActionStatus } from "./ActionStatus";
+import { AttachmentList } from "./AttachmentList";
 import { type ReviewControls, ReviewModal } from "./ReviewModal";
 import { useAttachmentViewer } from "./useAttachmentViewer";
 
@@ -136,7 +136,8 @@ export function MailReview({
                     {!!draft.content.attachments?.length && (
                         <div className="space-y-2 border-t border-primary-700 pt-4">
                             <SectionHeader title="Attachments" icon={Paperclip} />
-                            <MailAttachments
+                            <AttachmentList
+                                layout="review"
                                 files={draft.content.attachments}
                                 onOpen={viewer.open}
                             />
