@@ -2,7 +2,6 @@ import { describeFile } from "@homelab/contracts/files";
 import {
     ActionGroup,
     buttonStyles,
-    ChoiceBar,
     ErrorNotice,
     IconButton,
     Inspector,
@@ -11,14 +10,7 @@ import {
     TextFilePreview,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import {
-    ChevronLeft,
-    ChevronRight,
-    Download,
-    FileText,
-    Image,
-    RotateCw,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, RotateCw } from "lucide-react";
 import {
     type ReactNode,
     useEffect,
@@ -32,6 +24,7 @@ import { AttachmentImage } from "./AttachmentImage";
 import { fileUrl, type ReadableFile } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
 import { isDrawing } from "./libraryFile";
+import { PdfDocument } from "./PdfDocument";
 import { readFilePreview } from "./readFilePreview";
 
 /**
@@ -65,6 +58,7 @@ export function AttachmentPreview({
     /** Further actions beside Download, such as showing the file in its chat. */
     readonly actions?: ReactNode;
 }) {
+    const identity = fileUrl(file);
     const body = useRef<HTMLElement>(null);
     useLayoutEffect(() => {
         // Keep keyboard focus on an enabled arrow, or restore it to the
@@ -75,24 +69,33 @@ export function AttachmentPreview({
         )
             body.current?.focus({ preventScroll: true });
         body.current?.scrollTo(0, 0);
-    }, [file.id]);
+    }, [identity]);
     // Only stored files have byte-verified metadata. For mail, let the
     // server choose a representation during the first download.
-    const mail = useQuery({
-        queryKey: ["operations", "mail", "file-preview", file.mail, file.id],
-        enabled: !!file.mail,
+    const stored = file.mail ? undefined : describeFile(file).kind;
+    const nativePDF = stored === "pdf" && navigator.pdfViewerEnabled;
+    const inspect = !!file.mail || (stored === "pdf" && !nativePDF);
+    const first = useQuery({
+        queryKey: [
+            "operations",
+            file.mail ? "mail" : "mira",
+            "file-preview",
+            file.mail,
+            file.id,
+        ],
+        enabled: inspect,
         gcTime: 0,
         retry: false,
         staleTime: Infinity,
-        queryFn: ({ signal }) => readFilePreview(file, "inline", signal),
+        queryFn: ({ signal }) =>
+            readFilePreview(file, "inline", signal, file.mail ? undefined : 1),
     });
-    const detected = file.mail ? mail.data : undefined;
-    const kind = file.mail ? detected?.kind : describeFile(file).kind;
+    const detected = inspect ? first.data : undefined;
+    const kind = detected?.kind ?? stored;
     const image = kind === "image" || (!file.mail && isDrawing(file));
     const pdf = kind === "pdf";
     const [textFile, setTextFile] = useState<string>();
-    const asText = pdf && textFile === file.id;
-    const nativePDF = pdf && !file.mail && navigator.pdfViewerEnabled;
+    const asText = pdf && textFile === identity;
     const requestText = asText || (!file.mail && !image && !pdf);
     const text = useQuery({
         queryKey: file.mail
@@ -142,45 +145,30 @@ export function AttachmentPreview({
         return () => document.removeEventListener("keydown", listener);
     }, [stepping]);
     const content = (
-        <div key={file.id} className="space-y-4">
+        <div key={identity} className="space-y-4">
             {navigation?.nextError && navigation.onNext && (
                 <RetryNotice busy={navigation.nextPending} onRetry={navigation.onNext}>
                     <ErrorNotice source="Next file" error={navigation.nextError} />
                 </RetryNotice>
             )}
             {pdf && (
-                <ChoiceBar
-                    label="PDF view"
-                    value={asText ? "text" : "page"}
-                    options={[
-                        {
-                            value: "page",
-                            label: nativePDF ? "Document" : "First page",
-                            icon: Image,
-                        },
-                        { value: "text", label: "Text", icon: FileText },
-                    ]}
-                    onChange={(view) =>
-                        setTextFile(view === "text" ? file.id : undefined)
-                    }
+                <PdfDocument
+                    file={file}
+                    first={detected?.kind === "pdf" ? detected : undefined}
+                    native={nativePDF}
+                    asText={asText}
+                    onText={(value) => setTextFile(value ? identity : undefined)}
                 />
             )}
-            {(image || (pdf && !nativePDF && !asText)) && (
+            {image && (
                 <AttachmentImage
                     file={file}
-                    src={detected?.kind === "text" ? undefined : detected?.src}
+                    src={detected?.kind === "image" ? detected.src : undefined}
                 />
             )}
-            {nativePDF && !asText && (
-                <iframe
-                    src={fileUrl(file, "inline")}
-                    title={file.name}
-                    className="h-[70dvh] w-full rounded-lg bg-white"
-                />
-            )}
-            {(file.mail || requestText) && (
+            {(inspect || requestText) && (
                 <QueryStatus
-                    query={requestText ? text : mail}
+                    query={requestText ? text : first}
                     label="Reading document…"
                     source="File preview"
                 />

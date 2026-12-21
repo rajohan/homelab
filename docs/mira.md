@@ -1111,8 +1111,12 @@ A file's menu opens or downloads it, shows it in its chat at the message that ca
 attaches it in the composer's dialog, or deletes it after confirmation. The viewer steps
 through the listed files with its arrows or the left and right arrow keys. It shows the
 original image, animated for a GIF; an SVG drawing as an image, where it runs no script
-and loads nothing; a PDF in the browser's own viewer; and other documents as extracted
-text. Files keep the sandboxing content security policy of every file response, and a
+and loads nothing; a stored PDF in the browser's own viewer when supported; and
+text documents as extracted text. When the browser lacks a PDF viewer, the server
+renders the selected page as an image, as it does for Mail. Use the page number
+and Enter to jump to a page. Arrow keys on the page controls turn pages. The
+file controls still switch files. **Text** shows a bounded PDF text preview.
+Files keep the sandboxing content security policy of every file response, and a
 drawing opened on its own downloads. **Select** chooses several files to download, delete or attach together;
 a message still carries at most eight. Up to 100 selected files are deleted in one
 request and one transaction: when one is missing or still in use, none is deleted and the

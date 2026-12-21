@@ -12,6 +12,7 @@ use sqlx::PgPool;
 use std::{
     collections::HashSet,
     io::ErrorKind,
+    num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
@@ -172,18 +173,25 @@ pub(crate) async fn still(original: &[u8]) -> Option<Vec<u8>> {
         .filter(|body| media(body).is_ok_and(|kind| kind == "image/png"))
 }
 
-/// Render the first page of a transient PDF without saving a library thumbnail.
-/// Use the same concurrency and output limits as stored files.
+/// Render a single PDF page without caching it. Keep the thumbnail limits.
 pub(crate) async fn pdf_preview(
     original: &[u8],
-) -> Result<(&'static str, Vec<u8>), Error> {
+    number: NonZeroU32,
+) -> Result<(u32, Vec<u8>), Error> {
     let _permit = DECODING
         .try_acquire()
         .map_err(|_| Error::precondition("The preview service is busy. Try again."))?;
-    let image = helper::run(&["picture", "pdf-preview"], original, CACHED as usize)
+    let kind = format!("pdf-preview:{number}");
+    let mut image = helper::run(&["picture", &kind], original, CACHED as usize + 4)
         .await?
         .ok_or_else(unsupported)?;
-    served(image)
+    let footer = image.last_chunk::<4>().ok_or_else(unsupported)?;
+    let pages = u32::from_be_bytes(*footer);
+    image.truncate(image.len() - 4);
+    if pages < number.get() || !matches!(media(&image), Ok("image/jpeg")) {
+        return Err(unsupported());
+    }
+    Ok((pages, image))
 }
 
 fn served(body: Vec<u8>) -> Result<(&'static str, Vec<u8>), Error> {

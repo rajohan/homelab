@@ -11,7 +11,7 @@ use axum::{
 };
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use serde::Deserialize;
-use std::sync::Arc;
+use std::{num::NonZeroU32, sync::Arc};
 use uuid::Uuid;
 
 type Web = (Arc<App>, Arc<Identity>);
@@ -22,6 +22,7 @@ const FILE_ID: &str = "x-file-id";
 const FILE_NAME: &str = "x-file-name";
 const TEXT_PREVIEW: &str = "text";
 const INLINE_PREVIEW: &str = "1";
+const PDF_PAGES: &str = "x-homelab-pages";
 const THUMBNAIL_PREVIEW: &str = "thumbnail";
 /// Thumbnails never change: a file's id names the same content for its whole life.
 const THUMBNAIL_CACHE: &str = "private, max-age=31536000, immutable";
@@ -33,6 +34,8 @@ struct MailFile {
     message_id: String,
     attachment_id: String,
     preview: Option<String>,
+    /// One-based PDF page for an inline preview.
+    page: Option<NonZeroU32>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -60,9 +63,9 @@ pub(crate) fn transports() -> Vec<serde_json::Value> {
             "responseStatus":StatusCode::CREATED.as_u16(), "outputSchema":serialized_schema::<attachments::Metadata>()}),
         json!({"name":"mailAttachment", "transport":"http", "method":Method::GET.as_str(), "path":MAIL,
             "querySchema":schemars::schema_for!(MailFile), "maxBytes":attachments::LIMIT,
-            "inlinePreview":INLINE_PREVIEW, "textPreview":TEXT_PREVIEW, "responseBody":"bytes"}),
+            "inlinePreview":INLINE_PREVIEW, "textPreview":TEXT_PREVIEW, "pagesHeader":PDF_PAGES, "responseBody":"bytes"}),
         json!({"name":"attachmentDownload", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
-            "paramsSchema":item, "inlinePreview":INLINE_PREVIEW, "responseBody":"bytes"}),
+            "paramsSchema":item, "querySchema":schemars::schema_for!(Options), "inlinePreview":INLINE_PREVIEW, "pagesHeader":PDF_PAGES, "responseBody":"bytes"}),
         json!({"name":"attachmentText", "transport":"http", "method":Method::GET.as_str(), "path":ITEM, "paramsSchema":item,
             "preview":TEXT_PREVIEW,"outputSchema":serialized_schema::<attachments::preview::Text>()}),
         json!({"name":"attachmentThumbnail", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
@@ -196,9 +199,45 @@ async fn upload(
     .await?;
     Ok((StatusCode::CREATED, Json(file)).into_response())
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 struct Options {
     preview: Option<String>,
+    /// Render this PDF page instead of embedding the original document.
+    page: Option<NonZeroU32>,
+}
+
+fn check_page(
+    preview: Option<&str>,
+    page: Option<NonZeroU32>,
+) -> Result<(), crate::Error> {
+    if page.is_some() && preview != Some(INLINE_PREVIEW) {
+        return Err(crate::Error::bad(
+            "Choose the document view to read a PDF page.",
+        ));
+    }
+    Ok(())
+}
+
+async fn pdf_page(
+    media: &str,
+    bytes: &[u8],
+    number: NonZeroU32,
+) -> Result<Response, crate::Error> {
+    if media != "application/pdf" {
+        return Err(crate::Error::bad("Page selection requires a PDF file."));
+    }
+    let (pages, body) = attachments::thumbnail::pdf_preview(bytes, number).await?;
+    let mut response = (
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::HeaderName::from_static("x-homelab-preview"), "pdf"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        body,
+    )
+        .into_response();
+    response.headers_mut().insert(PDF_PAGES, pages.into());
+    Ok(response)
 }
 async fn read(
     State((app, _)): State<Web>,
@@ -206,6 +245,7 @@ async fn read(
     Path(FileId { id }): Path<FileId>,
     Query(opts): Query<Options>,
 ) -> Result<Response, crate::Error> {
+    check_page(opts.preview.as_deref(), opts.page)?;
     if opts.preview.as_deref() == Some(THUMBNAIL_PREVIEW) {
         let (media_type, body) =
             attachments::thumbnail::read(&app.pool, &owner, id).await?;
@@ -221,6 +261,9 @@ async fn read(
             .into_response());
     }
     let (file, bytes) = attachments::read(&app.pool, &owner, id).await?;
+    if let Some(number) = opts.page {
+        return pdf_page(&file.media_type, &bytes, number).await;
+    }
     serve(file.name, file.media_type, bytes, opts.preview.as_deref()).await
 }
 
@@ -230,6 +273,7 @@ async fn read_mail(
     Query(q): Query<MailFile>,
 ) -> Result<Response, crate::Error> {
     let preview = q.preview.as_deref();
+    check_page(preview, q.page)?;
     if !matches!(preview, None | Some(TEXT_PREVIEW | INLINE_PREVIEW)) {
         return Err(crate::Error::bad("Unknown mail preview."));
     }
@@ -250,25 +294,15 @@ async fn read_mail(
     };
     // Detect the representation once, without requiring a second provider
     // download or relying on the sender's MIME declaration.
+    if preview == Some(INLINE_PREVIEW) && (media == "application/pdf" || q.page.is_some())
+    {
+        return pdf_page(media, &bytes, q.page.unwrap_or(NonZeroU32::MIN)).await;
+    }
     if preview == Some(INLINE_PREVIEW)
         && media.starts_with("text/plain")
         && !attachments::drawing(media, &name)
     {
         return serve(name, media.to_owned(), bytes, Some(TEXT_PREVIEW)).await;
-    }
-    // Show an inert page even in clients without a PDF viewer. The original
-    // PDF is only served as a download, never embedded in a mail conversation.
-    if preview == Some(INLINE_PREVIEW) && media == "application/pdf" {
-        let (kind, page) = attachments::thumbnail::pdf_preview(&bytes).await?;
-        return Ok((
-            [
-                (header::CONTENT_TYPE, kind),
-                (header::HeaderName::from_static("x-homelab-preview"), "pdf"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            page,
-        )
-            .into_response());
     }
     serve(name, media.to_owned(), bytes, preview).await
 }
