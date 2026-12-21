@@ -12,7 +12,8 @@ import { useEnableControl } from "./useEnableControl";
 type Selection = { inspect: MiraAutomation } | { edit: MiraAutomation | "new" };
 type Confirmation =
     | { kind: "pause"; control: MiraSwitch; title: string }
-    | { kind: "coding" | "delete"; automation: MiraAutomation };
+    | { kind: "coding"; automation: MiraAutomation; resume?: MiraSwitch }
+    | { kind: "delete"; automation: MiraAutomation };
 
 /** Own actions above the virtual list so changing filters never loses a pending request or dialog.
  * @param onHistory - Open the run history restricted to the selected definition.
@@ -66,10 +67,15 @@ export function useAutomationActions(onHistory: (item: MiraAutomation) => void) 
                 label: control.enabled ? "Pause" : "Enable",
                 icon: control.enabled ? Pause : Play,
                 disabled: enable.isPending || stale || (!control.enabled && flowChanged),
-                onSelect: () =>
-                    control.enabled
-                        ? setConfirm({ kind: "pause", control, title: item.title })
-                        : enable.mutate(control),
+                onSelect: () => {
+                    if (control.enabled) {
+                        setConfirm({ kind: "pause", control, title: item.title });
+                    } else if (item.kind === "improvement") {
+                        setConfirm({ kind: "coding", automation: item, resume: control });
+                    } else {
+                        enable.mutate(control);
+                    }
+                },
             });
         if (item.kind === "improvement")
             more.push({
