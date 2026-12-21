@@ -1,13 +1,8 @@
 use crate::{Error, ops::releases::inventory};
 use chrono::Utc;
-use regex::Regex;
+use homelab_versions::product;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
-use std::sync::LazyLock;
-
-static VERSION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\z").expect("release version syntax")
-});
 
 pub(super) async fn download(db: &mut PgConnection) -> Result<Value, Error> {
     let Some(sample) = inventory::current(db).await? else {
@@ -34,23 +29,45 @@ fn hash(v: &Value, n: usize) -> bool {
     })
 }
 
-pub(super) async fn receipt(db: &mut PgConnection, detail: bool) -> Result<Value, Error> {
+fn selected(sample: &inventory::Sample, include_prereleases: bool) -> Option<&Value> {
+    let stable = &sample.value;
+    if !include_prereleases {
+        return Some(stable);
+    }
+    // A missing index or a failed lookup is not evidence that the PC is current.
+    let Some(newest) = stable["prereleases"].as_array()?.first() else {
+        return Some(stable);
+    };
+    let preview = sample.computer_prerelease.as_ref()?;
+    let version = product::parse(newest.as_str()?)?;
+    (version.build != product::STABLE
+        && version > product::parse(stable["version"].as_str()?)?
+        && preview["version"] == *newest)
+        .then_some(preview)
+}
+
+pub(super) async fn receipt(
+    db: &mut PgConnection,
+    detail: bool,
+    include_prereleases: bool,
+) -> Result<Value, Error> {
     let Some(sample) = inventory::current(db).await? else {
         return Ok(json!({"update":null}));
     };
     let valid = (sample.expires - Utc::now())
         .num_milliseconds()
         .min(300_000);
-    let repo = sample.repository;
-    let release = sample.value;
+    let repo = &sample.repository;
+    let Some(release) = selected(&sample, include_prereleases) else {
+        return Ok(json!({"update":null}));
+    };
     if valid <= 0 {
         return Ok(json!({"update":null}));
     }
     let file = &release["computer"];
     if release["verified"] == true
-        && file["version"]
-            .as_str()
-            .is_some_and(|s| VERSION.is_match(s))
+        && file["version"] == release["version"]
+        && file["revision"] == release["revision"]
         && hash(&file["revision"], 40)
         && hash(&file["sha256"], 64)
         && file["size"]
@@ -61,13 +78,9 @@ pub(super) async fn receipt(db: &mut PgConnection, detail: bool) -> Result<Value
             json!({"update":{"repository":repo,"version":file["version"],"revision":file["revision"],"size":file["size"],"sha256":file["sha256"],"validForMs":valid}}),
         );
     }
-    if !detail
-        || !release["version"]
-            .as_str()
-            .is_some_and(|s| VERSION.is_match(s))
-    {
+    if !detail {
         return Ok(json!({"update":null}));
     }
-    let state = inventory::missing_artifact_status(&release);
+    let state = inventory::missing_artifact_status(release);
     Ok(json!({"update":null,"version":release["version"],"status":state}))
 }

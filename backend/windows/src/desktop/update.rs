@@ -57,13 +57,20 @@ pub(super) enum OfferResult {
 pub(super) fn offer(
     mut input: impl BufRead,
     download: bool,
+    include_prereleases: bool,
     directory: &Path,
     notify: impl FnOnce(&str),
 ) -> io::Result<OfferResult> {
     let info: Offer =
         serde_json::from_str(&line(&mut input, 1024)?).map_err(|_| invalid())?;
     if let Some(version) = &info.version {
-        receipt::version(version).map_err(|_| invalid())?;
+        let offered =
+            receipt::version(version, include_prereleases).map_err(|_| invalid())?;
+        if offered
+            <= crate::product::parse(env!("CARGO_PKG_VERSION")).ok_or_else(invalid)?
+        {
+            return Err(invalid());
+        }
     }
     let answer = match (info.status, info.version) {
         (Some(s @ (Status::Current | Status::Unavailable)), None) => {
@@ -76,7 +83,10 @@ pub(super) fn offer(
         (None, Some(v)) if download => {
             notify(&v);
             return Ok(OfferResult::Download(Artifact::receive(
-                input, directory, &v,
+                input,
+                directory,
+                &v,
+                include_prereleases,
             )?));
         }
         (None, Some(v)) => OfferResult::Available(v),
@@ -101,12 +111,13 @@ impl Artifact {
         mut input: impl BufRead,
         parent: &Path,
         expected: &str,
+        include_prereleases: bool,
     ) -> io::Result<Self> {
         let metadata = line(&mut input, 1024)?;
         let start = Instant::now();
         let r: receipt::Release =
             serde_json::from_str(&metadata).map_err(|_| invalid())?;
-        r.asset_url().map_err(|_| invalid())?;
+        r.asset_url(include_prereleases).map_err(|_| invalid())?;
         if expected != r.version {
             return Err(invalid());
         }

@@ -66,8 +66,9 @@ within a stage. The numeric Windows resource sorts each stage before the next,
 with stable last. File names, display versions and installation directories keep
 the exact version. A preview must carry the GitHub pre-release flag and passes
 the full package checks. Its assets are available on that tag only. Windows
-update checks continue to offer stable builds, including the final release to
-a computer running its preview.
+checks for stable builds by default. **Include pre-releases** also checks for
+the highest newer preview on that PC. Both channels offer the final release
+to a computer running its preview.
 
 ## Release images
 

@@ -440,6 +440,9 @@ impl App {
                 }
                 return;
             }
+            Action::SetPrereleases { enabled } => {
+                self.state.set_prereleases(enabled).err()
+            }
             Action::Connect {} => self.state.connect(Operation::Run, None).err(),
             Action::Pair { ticket } => {
                 self.state.connect(Operation::Pair, Some(ticket.0)).err()

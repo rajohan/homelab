@@ -31,9 +31,16 @@ async fn run() -> Result<()> {
     let [action, server, options @ ..] = args.as_slice() else {
         return Err("Use --help for supported companion commands.");
     };
-    let supervised = match options {
-        [] => false,
-        [flag] if flag == "--supervised" => true,
+    let (supervised, include_prereleases) = match options {
+        [] => (false, false),
+        [flag] if flag == "--supervised" => (true, false),
+        [flag, previews]
+            if flag == "--supervised"
+                && previews == "--include-prereleases"
+                && matches!(action.as_str(), "check-update" | "download-update") =>
+        {
+            (true, true)
+        }
         _ => return Err("Use --help for supported companion commands."),
     };
     let origin = client::origin(server)?;
@@ -71,7 +78,7 @@ async fn run() -> Result<()> {
     tokio::select! {
         biased;
         _ = closed => Err("The desktop session ended."),
-        result = update::run(&client, origin, &token, installed, download, &mut out) => result,
+        result = update::run(&client, origin, &token, installed, download, include_prereleases, &mut out) => result,
     }
 }
 

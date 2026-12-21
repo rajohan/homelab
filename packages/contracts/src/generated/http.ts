@@ -200,6 +200,13 @@ export type DesktopRequest =
           type: "mira-desktop";
       }
     | {
+          action: "setPrereleases";
+          enabled: boolean;
+          id: string;
+          protocol: 1;
+          type: "mira-desktop";
+      }
+    | {
           action: "pair";
           id: string;
           protocol: 1;
@@ -1721,10 +1728,12 @@ export interface Reply {
     state: {
         browserAttached?: boolean;
         busy: boolean;
+        canChangePrereleases?: boolean;
         canStart: boolean;
         canStop: boolean;
         canUpdate: boolean;
         computerId: string | null;
+        includePrereleases?: boolean;
         message: string;
         nativeBrowser?: boolean;
         startOnLogin?: boolean;

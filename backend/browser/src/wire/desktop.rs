@@ -57,6 +57,9 @@ pub enum Action {
     SetStartup {
         enabled: bool,
     },
+    SetPrereleases {
+        enabled: bool,
+    },
     Pair {
         ticket: PairTicket,
     },
@@ -179,6 +182,12 @@ pub struct State {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub start_on_login: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "bool")]
+    pub include_prereleases: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "bool")]
+    pub can_change_prereleases: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub native_browser: Option<bool>,

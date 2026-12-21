@@ -12,15 +12,21 @@ pub(crate) struct Release {
     pub(crate) valid_for_ms: u64,
 }
 
-/// The update pipe only offers stable builds, even on a manually installed preview.
-pub(crate) fn version(s: &str) -> Result<crate::product::Version, &'static str> {
+/// Both ends of the pipe enforce the channel selected on this PC.
+pub(crate) fn version(
+    s: &str,
+    include_prereleases: bool,
+) -> Result<crate::product::Version, &'static str> {
     crate::product::parse(s)
-        .filter(|v| v.build == crate::product::STABLE)
-        .ok_or("Invalid stable desktop version.")
+        .filter(|v| include_prereleases || v.build == crate::product::STABLE)
+        .ok_or("Invalid desktop version for the selected channel.")
 }
 
 impl Release {
-    pub(crate) fn asset_url(&self) -> Result<String, &'static str> {
+    pub(crate) fn asset_url(
+        &self,
+        include_prereleases: bool,
+    ) -> Result<String, &'static str> {
         let valid_part = |s: &str| {
             (1..=100).contains(&s.len())
                 && s.as_bytes()[0].is_ascii_alphanumeric()
@@ -43,7 +49,7 @@ impl Release {
         {
             return Err("Invalid Windows release receipt.");
         }
-        version(&self.version)?;
+        version(&self.version, include_prereleases)?;
         Ok(format!(
             "https://github.com/{}/releases/download/v{}/mira-computer-{}-windows-x64-setup.exe",
             self.repository, self.version, self.version
