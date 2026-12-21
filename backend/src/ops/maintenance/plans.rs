@@ -337,6 +337,48 @@ pub(in crate::ops) async fn list(pool: &PgPool, input: Value) -> Result<Value, E
         rows.into_iter().map(|r| r.plan).collect::<Vec<_>>(),
     )?)
 }
+
+async fn samples<'a>(
+    db: &mut PgConnection,
+    recipes: impl IntoIterator<Item = &'a Recipe>,
+    connections: &[Connection],
+) -> Result<HashMap<&'a str, (String, Option<Sample>)>, Error> {
+    let mut data = HashMap::new();
+    let mut keys = Vec::new();
+    for r in recipes {
+        keys.push(format!("maintenance:{}", r.id));
+        data.insert(r.id.as_str(), (r.revision(connections, None)?, None));
+    }
+    let rows = sqlx::query_as::<_, (String, Value, String, DateTime<Utc>, bool)>(
+        "SELECT substr(key,13),value,captured_at::text,captured_at,captured_at>now()-interval '2 minutes'
+         FROM operation_snapshots WHERE key=ANY($1)",
+    ).bind(keys).fetch_all(db).await?;
+    for (id, value, stamp, at, fresh) in rows {
+        if let Some((hash, sample)) = data.get_mut(id.as_str()) {
+            *sample = Sample::from_snapshot(&value, hash, stamp, at, fresh);
+        }
+    }
+    Ok(data)
+}
+
+// A lightweight service probe does not run needrestart. Join its observation
+// with the same host evidence as the Restarts view, without probing again.
+pub(super) async fn shared_requirement(
+    db: &mut PgConnection,
+    service: &Recipe,
+    host: &Recipe,
+    connections: &[Connection],
+) -> Result<Option<bool>, Error> {
+    let data = samples(db, [service, host], connections).await?;
+    let reading = local(
+        service,
+        data[service.id.as_str()].1.as_ref(),
+        data[host.id.as_str()].1.as_ref(),
+        true,
+    );
+    Ok(reading.reported.flatten())
+}
+
 pub(super) async fn fleet(
     db: &mut PgConnection,
     recipes: &[Recipe],
@@ -348,12 +390,7 @@ pub(super) async fn fleet(
         .iter()
         .map(|r| by_connection[r.connection.as_str()].host_key())
         .collect::<Vec<_>>();
-    let raw=sqlx::query_as::<_,(String,Value,String,DateTime<Utc>,bool)>("SELECT substr(key,13),value,captured_at::text,captured_at,captured_at>now()-interval '2 minutes' FROM operation_snapshots WHERE starts_with(key,'maintenance:')").fetch_all(db).await?;
-    let mut raw: HashMap<_, _> = raw
-        .into_iter()
-        .map(|(id, v, s, t, f)| (id, (v, s, t, f)))
-        .collect();
-    let mut data = HashMap::new();
+    let data = samples(db, recipes, connections).await?;
     let mut owners = HashMap::new();
     let mut labels = HashMap::new();
     let mut known = HashSet::new();
@@ -375,10 +412,7 @@ pub(super) async fn fleet(
         labels.insert(h.clone(), &r.label);
     }
     for (r, h) in recipes.iter().zip(&groups) {
-        let hash = r.revision(connections, None)?;
-        let sample = raw
-            .remove(&r.id)
-            .and_then(|(v, s, t, f)| Sample::from_snapshot(&v, &hash, s, t, f));
+        let (_, sample) = &data[r.id.as_str()];
         if let Some(unit) = &r.service {
             known.insert((h.as_str(), unit.clone()));
             if let Some(alias) = sample
@@ -389,7 +423,6 @@ pub(super) async fn fleet(
                 known.insert((h.as_str(), alias.clone()));
             }
         }
-        data.insert(r.id.as_str(), (hash, sample));
     }
     let mut out = Vec::new();
     for (r, h) in recipes.iter().zip(&groups) {
