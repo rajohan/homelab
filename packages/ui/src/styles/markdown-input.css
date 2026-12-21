@@ -461,7 +461,7 @@
 .markdown-reference-menu {
     z-index: 85;
     width: max-content;
-    max-width: min(20rem, calc(100vw - 1rem));
+    max-width: min(20rem, calc(100% - 1rem));
     max-height: var(--suggestion-room);
     overflow-y: auto;
     overscroll-behavior: contain;

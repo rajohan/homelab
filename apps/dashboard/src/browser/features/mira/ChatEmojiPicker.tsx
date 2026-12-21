@@ -19,7 +19,7 @@ export function ChatEmojiPicker({
             trigger={<Smile size={18} aria-hidden="true" />}
             anchor="top start"
             disabled={disabled}
-            panelClassName="w-[min(22rem,calc(100vw-1rem))] p-0 sm:p-0"
+            panelClassName="w-88 p-0 sm:p-0"
         >
             {({ close }) => (
                 <EmojiPickerPanel

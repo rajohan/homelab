@@ -158,7 +158,7 @@ export function Select<T extends string>({
                 aria-label={label ?? "Options"}
                 className={cn(
                     compact ? "w-max min-w-44" : "w-(--button-width) min-w-28",
-                    "z-70 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field p-1 text-sm shadow-xl shadow-black/35 outline-none"
+                    "z-70 max-w-[calc(100%-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-surface-field p-1 text-sm shadow-xl shadow-black/35 outline-none"
                 )}
             >
                 {popup.open &&

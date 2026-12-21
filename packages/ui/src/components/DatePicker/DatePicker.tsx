@@ -65,7 +65,7 @@ export function DatePicker({
             </button>
             <div
                 {...popup.panel}
-                className="z-70 max-h-[min(28rem,calc(100dvh-1rem))] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-primary-600 bg-primary-900 p-2 text-sm text-primary-100 shadow-xl shadow-black/40 outline-none"
+                className="z-70 max-h-[min(28rem,calc(100dvh-1rem))] w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-lg border border-primary-600 bg-primary-900 p-2 text-sm text-primary-100 shadow-xl shadow-black/40 outline-none"
             >
                 {popup.open && (
                     <MonthGrid
