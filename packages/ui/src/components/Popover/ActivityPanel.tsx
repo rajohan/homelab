@@ -11,12 +11,15 @@ export function ActivityPanel({
     title,
     icon: Icon,
     summary,
+    feed,
     onClose,
     children,
 }: {
     readonly title: string;
     readonly icon: LucideIcon;
     readonly summary?: ReactNode;
+    /** Give continuous lists full-width rows and separate their controls with dividers. */
+    readonly feed?: { readonly controls: ReactNode; readonly footer?: ReactNode };
     readonly onClose: () => void;
     readonly children: ReactNode;
 }) {
@@ -36,14 +39,37 @@ export function ActivityPanel({
                     onClick={onClose}
                 />
             </header>
-            <div className="relative grid min-h-0">
-                <div
-                    data-ui="overlay-body"
-                    className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto overscroll-contain bg-surface-panel p-3 sm:p-4"
-                >
-                    {children}
+            {feed ? (
+                <div className="relative grid min-h-0 grid-rows-[minmax(0,1fr)]">
+                    <section
+                        aria-label={`${title} content`}
+                        data-ui="overlay-body"
+                        tabIndex={0}
+                        className="scroll-anchor-boundary overflow-y-auto overscroll-contain bg-surface-panel focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500"
+                    >
+                        {feed.controls && (
+                            <div className="border-b border-primary-700 p-3 sm:p-4">
+                                {feed.controls}
+                            </div>
+                        )}
+                        {children}
+                        {feed.footer && (
+                            <div className="border-t border-primary-700 p-3 sm:p-4">
+                                {feed.footer}
+                            </div>
+                        )}
+                    </section>
                 </div>
-            </div>
+            ) : (
+                <div className="relative grid min-h-0">
+                    <div
+                        data-ui="overlay-body"
+                        className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto overscroll-contain bg-surface-panel p-3 sm:p-4"
+                    >
+                        {children}
+                    </div>
+                </div>
+            )}
         </section>
     );
 }

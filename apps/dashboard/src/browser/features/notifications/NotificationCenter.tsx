@@ -5,6 +5,7 @@ import { Bell } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { UnreadBadge } from "../mira/UnreadBadge";
 import { NotificationPanel } from "./NotificationPanel";
 import { notificationQueryKey } from "./queries";
 import { useSoundEvent, useSounds } from "./sounds";
@@ -36,23 +37,21 @@ export function NotificationCenter() {
             layout="feed"
             panelClassName="shell-feed"
             trigger={
-                <>
+                <span className="relative flex">
                     <Bell size={20} aria-hidden="true" />
-                    {count !== undefined && count > 0 && (
-                        <span
-                            aria-hidden="true"
-                            className="absolute top-0 right-0 min-w-4 rounded-full bg-accent-600 px-1 text-center text-xs leading-4 font-semibold text-white"
-                        >
-                            {count > 99 ? "99+" : count}
-                        </span>
+                    {count !== undefined && (
+                        <UnreadBadge
+                            count={count}
+                            corner={{ ring: "ring-primary-950" }}
+                        />
                     )}
                     {query.isError && (
                         <span
                             aria-hidden="true"
-                            className="absolute top-1 right-1 size-2 rounded-full bg-amber-400"
+                            className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-400"
                         />
                     )}
-                </>
+                </span>
             }
         >
             {({ close }) => (

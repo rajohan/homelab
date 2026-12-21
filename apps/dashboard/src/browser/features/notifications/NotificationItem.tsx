@@ -41,10 +41,7 @@ export function NotificationItem({
         ? "text-primary-50 font-semibold"
         : "text-primary-300 font-medium";
     return (
-        <article
-            aria-label={display.title}
-            className="border-t border-primary-700 px-1 py-3"
-        >
+        <article aria-label={display.title} className="px-4 py-3 sm:px-5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-primary-400">
                 <Badge
                     tone={notificationTones[notification.severity]}

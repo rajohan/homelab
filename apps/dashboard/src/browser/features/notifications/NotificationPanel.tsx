@@ -64,69 +64,116 @@ export function NotificationPanel({
             icon={Bell}
             onClose={onClose}
             summary={latest ? undefined : countStatus}
+            feed={{
+                controls: (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="min-w-0 flex-[1_1_max-content]">
+                            <ChoiceBar
+                                fullWidth
+                                size="field"
+                                label="Notification read state"
+                                value={state}
+                                onChange={setState}
+                                options={[
+                                    {
+                                        value: "all",
+                                        label: "All",
+                                        count: latest
+                                            ? latest.unreadCount + latest.readCount
+                                            : "—",
+                                    },
+                                    {
+                                        value: "unread",
+                                        label: "Unread",
+                                        count: latest?.unreadCount ?? "—",
+                                    },
+                                    {
+                                        value: "read",
+                                        label: "Read",
+                                        count: latest?.readCount ?? "—",
+                                    },
+                                ]}
+                            />
+                        </div>
+                        <div className="min-w-0 flex-auto">
+                            <Select
+                                label="Notification severity"
+                                value={severity}
+                                onChange={setSeverity}
+                                options={[
+                                    { value: "all", label: "All severities" },
+                                    { value: "info", label: "Info" },
+                                    { value: "success", label: "Success" },
+                                    { value: "warning", label: "Warning" },
+                                    { value: "error", label: "Error" },
+                                ]}
+                            />
+                        </div>
+                    </div>
+                ),
+                footer: (
+                    <ActionGroup>
+                        <Button
+                            variant="secondary"
+                            disabled={
+                                state === "unread" ||
+                                actions.pending ||
+                                !input ||
+                                !latest?.readCount
+                            }
+                            onClick={() => {
+                                if (input) onClear({ ...input, action: "dismissRead" });
+                            }}
+                        >
+                            <Trash2 size={16} aria-hidden="true" />
+                            Clear read
+                        </Button>
+                        <Button
+                            busy={
+                                actions.bulk.isPending &&
+                                actions.bulk.variables?.action === "read"
+                            }
+                            busyLabel="Marking as read…"
+                            disabled={
+                                state === "read" ||
+                                actions.pending ||
+                                !input ||
+                                !latest?.unreadCount
+                            }
+                            onClick={() => {
+                                if (input)
+                                    actions.bulk.mutate({ ...input, action: "read" });
+                            }}
+                        >
+                            <CheckCheck size={16} aria-hidden="true" />
+                            Mark all as read
+                        </Button>
+                    </ActionGroup>
+                ),
+            }}
         >
-            <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 flex-[1_1_max-content]">
-                    <ChoiceBar
-                        fullWidth
-                        size="field"
-                        label="Notification read state"
-                        value={state}
-                        onChange={setState}
-                        options={[
-                            {
-                                value: "all",
-                                label: "All",
-                                count: latest
-                                    ? latest.unreadCount + latest.readCount
-                                    : "—",
-                            },
-                            {
-                                value: "unread",
-                                label: "Unread",
-                                count: latest?.unreadCount ?? "—",
-                            },
-                            {
-                                value: "read",
-                                label: "Read",
-                                count: latest?.readCount ?? "—",
-                            },
-                        ]}
+            <div className="space-y-3 p-3 empty:hidden sm:p-4">
+                {(actions.acknowledge.error || actions.bulk.error) && (
+                    <ErrorNotice
+                        error={actions.acknowledge.error ?? actions.bulk.error}
                     />
-                </div>
-                <div className="min-w-0 flex-auto">
-                    <Select
-                        label="Notification severity"
-                        value={severity}
-                        onChange={setSeverity}
-                        options={[
-                            { value: "all", label: "All severities" },
-                            { value: "info", label: "Info" },
-                            { value: "success", label: "Success" },
-                            { value: "warning", label: "Warning" },
-                            { value: "error", label: "Error" },
-                        ]}
-                    />
-                </div>
+                )}
+                {query.isPending && !failed && (
+                    <LoadingState label="Loading notifications…" />
+                )}
+                {!latest && failed && (
+                    <RetryNotice query={query}>
+                        <Notice tone="danger">Could not load notifications.</Notice>
+                    </RetryNotice>
+                )}
+                {!query.isPending && !query.isError && rows.length === 0 && (
+                    <EmptyState compact icon={Bell} title="No matching notifications." />
+                )}
             </div>
-            {(actions.acknowledge.error || actions.bulk.error) && (
-                <ErrorNotice error={actions.acknowledge.error ?? actions.bulk.error} />
-            )}
-            {query.isPending && !failed && (
-                <LoadingState label="Loading notifications…" />
-            )}
-            {!latest && failed && (
-                <RetryNotice query={query}>
-                    <Notice tone="danger">Could not load notifications.</Notice>
-                </RetryNotice>
-            )}
-            {!query.isPending && !query.isError && rows.length === 0 && (
-                <EmptyState compact icon={Bell} title="No matching notifications." />
-            )}
             {latest && (rows.length > 0 || query.isError) && (
                 <ScrollList
                     label="Notification history"
-                    itemClassName="pb-0"
+                    itemClassName="border-t border-primary-700 pb-0 data-[index=0]:border-t-0"
                     rows={rows}
                     getKey={(row) => row.id}
                     renderItem={(notification) => (
@@ -145,46 +192,10 @@ export function NotificationPanel({
                             }
                         />
                     )}
-                    className="min-h-0"
+                    className="rounded-none"
                     continuation={listContinuation(query, "Loading older notifications…")}
                 />
             )}
-            <ActionGroup className="border-t border-primary-700 pt-3">
-                <Button
-                    variant="secondary"
-                    disabled={
-                        state === "unread" ||
-                        actions.pending ||
-                        !input ||
-                        !latest?.readCount
-                    }
-                    onClick={() => {
-                        if (input) onClear({ ...input, action: "dismissRead" });
-                    }}
-                >
-                    <Trash2 size={16} aria-hidden="true" />
-                    Clear read
-                </Button>
-                <Button
-                    busy={
-                        actions.bulk.isPending &&
-                        actions.bulk.variables?.action === "read"
-                    }
-                    busyLabel="Marking as read…"
-                    disabled={
-                        state === "read" ||
-                        actions.pending ||
-                        !input ||
-                        !latest?.unreadCount
-                    }
-                    onClick={() => {
-                        if (input) actions.bulk.mutate({ ...input, action: "read" });
-                    }}
-                >
-                    <CheckCheck size={16} aria-hidden="true" />
-                    Mark all as read
-                </Button>
-            </ActionGroup>
         </ActivityPanel>
     );
 }

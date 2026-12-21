@@ -49,24 +49,26 @@ export function JobActivityItem({
             ? { icon: CircleAlert, color: "text-amber-400" }
             : presentation[run.state];
     return (
-        <div className="action-row items-center border-t border-primary-700">
+        <div className="action-row items-center max-[23rem]:gap-1">
             <button
                 type="button"
                 aria-label={`View ${run.label}`}
                 onClick={onSelect}
-                className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
+                className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 ps-4 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 sm:ps-5"
             >
                 <Icon
-                    size={18}
+                    size={21}
                     aria-hidden="true"
                     className={`h-5 shrink-0 self-start ${color}`}
                 />
                 <span className="min-w-0 flex-1">
-                    <span className="flow-root text-sm font-semibold text-pretty wrap-anywhere">
-                        <span className="float-end ms-2 flex max-w-1/2">
+                    <span className="flex items-start gap-2 text-sm font-semibold max-[23rem]:gap-1">
+                        <span className="min-w-0 text-pretty wrap-anywhere">
+                            <BreakableName>{run.label}</BreakableName>
+                        </span>
+                        <span className="flex max-w-3/5 shrink-0">
                             <JobStatus run={run} stale={unavailable} />
                         </span>
-                        <BreakableName>{run.label}</BreakableName>
                     </span>
                     {detail && (
                         <span

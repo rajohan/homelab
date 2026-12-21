@@ -18,6 +18,7 @@ import { type Ref, useState } from "react";
 import { DetailPanel } from "../../layout/DetailPanel";
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { RestartActivityDialog } from "../maintenance/RestartActivityDialog";
+import { UnreadBadge } from "../mira/UnreadBadge";
 import { JobActivityItem } from "./JobActivityItem";
 import { jobActivityQuery } from "./jobActivityQuery";
 import { useJobCompletionRefresh } from "./useJobCompletionRefresh";
@@ -124,7 +125,7 @@ export function JobActivity({
                 panelClassName="shell-feed"
                 label={failed ? "Worker activity, status unavailable" : label}
                 trigger={
-                    <>
+                    <span className="relative flex">
                         <Cog
                             size={20}
                             aria-hidden="true"
@@ -134,21 +135,19 @@ export function JobActivity({
                                     : undefined
                             }
                         />
-                        {active > 0 && !query.isError && (
-                            <span
-                                aria-hidden="true"
-                                className="absolute top-0 right-0 min-w-4 rounded-full bg-accent-600 px-1 text-center text-xs leading-4 font-semibold text-white"
-                            >
-                                {active > 99 ? "99+" : active}
-                            </span>
+                        {!query.isError && (
+                            <UnreadBadge
+                                count={active}
+                                corner={{ ring: "ring-primary-950" }}
+                            />
                         )}
                         {failed && (
                             <span
                                 aria-hidden="true"
-                                className="absolute top-1 right-1 size-2 rounded-full bg-amber-400"
+                                className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-400"
                             />
                         )}
-                    </>
+                    </span>
                 }
             >
                 {({ close }) => (
@@ -157,30 +156,46 @@ export function JobActivity({
                         icon={Cog}
                         onClose={close}
                         summary={failed ? "Status unavailable" : summary}
+                        feed={{
+                            controls: query.data && !query.isError && (
+                                <SummaryStrip
+                                    label="Your job counts"
+                                    items={[
+                                        {
+                                            label: "Running",
+                                            value: running,
+                                            tone: "info",
+                                        },
+                                        { label: "Queued", value: queued },
+                                    ]}
+                                />
+                            ),
+                        }}
                     >
-                        {query.data && !query.isError && active > 0 && (
-                            <SummaryStrip
-                                label="Your job counts"
-                                items={[
-                                    { label: "Running", value: running, tone: "info" },
-                                    { label: "Queued", value: queued },
-                                ]}
-                            />
-                        )}
-                        {query.isPending && !failed && (
-                            <LoadingState label="Loading job activity…" />
-                        )}
-                        {failed && (
-                            <RetryNotice query={query}>
-                                <Notice tone={query.data ? "warning" : "danger"}>
-                                    {query.data
-                                        ? "Job activity may be out of date."
-                                        : "Could not load job activity."}
-                                </Notice>
-                            </RetryNotice>
-                        )}
-                        {!query.isPending && !query.isError && runs.length === 0 && (
-                            <EmptyState compact icon={Cog} title="No active jobs" />
+                        {(query.isPending || failed || runs.length === 0) && (
+                            <div className="space-y-3 p-3 sm:p-4">
+                                {query.isPending && !failed && (
+                                    <LoadingState label="Loading job activity…" />
+                                )}
+                                {failed && (
+                                    <RetryNotice query={query}>
+                                        <Notice tone={query.data ? "warning" : "danger"}>
+                                            {query.data
+                                                ? "Job activity may be out of date."
+                                                : "Could not load job activity."}
+                                        </Notice>
+                                    </RetryNotice>
+                                )}
+                                {!query.isPending &&
+                                    !query.isError &&
+                                    runs.length === 0 && (
+                                        <EmptyState
+                                            compact
+                                            icon={Cog}
+                                            title="No active jobs"
+                                        />
+                                    )}
+                            </div>
                         )}
                         {runs.length > 0 && (
                             <ScrollList
@@ -188,7 +203,7 @@ export function JobActivity({
                                 rows={runs}
                                 getKey={(run) => run.key}
                                 className="rounded-none"
-                                itemClassName="pb-0"
+                                itemClassName="border-t border-primary-700 pb-0 data-[index=0]:border-t-0"
                                 renderItem={(run) => (
                                     <JobActivityItem
                                         run={run}
