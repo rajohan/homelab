@@ -19,6 +19,7 @@ import { choice } from "../operator/savedViews";
 import { ViewSearch } from "../operator/ViewSearch";
 import { monitoringRules } from "./incidentQueries";
 import { incidentTitle } from "./incidentTitle";
+import { monitoringState } from "./monitoringState";
 import { RuleStatus } from "./RuleStatus";
 
 const filters = [
@@ -46,9 +47,9 @@ export function RulesPanel() {
     const filter = stale ? "all" : chosen;
     const matches = (rule: (typeof rules)[number], key: typeof filter) => {
         if (key === "all") return true;
-        if (key === "attention")
-            return stale || rule.health !== "healthy" || rule.state !== "inactive";
-        return !stale && rule.health === "healthy" && rule.state === key;
+        const state = monitoringState(rule, stale);
+        if (key === "attention") return state !== "inactive" && state !== "heartbeat";
+        return state === key;
     };
     const needle = search.trim().toLowerCase();
     const rows = rules.filter(
@@ -63,7 +64,7 @@ export function RulesPanel() {
         { label: "Group", value: (row) => row.group },
         {
             label: "Status",
-            value: (row) => (stale ? null : `${row.health} ${row.state}`),
+            value: (row) => (stale ? null : monitoringState(row, stale)),
         },
         { label: "Evaluation interval", value: (row) => row.intervalSeconds },
         { label: "Alert delay", value: (row) => row.durationSeconds },

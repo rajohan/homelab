@@ -384,7 +384,12 @@ neither is inferred from firing incidents or backup task history.
 - `HOMELAB_DASHBOARD_RULES_URL` is the deployment-owned vmalert/Prometheus-compatible
   base URL. `HOMELAB_DASHBOARD_RULES_TOKEN` is optional bearer authentication.
   The worker reads only `GET /api/v1/rules`, every minute. All loaded alerting rules,
-  including inactive and heartbeat rules, are listed; recording rules are excluded.
+  including inactive and heartbeat rules, are listed. Recording rules are excluded.
+  The built-in `Watchdog` in `homelab-alerting-heartbeat` should always fire.
+  The dashboard shows a healthy evaluation of that signal as **Heartbeat** and
+  excludes it from **Firing** and **Needs attention**. An inactive evaluation
+  shows **No heartbeat** under **Needs attention**. This describes the rule
+  evaluation only. Healthchecks monitors delivery separately.
   Three-minute-old snapshots or missed evaluations become unknown, never normal.
   Unloaded/disabled rules cannot be inferred from this API. Raw expressions,
   annotations, labels and provider error messages are not stored or displayed.

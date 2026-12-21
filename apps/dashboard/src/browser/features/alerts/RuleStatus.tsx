@@ -1,6 +1,18 @@
 import type { MonitoringRule } from "@homelab/contracts/alerts";
 import { Badge } from "@homelab/ui";
 
+import { monitoringState } from "./monitoringState";
+
+const badges = {
+    unknown: <Badge tone="warning">Unknown</Badge>,
+    error: <Badge tone="danger">Evaluation failed</Badge>,
+    firing: <Badge tone="danger">Firing</Badge>,
+    pending: <Badge tone="warning">Pending</Badge>,
+    inactive: <Badge tone="positive">Normal</Badge>,
+    heartbeat: <Badge tone="positive">Heartbeat</Badge>,
+    missing: <Badge tone="danger">No heartbeat</Badge>,
+};
+
 /**
  * Prioritize evaluator failures and stale data over the last alert expression result.
  * @returns A semantic status badge, never healthy solely because an old rule was inactive.
@@ -12,11 +24,5 @@ export function RuleStatus({
     readonly rule: MonitoringRule;
     readonly stale: boolean;
 }) {
-    if (stale) return <Badge tone="warning">Unknown</Badge>;
-    if (rule.health === "error") return <Badge tone="danger">Evaluation failed</Badge>;
-    if (rule.health === "unknown" || rule.state === "unknown")
-        return <Badge tone="warning">Unknown</Badge>;
-    if (rule.state === "firing") return <Badge tone="danger">Firing</Badge>;
-    if (rule.state === "pending") return <Badge tone="warning">Pending</Badge>;
-    return <Badge tone="positive">Normal</Badge>;
+    return badges[monitoringState(rule, stale)];
 }
