@@ -98,6 +98,7 @@ export { InventoryToolbar } from "./components/Inventory/InventoryToolbar";
 export { FeedDisclosure } from "./components/Inventory/FeedDisclosure";
 export { FeedRow } from "./components/Inventory/FeedRow";
 export { OpenArrow } from "./components/Inventory/OpenArrow";
+export { Virtualizer } from "./components/Virtualizer/Virtualizer";
 export { revealListItem } from "./components/Virtualizer/VirtualListStore";
 export { ScrollList } from "./components/ScrollList/ScrollList";
 export { trackVisualViewport } from "./lib/trackVisualViewport";

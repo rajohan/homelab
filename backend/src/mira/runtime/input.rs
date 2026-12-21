@@ -593,7 +593,7 @@ pub(in crate::mira) async fn prepare(
                 }
             }
             if page.extraction_truncated {
-                items.push(text("PDF extraction stopped at the document limit."));
+                items.push(text("Text extraction stopped at the document limit."));
             }
         }
     }

@@ -67,7 +67,7 @@ pub(crate) fn transports() -> Vec<serde_json::Value> {
         json!({"name":"attachmentDownload", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
             "paramsSchema":item, "querySchema":schemars::schema_for!(Options), "inlinePreview":INLINE_PREVIEW, "pagesHeader":PDF_PAGES, "responseBody":"bytes"}),
         json!({"name":"attachmentText", "transport":"http", "method":Method::GET.as_str(), "path":ITEM, "paramsSchema":item,
-            "preview":TEXT_PREVIEW,"outputSchema":serialized_schema::<attachments::preview::Text>()}),
+            "preview":TEXT_PREVIEW,"outputSchema":serialized_schema::<attachments::preview::Content>()}),
         json!({"name":"attachmentThumbnail", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
             "paramsSchema":item, "preview":THUMBNAIL_PREVIEW, "responseBody":"bytes"}),
         json!({"name":"attachmentDelete", "transport":"http", "method":Method::DELETE.as_str(), "path":ITEM,
@@ -287,6 +287,9 @@ async fn read_mail(
     .await?;
     // The sender controls the declared MIME type. Only verified bytes can be
     // previewed. Unknown formats can only be explicitly downloaded as binary.
+    if preview.is_some() && q.page.is_none() && attachments::office::candidate(&bytes) {
+        return Ok(Json(attachments::office::read(&bytes).await?).into_response());
+    }
     let media = match attachments::media(&bytes) {
         Ok(media) => media,
         Err(_) if preview.is_none() => "application/octet-stream",
@@ -315,7 +318,7 @@ async fn serve(
 ) -> Result<Response, crate::Error> {
     if representation == Some(TEXT_PREVIEW) {
         return Ok(
-            Json(attachments::preview::text(&name, &media, &bytes).await?)
+            Json(attachments::preview::content(&name, &media, &bytes).await?)
                 .into_response(),
         );
     }

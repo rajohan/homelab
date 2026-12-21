@@ -39,6 +39,7 @@ percent-encoding.workspace = true
 regex.workspace = true
 reqwest = { workspace = true, features = ["json", "multipart"] }
 resvg.workspace = true
+roxmltree.workspace = true
 rustls.workspace = true
 rmcp = { workspace = true, features = [
     "server",
@@ -70,6 +71,7 @@ tracing.workspace = true
 unicode-properties.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4", "v7"] }
+zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

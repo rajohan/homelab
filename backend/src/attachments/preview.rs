@@ -1,8 +1,9 @@
-use super::LIMIT;
+use super::{LIMIT, office};
 use crate::{Error, mira::TextPage};
 use hayro::hayro_interpret::kurbo::Affine;
 use lopdf::{
-    DEFAULT_MAX_DECOMPRESSED_SIZE, Document, Object, ObjectId, content::Content,
+    DEFAULT_MAX_DECOMPRESSED_SIZE, Document, Object, ObjectId,
+    content::Content as PdfContent,
 };
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -13,16 +14,33 @@ use std::{
 };
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Text {
     pub text: String,
     pub truncated: bool,
 }
+
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum Content {
+    Text(Text),
+    Document(office::Document),
+}
+
 fn failed() -> Error {
     Error::bad("The document could not be read within the document limits.")
 }
-/// Extract in a confined helper child; closing the request also kills the child.
+/// Extract in a confined helper child. Dropping the request also kills the child.
 pub(crate) async fn pdf(bytes: &[u8]) -> Result<Text, Error> {
-    let result = super::helper::run(&["pdf-text"], bytes, 2_000_000)
+    parse("pdf-text", bytes).await
+}
+pub(super) async fn parse<T: serde::de::DeserializeOwned>(
+    mode: &str,
+    bytes: &[u8],
+) -> Result<T, Error> {
+    static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let _permit = READERS.acquire().await.map_err(|_| failed())?;
+    let result = super::helper::run(&[mode], bytes, 2_000_000)
         .await
         .map_err(|_| failed())?
         .ok_or_else(failed)?;
@@ -30,7 +48,7 @@ pub(crate) async fn pdf(bytes: &[u8]) -> Result<Text, Error> {
 }
 
 /// Stdin/stdout helper, run before the async server starts, with bounded memory and document size.
-pub(crate) fn extract() -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn extract(office: bool) -> Result<(), Box<dyn std::error::Error>> {
     super::helper::confine()?;
     let mut bytes = Vec::new();
     std::io::stdin()
@@ -39,6 +57,12 @@ pub(crate) fn extract() -> Result<(), Box<dyn std::error::Error>> {
         .read_to_end(&mut bytes)?;
     if bytes.len() > LIMIT {
         return Err("Document exceeds input limit.".into());
+    }
+    if office {
+        let document = office::extract(&bytes)?;
+        serde_json::to_writer(std::io::stdout().lock(), &document)?;
+        std::io::stdout().flush()?;
+        return Ok(());
     }
     let doc = Document::load_mem_with_options(
         &bytes,
@@ -96,7 +120,7 @@ fn append_page(
     let mut gap = false;
     // Three UTF-8 bytes per UTF-16 unit suffice before the exact prefix cut.
     let limit = remaining * 3;
-    for op in Content::decode_iter(&content) {
+    for op in PdfContent::decode_iter(&content) {
         let op = op?;
         let args = op.operands.as_slice();
         match (op.operator.as_str(), args) {
@@ -216,24 +240,27 @@ fn formatted_json(input: &str) -> Option<String> {
     Some(output)
 }
 
-pub(crate) async fn text(
+pub(crate) async fn content(
     name: &str,
     media_type: &str,
     body: &[u8],
-) -> Result<Text, Error> {
+) -> Result<Content, Error> {
     if media_type.starts_with("image/") {
         return Err(Error::bad("Use the image preview for this file."));
     }
     let bounded = |source: &str, truncated: bool| {
         let (part, shortened) = TextPage::prefix(source, 64_000);
-        Text {
+        Content::Text(Text {
             text: part.to_owned(),
             truncated: truncated || shortened,
-        }
+        })
     };
     if media_type == "application/pdf" {
         let document = pdf(body).await?;
         return Ok(bounded(&document.text, document.truncated));
+    }
+    if office::candidate(body) {
+        return office::read(body).await.map(Content::Document);
     }
     let raw = std::str::from_utf8(body)
         .map_err(|_| failed())?

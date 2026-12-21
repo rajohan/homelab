@@ -2045,6 +2045,7 @@ dependencies = [
  "reqwest 0.12.28",
  "resvg",
  "rmcp",
+ "roxmltree",
  "rustls",
  "schemars 1.2.3",
  "semver",
@@ -2062,6 +2063,7 @@ dependencies = [
  "unicode-properties",
  "url",
  "uuid",
+ "zip",
 ]
 
 [[package]]

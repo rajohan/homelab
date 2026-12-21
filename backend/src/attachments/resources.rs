@@ -17,7 +17,7 @@ pub(crate) fn templates(caller: &Caller) -> ListResourceTemplatesResult {
     let mut items = Vec::new();
     if caller.allows("mira_files_metadata") {
         items.push(ResourceTemplate::new("homelab://files/{id}/preview","File text preview")
-            .with_description("Read a bounded text or PDF preview for a file returned by mira_files_list.")
+            .with_description("Read a bounded text, PDF, Office or OpenDocument preview for a file returned by mira_files_list.")
             .with_mime_type("application/json"));
         items.push(ResourceTemplate::new("homelab://files/{id}","Original file")
             .with_description("Retrieve the original attachment bytes for an explicit file request."));
@@ -56,9 +56,10 @@ pub(crate) async fn resolve(
                     }
                 })?;
             let content = if text {
-                let preview = preview::text(&metadata.name, &metadata.media_type, &bytes)
-                    .await
-                    .map_err(|e| ErrorData::invalid_params(e.1, None))?;
+                let preview =
+                    preview::content(&metadata.name, &metadata.media_type, &bytes)
+                        .await
+                        .map_err(|e| ErrorData::invalid_params(e.1, None))?;
                 ResourceContents::text(
                     serde_json::to_string(&preview)
                         .expect("text preview is serializable"),

@@ -456,8 +456,8 @@ fn start() -> Result<(), Box<dyn StdError>> {
         )?;
         return Ok(());
     }
-    if args == ["pdf-text"] {
-        return attachments::preview::extract();
+    if args == ["pdf-text"] || args == ["office-text"] {
+        return attachments::preview::extract(args[0] == "office-text");
     }
     if let [command, kind] = args.as_slice()
         && command == "picture"
