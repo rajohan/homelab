@@ -1,12 +1,20 @@
-import { Virtualizer } from "@homelab/ui";
-import { useRef } from "react";
-
 /** Render saved cell values without interpreting formulas or Markdown.
- * @param props - Immutable rows in source order, including gaps between cells.
+ * @param props - The full table for column sizing, visible row range and section-relative measurement.
  * @returns A horizontally scrollable table using the inspector for vertical scrolling.
  */
-export function OfficeTable({ rows }: { readonly rows: readonly (readonly string[])[] }) {
-    const body = useRef<HTMLTableSectionElement>(null);
+export function OfficeTable({
+    rows,
+    offset,
+    first,
+    end,
+    measure,
+}: {
+    readonly rows: readonly (readonly string[])[];
+    readonly offset: number;
+    readonly first: number;
+    readonly end: number;
+    readonly measure: ((node: Element | null) => void) | undefined;
+}) {
     // Derive column widths once from the whole section. Virtualizing a long
     // sheet must not move the columns when a wider value enters the viewport.
     const widths: number[] = [];
@@ -19,13 +27,13 @@ export function OfficeTable({ rows }: { readonly rows: readonly (readonly string
         }
     }
     const total = widths.reduce((a, b) => a + b, 0);
-    function renderRow(index: number, measure?: (node: Element | null) => void) {
-        const row = rows[index]!;
+    function renderRow(row: readonly string[], position: number) {
+        const index = first + position;
         return (
             <tr
                 key={index}
                 aria-rowindex={index + 1}
-                data-index={index}
+                data-index={offset + index}
                 ref={measure}
                 className={index % 2 ? "bg-white/4" : undefined}
             >
@@ -59,21 +67,7 @@ export function OfficeTable({ rows }: { readonly rows: readonly (readonly string
                         />
                     ))}
                 </colgroup>
-                {rows.length > 64 ? (
-                    <Virtualizer count={rows.length} listRef={body} getKey={String}>
-                        {({ items, before, after, measureElement }) => (
-                            <tbody ref={body} className="[overflow-anchor:none]">
-                                <tr aria-hidden="true" style={{ height: before }} />
-                                {items.map(({ index }) =>
-                                    renderRow(index, measureElement)
-                                )}
-                                <tr aria-hidden="true" style={{ height: after }} />
-                            </tbody>
-                        )}
-                    </Virtualizer>
-                ) : (
-                    <tbody>{rows.map((_, index) => renderRow(index))}</tbody>
-                )}
+                <tbody>{rows.slice(first, end).map((row, i) => renderRow(row, i))}</tbody>
             </table>
         </section>
     );

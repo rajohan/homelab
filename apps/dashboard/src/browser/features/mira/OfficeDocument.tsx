@@ -1,7 +1,7 @@
 import type { Content } from "@homelab/contracts/generated/http";
-import { CopyTextButton, EmptyState, Select } from "@homelab/ui";
+import { CopyTextButton, EmptyState, Select, Virtualizer } from "@homelab/ui";
 import { FileText, Presentation, Sheet } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { OfficeTable } from "./OfficeTable";
 
@@ -26,6 +26,62 @@ export function OfficeDocument({ content }: { readonly content: DocumentContent 
     }[format];
     const label = sheets ? "Worksheet" : "Slide";
     const blocks = section?.blocks ?? [];
+    const body = useRef<HTMLDivElement>(null);
+    // Use one virtual window for the whole section. Independent row windows in
+    // adjacent tables compete to restore the same inspector scroll position.
+    const spans: { block: (typeof blocks)[number]; start: number; end: number }[] = [];
+    for (const block of blocks) {
+        const start = spans.length;
+        // Measure small tables as a single block, including borders and spacing.
+        const count = "table" in block && block.table.length > 8 ? block.table.length : 1;
+        const span = { block, start, end: start + count };
+        for (let i = 0; i < count; i++) spans.push(span);
+    }
+    function render(
+        from: number,
+        until: number,
+        measure?: (node: Element | null) => void
+    ) {
+        const visible: ReactNode[] = [];
+        for (let index = from; index < until;) {
+            const { block, start, end } = spans[index]!;
+            const multiple = end - start > 1;
+            let child: ReactNode;
+            if ("table" in block) {
+                child = (
+                    <OfficeTable
+                        rows={block.table}
+                        offset={start}
+                        first={index - start}
+                        end={multiple ? Math.min(until, end) - start : block.table.length}
+                        measure={multiple ? measure : undefined}
+                    />
+                );
+            } else if ("heading" in block) {
+                child = (
+                    <h3
+                        className={`text-base font-semibold whitespace-pre-wrap text-primary-50 ${start ? "pt-1" : ""}`}
+                    >
+                        {block.heading}
+                    </h3>
+                );
+            } else {
+                child = <p className="whitespace-pre-wrap">{block.paragraph}</p>;
+            }
+            visible.push(
+                <div
+                    key={start}
+                    ref={multiple ? undefined : measure}
+                    data-index={start}
+                    className={end < spans.length ? "pb-3" : undefined}
+                >
+                    {child}
+                </div>
+            );
+            index = end;
+        }
+        return visible;
+    }
     const plain = blocks
         .map((block) => {
             if ("heading" in block) return block.heading;
@@ -70,29 +126,30 @@ export function OfficeDocument({ content }: { readonly content: DocumentContent 
             )}
             <div
                 key={current}
-                className="min-w-0 space-y-3 text-sm leading-6 wrap-anywhere text-primary-200"
+                className="min-w-0 text-sm leading-6 wrap-anywhere text-primary-200"
             >
                 {blocks.length === 0 && (
                     <EmptyState message="No readable text in this section." />
                 )}
-                {blocks.map((block, index) => {
-                    if ("table" in block)
-                        return <OfficeTable key={index} rows={block.table} />;
-                    if ("heading" in block)
-                        return (
-                            <h3
-                                key={index}
-                                className="pt-1 text-base font-semibold whitespace-pre-wrap text-primary-50 first:pt-0"
+                {spans.length > 64 ? (
+                    <Virtualizer count={spans.length} listRef={body} getKey={String}>
+                        {({ items, before, after, measureElement }) => (
+                            <div
+                                ref={body}
+                                className="[overflow-anchor:none]"
+                                style={{ paddingTop: before, paddingBottom: after }}
                             >
-                                {block.heading}
-                            </h3>
-                        );
-                    return (
-                        <p key={index} className="whitespace-pre-wrap">
-                            {block.paragraph}
-                        </p>
-                    );
-                })}
+                                {render(
+                                    items[0]?.index ?? 0,
+                                    (items.at(-1)?.index ?? -1) + 1,
+                                    measureElement
+                                )}
+                            </div>
+                        )}
+                    </Virtualizer>
+                ) : (
+                    render(0, spans.length)
+                )}
             </div>
         </div>
     );
