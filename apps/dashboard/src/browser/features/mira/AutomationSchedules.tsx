@@ -336,6 +336,9 @@ export function AutomationSchedules({
                             : undefined
                     }
                     automation={selected.edit === "new" ? undefined : selected.edit}
+                    onCodeSaved={(automation, pausedVersion) =>
+                        setConfirm({ kind: "coding", automation, resume: pausedVersion })
+                    }
                     onClose={close}
                 />
             )}

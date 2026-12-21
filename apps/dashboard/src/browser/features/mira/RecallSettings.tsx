@@ -22,8 +22,8 @@ export function RecallSettings({
         <Fieldset legend="Context" hideLegend={hideLegend}>
             {restricted ? (
                 <p className="text-sm text-primary-400">
-                    Dashboard improvement uses repository and task context. Private memory
-                    and conversation history are unavailable.
+                    Code changes use repository and task context. Private memory and
+                    conversation history are unavailable.
                 </p>
             ) : (
                 <>

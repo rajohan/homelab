@@ -1,4 +1,3 @@
-import type { MiraAutomation, MiraSwitch } from "@homelab/contracts/mira";
 import { miraImprovementPolicy as policy } from "@homelab/contracts/miraImprovement";
 import {
     ActionGroup,
@@ -18,7 +17,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { useEnableControl } from "./useEnableControl";
+import type { CodeSchedule } from "./useAutomationActions";
 
 /**
  * Review or revoke one automation's fixed coding permission independently of its schedule.
@@ -29,8 +28,8 @@ export function ImprovementPermission({
     resume,
     onClose,
 }: {
-    readonly automation: MiraAutomation;
-    readonly resume?: MiraSwitch | undefined;
+    readonly automation: CodeSchedule;
+    readonly resume?: number | null | undefined;
     readonly onClose: () => void;
 }) {
     const [reason, setReason] = useState("");
@@ -38,7 +37,6 @@ export function ImprovementPermission({
         queryKey: ["operations", "mira", "improvement-grant", automation.id],
         queryFn: () => api.mira.improvements.grant.query({ id: automation.id }),
     });
-    const enable = useEnableControl();
     const grant = query.data;
     const blocked = grant?.blocked;
     const resolve = useOperation(() => {
@@ -57,37 +55,29 @@ export function ImprovementPermission({
             version: grant.version,
             enabled,
             policyVersion: policy.version,
+            ...(enabled &&
+                resume && {
+                    resume: {
+                        version: resume,
+                        requireCurrent: grant.enabled && grant.current,
+                    },
+                }),
         });
     });
     const apply = (enabled: boolean) => {
         void save
             .mutateAsync(enabled)
-            .then(() => (resume ? undefined : onClose()))
+            .then(onClose)
             .catch(() => {});
     };
     const active = grant?.enabled && grant.current;
-    const busy = save.isPending || resolve.isPending || enable.isPending;
-    const error = query.error ?? save.error ?? resolve.error ?? enable.error;
+    const permissionLabel = grant?.enabled ? "Renew permission" : "Allow code changes";
+    const busy = save.isPending || resolve.isPending;
+    const error = query.error ?? save.error ?? resolve.error;
     const ranges =
         automation.schedule.kind === "event" &&
         automation.schedule.event === "cloudflare_changed";
     const ready = resume && active && grant.available && !blocked && query.isSuccess;
-    const start = resume && (
-        <Button
-            icon={Play}
-            variant={active ? "primary" : "secondary"}
-            busy={enable.isPending}
-            disabled={busy || !query.isSuccess || query.isFetching}
-            onClick={() => {
-                void enable
-                    .mutateAsync(resume)
-                    .then(onClose)
-                    .catch(() => {});
-            }}
-        >
-            Enable schedule
-        </Button>
-    );
     if (ready) {
         return (
             <Modal
@@ -108,7 +98,16 @@ export function ImprovementPermission({
                         control merge and deployment.
                     </p>
                     {error && <ErrorNotice error={error} />}
-                    <ActionGroup>{start}</ActionGroup>
+                    <ActionGroup>
+                        <Button
+                            icon={Play}
+                            busy={save.isPending}
+                            disabled={busy || query.isFetching}
+                            onClick={() => apply(true)}
+                        >
+                            Enable schedule
+                        </Button>
+                    </ActionGroup>
                 </div>
             </Modal>
         );
@@ -131,19 +130,16 @@ export function ImprovementPermission({
                         </Badge>
                     )}
                 </div>
-                {resume && grant && !active && (
+                <p className="text-sm leading-6 text-primary-300">
+                    {resume ? "Enable this schedule to" : "Allow this automation to"}{" "}
+                    check changes on Main and open a draft PR after a successful check and
+                    cleanup. You control merge and deployment.
+                </p>
+                {ranges && !active && (
                     <Notice tone="neutral">
-                        {ranges
-                            ? "Cloudflare changes wait for code permission."
-                            : "Without code permission, this automation can report findings but cannot submit changes."}{" "}
-                        Allowing code changes leaves the schedule paused.
+                        Cloudflare changes wait for permission.
                     </Notice>
                 )}
-                <p className="text-sm leading-6 text-primary-300">
-                    With permission, this automation can open a draft PR after a
-                    successful Main check and confirmed cleanup. You control merge and
-                    deployment.
-                </p>
                 <Fieldset legend="Scope and limits">
                     <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-primary-300">
                         <li>
@@ -174,9 +170,8 @@ export function ImprovementPermission({
                     </ul>
                 </Fieldset>
                 <p className="text-sm leading-6 text-primary-400">
-                    Pausing this automation, automatic work, Main code execution or GitHub
-                    stops further steps. Sandbox cleanup continues. Changes to the
-                    automation or its integration settings require renewed permission.
+                    Pausing stops new steps. Cleanup continues. Edits require fresh
+                    permission.
                 </p>
                 {query.isPending && <LoadingState label="Loading coding permission…" />}
                 {grant && !grant.available && (
@@ -235,17 +230,27 @@ export function ImprovementPermission({
                             Revoke permission
                         </Button>
                     )}
+                    {resume && (
+                        <Button variant="secondary" disabled={busy} onClick={onClose}>
+                            Keep paused
+                        </Button>
+                    )}
                     {!active && (
                         <Button
                             icon={ShieldCheck}
                             busy={save.isPending && save.variables === true}
-                            disabled={!grant?.available || busy || query.isFetching}
+                            disabled={
+                                !grant?.available ||
+                                !!blocked ||
+                                busy ||
+                                query.isFetching ||
+                                !query.isSuccess
+                            }
                             onClick={() => apply(true)}
                         >
-                            {grant?.enabled ? "Renew permission" : "Allow code changes"}
+                            {resume ? "Allow and enable" : permissionLabel}
                         </Button>
                     )}
-                    {start}
                 </ActionGroup>
             </div>
         </Modal>

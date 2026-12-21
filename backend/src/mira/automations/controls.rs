@@ -157,8 +157,42 @@ async fn set(pool: &PgPool, owner: &str, q: Change) -> Result<Value, Error> {
     }
     let mut tx = pool.begin().await?;
     super::controls(&mut tx, owner).await?;
+    change(&mut tx, owner, q).await?;
+    tx.commit().await?;
+    Ok(Value::Null)
+}
+
+/// Resume only the reviewed schedule. The caller holds the owner's controls lock
+/// so permission and scheduling either commit together or both remain unchanged.
+pub(in crate::mira) async fn enable_schedule(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: Uuid,
+    version: i32,
+) -> Result<(), Error> {
+    let key = format!("automation:{id}");
+    if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM mira_switches WHERE owner=$1 AND key=$2 AND version=$3 AND NOT enabled)")
+        .bind(owner).bind(&key).bind(version).fetch_one(&mut **tx).await? {
+        return Err(Error::conflict("This schedule changed. Review it again."));
+    }
+    change(
+        tx,
+        owner,
+        Change {
+            key,
+            version,
+            enabled: true,
+            inbox_id: None,
+            reason: None,
+            until: None,
+        },
+    )
+    .await
+}
+
+async fn change(tx: &mut Tx<'_>, owner: &str, q: Change) -> Result<(), Error> {
     let now = sqlx::query_scalar("SELECT clock_timestamp()")
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
     if q.until.is_some_and(|time| time <= now) {
         return Err(Error::bad("Choose a future resume time."));
@@ -168,12 +202,12 @@ async fn set(pool: &PgPool, owner: &str, q: Change) -> Result<Value, Error> {
             .ok()
             .filter(|parsed| parsed.to_string() == id)
             .ok_or_else(|| Error::bad("Unknown control."))?;
-        if !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_automations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL)").bind(owner).bind(id).fetch_one(&mut *tx).await?{return Err(Error::missing("Automation not found."))}
+        if !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_automations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL)").bind(owner).bind(id).fetch_one(&mut **tx).await?{return Err(Error::missing("Automation not found."))}
     } else if !known()?.contains(&q.key) {
         return Err(Error::bad("Unknown control."));
     }
     let skill = q.key.starts_with("skill:");
-    if q.enabled && !available(&mut tx, &q.key).await? {
+    if q.enabled && !available(tx, &q.key).await? {
         return Err(Error::precondition(
             "Mira must be connected with the same skill catalog.",
         ));
@@ -184,30 +218,29 @@ async fn set(pool: &PgPool, owner: &str, q: Change) -> Result<Value, Error> {
                 "Agent mail management requires explicit consent.",
             ));
         }
-        organize::control_binding(&mut tx, owner, q.inbox_id.as_deref(), q.enabled)
-            .await?
+        organize::control_binding(tx, owner, q.inbox_id.as_deref(), q.enabled).await?
     } else if q.enabled && requires_binding(&q.key) {
-        Some(binding(&mut tx, owner, &q.key).await?.ok_or_else(|| {
+        Some(binding(tx, owner, &q.key).await?.ok_or_else(|| {
             Error::precondition("The integration needs a matching connected target.")
         })?)
     } else {
         None
     };
-    let inserted=sqlx::query("INSERT INTO mira_switches(owner,key,enabled,reason) VALUES($1,$2,$2='autonomy',CASE WHEN $2='autonomy' THEN NULL ELSE 'Not enabled yet.' END) ON CONFLICT DO NOTHING").bind(owner).bind(&q.key).execute(&mut *tx).await?.rows_affected();
+    let inserted=sqlx::query("INSERT INTO mira_switches(owner,key,enabled,reason) VALUES($1,$2,$2='autonomy',CASE WHEN $2='autonomy' THEN NULL ELSE 'Not enabled yet.' END) ON CONFLICT DO NOTHING").bind(owner).bind(&q.key).execute(&mut **tx).await?.rows_affected();
     if inserted == 1 && q.key == "autonomy" {
-        sqlx::query("INSERT INTO mira_control_windows(owner,key,version,started_at) VALUES($1,$2,1,'epoch')").bind(owner).bind(&q.key).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO mira_control_windows(owner,key,version,started_at) VALUES($1,$2,1,'epoch')").bind(owner).bind(&q.key).execute(&mut **tx).await?;
     }
     let row=sqlx::query_as::<_,(i32,DateTime<Utc>)>("UPDATE mira_switches SET enabled=$3,reason=$4,until=$5,skill_resume_at=$6,version=version+1,changed_at=clock_timestamp(),binding_activated_at=CASE WHEN $7::text IS NOT NULL AND binding_hash IS DISTINCT FROM $7 THEN clock_timestamp() ELSE binding_activated_at END,binding_hash=coalesce($7,binding_hash) WHERE owner=$1 AND key=$2 AND version=$8 AND ($7::text IS NULL OR NOT enabled OR binding_hash=$7) RETURNING version,changed_at")
-        .bind(owner).bind(&q.key).bind(q.enabled).bind(q.reason).bind(if skill{None}else{q.until}).bind(if skill{q.until}else{None}).bind(hash).bind(q.version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("This control changed. Refresh before continuing."))?;
-    sqlx::query("UPDATE mira_control_windows SET ended_at=$3 WHERE owner=$1 AND key=$2 AND ended_at IS NULL").bind(owner).bind(&q.key).bind(row.1).execute(&mut *tx).await?;
+        .bind(owner).bind(&q.key).bind(q.enabled).bind(q.reason).bind(if skill{None}else{q.until}).bind(if skill{q.until}else{None}).bind(hash).bind(q.version).fetch_optional(&mut **tx).await?.ok_or_else(||Error::conflict("This control changed. Refresh before continuing."))?;
+    sqlx::query("UPDATE mira_control_windows SET ended_at=$3 WHERE owner=$1 AND key=$2 AND ended_at IS NULL").bind(owner).bind(&q.key).bind(row.1).execute(&mut **tx).await?;
     if q.enabled {
-        window(&mut tx, owner, &q.key, row).await?;
+        window(tx, owner, &q.key, row).await?;
     } else {
-        pause(&mut tx, owner, &q.key).await?;
+        pause(tx, owner, &q.key).await?;
     }
-    reset_occurrences(&mut tx, owner, &q.key, now).await?;
+    reset_occurrences(tx, owner, &q.key, now).await?;
     crate::event(
-        &mut tx,
+        tx,
         owner,
         if q.enabled {
             "control.enabled"
@@ -217,8 +250,7 @@ async fn set(pool: &PgPool, owner: &str, q: Change) -> Result<Value, Error> {
         &q.key,
     )
     .await?;
-    tx.commit().await?;
-    Ok(Value::Null)
+    Ok(())
 }
 async fn window(
     tx: &mut Tx<'_>,

@@ -90,6 +90,16 @@ pub(super) struct Automation {
     budget_seconds: i32,
     next_run_at: Option<String>,
 }
+/// Return both revisions from the save transaction. Changing an event also
+/// replaces its control window, even while the schedule is paused.
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SavedAutomation {
+    id: Uuid,
+    version: i32,
+    paused_version: Option<i32>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 struct Update {
     id: Uuid,
@@ -287,8 +297,17 @@ async fn save(
         &id.to_string(),
     )
     .await?;
+    let (version, paused_version) = sqlx::query_as::<_,(i32,Option<i32>)>(
+        "SELECT a.version, CASE WHEN NOT s.enabled THEN s.version END
+         FROM mira_automations a JOIN mira_switches s ON s.owner=a.owner AND s.key='automation:'||a.id::text
+         WHERE a.owner=$1 AND a.id=$2"
+    ).bind(owner).bind(id).fetch_one(&mut *tx).await?;
     tx.commit().await?;
-    Ok(json!(Record { id }))
+    Ok(json!(SavedAutomation {
+        id,
+        version,
+        paused_version
+    }))
 }
 async fn launch(
     tx: &mut Tx<'_>,

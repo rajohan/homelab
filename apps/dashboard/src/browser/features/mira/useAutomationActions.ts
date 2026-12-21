@@ -10,9 +10,10 @@ import { useOperation } from "../operations/useOperation";
 import { useEnableControl } from "./useEnableControl";
 
 type Selection = { inspect: MiraAutomation } | { edit: MiraAutomation | "new" };
+export type CodeSchedule = Pick<MiraAutomation, "id" | "title" | "schedule" | "version">;
 type Confirmation =
     | { kind: "pause"; control: MiraSwitch; title: string }
-    | { kind: "coding"; automation: MiraAutomation; resume?: MiraSwitch }
+    | { kind: "coding"; automation: CodeSchedule; resume?: number | null }
     | { kind: "delete"; automation: MiraAutomation };
 
 /** Own actions above the virtual list so changing filters never loses a pending request or dialog.
@@ -71,7 +72,11 @@ export function useAutomationActions(onHistory: (item: MiraAutomation) => void) 
                     if (control.enabled) {
                         setConfirm({ kind: "pause", control, title: item.title });
                     } else if (item.kind === "improvement") {
-                        setConfirm({ kind: "coding", automation: item, resume: control });
+                        setConfirm({
+                            kind: "coding",
+                            automation: item,
+                            resume: control.version,
+                        });
                     } else {
                         enable.mutate(control);
                     }

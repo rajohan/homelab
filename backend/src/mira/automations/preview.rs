@@ -164,7 +164,7 @@ pub(super) async fn forecast(
       EXISTS(SELECT FROM mira_switches w WHERE w.owner=a.owner AND w.key='automation:'||a.id::text AND w.enabled) AS enabled,
       NOT EXISTS(SELECT FROM mira_switches w WHERE w.owner=a.owner AND w.key='autonomy' AND NOT w.enabled) AS autonomous,
       EXISTS(SELECT FROM mira_switches w WHERE w.owner=a.owner AND w.key='integration:agentmail' AND w.enabled) AS mail,
-      EXISTS(SELECT FROM mira_improvement_grants g WHERE g.owner=a.owner AND g.automation_id=a.id AND g.enabled AND g.automation_version=a.version) AS coding,
+      a.kind='improvement' AS coding,
       EXISTS(SELECT FROM mira_runs r WHERE r.owner=a.owner AND r.automation_id=a.id AND r.state IN ('queued','running')) AS busy,
       COALESCE(s.ready AND ",fresh_heartbeat!("s.heartbeat_at")," AND ",automation_ready!("NULL::jsonb"),",false) AS ready
       FROM mira_automations a LEFT JOIN mira_agents g ON g.owner=a.owner AND g.id::text=a.settings->>'agent'
@@ -202,16 +202,11 @@ pub(super) async fn forecast(
         if row.get::<bool, _>("memory_off") {
             blockers.push("Saved memory is disabled.");
         }
-        if matches!(
-            schedule,
-            MiraSchedule::Trigger(Trigger::Event {
-                event: Event::CloudflareChanged,
-                ..
-            })
-        ) && !row.get::<bool, _>("coding")
+        if row.get::<bool, _>("coding")
+            && !super::super::improvements::ready(&mut *pool.acquire().await?, owner, id)
+                .await?
         {
-            blockers
-                .push("Review Code permissions before requesting a Cloudflare draft PR.");
+            blockers.push("Review Code permissions and the Main and GitHub connections.");
         }
         if !row.get::<bool, _>("ready") {
             blockers.push("No ready executor and connected model are available.");

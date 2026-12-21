@@ -55,6 +55,7 @@ import {
 import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { FallbackModel } from "./FallbackModel";
 import { RecallSettings } from "./RecallSettings";
+import type { CodeSchedule } from "./useAutomationActions";
 import { useWorkChoices } from "./useWorkChoices";
 import { WorkSettings } from "./WorkSettings";
 
@@ -85,10 +86,15 @@ const updatePrompt =
 export function AutomationEditor({
     automation,
     preset,
+    onCodeSaved,
     onClose,
 }: {
     readonly preset?: Investigation | undefined;
     readonly automation?: MiraAutomation | undefined;
+    readonly onCodeSaved: (
+        automation: CodeSchedule,
+        pausedVersion: number | null
+    ) => void;
     readonly onClose: () => void;
 }) {
     const [settings, setSettings] = useState<MiraChatSettings>(
@@ -96,6 +102,7 @@ export function AutomationEditor({
     );
     const choices = useWorkChoices();
     const [report, setReport] = useState(false);
+    const [code, setCode] = useState(automation?.kind === "improvement");
     const [fallbackModels, setFallbackModels] = useState<string[]>(
         automation?.fallbackModels ?? []
     );
@@ -146,16 +153,24 @@ export function AutomationEditor({
                 setPrompt(next ? investigatePrompt : defaultPrompt);
         }
         if (next || edge) setReport(false);
+        if (next || event === "chat_idle") setCode(false);
         setSchedule(next ? investigation(next) : { kind: "event", event });
     };
     const [planned, setPlanned] = useState(!!automation?.maintenance);
     const [scope, setScope] = useState<MaintenanceDraft>(
         automation?.maintenance ?? { targets: [], deferRules: [] }
     );
-    const supportsMaintenance =
-        schedule.kind !== "event" &&
-        (automation ? automation.kind === "custom" : !report);
-    const windowEnabled = supportsMaintenance && planned;
+    const custom =
+        !report &&
+        !active &&
+        !cloudflare &&
+        (!automation ||
+            automation.kind === "custom" ||
+            automation.kind === "improvement");
+    const timedCustom = custom && schedule.kind !== "event";
+    const triggerOptions =
+        timedCustom && code ? triggers.filter((t) => t.value !== "event") : triggers;
+    const windowEnabled = timedCustom && planned && !code;
     const maintenance = windowEnabled && completeScope(scope) ? scope : undefined;
     const invalid = !title.trim() || !prompt.trim() || (windowEnabled && !maintenance);
     const changedSettings =
@@ -170,6 +185,7 @@ export function AutomationEditor({
         (windowEnabled &&
             JSON.stringify(scope) !== JSON.stringify(automation?.maintenance)) ||
         report ||
+        code !== (automation?.kind === "improvement") ||
         budget !== String(automation?.budgetSeconds ?? 900) ||
         JSON.stringify(fallbackModels) !==
             JSON.stringify(automation?.fallbackModels ?? []) ||
@@ -207,9 +223,10 @@ export function AutomationEditor({
         if (active) return "summary";
         if (cloudflare) return "improvement";
         if (schedule.kind === "event" && schedule.event === "chat_idle") return "memory";
+        if (custom) return timedCustom && code ? "improvement" : "custom";
         return automation?.kind ?? (report ? "summary" : "custom");
     };
-    const save = useOperation(() => {
+    const save = useOperation(async () => {
         if (timestamp !== undefined && !Number.isFinite(timestamp))
             throw new Error("Choose a valid local date and time.");
         const input = {
@@ -223,18 +240,27 @@ export function AutomationEditor({
             budgetSeconds: Number(budget),
             kind: runKind(),
         };
-        return automation
+        const { id, version, pausedVersion } = await (automation
             ? api.mira.automations.update.mutate({
                   ...input,
                   id: automation.id,
                   version: automation.version,
               })
-            : api.mira.automations.create.mutate(input);
+            : api.mira.automations.create.mutate(input));
+        if (input.kind === "improvement") {
+            onCodeSaved(
+                { id, version, title, schedule: selectedSchedule },
+                pausedVersion
+            );
+        }
     });
     return (
         <RecordEditor
             kind="automation"
             editing={!!automation}
+            submitLabel={
+                runKind() === "improvement" ? "Save and review" : "Save automation"
+            }
             accessory={!automation && <Badge>Starts paused</Badge>}
             dirty={dirty}
             invalid={invalid}
@@ -266,6 +292,7 @@ export function AutomationEditor({
                         onChange={(type) => {
                             const selected = type === "report";
                             setReport(selected);
+                            if (selected) setCode(false);
                             if (!title || title === updateTitle)
                                 setTitle(selected ? updateTitle : "");
                             if (!prompt || prompt === updatePrompt)
@@ -294,7 +321,7 @@ export function AutomationEditor({
                     <div className="@min-[35rem]/record-editor:hidden">
                         <Select
                             label="Schedule type"
-                            options={triggers}
+                            options={triggerOptions}
                             value={schedule.kind}
                             onChange={changeTrigger}
                         />
@@ -304,7 +331,7 @@ export function AutomationEditor({
                             label="Schedule type"
                             fullWidth
                             size="field"
-                            options={triggers}
+                            options={triggerOptions}
                             value={schedule.kind}
                             onChange={changeTrigger}
                         />
@@ -368,6 +395,8 @@ export function AutomationEditor({
                             value={schedule.event}
                             options={Object.entries(automationEvents)
                                 .filter(([key]) => {
+                                    if (code && cloudflare)
+                                        return key === "cloudflare_changed";
                                     if (key === "cloudflare_changed")
                                         return (
                                             !automation ||
@@ -487,7 +516,33 @@ export function AutomationEditor({
                     notifications.
                 </p>
             )}
-            {supportsMaintenance && (
+            {timedCustom && (
+                <div className="space-y-2 rounded-xl border border-primary-700 bg-surface-card p-3">
+                    <Switch
+                        label={
+                            <span className="inline-flex items-center gap-2">
+                                <Code2 size={15} aria-hidden="true" />
+                                Code changes
+                            </span>
+                        }
+                        checked={code}
+                        disabled={save.isPending || windowEnabled}
+                        onChange={setCode}
+                    />
+                    {code && (
+                        <p className="text-sm text-primary-300">
+                            Review permission after saving. Checked changes can open a
+                            draft PR.
+                        </p>
+                    )}
+                    {windowEnabled && (
+                        <p className="text-sm text-primary-400">
+                            Turn off maintenance to request code changes.
+                        </p>
+                    )}
+                </div>
+            )}
+            {timedCustom && !code && (
                 <div className="space-y-3 rounded-xl border border-primary-700 bg-surface-card p-3">
                     <Switch
                         label={
