@@ -121,6 +121,19 @@ page; the dashboard confirms verified success and refreshes the model catalog.
 The code is cleared after completion, cancellation, expiry or executor restart.
 Provider credentials stay in the existing private Codex home.
 
+In Chat, open **Connections** and find **ChatGPT**. **Sign out** disconnects the
+shared subscription for Mira and all specialists. **Switch account** also requests
+a new device code. Cancelling the code leaves ChatGPT signed out. Use **Sign in**
+to reconnect. Claude, voice billing and the operator's Homelab session stay in place.
+
+Both actions require a fresh operator verification and an idle executor. A
+specialist can use ChatGPT even if its parent uses another provider. The executor
+checks that the same account is still connected before calling `account/logout`.
+It checks `account/read` again before starting a new login. A restart interrupts
+an outstanding switch. Check Connections before trying again. The executor keeps
+queued work and conversation history. It rebuilds context on the next ChatGPT
+turn and drops quota information from the previous account.
+
 In the Linux deployment, mount `/var/lib/mira/codex/skills` as a private tmpfs using
 the settings in `deploy/compose.mira.yaml`. Codex regenerates its system skills on
 startup. The builder records both the complete file tree and the system skills

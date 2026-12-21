@@ -566,6 +566,12 @@ CREATE TABLE public.mira_chatgpt_login (
     user_code text,
     message text,
     expires_at timestamp with time zone NOT NULL,
+    action text DEFAULT 'login'::text NOT NULL,
+    target_session text,
+    invalidated_at timestamp with time zone,
+    CONSTRAINT mira_chatgpt_login_action CHECK ((action = 'login' AND target_session IS NULL) OR
+        (action IN ('switch', 'logout') AND target_session IS NOT NULL AND
+         target_session ~ '^[0-9a-f]{64}$' AND worker_id IS NOT NULL)),
     CONSTRAINT mira_chatgpt_login_singleton CHECK ((id = 1)),
     CONSTRAINT mira_chatgpt_login_state CHECK ((state = ANY (ARRAY['requested'::text, 'starting'::text, 'waiting'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))
 );

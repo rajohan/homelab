@@ -218,6 +218,7 @@ async fn initialize(
 pub(super) struct Runtime {
     config: Config,
     manifest: Manifest,
+    account_lock: tokio::sync::Mutex<()>,
 }
 impl Runtime {
     pub(super) async fn load(path: &Path) -> Result<Self, Error> {
@@ -226,7 +227,11 @@ impl Runtime {
             .await
             .map_err(|_| invalid())??;
         version(&config, &manifest).await?;
-        Ok(Self { config, manifest })
+        Ok(Self {
+            config,
+            manifest,
+            account_lock: tokio::sync::Mutex::new(()),
+        })
     }
     async fn connect(&self) -> Result<Connection, Error> {
         self.connect_with(&Installed::default())

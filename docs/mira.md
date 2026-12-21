@@ -406,6 +406,8 @@ isolated synthetic preview before production deployment.
   and it shows no keyboard hints. It shows whole, with no scroll of its own: the
   conversation above gives way, and only a slot taller than the chat scrolls. The header keeps the Connections menu, whose dot takes
   the worst state: red while Mira is offline, amber while an account needs the operator.
+  On the ChatGPT row, [Switch account or Sign out](mira-runtime.md#chatgpt-model-selection)
+  manages the subscription shared by Mira and the specialists.
   A browser verification stays a dialog: closing it declines the action, and the
   desktop's verification window shares it.
 - In a channel's thread its leader and members can give each other the turn with

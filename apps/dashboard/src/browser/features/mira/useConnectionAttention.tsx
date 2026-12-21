@@ -53,11 +53,12 @@ export function useConnectionAttention(auth: ChatgptConnectionState): AttentionI
             auth.active && login?.userCode && login.verificationUrl ? login : undefined;
         const preparing = !code && (auth.active || start.isPending);
         let message = auth.description;
-        if (preparing) message = "Requesting a one-time code from OpenAI…";
+        if (preparing && !auth.leaving)
+            message = "Requesting a one-time code from OpenAI…";
         else if (login?.state === "cancelled")
             message = "Sign-in cancelled. You can request another code.";
         const actions: AttentionItem["actions"][number][] = [];
-        if (auth.active && login && auth.data?.canManage)
+        if (auth.active && !auth.leaving && login && auth.data?.canManage)
             actions.push({
                 label: "Cancel sign-in",
                 icon: CircleX,

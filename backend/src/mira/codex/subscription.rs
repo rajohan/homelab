@@ -3,6 +3,7 @@ use super::*;
 use chrono::{DateTime, SecondsFormat};
 use sqlx::PgPool;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 use uuid::Uuid;
 
 /// The shared ChatGPT subscription Codex runs on, which an operator signs in from the
@@ -14,18 +15,40 @@ pub(in crate::mira) static ACCOUNT: crate::mira::runtime::Account =
         sign_in: true,
     };
 
-pub(super) async fn account(
-    rpc: &mut Connection,
-    refresh: bool,
-) -> Result<(bool, Option<String>), Error> {
+async fn read(rpc: &mut Connection, refresh: bool) -> Result<Value, Error> {
     let info = rpc
         .request("account/read", json!({"refreshToken":refresh}))
         .await?;
     let account = info.get("account").ok_or_else(invalid)?;
-    let authenticated = account["type"] == "chatgpt";
     if !account.is_null() && !account["type"].is_string() {
         return Err(invalid());
     }
+    Ok(info)
+}
+
+// Codex exposes a user ID when available. Never store an email, workspace,
+// login token or a reusable digest of an account in the dashboard.
+fn session(info: &Value) -> Option<String> {
+    static NONCE: LazyLock<Uuid> = LazyLock::new(Uuid::new_v4);
+    let account = &info["account"];
+    if account["type"] != "chatgpt" {
+        return None;
+    }
+    let user = info["userId"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .or_else(|| account["email"].as_str().filter(|email| !email.is_empty()))?;
+    let key = json!([*NONCE, user, account["workspaceName"]]);
+    Some(crate::ops::sha256(key.to_string().as_bytes()))
+}
+
+pub(super) async fn account(
+    rpc: &mut Connection,
+    refresh: bool,
+) -> Result<(bool, Option<String>), Error> {
+    let info = read(rpc, refresh).await?;
+    let account = &info["account"];
+    let authenticated = account["type"] == "chatgpt";
     Ok((
         authenticated,
         account["planType"]
@@ -101,14 +124,17 @@ fn quota(raw: Value) -> Result<Vec<Value>, Error> {
 }
 impl Runtime {
     pub(in crate::mira) async fn inspect(&self) -> Inspection {
+        let _guard = self.account_lock.lock().await;
         let Ok(mut rpc) = self.connect().await else {
             return Inspection::new(&ACCOUNT, "error");
         };
         let result: Result<Inspection, Error> = async {
-            if !account(&mut rpc, true).await?.0 {
+            let info = read(&mut rpc, true).await?;
+            if info["account"]["type"] != "chatgpt" {
                 return Ok(Inspection::new(&ACCOUNT, "disconnected"));
             }
             let mut status = Inspection::new(&ACCOUNT, "connected");
+            status.session = session(&info);
             let windows = match rpc.request("account/rateLimits/read", json!({})).await {
                 Ok(raw) => quota(raw).unwrap_or_default(),
                 Err(error) if rpc.authentication_failed => return Err(error),
@@ -210,24 +236,141 @@ impl Runtime {
         result
     }
 
+    async fn sign_out(
+        &self,
+        pool: &PgPool,
+        id: Uuid,
+        worker: Uuid,
+        target: &str,
+        switch: bool,
+    ) -> Result<(), Error> {
+        // A token refresh must not overlap logout or replay the old profile.
+        let _guard = self.account_lock.lock().await;
+        let mut rpc = self.connect().await?;
+        let result = async {
+            if session(&read(&mut rpc, false).await?).as_deref() != Some(target) {
+                return Err(invalid());
+            }
+            invalidate(pool, id, worker).await?;
+            let response = rpc.request("account/logout", Value::Null).await?;
+            if !response.is_object() || !read(&mut rpc, false).await?["account"].is_null()
+            {
+                return Err(invalid());
+            }
+            Ok(())
+        }
+        .await;
+        rpc.close().await?;
+        result?;
+        // Never retry a logout. From here only a new device login is allowed.
+        let saved=sqlx::query("UPDATE mira_chatgpt_login SET
+            state=CASE WHEN $3 THEN 'starting' ELSE 'completed' END,
+            message=CASE WHEN $3 THEN NULL ELSE 'ChatGPT signed out.' END,
+            expires_at=CASE WHEN $3 THEN clock_timestamp()+interval '10 minutes' ELSE expires_at END
+            WHERE request_id=$1 AND worker_id=$2 AND state='starting'")
+            .bind(id).bind(worker).bind(switch).execute(pool).await?;
+        if saved.rows_affected() != 1 {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
     pub(in crate::mira) async fn login_next(
         &self,
         pool: &PgPool,
         worker: Uuid,
     ) -> Result<bool, Error> {
-        sqlx::query("UPDATE mira_chatgpt_login SET state='failed',verification_url=NULL,user_code=NULL,message='The sign-in code expired. Sign in again for a new code.' WHERE state IN ('requested','starting','waiting') AND expires_at<=now()").execute(pool).await?;
-        let id=sqlx::query_scalar::<_,Uuid>("UPDATE mira_chatgpt_login SET state='starting',worker_id=$1 WHERE id=1 AND state='requested' AND expires_at>now() RETURNING request_id").bind(worker).fetch_optional(pool).await?;
-        let Some(id) = id else { return Ok(false) };
+        sqlx::query("UPDATE mira_chatgpt_login SET state='failed',verification_url=NULL,user_code=NULL,
+            message=CASE WHEN action='login' OR state='waiting' THEN 'The sign-in code expired. Sign in again for a new code.'
+            ELSE 'The request expired. Check the ChatGPT connection and try again.' END
+            WHERE state IN ('requested','starting','waiting') AND expires_at<=now()").execute(pool).await?;
+        let pending=sqlx::query_as::<_,(Uuid,String,Option<String>)>("UPDATE mira_chatgpt_login SET state='starting',worker_id=$1
+            WHERE id=1 AND state='requested' AND expires_at>now() AND (action='login' OR worker_id=$1)
+            RETURNING request_id,action,target_session")
+            .bind(worker).fetch_optional(pool).await?;
+        let Some((id, action, target)) = pending else {
+            return Ok(false);
+        };
+        let mut failure = "The account change could not be verified. Check the ChatGPT connection before trying again.";
         let attempt = async {
+            if let Some(target) = target {
+                self.sign_out(pool, id, worker, &target, action == "switch")
+                    .await?;
+                if action == "logout" {
+                    return Ok(());
+                }
+            }
+            failure = if action == "switch" {
+                "ChatGPT signed out. Sign in again to finish switching accounts."
+            } else {
+                "ChatGPT sign-in could not be verified. Check the connection and try again."
+            };
             let mut rpc = self.connect().await?;
-            let state = self.device_login(pool, id, worker, &mut rpc).await;
+            let state = async {
+                // A stale sign-in button must never replace an active account.
+                match account(&mut rpc, true).await {
+                    Ok((false, _)) => {}
+                    Err(_) if rpc.authentication_failed => {}
+                    _ => return Err(invalid()),
+                }
+                self.device_login(pool, id, worker, &mut rpc).await
+            }
+            .await;
             rpc.close().await?;
             state
         }
         .await;
         if attempt.is_err() {
-            sqlx::query("UPDATE mira_chatgpt_login SET state='failed',verification_url=NULL,user_code=NULL,message='ChatGPT sign-in could not be verified or the code expired. Try signing in again.' WHERE request_id=$1 AND worker_id=$2 AND state IN ('starting','waiting')").bind(id).bind(worker).execute(pool).await?;
+            sqlx::query("UPDATE mira_chatgpt_login SET state='failed',verification_url=NULL,user_code=NULL,message=$3
+                WHERE request_id=$1 AND worker_id=$2 AND state IN ('starting','waiting')")
+                .bind(id).bind(worker).bind(failure).execute(pool).await?;
         }
         Ok(true)
     }
+}
+
+// Commit the barrier before sending the irreversible RPC. Even a lost reply
+// must not let another account resume the previous account's provider thread.
+async fn invalidate(pool: &PgPool, id: Uuid, worker: Uuid) -> Result<(), Error> {
+    let mut tx = pool.begin().await?;
+    let current = sqlx::query_scalar::<_, Uuid>(
+        "SELECT worker_id FROM mira_runtime_status WHERE id=1 FOR UPDATE",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if current != Some(worker)
+        || sqlx::query_scalar::<_, Uuid>(crate::mira::executor::DRAIN)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some()
+    {
+        return Err(invalid());
+    }
+    // Use the later clock so a small difference between Main and DB cannot
+    // make a pre-logout inspection or heartbeat look current.
+    let locked=sqlx::query("UPDATE mira_chatgpt_login SET invalidated_at=greatest(clock_timestamp(),$3)
+        WHERE request_id=$1 AND worker_id=$2 AND state='starting' AND action IN ('logout','switch')
+        AND expires_at>clock_timestamp() AND NOT EXISTS(SELECT FROM mira_runs WHERE state='running')")
+        .bind(id).bind(worker).bind(chrono::Utc::now()).execute(&mut *tx).await?;
+    if locked.rows_affected() != 1 {
+        return Err(invalid());
+    }
+    // The catalog is read independently of connection status. Retire this
+    // account's entries immediately, even if the next heartbeat is delayed.
+    sqlx::query(
+        r#"UPDATE mira_runtime_status SET
+            models=jsonb_path_query_array(models, '$[*] ? (@.provider != "chatgpt")'),
+            quotas=jsonb_path_query_array(quotas, '$[*] ? (@.provider != "chatgpt")')
+            WHERE id=1"#,
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE mira_conversations SET provider_context_ready=false
+        WHERE provider_thread IS NOT NULL AND provider_context_ready",
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
