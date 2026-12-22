@@ -8,6 +8,8 @@ type DisclosureProps = Pick<
 > & {
     readonly title: ReactNode;
     readonly children: ReactNode;
+    /** Let a scrollable list fill the panel and provide its own row padding. */
+    readonly flush?: boolean;
 } & (
         | { readonly expanded: boolean; readonly onToggle: () => void }
         | { readonly expanded?: never; readonly onToggle?: never }
@@ -20,6 +22,7 @@ type DisclosureProps = Pick<
 export function FeedDisclosure({
     title,
     children,
+    flush = false,
     expanded,
     onToggle,
     ...row
@@ -46,7 +49,9 @@ export function FeedDisclosure({
             >
                 <span className="font-medium">{title}</span>
             </FeedRow>
-            <div className="mx-3 mt-3 min-w-0 rounded-xl border border-white/8 bg-surface-card p-3 sm:mx-4 sm:p-4">
+            <div
+                className={`mx-3 mt-3 min-w-0 rounded-xl border border-white/8 bg-surface-card sm:mx-4 ${flush ? "overflow-hidden" : "p-3 sm:p-4"}`}
+            >
                 {children}
             </div>
         </details>

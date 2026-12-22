@@ -30,6 +30,7 @@ export function EditorExtensions({
     return (
         <FeedDisclosure
             title="Extensions"
+            flush={extensions.length > 0}
             icon={<Package />}
             status={
                 count && editable ? (
@@ -63,7 +64,7 @@ export function EditorExtensions({
                             return (
                                 <li
                                     key={ext.id}
-                                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 pe-2 first:pt-1 last:pb-1"
+                                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-3 sm:px-4"
                                 >
                                     <div
                                         className={`min-w-0 space-y-1 ${controls ? "@max-[24rem]/extensions:col-span-full" : ""}`}
