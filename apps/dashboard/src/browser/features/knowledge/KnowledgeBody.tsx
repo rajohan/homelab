@@ -41,7 +41,7 @@ export function KnowledgeBody({
     const navigate = useNavigate({ from: "/knowledge" });
     const location = v.parse(knowledgeLocation, useSearch({ from: "/knowledge" }));
     const article = useRef<HTMLDivElement>(null);
-    const { parts, starts, sections } = outline(page.content, page.title);
+    const { parts, starts, sections, definitions } = outline(page.content, page.title);
     const line = location.atVersion === page.version ? location.line : undefined;
     const heading = sections.find((item) => item.value === location.section);
     const part =
@@ -53,7 +53,7 @@ export function KnowledgeBody({
               )
             : 0);
     const position = heading?.position;
-    const local = line ? line - (starts[part] ?? 1) + 1 : 0;
+    const local = line ?? 0;
     const prior = sections.findLast(
         (item) => item.part === part && item.line <= (line ?? 0)
     )?.position;
@@ -143,7 +143,10 @@ export function KnowledgeBody({
                 <Manuals value={manuals}>
                     <MarkdownComponentsContext value={{ ...renderers, a: KnowledgeLink }}>
                         <Markdown externalImages="ask" sourceLine={local}>
-                            {parts[part] ?? ""}
+                            {{
+                                type: "root",
+                                children: [...definitions, ...parts[part]!.children],
+                            }}
                         </Markdown>
                     </MarkdownComponentsContext>
                 </Manuals>

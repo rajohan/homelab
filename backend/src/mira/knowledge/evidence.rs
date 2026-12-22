@@ -108,11 +108,9 @@ pub(super) async fn decision(
               AND r.task_change_id IS NULL AND NOT r.task_auto_started AND NOT r.task_resumed
               AND c.parent_run_id IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL
         ), inputs AS (
-            SELECT user_message_id AS id,conversation_id,'run.queued' AS action,id AS target
-            FROM turn WHERE task_id IS NULL AND NOT EXISTS(
-                SELECT FROM mira_chat_inputs i WHERE i.id=turn.user_message_id)
+            SELECT user_message_id AS id,conversation_id,'run.queued' AS action FROM turn
             UNION ALL
-            SELECT i.id,i.conversation_id,'chat.guidance_queued',i.id
+            SELECT i.id,i.conversation_id,'chat.guidance_queued'
             FROM turn r JOIN mira_chat_inputs i ON i.owner=r.owner
               AND i.run_id=r.id AND i.conversation_id=r.conversation_id
             WHERE i.state IN ('continued','delivered') AND NOT i.handoff
@@ -124,8 +122,8 @@ pub(super) async fn decision(
           AND NOT EXISTS (SELECT FROM jsonb_array_elements(m.parts) part
               WHERE part->>'id'=p.id::text AND part->>'role'='assistant')
           AND strpos(substring(m.content FROM p.offset+1 FOR coalesce(p.end_offset,length(m.content))-p.offset),$3)>0
-          AND EXISTS (SELECT FROM mira_audit a WHERE a.owner=$2 AND a.actor='human:'||a.owner
-              AND a.action=i.action AND a.target=i.target::text)
+          AND EXISTS (SELECT FROM mira_audit a WHERE a.id=m.id AND a.owner=$2
+              AND a.actor='human:'||a.owner AND a.action=i.action)
         LIMIT 2"
     )
     .bind(run).bind(owner).bind(phrase).fetch_all(&mut **tx).await?;

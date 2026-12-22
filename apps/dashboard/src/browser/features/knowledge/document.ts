@@ -181,30 +181,3 @@ export function exportPage(page: Page, index: Library) {
     link.click();
     globalThis.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
-
-/** Keep large manuals readable without rendering thousands of elements at once.
- * @param content - Original Markdown.
- * @returns Ordered text sections, preserving the original content and fenced blocks.
- */
-export function documentParts(content: string) {
-    if (content.length < 36_000) return [content];
-    const result: string[] = [];
-    let start = 0;
-    let fence: string | undefined;
-    for (const match of content.matchAll(
-        /^(?: {0,3}(\u0060{3,}|~{3,})[^\n]*|#{1,4} |[ \t]*$)/gmu
-    )) {
-        const mark = match[1];
-        if (mark) {
-            if (!fence) fence = mark;
-            else if (mark.startsWith(fence)) fence = undefined;
-            continue;
-        }
-        if (fence || match.index - start < (match[0].startsWith("#") ? 14_000 : 23_500))
-            continue;
-        result.push(content.slice(start, match.index));
-        start = match.index;
-    }
-    result.push(content.slice(start));
-    return result;
-}
