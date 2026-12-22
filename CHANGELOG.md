@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-alpha.12](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.11...v2.0.0-alpha.12) (2026-12-22)
+
+
+### Features
+
+* **knowledge:** connect release guides, decisions and memory in the dashboard ([#929](https://github.com/rajohan/homelab/issues/929)) ([38d0d29](https://github.com/rajohan/homelab/commit/38d0d29318a626f6aa699f3fa4fc51646bc2e8b9))
+
 ## [2.0.0-alpha.11](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.10...v2.0.0-alpha.11) (2026-12-22)
 
 
