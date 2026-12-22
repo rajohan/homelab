@@ -50,7 +50,7 @@ function scopedAnchors(prefix: string, sourceLine?: number) {
             }
             if (Array.isArray(el.properties.ariaDescribedBy))
                 el.properties.ariaDescribedBy = el.properties.ariaDescribedBy.map(
-                    (v) => ids.get(String(v)) ?? v
+                    (v) => ids.get(String(v).replace(/^user-content-/, "")) ?? v
                 );
         });
     };

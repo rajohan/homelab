@@ -14,6 +14,30 @@ export function KnowledgeLink(props: ComponentProps<"a"> & ExtraProps) {
     const href = props.href;
     if (!href || href.startsWith("/") || URL.canParse(href))
         return <MarkdownDashboardLink {...props} />;
+    const anchor = props.node?.properties;
+    if (
+        href.startsWith("#") &&
+        (anchor?.dataFootnoteRef !== undefined ||
+            anchor?.dataFootnoteBackref !== undefined)
+    )
+        return (
+            <MarkdownDashboardLink
+                {...props}
+                onClick={(event) => {
+                    // Keep the active Knowledge view in the URL hash.
+                    event.preventDefault();
+                    const target = event.currentTarget
+                        .closest(".markdown-content")
+                        ?.querySelector<HTMLElement>(
+                            `[id="${CSS.escape(href.slice(1))}"]`
+                        );
+                    if (!target) return;
+                    if (target.tagName === "LI") target.tabIndex = -1;
+                    target.focus({ preventScroll: true });
+                    target.scrollIntoView({ block: "nearest" });
+                }}
+            />
+        );
     const path = URL.parse(href, "https://source.invalid/docs/");
     if (path?.origin !== "https://source.invalid") return <>{props.children}</>;
     const file = path.pathname.slice(1);
