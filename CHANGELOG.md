@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-alpha.10](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.9...v2.0.0-alpha.10) (2026-12-22)
+
+
+### Bug Fixes
+
+* **settings:** distinguish VS Code rows and align the extensions scrollbar ([#921](https://github.com/rajohan/homelab/issues/921)) ([cb70b7d](https://github.com/rajohan/homelab/commit/cb70b7d535f5d8a1838e9ffa2335bbfdb4ffe713))
+* **terminal:** handle paired SSH access with a restricted host command ([#922](https://github.com/rajohan/homelab/issues/922)) ([b209ed9](https://github.com/rajohan/homelab/commit/b209ed90fa7044755e7e6ec5108d96c1513b1c96))
+
 ## [2.0.0-alpha.9](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.8...v2.0.0-alpha.9) (2026-12-22)
 
 
