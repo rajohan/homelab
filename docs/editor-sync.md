@@ -47,26 +47,22 @@ pairing and expires after two minutes if unused. A partial restore can be
 retried. Check the result before making this PC the source. A restore alone
 never enables uploads.
 
-## Upgrade on Main
+## Provision and verify Main
 
-1. Obtain approval for the Dashboard database migration (44 → 45), the worker,
-   the private computer route and the Main updater command. Check the
-   configured owner and the existing `main-apt` target. Keep the previous
-   binaries and settings for rollback.
-2. Pause the old `code-server-gist-bridge.timer` and wait for its service to
-   finish before replacing the host binary. Keep the timer and its state
-   available for rollback. Never run two importers on the same settings.
-3. Apply the reviewed sudoers entry for `homelab-updater` on Main. The host tool
-   provisions and validates the [computer proxy](../backend/host/files/main/etc/nginx/sites-available/mira-computer-https).
-   Keep the listener and peer restrictions. Verify that only the fixed
-   `code-server-sync` command is allowed, never `code-server-import` as root.
-4. Confirm the matching Dashboard, worker, host tool and Windows app versions.
-   With the owner's consent, change a portable setting in Windows and change it
-   back. Verify both values on Main. Check the approval prompt for a new extension and preservation of an unrelated installation.
-   Check **Worker activity** and the profile timestamp after reconnecting.
-   For rollback, stop sync, wait for any import, restore the previous release
-   and configuration, then resume the old timer.
-5. Only after live verification retire the old timer, service, bridge state,
-   both Syncing installations and the Windows portable editor backup task.
-   Delete the exact old Gist last, including history, under the approved
-   retirement decision. The new app never deletes a Gist or modifies tasks.
+1. Apply the Dashboard schema, including the [editor profile tables](../backend/sql/migrations/dashboard/0045-editor-sync.sql).
+   Confirm the configured owner and the `main-apt` target. Use the Dashboard,
+   worker, Main host tool and Windows client from the same release.
+2. Check the [computer proxy](../backend/host/files/main/etc/nginx/sites-available/mira-computer-https)
+   and [updater rules](../backend/host/files/main/etc/sudoers.d/homelab-updater-rust).
+   Keep the listener and peer restrictions. Only the fixed `code-server-sync`
+   entry point receives updater privileges. The import runs as the editor owner.
+3. Pair the PC. With the owner's consent, enable sync, change one portable
+   setting, check the result on Main, then restore the value and check again.
+   Compare the profile timestamp and **Worker activity**. Confirm that an
+   unapproved extension waits for a decision and that local extensions are
+   preserved.
+4. If the check fails, stop sync and let any dispatched import finish before
+   restoring the affected settings or rolling back. Keep a single importer
+   for the profile.
+
+The Windows app and the Main worker handle transfers. No other synchronization service or scheduled Windows task is needed.

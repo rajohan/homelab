@@ -1,4 +1,4 @@
-# Mira runtime qualification
+# Mira models and runtime
 
 `backend/src/mira` contains the Codex app-server adapter and the executor. The
 `homelab-backend` binary also provides the runtime qualification command. The product core adds authenticated dashboard APIs,
@@ -59,10 +59,10 @@ Without either, an automation waits before consuming its occurrence.
 
 The executor binds a run to the account selected at claim time. A catalog
 change during dispatch does not redirect the request to a different provider.
-Only the configured fallback can change that choice. See [Mira](mira.md)
+Only the configured fallback can change that choice. See [model selection](mira-chat.md#models-and-fallback)
 for the order of overrides, deadlines and limits on retrying work.
 Inference uses the ChatGPT and Claude subscriptions only. The executor's OpenAI API key
-is used for memory embeddings only.
+is used for [Memory and Knowledge embeddings](knowledge.md#search-and-embeddings) only.
 
 The [official app-server protocol](https://learn.chatgpt.com/docs/app-server) provides
 authentication, streaming, thread restoration, host tools and interruption over a
@@ -72,28 +72,24 @@ Evaluate [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing
 before broadening distribution or hosting scope. Never extract another client's
 credentials or rely on undocumented endpoints.
 
-## Run the pilot
+## Set up and check the Codex runtime
 
 Use Bun from `.bun-version` and install the root lockfile with `bun install --frozen-lockfile --ignore-scripts`. Mira pins the official
 `@openai/codex` package, including its native platform package, in the root manifest.
-Run `bun run build mira` and use `apps/mira/dist/runtime/codex` directly; the build
-extracts system-skill fingerprints and installs the complete release-owned upstream
+Run `bun run build mira`. Use the generated `apps/mira/dist/runtime/codex`
+(`codex.exe` on Windows) or `/app/mira/runtime/codex` in the Main image.
+The build extracts system-skill fingerprints and installs the complete release-owned upstream
 skill trees beside the executable. Work runs register only enabled packages with
 native Codex discovery; see [Mira skills](mira-skills.md). System wrappers may change the user
-or discard `CODEX_HOME`. Scripted launchers are rejected. The protocol was qualified with Codex CLI 0.164.0;
-regenerate schemas and rerun this pilot when a runtime update changes that contract.
-
-On 12 December 2026 the locked Codex 0.177.3 returned `gpt-6.3-astra` in
-`model/list` with a clean offline identity. Mira accepted all 12 entries and
-all seven Astra identifiers in the Thinking menu. The 0.177.3 app-server
-schema takes a single string for `turn/start.effort`. Model availability comes from each connected
-account. Keep model IDs and effort values provider-driven. This catalogue check
-does not qualify a signed-in turn or change a saved default.
+or discard `CODEX_HOME`. Scripted launchers are rejected. Regenerate schemas and
+repeat the protocol checks if a runtime update changes that contract. Use the
+connected provider's catalog for model IDs and effort values. Listing a model
+offline cannot establish whether a signed-in account can use it.
 
 Create an empty model workspace and a separate private Codex home outside the source
 checkout. Protect the latter with owner-only permissions; on Windows use an
 equivalent owner-only ACL. The pilot command does not install services or set ACLs.
-Do not point it at an existing desktop or OpenClaw profile.
+Keep this profile separate from any existing login.
 
 Example nonsecret external configuration (replace paths for the selected host):
 
@@ -138,9 +134,8 @@ In the Linux deployment, mount `/var/lib/mira/codex/skills` as a private tmpfs u
 the settings in `deploy/compose.mira.yaml`. Codex regenerates its system skills on
 startup. The builder records both the complete file tree and the system skills
 returned by `skills/list` in an empty workspace. Mira checks both against the
-running image. Codex 0.177.3 installed seven system skill folders on Windows
-and exposed six. Every file is still checked, including those in the unlisted
-folder. Package the backend and the runtime together. The rest of the profile
+running image. Check every file, including files in folders absent from the
+exposed catalog. Package the backend and the runtime together. The rest of the profile
 persists across releases. Apply the same mount to separately managed Compose files.
 
 Messages waiting for their account's authentication display the reason and retain
@@ -301,7 +296,7 @@ What a run the executor did not see to its end leaves behind is swept for every
 provider, from each one's private directory, once the run is no longer queued or
 running and the leftover is a day old.
 
-## What is exercised
+## Protocol checks
 
 1. Initialize a fresh private stdio connection and inspect authentication without
    logging email, account IDs or tokens.
@@ -311,13 +306,8 @@ running and the leftover is a day old.
 4. Interrupt an active synthetic tool call and require an interrupted terminal event.
 5. Complete another turn after interruption.
 
-Corrected qualification on 2026-10-24 passed on Linux with Bun 1.4.4, Codex 0.164.0 and the
-catalog default `gpt-6.1-sol`. No host administration, mail, publication or desktop
-action was used. The pilot left its own authentication/history in its private home.
-This proves the tested text/tool lifecycle, not voice entitlement or GUI control.
-The initial test used a host wrapper that switched to the OpenClaw user and lost
-the requested home. It is not isolation evidence. After detecting this, the pilot
-was rerun with the pinned native executable and a newly approved, separate login.
+Verify the effective home before counting a run as isolated. Repeat with the
+pinned executable and a dedicated, separately approved account.
 
 ## Streamed replies
 
@@ -326,8 +316,7 @@ provisional text, including missing final chunks and corrections. Reply IDs and 
 code-point offsets remain stable as earlier parts change; duplicate completion events
 and late deltas do not duplicate text. A part without confirmed completion is marked
 as interrupted once later replies or run completion close it. It is not promoted to
-successful recall merely because the overall run completes. Existing legacy history
-keeps its previous interpretation.
+successful recall merely because the overall run completes.
 
 ## Failure behavior
 
@@ -360,7 +349,7 @@ filesystem/network restrictions and scoped service adapters.
   executor records a drained window after active work and logins settle.
   Its pinned dependencies follow reviewed Homelab releases.
 - Qualify the Windows companion and bounded driver, including the actual desktop
-  acceptance in [the delivery plan](mira.md). No desktop readiness is implied here.
+  acceptance in [computer control acceptance](mira.md#computer-control-acceptance). No desktop readiness is implied here.
 - Keep voice billing separate: ChatGPT/Codex usage credits are not an API balance.
   No voice session or API payment configuration is enabled by this pilot.
 
@@ -370,15 +359,13 @@ Initialization must return the canonical dedicated `codexHome` before account in
 
 The root `package.json` and `bun.lock` select the Codex version. The Mira build starts that exact native executable in a temporary unauthenticated profile, extracts its bundled system skills and writes their SHA-256 fingerprints beside the packaged executable. No second version or hand-maintained hash list is committed. The native runtime refreshes its own generated cache during initialization; Mira checks its contents and effective catalog before creating a thread. Extra, missing, altered or linked entries still fail closed. Dependency PRs update the package and lockfile; the build regenerates the skill metadata automatically.
 
-The follow-up qualification passed with the stricter checks on 2026-10-24: streamed response, registered tool call, resume after process replacement, interruption and recovery using the isolated Mira login.
-
-The 0.166.0 dependency qualification on 2026-11-02 also passed against the actual native binary in a new unauthenticated home: exact version, initialization, effective configuration, system-skill integrity, account protocol, model catalog and isolated thread creation. Its 69 system-skill entries match the official `rust-v0.166.0` source and have no content changes from 0.164.0. This offline check uses no provider credentials or inference.
-
-The authenticated 0.166.0 lifecycle qualification subsequently passed on 2026-11-02 with the existing isolated Mira profile and `gpt-6.1-sol`: streaming, validated echo-tool input and output, retained context after process replacement, interruption and recovery. It used a new empty workspace and synthetic tools only; production and desktop access were not involved.
+Check initialization, effective settings, skill integrity, model discovery
+and isolated thread creation without credentials. Then exercise streaming,
+tool calls, resumption, interruption and recovery in the separately approved
+[protocol checks](#protocol-checks).
 
 Effective configuration must also preserve the supported official OpenAI/ChatGPT
-base URLs. Provider identity alone is insufficient: endpoint overrides, legacy
-notification commands, instruction/compaction/catalog overrides, external telemetry
+base URLs. Endpoint overrides, notification commands, instruction/compaction/catalog overrides, external telemetry
 and alternate thread-storage paths fail initialization. The adapter force-reloads
 the complete skill catalog for its empty workspace and accepts only the exact
 pinned system skill paths; administrator skills and discovery errors fail closed.
@@ -394,15 +381,15 @@ sleep tool is explicitly disabled with the other ambient capabilities.
 Resume qualification requires the exact earlier receipt without another echo-tool
 call. Recovery requires exactly `MIRA_READY`; a refusal that merely contains the
 marker fails. Cancellation is rechecked after listener registration to close the
-abort race. The strengthened isolated live qualification passed on 2026-10-24.
+abort race. Record results against the runtime version being qualified.
 
 ## Visual tool output
 
-Host tools may return existing text or an explicit ordered `content` array of text
-and inline PNG/JPEG images. The stable `mira_tool_call` router preserves these
-items; JSON-looking text is never promoted into an image. The runtime converts
-validated images to app-server `inputImage` items using data URLs only. It never
-fetches a URL or reads a caller-supplied filesystem path.
+The [visual adapter](../backend/src/mira/runtime/visual.rs) turns a browser or
+computer observation into a text item followed by one validated PNG or JPEG.
+Text that resembles JSON stays text. The [Codex adapter](../backend/src/mira/codex/mod.rs)
+passes images as `inputImage` data URLs. It never fetches a URL or reads a
+caller-supplied file to assemble a tool result.
 
 Each observation carries one image of up to two MiB, dimensions up to 8192 per side and at most 16,777,216 pixels. The Rust adapter bounds metadata to 256 KiB and the serialized result to three MiB. The `imagesize` crate checks the format and dimensions from image headers. This is a metadata
 and resource boundary, not a guarantee that every compressed image can decode.
@@ -436,9 +423,6 @@ requirements. No computer control, shell access, plugins or native browser tools
 by this support.
 
 Protocol reference: [Codex App Server](https://learn.chatgpt.com/docs/app-server).
-The pinned Codex 0.164.0 generated `DynamicToolCallResponse` schema includes
-`inputImage` with `imageUrl`; generated schema support alone is not a successful
-live visual qualification.
 
 ## Packaged executor verification
 
@@ -449,7 +433,7 @@ native package. Build it with:
 docker build -f deploy/Dockerfile --target native-backend -t homelab-main:local .
 ```
 
-The former packaged-executor test harness has been removed. A successful build
+A successful build
 alone does not establish provider login or tool readiness. After an authorized
 release deployment, use the normal Chat interface to complete a response with a
 read-only product tool, continue the same conversation, and confirm the recorded
@@ -490,8 +474,8 @@ native checkpoint and subsequent text into an independent provider thread using
 before switching the owned conversation reference under its existing run lease.
 Opaque compaction items remain unchanged during transfer. The pinned runtime's
 read-only rollout format is validated; unsupported, changed or incomplete history
-fails without replacing the original. Already oversized legacy history preserves
-its existing checkpoint and later text without resending the rejected image body.
+fails without replacing the original. Preserve the checkpoint and later text
+without resending a rejected image body.
 Facts visible only in an old, unrecorded screenshot cannot be recovered after expiry.
 
 Before the next run starts its first model turn, remaining image copies from the
@@ -504,9 +488,9 @@ runs preserve the source for the next safe maintenance attempt. User-uploaded fi
 product messages, memories and tool receipts are not deleted by this mechanism.
 Backups retain their existing retention policy; this does not rewrite old backups.
 
-A live qualification with the then-pinned Codex runtime on 2026-11-11 preserved a visually read random value,
-the original task reference and completed-action context after image-free transfer;
-both generated test threads were deleted afterward. The dashboard baseline includes `provider_retired_threads`.
+Check that a transfer without images retains recognized data, the task
+reference and completed actions. Retired threads are tracked in
+`provider_retired_threads` until cleanup.
 
 ## Voice
 
@@ -550,8 +534,8 @@ and delegated assignments. Codex's own subagents and `sleep_tool` stay disabled
 everywhere: delegated work goes through `mira_agents_delegate`, and Mira waits for
 it, or pauses, with `mira_wait`, the same for every provider. The current pinned Codex
 runtime supports these features; image generation uses the existing ChatGPT login
-and allowance. `HOMELAB_MIRA_OPENAI_API_KEY` belongs to voice and to memory
-embeddings. The executor uses it for embeddings only; it is never forwarded
+and allowance. `HOMELAB_MIRA_OPENAI_API_KEY` serves voice and the Memory and Knowledge
+embedding worker. The executor uses it for embeddings only; it is never forwarded
 to the Codex child or used as an image fallback.
 
 Matching completed image items are imported through the normal owner-scoped

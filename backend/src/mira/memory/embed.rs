@@ -125,8 +125,11 @@ pub(crate) async fn index(pool: &PgPool) -> Result<(), Error> {
         return Ok(());
     }
     let pending = sqlx::query_as::<_, (Uuid, i32, String, String)>(
-        "SELECT memory_id,ordinal,title,content FROM mira_memory_chunks
-         WHERE embedding IS NULL ORDER BY memory_id,ordinal LIMIT $1",
+        "SELECT c.memory_id,c.ordinal,c.title,c.content FROM mira_memory_chunks c
+         JOIN mira_memory m ON m.id=c.memory_id AND m.owner=c.owner AND m.version=c.version
+         WHERE c.embedding IS NULL AND m.deleted_at IS NULL
+           AND (m.knowledge->>'private') IS DISTINCT FROM 'true'
+         ORDER BY c.memory_id,c.ordinal LIMIT $1",
     )
     .bind(BATCH)
     .fetch_all(pool)
@@ -149,7 +152,10 @@ pub(crate) async fn index(pool: &PgPool) -> Result<(), Error> {
         // The text is compared again because the memory can change during the request.
         sqlx::query(
             "UPDATE mira_memory_chunks SET embedding=$5::text::vectors.halfvec,model=$6
-             WHERE memory_id=$1 AND ordinal=$2 AND title=$3 AND content=$4",
+             WHERE memory_id=$1 AND ordinal=$2 AND title=$3 AND content=$4
+               AND EXISTS (SELECT FROM mira_memory m WHERE m.id=$1 AND m.deleted_at IS NULL
+                    AND m.owner=mira_memory_chunks.owner AND m.version=mira_memory_chunks.version
+                    AND (m.knowledge->>'private') IS DISTINCT FROM 'true')",
         )
         .bind(id)
         .bind(ordinal)

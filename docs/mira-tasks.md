@@ -45,14 +45,12 @@ can wait for an available model, queue space or **Automatic work** to resume.
 Mira skips a wake that has outlived the appointment. An explicit reminder at the
 end of a timed appointment gets one scheduler minute to start. For all-day
 appointments with a saved IANA time zone, Mira can start until the exclusive end
-at local midnight in that zone, including daylight-saving changes. Older floating
-dates without a zone retain their last possible midnight across time zones.
+at local midnight in that zone, including daylight-saving changes.
 
 The editor records the source time zone alongside the UTC instants. Mira's
 calendar tools return local clock times with their UTC offsets and zone name.
-An event edit that omits the zone keeps its existing zone. For older unzoned
-events, Mira uses the requested display zone or its scheduling zone, Europe/Oslo,
-and labels it as a fallback.
+An event edit that omits the zone keeps the existing zone. Check the time
+zone shown by the calendar before confirming a reminder.
 
 Changing a reminder replaces its pending delivery. Removing it or deleting the
 appointment cancels a pending wake and requests cancellation of any running wake.
@@ -78,7 +76,8 @@ cannot start through this action. Stop or finish an active run before deleting
 its task. Deleting a conversation detaches the task link so a later explicit start
 can create a new conversation.
 
-Automatic starts reuse the same task admission, conversation and saved model as Run. Ordinary code work uses Main, including in older task conversations.
+Automatic starts reuse the same task admission, conversation and saved model
+as Run. Ordinary code work uses Main.
 They use general worker capacity and leave the foreground worker and reserved
 queue slots available to direct user requests. Global automatic-work pause defers
 starts; stale requests expire after one day. Blocked, completed, operator-assigned,
@@ -202,10 +201,9 @@ Audit timestamps record the actual serialized write time. Completion takes the s
 conversation/task locks before recording its terminal clock boundary, so edits from
 older transactions cannot disappear between claim and completion.
 
-## 2.0 cutover
+## Task references and retries
 
 Deploy dashboard and Mira together. Keep the existing task data and settings.
 Task references use `{ "numbers": [1, 2] }`. Create a task without an ID or
-version. Updates require both. The task start request no longer accepts
-`reviewedRunId`. A retry with a pre-cutover request ID and an older fingerprint
+version. Updates require both. A retry with an existing request ID and a different fingerprint
 returns a conflict. Read the task history before starting a new run.

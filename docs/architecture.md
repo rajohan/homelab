@@ -1,5 +1,28 @@
 # Architecture
 
+## Operating principles
+
+The operator and Mira can both run the lab. Mira normally handles routine
+operations and asks the operator for decisions. Manual controls remain usable
+independently of the model. Specialists work within delegated permissions.
+A closed task or completed model turn alone gives no assurance that an action
+succeeded. Follow the result through verification, recovery or an explicit
+blocker. Record work completed elsewhere in the task history.
+
+Compare desired configuration to observed state before planning changes.
+Authorize the exact change, check current conditions, apply it once and
+verify the outcome. An automation may restart a low-risk service only with
+positive evidence that it is idle. Auth, networking, databases and active
+agent work require their own [maintenance rules](maintenance.md).
+
+The recovery goal is to reconstruct a host from the repository, existing
+secret stores and [backups](monitoring-operations.md#recovery-readiness).
+Daily recovery points meet the operator's one-day data loss tolerance.
+Downtime depends on the service. Preserve a working DNS resolver on PVE
+or Sentinel throughout routine maintenance. Verify resolution independently
+of host health. Use the [restore checks](host-recovery.md#verify-a-restored-host)
+to establish what is actually recoverable.
+
 ## Independent applications
 
 Auth and dashboard have separate listeners, builds, runtime secrets and deployment lifecycles.
@@ -32,6 +55,15 @@ PostgreSQL owns all durable auth state, rate limits and one-use operations. Ther
 Valkey dependency to reconcile for identity. Account-level row locks serialize security changes;
 token consumption and revocation are transactional. Dashboard stores no identity tables and
 never imports auth persistence.
+
+### Documentation and recall
+
+[Knowledge](knowledge.md) and Memory share the same owner, PostgreSQL tables
+and search index. Distinct permissions control personal recall and shared
+technical references. Release files enter the library from the build context.
+Manual edits live in the database until the operator requests a reviewed
+documentation PR. An import cannot set a release path or grant write access.
+Keep the [recovery guide](host-recovery.md) available outside the application.
 
 ## UI and behavior
 
@@ -75,6 +107,18 @@ Notifications are an independent persistence and presentation module. Producers 
 immutable events with an idempotency key. Personal acknowledgements are separate receipts;
 acknowledging an event cannot hide it for another operator. Job outcomes publish in the settlement
 transaction, and application availability publishes only on transitions. See [notifications](notifications.md).
+
+Show approvals, blockers and exceptions from any agent on Overview. Link to
+the affected item. Keep task sections in the same order across states with
+drag and drop and keyboard alternatives. Keep approvals above the chat
+composer. Preserve Grid, Masonry and List in Files. Require an explicit
+request to load external images in agent replies. User-authored text can
+load them directly.
+
+Keep headings and status separate. Use the same in-page section selector
+on wide screens and its single dropdown when space is tight. Keep sort
+controls beside their heading when space allows. Give long, incrementally
+loaded lists an internal scroll area. Avoid nested page scrollbars.
 
 ## Runtime and delivery
 

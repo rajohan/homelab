@@ -92,9 +92,8 @@ start of the revision. Installing it:
 Immediately before the single build request the tool rechecks the installed app,
 its image, state and all five file hashes. An unconfirmed store refresh stops
 before the build. Local apps are excluded from generic add-on updates because a
-new version first needs local files. The ingestion password stays in the app's options and is not part of
-these files. The automatic policy covers minor and patch releases. The first update
-from the hand-made `1.19.2-1` needs a manual start.
+new version needs matching local files. The ingestion password stays in the app
+options. The automatic policy covers eligible minor and patch releases.
 
 Install an OS update from its individual software entry and confirm **Update and
 restart VM**. The worker verifies the active OS boot slot and checks Supervisor
@@ -106,7 +105,7 @@ DNS name on its certificate. The health check connects to loopback inside the
 guest and verifies the certificate for that name using the guest's trust store.
 
 Core can request its own restart after an integration or configuration change.
-Use `homelab-core-restart` from the [Linux release archive](rust-backend.md#qualification-before-cutover) for the Core VM's architecture. To build the observer from the checked-out release for the x86-64 VM:
+Use `homelab-core-restart` from the [Linux release archive](host-recovery.md#installing-the-host-tool) for the Core VM's architecture. To build the observer from the checked-out release for the x86-64 VM:
 
 ```sh
 docker buildx build --platform linux/amd64 --target native-ha-observer --file deploy/Dockerfile --output type=local,dest=dist/ha .
@@ -194,7 +193,7 @@ candidate against the last complete report. Local Home Assistant items with
 checksums use the Supervisor health check and their own provider. APT reads
 the host's packages and holds together. These partial checks never advance the
 source-wide freshness timestamp. Changed application candidates, incomplete
-reports, older host tools and ambiguous selections use a full source check.
+reports, missing capabilities and ambiguous selections use a full source check.
 
 Per-host and global bulk confirmations run the scoped, read-only worker check
 before showing versions. It reads installed APT packages,
@@ -255,8 +254,8 @@ absolute integration-job ceiling; larger confirmations are rejected before admis
 The seven-day ceiling applies only to code-owned, one-attempt, integration-only jobs;
 ordinary jobs retain their one-hour maximum. Cancellation, lease loss, stale or changed
 observations can still stop a batch; extra time does not extend update consent.
-The 2.0 dashboard baseline includes the bounded batch deadline constraint.
-Bring older databases to 1.18.0 before switching to the baseline.
+Use the [supported schema and upgrade path](operations.md#configuration-and-rollout)
+for the batch deadline constraint.
 
 ## Deployment-owned targets
 
@@ -269,13 +268,12 @@ the dashboard does not serve it as a browser asset or HTTP configuration endpoin
 
 Select it explicitly with
 `HOMELAB_DASHBOARD_UPDATE_TARGETS_FILE=/app/config/update-targets.json` for **both**
-dashboard and worker. Remove the legacy inline `HOMELAB_DASHBOARD_UPDATE_TARGETS`
-setting rather than setting it to an empty value: specifying both fails startup.
-Other installations can select their own absolute, read-only mounted JSON file or
-continue using inline JSON, for APT and Home Assistant targets only: a host accepts a
-Docker or native target only when the registry built into its host tool has the same
-target, so those have to be in this repository's file. Missing files, symlinks, nonregular files, invalid UTF-8,
-files exceeding 1 MiB and invalid target schemas fail closed without an inline fallback.
+Dashboard and worker. Unset `HOMELAB_DASHBOARD_UPDATE_TARGETS` when using
+the file. Even an empty second setting fails startup. Other installations can
+use an absolute, read-only mounted JSON file or inline JSON for APT and Home
+Assistant. Docker and native targets must match the registry compiled into
+the host tool. Missing files, symlinks, nonregular files, invalid UTF-8,
+files over 1 MiB and invalid schemas fail closed.
 
 Shipping the file does not activate targets implicitly, provision access, enable
 automatic policies or execute updates. Register a publisher for each pushed source.
@@ -299,15 +297,14 @@ Qualify native ownership, updater capabilities and health checks before activati
 including a current tested PBS backup for Nextcloud. Existing automatic policies
 remain off unless separately enabled by the operator.
 
-For 2.0, convert external files and inline JSON from a flat array to the object
-below. Move identical SSH fields to a single entry in `connections`, assign a
-unique ID and reference it from each matching target using `connection`. Preserve
-the source and effective driver. Port defaults to 22 and sudo defaults to false. Every
-connection must be referenced. Changing a shared endpoint affects the revisions
-of all its targets. The worker and host resolve profiles before hashing.
+Use a JSON object with one `connections` entry per shared endpoint. Assign a
+unique ID and reference it in each target's `connection`. Port defaults to
+22 and sudo to false. Every connection must be referenced. Changing an endpoint
+affects the revisions of all its targets. The worker and host resolve profiles
+before hashing.
 
-For Docker, move `directory`, `file` and the optional `environment` from each
-driver into one entry per Compose project under its connection's `projects`.
+For Docker, specify `directory`, `file` and optional `environment` once per
+Compose project under the connection's `projects`.
 The driver's `project` must name that entry on that connection. Keep `imageFile`,
 service identity, tracking tag, dependents and checks on the driver. Stop and
 review any disagreement between services before sharing a loader. Unused,
@@ -357,9 +354,8 @@ worker mounts. Do not put private key contents in this JSON or repository.
 An APT target uses `"driver": {"kind":"apt"}` and owns the source's APT packages.
 For native software, register the exact inventory item or the Nextcloud app
 group, a matching release provider, a built-in [recipe](#native-software)
-and a fixed health check. Version 2.0 rejects legacy `inspect` and `install`
-commands. A custom installer needs a reviewed host implementation before it
-can be enabled.
+and a fixed health check. Arbitrary `inspect` and `install` commands are not
+accepted. A custom installer requires a reviewed host implementation.
 
 An update replaces a program that is already installed. A host that does not have one
 of its registered programs yet gets it with `sudo /usr/local/libexec/homelab-host
@@ -587,14 +583,10 @@ only that path. For these the installer writes the new version next to the old o
 version does not report the expected version or the service does not come back, the
 link is switched back, the service is restarted on the old version and the new file is
 removed. After a successful update the replaced version stays in the directory and
-older ones are removed, so two versions are kept (more than 1 GiB for Alloy). To return
-to the kept version by hand, point the link at it and restart the service:
-`ln -sfn alloy-1.21.0 /usr/local/libexec/homelab-logging/alloy`.
-
-On the hosts that had these four programs before 1.5.0 the link still points at the
-file name they were first installed under (`alloy-1.19.2`, `loki-3.7.7`,
-`traefik-3.7.12`, `smartctl_exporter-0.14.0`) until the next update of the program,
-so that name does not say which version the file holds.
+older ones are removed, leaving two versions. To roll back, verify the retained
+binary's reported version and checksum, switch the stable link back to it,
+restart that service and check its health. A filename alone does not prove
+which version the binary contains.
 
 A native driver supplies `kind: "native"`, `item`, `release`, `recipe` and an
 absolute `health` command. The host tool verifies the version before and
@@ -656,14 +648,14 @@ adapter for appliance firmware, HAOS and application extensions.
   The lock covers installation through the final health check. During a
   snapshot the saved pause blocks both installers even after preparation
   exits. Wait for the backup to finish and verify recovery before retrying.
-  See [isolated recovery](rust-backend.md#recovering-nextcloud-in-isolation).
+  See [isolated recovery](host-recovery.md#recovering-nextcloud-in-isolation).
   Before mutation the core installer checks that the updater's help advertises `--url`,
   `--signature`, `--no-backup` and `--no-interaction`, as well as status, core
   integrity and absence of unfinished updater state. The official stable update feed
   must offer the exact approved version for this installation/PHP combination, with
   its signature and canonical release archive. It invokes the installed updater with
   that pinned URL/signature, never `--no-verify` or `--ignore-state`. Unsupported
-  candidate hops, legacy updaters without these options and modified core files fail before installation.
+  candidate hops, missing updater options and modified core files fail before installation.
   Each refusal names its reason in the job: the server does not offer the version yet,
   its answer could not be verified, Nextcloud needs recovery (maintenance mode, a
   pending database upgrade or unfinished updater state), modified core files, an
@@ -672,7 +664,7 @@ adapter for appliance firmware, HAOS and application extensions.
   version yet changes nothing and does not use up the automatic attempt: the version is
   admitted again once the server offers it, at most 24 further times. Every other
   failure ends the automatic attempt for that version and notifies the operator. Nextcloud's own
-  updater preserves non-shipped apps/configuration and performs its database upgrade;
+  updater preserves installed third-party apps and configuration and performs its database upgrade;
   Homelab verifies both resulting version and completed maintenance/database state.
   The invocation uses `--no-backup`: a current, tested PBS backup is a prerequisite to
   activation, not a second unmanaged local backup. No automatic rollback of migrated
@@ -787,9 +779,10 @@ maintenance recipe gets one `updates.restart.<source>` check on its existing
 SSH connection. A source with only a publisher receives its restart observation
 with the publisher's inventory. Linux probes read `/var/run/reboot-required`.
 An unreadable flag, failed connection, ambiguous source-to-host mapping or
-observation older than three minutes displays **Unknown**. An absent flag says **No restart reported**, not that
-every distribution/kernel guarantees a reboot is unnecessary. Distributions without
-this flag-producing mechanism need their own qualified detector.
+observation older than three minutes displays **Restart unknown**. A present
+flag gives **Restart required**. An absent flag gives **No restart required**.
+This reflects the reporting mechanism on that host. Distributions without a
+reliable reboot flag need their own qualified detector.
 
 Successful installers immediately persist the exact installed version and restart
 observation. The receipt also advances a publication watermark so a report collected
@@ -836,8 +829,7 @@ even when the tool reports no local differences.
 Confirmation includes the exact check timestamp. A replacement report requires
 a new review. The worker checks the catalog again before dispatch and the host
 refuses a different catalog. A missing digest blocks changes until a fresh
-report from a compatible host tool arrives. Drain old configuration jobs
-before cutting over.
+report from a compatible host tool arrives.
 
 Every action is `ops_updates_configurationRequest`. It is available only to a browser
 session with recent step-up verification, never to automation or Mira. It accepts only

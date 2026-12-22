@@ -59,7 +59,9 @@ Missing evidence, a cancelled run or a failed build requires fresh builds.
 CodeQL selection is independent. For a PR confined to the documentation paths
 listed in CI, the Rust and Windows jobs verify the inputs and finish early.
 Formatting, frontend checks, title and security gates still run. Embedded
-Markdown such as the agent instructions still requires the Rust checks. Release tags build and qualify the distributable packages.
+Markdown, including the Knowledge guides under `docs/` and the agent
+instructions, requires the Rust checks. Guide changes alone still skip the
+Windows package build. Release tags build and qualify the distributable packages.
 
 Release Please owns version/changelog changes. The release workflow builds the
 publishable artifacts directly, without rerunning PR checks or transferring large

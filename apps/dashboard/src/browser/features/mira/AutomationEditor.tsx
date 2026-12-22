@@ -73,6 +73,11 @@ const investigatePrompt =
 const investigationTitle = (event: Investigation) =>
     "Investigate · " + operationsEvents[event].label;
 const updateTitle = "Update report";
+const docsTitle = "Publish approved documentation";
+const docsPrompt =
+    "Check current main and existing pull requests. Prepare a draft PR for the exact Knowledge edit approved by the operator. Leave merge and deployment to the operator.";
+const forReview = (key: string) =>
+    key === "documentation_approved" || key === "cloudflare_changed";
 const edgeTitle = "Review Cloudflare ranges";
 const edgePrompt =
     "Review the confirmed Cloudflare IP changes and prepare one draft pull request covering both Edge lists. Leave deployment to the operator.";
@@ -129,17 +134,25 @@ export function AutomationEditor({
         schedule.kind === "event" && isInvestigation(schedule.event)
             ? schedule.event
             : undefined;
-    const cloudflare =
-        schedule.kind === "event" && schedule.event === "cloudflare_changed";
+    const review = schedule.kind === "event" && forReview(schedule.event);
     const chooseEvent = (event: EventSchedule["event"]) => {
         const next = isInvestigation(event) ? event : undefined;
         const edge = event === "cloudflare_changed";
+        const documentation = event === "documentation_approved";
         if (!automation) {
-            const defaultTitle = edge ? edgeTitle : "";
-            const defaultPrompt = edge ? edgePrompt : "";
+            let defaultTitle = "";
+            let defaultPrompt = "";
+            if (edge) {
+                defaultTitle = edgeTitle;
+                defaultPrompt = edgePrompt;
+            } else if (documentation) {
+                defaultTitle = docsTitle;
+                defaultPrompt = docsPrompt;
+            }
             if (
                 !title ||
                 title === edgeTitle ||
+                title === docsTitle ||
                 title === updateTitle ||
                 (active && title === investigationTitle(active))
             )
@@ -148,11 +161,12 @@ export function AutomationEditor({
                 !prompt ||
                 prompt === updatePrompt ||
                 prompt === investigatePrompt ||
-                prompt === edgePrompt
+                prompt === edgePrompt ||
+                prompt === docsPrompt
             )
                 setPrompt(next ? investigatePrompt : defaultPrompt);
         }
-        if (next || edge) setReport(false);
+        if (next || forReview(event)) setReport(false);
         if (next || event === "chat_idle") setCode(false);
         setSchedule(next ? investigation(next) : { kind: "event", event });
     };
@@ -163,7 +177,7 @@ export function AutomationEditor({
     const custom =
         !report &&
         !active &&
-        !cloudflare &&
+        !review &&
         (!automation ||
             automation.kind === "custom" ||
             automation.kind === "improvement");
@@ -204,9 +218,9 @@ export function AutomationEditor({
             dateTimePickerTimestamp(once) !== Date.parse(schedule.at));
     const changeTrigger = (kind: MiraSchedule["kind"]) => {
         if (kind === schedule.kind) return;
-        if (cloudflare && !automation) {
-            if (title === edgeTitle) setTitle("");
-            if (prompt === edgePrompt) setPrompt("");
+        if (review && !automation) {
+            if (title === edgeTitle || title === docsTitle) setTitle("");
+            if (prompt === edgePrompt || prompt === docsPrompt) setPrompt("");
         }
 
         if (kind === "daily") setSchedule(initial);
@@ -227,7 +241,7 @@ export function AutomationEditor({
             : schedule;
     const runKind = (): MiraAutomation["kind"] => {
         if (active) return "summary";
-        if (cloudflare) return "improvement";
+        if (review) return "improvement";
         if (schedule.kind === "event" && schedule.event === "chat_idle") return "memory";
         if (custom) return timedCustom && code ? "improvement" : "custom";
         return automation?.kind ?? (report ? "summary" : "custom");
@@ -275,7 +289,7 @@ export function AutomationEditor({
             onSave={() => save.mutateAsync(undefined)}
             onClose={onClose}
         >
-            {!automation && !active && !cloudflare && (
+            {!automation && !active && !review && (
                 <Fieldset
                     legend="Automation type"
                     className="@max-[21rem]/record-editor:[&_button]:px-1 @max-[18rem]/record-editor:[&_button]:text-xs @max-[21rem]/record-editor:[&_svg]:hidden"
@@ -401,9 +415,8 @@ export function AutomationEditor({
                             value={schedule.event}
                             options={Object.entries(automationEvents)
                                 .filter(([key]) => {
-                                    if (code && cloudflare)
-                                        return key === "cloudflare_changed";
-                                    if (key === "cloudflare_changed")
+                                    if (code && review) return forReview(key);
+                                    if (forReview(key))
                                         return (
                                             !automation ||
                                             automation.kind === "improvement"
@@ -522,17 +535,19 @@ export function AutomationEditor({
                     notifications.
                 </p>
             )}
-            {(timedCustom || cloudflare) && (
+            {(timedCustom || review) && (
                 <div className="space-y-2 rounded-xl border border-primary-700 bg-surface-card p-3">
-                    {cloudflare ? (
+                    {review ? (
                         <>
                             <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-primary-200">
                                 {codeLabel}
                                 <Badge tone="info">Required</Badge>
                             </div>
                             <p className="text-sm text-primary-300">
-                                Only confirmed range changes in the two Edge lists can go
-                                into a draft PR. Review permission after saving.
+                                {schedule.event === "documentation_approved"
+                                    ? "Each draft PR needs a separate Knowledge review. Only the approved Markdown file can change."
+                                    : "Only confirmed range changes in the two Edge lists can go into a draft PR."}{" "}
+                                Review permission after saving.
                             </p>
                         </>
                     ) : (

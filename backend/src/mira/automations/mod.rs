@@ -193,24 +193,22 @@ async fn save(
     let now = Utc::now();
     let next = d.schedule.next(now, now)?;
     d.schedule.for_kind(&d.kind)?;
-    if matches!(
-        d.schedule,
-        schedule::MiraSchedule::Trigger(schedule::Trigger::Event {
-            event: schedule::Event::CloudflareChanged,
-            ..
-        })
-    ) && sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT FROM mira_automations
-         WHERE owner=$1 AND deleted_at IS NULL AND schedule->>'event'='cloudflare_changed'
+    if let schedule::MiraSchedule::Trigger(schedule::Trigger::Event { event, .. }) =
+        &d.schedule
+        && matches!(d.kind, Kind::Improvement)
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT FROM mira_automations
+         WHERE owner=$1 AND deleted_at IS NULL AND schedule->'event'=$3
            AND id IS DISTINCT FROM $2)",
-    )
-    .bind(owner)
-    .bind(current.map(|(id, _)| id))
-    .fetch_one(&mut *tx)
-    .await?
+        )
+        .bind(owner)
+        .bind(current.map(|(id, _)| id))
+        .bind(json!(event))
+        .fetch_one(&mut *tx)
+        .await?
     {
         return Err(Error::conflict(
-            "Edit the existing Cloudflare review automation.",
+            "Edit the existing review automation for this event.",
         ));
     }
     if let Some(scope) = &mut d.maintenance {
@@ -329,6 +327,13 @@ async fn launch(
     if manual_version.is_some_and(|v| v != config.get::<i32, _>("version")) {
         return Err(Error::conflict(
             "The automation changed. Review it before running.",
+        ));
+    }
+    if config.get::<Option<String>, _>("event").as_deref()
+        == Some("documentation_approved")
+    {
+        return Err(Error::precondition(
+            "Review a verified page in Knowledge to request a documentation pull request.",
         ));
     }
     if config.get::<Option<String>, _>("event").as_deref() == Some("cloudflare_changed") {

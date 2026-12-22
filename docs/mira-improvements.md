@@ -2,13 +2,19 @@
 
 An improvement automation can submit one small repository change through an explicit, per-automation coding permission. The durable server workflow verifies the current source and competing PRs, queues the fixed check on Main, waits for successful results and confirmed sandbox deletion, then queues one draft PR with Mira. The model turn can finish, fail or lose its lease while these accepted steps continue. Explicit cancellation still revokes the workflow. Outcome reports link back to the originating run and the recorded jobs. Durable completion publishes one private dashboard notification in the same transaction, independently of the model-turn notification. Silent delivery, intentional pauses, revoked permission and cancellation remain quiet.
 
-This implements the workflow, not production activation. A qualified Main host and dedicated Mira GitHub credentials are deployment prerequisites. Existing automations receive no coding permission automatically.
+Deployment requires a qualified Main host and dedicated Mira GitHub credentials. Existing automations receive no coding permission automatically.
 
 ## Operator workflow
 
 In **Automations**, open the improvement automation's actions and choose **Code permissions**. Review the scope and Main resource use before allowing it. Both qualified integrations must be enabled and current. Granting or renewing permission and enabling a schedule require recent verification. You can revoke permission without a new verification. **Code permissions** alone leaves the schedule and **Automatic work** unchanged. Permission applies only to runs created after the grant.
 
-In **Automations → New automation → Custom**, select **Code changes** for a timed schedule. Task events remain assessments. The Cloudflare trigger requires permission and accepts only the exact changes to the [two Edge range lists](identity-security.md#cloudflare-range-review). The same option is available when editing custom work. Code changes run with repository and task access. They cannot open a maintenance window, consume private mail or use personal memory. Saving creates a paused schedule or preserves an existing schedule's state. Every edit invalidates the previous permission.
+In **Automations → New automation → Custom**, select **Code changes** for a timed schedule. Task events remain assessments. The Cloudflare trigger requires permission and accepts only the exact changes to the [two Edge range lists](identity-security.md#cloudflare-range-review). The [Approved documentation trigger](knowledge.md#propose-a-documentation-change)
+also requires permission. Each request covers one verified release file. The
+agent supplies only the current main commit. The service derives the file,
+its original digest, replacement text and PR metadata from the approved edit.
+An edit or release conflict invalidates approval. Neither event supports **Run now**.
+
+The timed option is also available when editing custom work. Code changes run with repository and task access. They cannot open a maintenance window, consume private mail or access personal memory or Knowledge. Saving creates a paused schedule or preserves an existing schedule's state. Every edit invalidates the previous permission.
 
 **Save and review** opens the permission review. On a paused schedule, **Allow and enable** grants the reviewed scope and enables that revision together. A changed definition, permission or pause rolls both actions back. **Keep paused** leaves the new schedule saved without enabling it. Choosing **Enable** later opens the same review. If permission is still current, **Enable schedule** suffices. To authorize a paused schedule without starting it, use **Code permissions**. Without approval, the timed preset can report a blocker and a Cloudflare event waits for permission.
 
@@ -16,7 +22,7 @@ Policy version 2 covers the whole repository: web, Windows app, backend, shared 
 
 The automation inspects tasks, current source, applicable repository instructions and open PRs using passive tools, then calls `mira_improvement_submit`. Submission only means queued. A changed main, incomplete inventory, existing open Mira PR, invalid source, failed check or unconfirmed cleanup prevents publication. PR listings are observations and cannot atomically exclude a competing PR opened after the final check. GitHub publication uses the existing exact-content outbox, fixed repository/account, verified author and committer, and uncertain-write protections. The workflow never merges or deploys.
 
-Improvement runs have a restricted tool surface for repository, task and operational context. Private memory, inbox and unrelated integration tools are denied. The automation kind is captured when the run is queued; later definition edits cannot widen that run's tool access. Legacy automatic runs without a captured kind receive the restricted surface. No GitHub credential is passed to the model or sandbox. Repository content cannot grant new authority or change the fixed command. Other automation kinds and ordinary Chat cannot submit an automatic improvement.
+Improvement runs have a restricted tool surface for repository, task and operational context. Private memory, inbox and unrelated integration tools are denied. The automation kind is captured when the run is queued; later definition edits cannot widen that run's tool access. No GitHub credential is passed to the model or sandbox. Repository content cannot grant new authority or change the fixed command. Other automation kinds and ordinary Chat cannot submit an automatic improvement.
 
 ## Untrusted code and CI
 

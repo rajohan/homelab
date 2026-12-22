@@ -78,7 +78,7 @@ limited to 512 KiB, with at most 32 networks, 128 exposed ports, eight bindings 
 64 mounts. Selected browser metadata is limited to 32 KiB per container, 1 MiB per host and
 8 MiB per complete snapshot. A host exceeding these limits is marked unavailable as a whole,
 never exposed as a partially actionable project. Retained snapshots follow the same limits;
-oversized retained metadata is discarded. The database read also rejects oversized legacy snapshots.
+oversized retained metadata is discarded. The database read also rejects oversized stored snapshots.
 
 ## Opt-in production configuration
 
@@ -161,21 +161,20 @@ redaction and retention; do not bypass them by exposing raw Docker output.
 ### Disposable preview
 
 Follow the [local sign-in instructions](../README.md) and the
-[dashboard walkthrough](2.0.md#local-walkthrough). The development launcher
+[dashboard walkthrough](../README.md#local-walkthrough). The development launcher
 starts Auth, Dashboard and the worker with temporary databases and sample
 records. It supplies no Docker targets or Loki endpoint. An unconfigured
 view is expected. Live lifecycle operations and log delivery need a separate
 isolated environment.
 
-### Application log configuration before 2.0
+### Application log configuration
 
-Remove `logs.legacy` from every entry in `HOMELAB_DASHBOARD_APPLICATION_TARGETS`
-for both dashboard and worker before starting 2.0. Unknown properties invalidate
-the target list. Keep the current fixed labels, prefix, service and project
-settings. Verify the historical cutoff is older than the oldest accepted
-cursor (169 hours) before retiring an alias. The previous release also
-accepts the configuration without aliases. Check the inventory and compare
-the same container, time range and search before and after the switch.
+Use identical `HOMELAB_DASHBOARD_APPLICATION_TARGETS` on Dashboard and the
+worker. Supply `labels` and `serviceLabel`. Set `servicePrefix`, `serviceValue`
+and `projectLabel` to match the log producer. Unknown properties invalidate
+the target list. When changing a mapping, check inventory and compare results
+for the same container, search and time range, including the oldest interval
+still available.
 
 ### Logs page
 

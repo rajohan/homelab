@@ -45,8 +45,8 @@ The Windows build downloads the official WebView2 SDK pinned by version and SHA-
 `package.json` → `config.windows.webview2`, verifies Microsoft's signature on the x64
 loader and packages that DLL with its license. The native hosts load it from the installed
 package directory. Update the SDK pin and hash together in reviewed repository
-changes. For a PC still on 1.0.1, install 2.0 manually. The old updater
-requires two .NET assemblies that the Rust application no longer ships.
+changes. Use the verified installer for clients unable to validate the current
+release.
 Microsoft maintains the separate Evergreen runtime.
 Reopening Homelab applies its updates. If it is missing, the app links to Microsoft's
 installer instead of silently installing software. The repository release/update
@@ -135,7 +135,10 @@ On the PC, run `mira-computer pair https://computer.home.example.test`. Paste th
 
 ## Computer access protocol
 
-Computer access uses **Until stopped**. There is no assistance-duration dropdown. Once the operator accepts access locally, it stays available between replies and after the task finishes in the same conversation. Stop in Chat or on the PC, a disconnected companion, a locked PC or an unavailable shared window ends access. Reconnecting does not restore the old grant.
+A local approval applies to the selected PC in this conversation. Access can
+continue between replies and after the task finishes. Stop sharing in Chat or
+on the PC. A disconnected companion, locked PC or unavailable shared window
+ends access. Reconnecting requires new consent.
 
 Requested computer assistance starts continued work only after a successful screen observation, using the selected image-capable model. Retained consent alone never starts observation. The executor waits at least fifteen seconds between continued replies. Each reply has its own timestamped bubble; new messages steer the current turn or its next continuation. `mira_live_assistance_finish` ends work without revoking computer consent. Task-linked chats and automations keep their normal completion rules. This is periodic assistance, not a continuous video stream.
 
@@ -144,8 +147,7 @@ prevent further continuations and remain visible for review; interrupted work is
 not automatically replayed. Reply text, queued guidance and command counts remain
 bounded, including a rolling thirty-two-command limit per minute during assistance.
 
-The server stores separate consent for one paired computer, either for the
-current job (legacy callers) or, by default, retained across manual replies in the same conversation.
+The server ties each approval to one paired computer and the authorized job or conversation.
 `computers_access_request` requires fresh human MFA and
 the version of the selected pairing. All new sharing requests, including a
 single window for one run, require a connected Windows app that reports the
@@ -422,9 +424,8 @@ Homelab address `https://computer.home.rajohan.no` at home or through Meshnet.
 In **Settings → Connections → Computers**, select **Pair computer**, then **Pair this Windows PC**.
 The desktop app [connects after successful pairing](../backend/windows/src/desktop/state.rs).
 The standalone CLI requires a separate `run` command. Neither flow grants
-screen or input access. An older pairing on port 3443 belongs to another
-origin. Pair again on standard HTTPS. The client never forwards credentials
-between origins or follows redirects.
+screen or input access. The client binds credentials to the approved origin,
+refuses redirects and never forwards credentials to another origin.
 
 Connect starts the companion. Stop ends the connection and any owned native
 processes. Minimizing hides the window in the system tray without disconnecting.
@@ -446,10 +447,8 @@ It first closes the private input pipe to request the existing controller's
 graceful cleanup, then enforces bounded process-tree termination. If the manager
 crashes, kill-on-close retires the same tree. Cleanup that cannot be confirmed
 blocks another connection in that manager. One manager is allowed per Windows
-account. Remove pairing deletes the local vault entry and the fixed Homelab
-service's retired port-3443 entry, without reading or transmitting either credential;
-other origins remain isolated. Use Settings to revoke
-server access too. A failed or cancelled pairing must be revoked before retrying.
+account. **Remove pairing** clears the local credential. Use Settings to
+revoke server access too. Revoke a failed or cancelled pairing before retrying.
 
 ## Per-user Windows installer
 
@@ -461,10 +460,8 @@ computer or start a connection during installation. Startup at sign-in is an
 explicit, initially unchecked task. The installer uses the shared
 Homelab icon and the standard dark Inno Setup wizard.
 
-Upgrading an installation previously displayed as Mira updates its existing
-Apps & features entry to Homelab and replaces the old Start-menu and startup
-shortcuts. The installer identity, version directories, local pairing,
-WebView profile and startup task selection carry forward.
+Upgrades preserve the installer identity, local pairing, WebView profile and
+startup task selection. Check the Start menu and Apps & features after repair.
 
 Exit Homelab from its tray menu and stop command-line clients before installation,
 upgrade or uninstall. The desktop and packaged CLI hold a shared installation
@@ -504,9 +501,8 @@ The existing `homelab.release` worker check also reads the Windows installer met
 It requires the stable tag and commit already verified for the container release, a
 successful `container-images.yml` release workflow, and an unexpired raw Windows
 manifest artifact from that exact workflow attempt. The installer name, size and
-GitHub-reported digest must match that manifest. Legacy releases and incomplete or
-changed Windows assets leave downloads unavailable without invalidating container
-reporting.
+GitHub-reported digest must match that manifest. Missing evidence or changed
+Windows assets disable downloads without invalidating container reporting.
 
 Settings → Connections → Computers offers **Download app** only while that snapshot is fresh
 (20 minutes), belongs to the configured repository, and no newer check has failed.
@@ -558,8 +554,7 @@ In the Windows app, turn on **Settings → Connections → Computers → This Wi
 → Include pre-releases** to check for alpha, beta, preview and release candidate
 builds as well as stable releases. This preference is off by default and saved
 for the current Windows user on this PC. Switching it off never downgrades the
-installed version. If the switch is missing on an older client, install a
-version that supports it manually from **Updates → Releases** first.
+installed version.
 
 The Windows app checks release metadata at startup and every 15 minutes using
 the existing private pairing. When a verified newer release is available, a
@@ -588,7 +583,7 @@ after the version. The last one requires the complete size and matching hash.
 The app then shows **Verifying** while the second release check and local
 verification finish. During setup the meter follows Inno Setup's own gauge.
 Its messages affect presentation only. Only a successful installer exit
-confirms installation. The first upgrade from an older app uses its old UI.
+confirms installation.
 
 When the download finishes, the companion transfers a separate bounded metadata line and the exact installer
 bytes over its private launcher pipe, never a credential, URL or local path. The launcher

@@ -63,6 +63,8 @@ export function ChatSettings(
         (draft.agent ?? "") !== (original.agent ?? "") ||
         (draft.flow ?? "") !== (original.flow ?? "") ||
         (draft.useMemory ?? true) !== (original.useMemory ?? true) ||
+        (draft.useKnowledge ?? draft.useMemory ?? true) !==
+            (original.useKnowledge ?? original.useMemory ?? true) ||
         (draft.useHistory ?? true) !== (original.useHistory ?? true);
     const dirty = settingsChanged || displayChanged || voiceChanged;
     async function saveSettings() {

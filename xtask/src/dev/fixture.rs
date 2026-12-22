@@ -204,7 +204,7 @@ pub(super) async fn dashboard(
     sqlx::query("INSERT INTO mira_conversations(id,owner,title) VALUES ($1,$2,'Preview inventory')")
         .bind(chat).bind(&owner).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state)
-        VALUES ($1,$3,'user','Summarize the preview inventory.','completed'),
+        VALUES ($1,$3,'user','Summarize the preview inventory. A missing report must never be treated as a healthy garden sensor.','completed'),
                ($2,$3,'assistant','The sample lists five hosts. One has no report. See the attached inventory.','completed')")
         .bind(request).bind(reply).bind(chat).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO mira_runs(id,owner,request_key,request_hash,conversation_id,user_message_id,assistant_message_id,state,manual,priority,budget_seconds,started_at,finished_at)
@@ -294,6 +294,98 @@ pub(super) async fn dashboard(
     if computer {
         sqlx::query("INSERT INTO mira_switches(owner,key,enabled) VALUES($1,'computer:browser',true)").bind(user.to_string()).execute(&mut *tx).await?;
     }
+    // A fictional service ties the Knowledge views together in the disposable app.
+    let [site, policy, lesson, probe, comparison, choice] =
+        std::array::from_fn(|_| Uuid::now_v7());
+    for (id, title, kind, status, body, links) in [
+        (
+            site,
+            "Orchard weather station",
+            "wiki",
+            "verified",
+            "The station writes readings to a local buffer. The garden display checks for new samples every minute.\n\n## Dependencies\n\n- Outdoor sensor\n- Garden relay\n- Sample store",
+            vec![policy, lesson, probe, choice],
+        ),
+        (
+            policy,
+            "Keep collecting during an outage",
+            "decision",
+            "verified",
+            "Keep readings on the station for up to 24 hours. Replay each timestamp once when the relay is available. This keeps the daily minimum accurate.",
+            vec![comparison],
+        ),
+        (
+            choice,
+            "Treat missing samples as unknown",
+            "decision",
+            "chat",
+            "Show an unknown sensor status when no report arrives. Only an actual reading can establish that it is healthy.",
+            vec![probe],
+        ),
+        (
+            lesson,
+            "A healthy relay can serve old data",
+            "lesson",
+            "unverified",
+            "The relay answered the health probe during the last dropout, but returned the same timestamp. Compare the age of the reading with the sensor interval.",
+            vec![probe],
+        ),
+        (
+            probe,
+            "Check a delayed reading",
+            "runbook",
+            "verified",
+            "1. Compare the sample timestamp with the station clock.\n2. Check relay connectivity and the local buffer.\n3. Confirm that two new readings appear after recovery.",
+            vec![policy],
+        ),
+        (
+            comparison,
+            "Relay buffer capacity",
+            "research",
+            "conflicting",
+            "The relay specification lists 1,440 slots. A bench run stopped after 720. Check the installed storage module before changing the retention target.",
+            vec![site],
+        ),
+    ] {
+        let mut sources = vec![
+            json!({"label":"Preview inventory","url":"/reports","claim":"Fictional garden station in the development preview."}),
+        ];
+        if id == choice {
+            let date: String = sqlx::query_scalar(
+                "SELECT (now() AT TIME ZONE 'Europe/Oslo')::date::text",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            sources = vec![
+                json!({"label":"Operator message","url":format!("/mira/{chat}?message={request}"),"date":date}),
+            ];
+        }
+        if id == comparison {
+            sources.push(json!({"label":"Bench observation","claim":"The sample run stored 720 timestamps."}));
+        }
+        let metadata = json!({"kind":kind,"status":status,"area":"Garden","private":false,"links":links,"sources":sources});
+        sqlx::query("INSERT INTO mira_memory(id,owner,title,content,version,knowledge,editor,source_run)
+            VALUES ($1,$2,$3,$4,$5,$6::jsonb || jsonb_build_object('checked',
+                CASE WHEN $6->>'status'='verified' THEN CURRENT_DATE END),$7,$8)")
+            .bind(id).bind(&owner).bind(title).bind(body).bind(if id == policy {2} else {1})
+            .bind(metadata).bind(if id == lesson || id == choice {"agent"} else {"operator"})
+            .bind((id == lesson || id == choice).then_some(run)).execute(&mut *tx).await?;
+    }
+    sqlx::query("INSERT INTO mira_memory_versions(memory_id,version,title,content,general,knowledge,editor,updated_at)
+        SELECT id,1,title,'Buffer readings until the relay returns.',false,
+           knowledge || '{\"status\":\"unverified\",\"checked\":null}'::jsonb,'agent',now()-interval '2 days'
+        FROM mira_memory WHERE id=$1").bind(policy).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO mira_memory(id,owner,title,content)
+            VALUES ($1,$2,'Garden reports','Use degrees Celsius and show the overnight minimum.')")
+        .bind(Uuid::now_v7()).bind(&owner).execute(&mut *tx).await?;
+    // The development app does not require an executor or an embedding service.
+    sqlx::query(
+        "INSERT INTO mira_memory_chunks(memory_id,ordinal,owner,version,title,content)
+        SELECT id,0,owner,version,title,content FROM mira_memory WHERE owner=$1",
+    )
+    .bind(&owner)
+    .execute(&mut *tx)
+    .await?;
     let token = if let Some(path) = token_file {
         let account = Uuid::now_v7();
         let prefix = Uuid::now_v7().to_string();

@@ -89,7 +89,9 @@ fn exercise(group: &str, host: &str) -> Option<Exercise> {
     Some(Exercise {
         date: "2026-12-14".into(),
         scope: scope.into(),
-        source: format!("docs/2.0.md${source}"),
+        source: format!(
+            "https://github.com/rajohan/homelab/blob/ab073f7c88eb8c0063bf7d4f2e5fae620267d52e/docs/2.0.md#{source}"
+        ),
     })
 }
 

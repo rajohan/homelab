@@ -197,7 +197,7 @@ stale when their package-list timestamp is missing or more than 48 hours old.
 
 For an explicitly approved host whose normal `apt-daily` refresh is unavailable,
 `20-refresh-metadata.conf` is a per-instance drop-in for
-`homelab-update-inventory@<source>.service`. It is one of the [host files](../docs/rust-backend.md#host-files)
+`homelab-update-inventory@<source>.service`. It is one of the [host files](../docs/host-recovery.md#host-files)
 and is listed there for each host that has it; `homelab-host host-files --apply` writes
 it and reloads systemd. It runs only `apt-get update`
 before the existing publisher, never `install`, `upgrade`, service restarts or reboots.

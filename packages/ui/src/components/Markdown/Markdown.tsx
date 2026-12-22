@@ -19,18 +19,21 @@ export function Markdown({
     tone = "default",
     compact = false,
     externalImages = "show",
+    sourceLine,
 }: {
     /** Use "ask" for text the reader did not write, such as an assistant's reply. */
     readonly externalImages?: "ask" | "show";
     readonly children: string;
     readonly compact?: boolean;
+    /** One-based source line to mark for an in-document search result. */
+    readonly sourceLine?: number;
     readonly tone?: "default" | "onAccent";
 }) {
     const id = useId();
     const components = useContext(MarkdownComponentsContext);
     const common = {
         remarkPlugins: markdownPlugins,
-        rehypePlugins: markdownHtmlPlugins(id),
+        rehypePlugins: markdownHtmlPlugins(id, sourceLine),
     };
     if (compact)
         return (

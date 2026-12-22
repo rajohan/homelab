@@ -178,7 +178,7 @@ alone leaves existing terminal-only keys in place. A key restricted to
 rejects every background operation, including inspection. Keep that rule on
 hosts which should have only a terminal.
 
-Use the [verified Linux release archive](rust-backend.md#qualification-before-cutover)
+Use the [verified Linux release archive](host-recovery.md#installing-the-host-tool)
 for the target architecture. On Linux the receiver is a subcommand of
 `/usr/local/libexec/homelab-host`. It runs as `rajohan` without sudo.
 For the Home Assistant SSH app, install the matching static

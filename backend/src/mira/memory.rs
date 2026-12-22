@@ -1,12 +1,12 @@
 use super::*;
 
-mod chunks;
+pub(super) mod chunks;
 mod embed;
 mod search;
 
 pub(crate) use embed::index;
-pub(super) use search::Found;
 pub(crate) use search::context;
+pub(super) use search::{Found, Matches, lookup};
 
 const READ: &str = "mira:memory:read";
 const WRITE: &str = "mira:memory:write";
@@ -110,7 +110,7 @@ static SECRET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     .expect("The credential pattern is valid.")
 });
 
-fn plain(title: &str, content: &str) -> Result<(), Error> {
+pub(super) fn plain(title: &str, content: &str) -> Result<(), Error> {
     if SECRET.is_match(title) || SECRET.is_match(content) {
         return Err(Error::bad(
             "This text holds what looks like a credential. A memory cannot hold secrets; describe where the credential is kept instead.",
@@ -124,7 +124,7 @@ fn plain(title: &str, content: &str) -> Result<(), Error> {
 /// @param pool Database to remove them from.
 pub(crate) async fn purge(pool: &PgPool) -> Result<(), Error> {
     sqlx::query(
-        "DELETE FROM mira_memory WHERE deleted_at < now() - make_interval(days => $1)",
+        "DELETE FROM mira_memory WHERE knowledge IS NULL AND deleted_at < now() - make_interval(days => $1)",
     )
     .bind(KEPT)
     .execute(pool)
@@ -148,7 +148,7 @@ pub(super) async fn call(
             SELECT to_jsonb(m) FROM (
                 SELECT id,title,content,general,version,updated_at::text AS "updatedAt",
                     deleted_at::text AS "deletedAt"
-                FROM mira_memory WHERE owner=$1 AND ($2::uuid IS NULL OR id < $2)
+                FROM mira_memory WHERE owner=$1 AND knowledge IS NULL AND ($2::uuid IS NULL OR id < $2)
                     AND (deleted_at IS NOT NULL) = $4
                 AND (deleted_at IS NULL OR deleted_at >= now() - make_interval(days => $5))
                     AND (strpos(lower(title || ' ' || content), lower($3)) > 0
@@ -207,10 +207,11 @@ pub(super) async fn write_in(
             let (title, content) =
                 (bounded(&q.title, 1, 160)?, bounded(&q.content, 0, 32000)?);
             plain(title, content)?;
+            snapshot(tx, owner, q.id, q.version, false).await?;
             let version = sqlx::query_scalar::<_, i32>(
                 "UPDATE mira_memory SET title=$4,content=$5,general=COALESCE($6,general),
-                     version=version+1,updated_at=now()
-                 WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL
+                     version=version+1,updated_at=now(),editor='operator',source_run=NULL
+                 WHERE id=$1 AND owner=$2 AND knowledge IS NULL AND version=$3 AND deleted_at IS NULL
                  RETURNING version",
             )
             .bind(q.id)
@@ -229,10 +230,11 @@ pub(super) async fn write_in(
         }
         "mira_memory_delete" => {
             let q: Versioned = serde_json::from_value(input)?;
+            snapshot(tx, owner, q.id, q.version, false).await?;
             // The passages go at once, so a deleted memory is never found or attached.
             let result = sqlx::query(
                 "UPDATE mira_memory SET deleted_at=now(),version=version+1
-                 WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL",
+                 WHERE id=$1 AND owner=$2 AND knowledge IS NULL AND version=$3 AND deleted_at IS NULL",
             )
             .bind(q.id)
             .bind(owner)
@@ -250,7 +252,7 @@ pub(super) async fn write_in(
             let q: Versioned = serde_json::from_value(input)?;
             let row = sqlx::query_as::<_, (i32, String, String)>(
                 "UPDATE mira_memory SET deleted_at=NULL,version=version+1
-                 WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at >= now() - make_interval(days => $4)
+                 WHERE id=$1 AND owner=$2 AND knowledge IS NULL AND version=$3 AND deleted_at >= now() - make_interval(days => $4)
                  RETURNING version,title,content",
             )
             .bind(q.id)
@@ -269,4 +271,33 @@ pub(super) async fn write_in(
     };
     crate::event(tx, owner, event, &id.to_string()).await?;
     Ok(value)
+}
+
+pub(super) async fn snapshot(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    owner: &str,
+    id: Uuid,
+    version: i32,
+    page: bool,
+) -> Result<(), Error> {
+    // Check the version while locking the parent before copying it. A competing
+    // writer gets the normal stale version error, not a history key collision.
+    let saved=sqlx::query(
+        "INSERT INTO mira_memory_versions
+            (memory_id,version,title,content,general,knowledge,editor,updated_at,source_run)
+         SELECT id,version,title,content,general,knowledge,editor,updated_at,source_run
+         FROM mira_memory WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL
+            AND (knowledge IS NOT NULL)=$4 FOR UPDATE")
+        .bind(id).bind(owner).bind(version).bind(page).execute(&mut **tx).await?;
+    require_changed(saved.rows_affected())?;
+    // Always keep the original, the last 100 revisions and all recent changes.
+    sqlx::query(
+        "DELETE FROM mira_memory_versions WHERE memory_id=$1 AND version>1
+        AND version<=$2-100 AND updated_at<now()-interval '90 days'",
+    )
+    .bind(id)
+    .bind(version)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

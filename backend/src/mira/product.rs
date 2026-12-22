@@ -19,6 +19,7 @@ pub(crate) fn change(op: &str) -> bool {
                 | "calendar.create"
                 | "calendar.update"
                 | "calendar.delete"
+                | knowledge::CONTRIBUTE
                 | "mira_memory_create"
                 | "mira_memory_update"
                 | "mira_memory_delete"
@@ -99,7 +100,12 @@ async fn write_reviewed(
     sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
         .bind(owner).bind(run.chat()).fetch_optional(&mut *tx).await?
         .ok_or_else(||Error::conflict("The conversation is no longer active."))?;
-    if !super::executor::leases::dispatch_allowed(&mut tx, run.id()).await? {
+    if !super::executor::leases::dispatch_allowed(&mut tx, run.id()).await?
+        || (op == knowledge::CONTRIBUTE
+            && !RunPrincipal::in_connection(&mut tx, run.id(), run.lease())
+                .await?
+                .allows(op))
+    {
         return Err(Error::conflict(
             "This run no longer has permission to change the record.",
         ));
@@ -120,10 +126,11 @@ async fn write_reviewed(
         AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))
         AND NOT EXISTS(SELECT FROM mira_tool_receipts other WHERE other.run_id=r.id AND other.state='unknown')
         AND (NOT r.task_resumed OR NOT EXISTS(SELECT FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
-        AND (NOT $6 OR (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false'))
+        AND (NOT $6 OR $5='mira_knowledge_contribute' OR
+            (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false'))
         FOR UPDATE OF r,t")
         .bind(run.id()).bind(run.lease()).bind(owner).bind(receipt).bind(op.replace('.',"_"))
-        .bind(op.starts_with("mira_memory_")).bind(run.chat()).fetch_optional(&mut *tx).await?;
+        .bind(op.starts_with("mira_memory_") || op==knowledge::CONTRIBUTE).bind(run.chat()).fetch_optional(&mut *tx).await?;
     let Some((kind, task)) = source else {
         return Err(Error::conflict(
             "This run no longer has permission to change the record.",
@@ -154,6 +161,8 @@ async fn write_reviewed(
     } else if integration_records::actions::handles(op) {
         integration_records::actions::apply(&mut tx, run, receipt, task, op, &input)
             .await?
+    } else if op == knowledge::CONTRIBUTE {
+        knowledge::contribute(&mut tx, owner, input.clone(), Some(run.id())).await?
     } else if op == "mira_improvement_submit" {
         improvements::automatic::submit(&mut tx, run, input.clone()).await?
     } else if let Some(handoff) = handoff {
@@ -186,10 +195,10 @@ async fn write_reviewed(
         reports::create_in(&mut tx, owner, input.clone(), Some(run.id())).await?
     } else {
         let result = apply(&mut tx, owner, op, input.clone()).await?;
-        if op == "mira_memory_create" {
+        if matches!(op, "mira_memory_create" | "mira_memory_update") {
             // Records which run saved the memory, so the operator can trace it.
             sqlx::query(
-                "UPDATE mira_memory SET source_run=$2 WHERE id=($1->>'id')::uuid",
+                "UPDATE mira_memory SET source_run=$2,editor='agent' WHERE id=($1->>'id')::uuid",
             )
             .bind(&result)
             .bind(run.id())

@@ -5,6 +5,7 @@ import {
     AlarmClockCheck,
     AppWindow,
     ArchiveX,
+    BookOpenCheck,
     CalendarCheck,
     CalendarClock,
     CircleAlert,
@@ -126,6 +127,11 @@ export const automationEvents = {
         label: "AgentMail message",
         icon: Mail,
         sample: "A new message arrives in the connected inbox.",
+    },
+    documentation_approved: {
+        label: "Approved documentation",
+        icon: BookOpenCheck,
+        sample: "You approved a verified Knowledge edit for a draft pull request.",
     },
     cloudflare_changed: {
         label: "Cloudflare ranges changed",

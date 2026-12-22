@@ -1,6 +1,7 @@
 import {
     Archive,
     BellRing,
+    BookOpen,
     CalendarDays,
     Clock,
     Files,
@@ -26,6 +27,7 @@ export const navigationGroups = [
         ["/tasks", "Tasks", ListTodo],
         ["/calendar", "Calendar", CalendarDays],
         ["/reports", "Reports", FileText],
+        ["/knowledge", "Knowledge", BookOpen],
         ["/files", "Files", Files],
         ["/mira-automations", "Automations", Clock],
     ],

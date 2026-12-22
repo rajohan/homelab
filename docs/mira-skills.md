@@ -50,11 +50,9 @@ new package controls start paused.
 
 `apps/mira/src/server/skills/packages.json` is compiled into the application.
 Each entry records its original entrypoint, complete text sources, version, separate integration note and repository-context eligibility.
-Historical source links identify where the guidance came from. The installed
-entrypoint contains the instructions for this release.
-
-The operator catalog no longer carries static lists of tool names or integration
-switches. The active run's tool catalog reflects current grants and capabilities.
+Source links identify where the guidance came from. Read the installed
+entrypoint for this release and check the active run's tool catalog for
+current grants and capabilities.
 A coding specialist can edit the requesting run's checkout when authorized.
 Capturing the combined changes, submitting checks and requesting publication
 stay with the requesting run. The service checks its authority again on each call.

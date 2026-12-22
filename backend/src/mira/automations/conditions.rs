@@ -54,6 +54,7 @@ impl Event {
             Self::ConfigurationDrift => "ops_updates_configuration",
             Self::Agentmail
             | Self::CloudflareChanged
+            | Self::DocumentationApproved
             | Self::ChatIdle
             | Self::TaskChanged
             | Self::TaskDue => {

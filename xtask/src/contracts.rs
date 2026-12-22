@@ -18,6 +18,7 @@ const ARTIFACTS: &[&str] = &[
 ];
 const GENERATION_INPUTS: &[&str] = &[
     "backend",
+    "docs/*.md",
     "packages/contracts/src/*.json",
     "apps/mira/src/server/skills/packages.json",
     "Cargo.toml",

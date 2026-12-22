@@ -1,3 +1,4 @@
+import type { MiraAttachment } from "@homelab/contracts/mira";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { resourceLabel } from "../operations/resourceLabel";
@@ -93,11 +94,16 @@ export function draftStartKey(handle?: string) {
 /** Keep new context separate from a conversation already being composed.
  * @param client - Current operator's query cache.
  * @param text - Editable first message. Only a random handle enters browser history.
+ * @param attachments - Optional uploaded files for the operator to review with this question.
  * @returns A new chat location. Nothing has been sent. */
-export function prepareQuestion(client: QueryClient, text: string) {
+export function prepareQuestion(
+    client: QueryClient,
+    text: string,
+    attachments: MiraAttachment[] = []
+) {
     const handle = crypto.randomUUID();
     const id = crypto.randomUUID();
     client.setQueryData(draftStartKey(handle), id);
-    client.setQueryData(["mira-draft", id], { text, attachments: [] });
+    client.setQueryData(["mira-draft", id], { text, attachments });
     return { to: "/mira", search: { new: true, context: handle } } as const;
 }

@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 pub(super) enum Event {
     Agentmail,
     CloudflareChanged,
+    DocumentationApproved,
     TaskDue,
     TaskChanged,
     /// An operator conversation that has gone quiet with new messages since it was
@@ -47,14 +48,13 @@ impl MiraSchedule {
     pub(super) fn for_kind(&self, kind: &Kind) -> Result<(), Error> {
         if let Self::Trigger(Trigger::Event { event, conditions }) = self {
             event.validate(conditions.as_ref())?;
-            if matches!(kind, Kind::Improvement) && *event != Event::CloudflareChanged {
+            let review = matches!(
+                event,
+                Event::CloudflareChanged | Event::DocumentationApproved
+            );
+            if matches!(kind, Kind::Improvement) != review {
                 return Err(Error::bad(
-                    "Code changes need a timed schedule or a Cloudflare review.",
-                ));
-            }
-            if *event == Event::CloudflareChanged && !matches!(kind, Kind::Improvement) {
-                return Err(Error::bad(
-                    "Cloudflare changes require an improvement automation.",
+                    "Code changes require a timed schedule, a Cloudflare review or an approved documentation edit. Only an improvement can handle a repository review.",
                 ));
             }
             if *event == Event::ChatIdle && !matches!(kind, Kind::Memory) {

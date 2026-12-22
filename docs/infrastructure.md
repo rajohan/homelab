@@ -95,8 +95,7 @@ a restart. Keep the [maintenance checks](maintenance.md) and verify recovery.
 
 The existing `infrastructure.metrics` job runs every minute. It writes the compact
 overview and the detailed inventory atomically to `operation_snapshots`. The job's
-lease fence prevents a superseded worker from publishing its result. No database
-migration is needed for these two snapshot keys.
+lease fence prevents a superseded worker from publishing its result.
 
 The browser polls current inventory every five seconds while visible. The server
 shares in-flight collection and caches each attempt for five seconds per process;
@@ -229,12 +228,12 @@ If the historical monitor is unavailable, saved daily observations remain readab
   directory exposes that numeric output without granting write access to other
   monitoring files. It exports
   `homelab_native_*` numeric metrics through the same node-exporter textfile endpoint.
-  The Rust collector runs as `homelab-host native-metrics`. Its configuration is in `deploy/monitoring` and its systemd units are among the [host files](rust-backend.md#host-files).
+  The Rust collector runs as `homelab-host native-metrics`. Its configuration is in `deploy/monitoring` and its systemd units are among the [host files](host-recovery.md#host-files).
   No process command lines, environments, application credentials or log content
   are read. Network and I/O accounting are enabled only on the selected units;
   resource limits and firewall policy are unchanged.
 - Host checks: four more `homelab-host` verbs write node-exporter textfiles from
-  their own systemd units, which are among the [host files](rust-backend.md#host-files).
+  their own systemd units, which are among the [host files](host-recovery.md#host-files).
   `host-health` runs as root on PVE, PBS and Sentinel and reports backup results and
   timers, the ZFS pools on PVE, the UPS on Sentinel and whether PVE and PBS reach the
   Auth sign-in over IPv4 and IPv6. `storage-detail` reports the age of the disk
@@ -264,8 +263,9 @@ Agentless guest history uses the counters `pve_network_receive_bytes_total`,
 
 ## Interpretation
 
-- **OS memory used** is total minus available. **Assigned memory** is the PVE
-  allocation. Hypervisor resident memory includes guest cache and is labelled as
+- **Memory** uses total minus available when the guest supplies both.
+  **Assigned memory** shows the PVE allocation when it differs from the
+  reported total. Hypervisor resident memory includes guest cache and is labelled as
   such when guest measurements are unavailable. LXC CPU uses PVE measurements
   because guest `/proc` CPU counters may describe the host.
 - **Filesystem usage**, **hypervisor disk allocation**, **pool capacity**, and
@@ -354,7 +354,7 @@ DB, NAS and Nextcloud. Main and Edge also run `app-health --resources-only` ever
 five seconds with `homelab-container-resources.timer`. The two jobs atomically replace
 separate node_exporter textfiles. The worker's minute snapshots feed background summaries.
 
-The [host files](rust-backend.md#host-files) supply root-owned
+The [host files](host-recovery.md#host-files) supply root-owned
 `/etc/homelab/app-health.json` for
 [Main](../backend/host/files/main/etc/homelab/app-health.json),
 [Edge](../backend/host/files/edge/etc/homelab/app-health.json) and
@@ -365,7 +365,7 @@ service profiles directly. Before switching, run the new executable as the servi
 with `app-health --stdout` and compare the metric names, labels and health values with
 the installed collector. Repeat with `--resources-only --stdout` on Main and Edge.
 
-The health and resource units are [host files](rust-backend.md#host-files) and start the
+The health and resource units are [host files](host-recovery.md#host-files) and start the
 Rust collector directly. After a change, check both the timer result and the timestamps
 in node_exporter.
 
@@ -379,7 +379,7 @@ DB, NAS, Nextcloud, PVE and Sentinel share the [native resource inventory](../ba
 The collector reads only the section for its own hostname. On PVE and Sentinel
 it also supplies application inventory and readiness.
 The native resource service and timer, and on these two hosts only the drop-in
-`homelab-native-resources.service.d/health.conf`, are [host files](rust-backend.md#host-files):
+`homelab-native-resources.service.d/health.conf`, are [host files](host-recovery.md#host-files):
 install them and `/etc/homelab-native-resources.json` with
 `homelab-host host-files --apply` as root. Then enable and start the timer. Expose
 `/var/lib/homelab-native-resources/native-resources.prom` via a symlink of the same

@@ -233,13 +233,13 @@ Limits are shared by all inbox bindings and automatic subscribers for one owner:
 
 One event can feed at most ten currently eligible subscribers. Automatic mail work shares a rolling allowance of 24 runs and 13,500 reserved execution seconds per day; each run follows its automation budget up to 3,600 seconds. The daily time allowance preserves capacity for fifteen runs at the new 15-minute default. Queued and failed runs count, so cancellations cannot refund an attacker-controlled burst. These are execution allowances, not a promise about token usage or API cost. Ordinary user chat and other automation triggers retain their own admission.
 
-Excess triggers or deliveries are skipped, not accumulated into a later burst. Messages remain in AgentMail for manual review. The owner gets at most one private notification per quota category per UTC day while mail processing is enabled. This first version uses repository-defined limits; changing them is a reviewed configuration/code change.
+Excess triggers or deliveries are skipped, not accumulated into a later burst. Messages remain in AgentMail for manual review. The owner gets at most one private notification per quota category per UTC day while mail processing is enabled. Changes to the limits require repository review.
 
 Queued approval reconciliation runs even when AgentMail credentials are absent. Expired approvals and access changes return same-inbox drafts for fresh review; removed or changed inboxes cancel the obsolete draft before sending, retaining its original inbox and content for inspection. The operator creates a new draft explicitly when needed; no approval or content is silently rebound to another sender.
 
 Quota suppression is durable. An owner-wide receipt-time watermark skips quota-rejected mail and earlier unseen mail even after an hourly allowance resets or a security scan later releases it. Existing recorded events retain their own delivery receipts. The watermark uses one row per account, so an inbox flood cannot grow a tombstone table. Messages remain available for manual inbox review.
 
-Trusted Mira instructions are hashed with each provider thread. When the hash changes (or a legacy thread has no hash), the executor retires that provider thread before rebuilding bounded conversation history from product messages under the new instructions. Failed deletion retains the old reference for retry; it never resumes with an unverified policy. An offline native Codex 0.164.0 probe confirmed that cold resume sent policy A to the mock Responses endpoint after accepting policy B, so this workflow does not rely on that override reaching the model.
+Trusted Mira instructions are hashed with each provider thread. When the recorded policy cannot be verified, the executor retires the provider thread and rebuilds bounded context from product messages under the current instructions. A failed deletion retains the reference for retry. The executor never resumes a thread with unverified instructions.
 
 ### Reviewed replies in existing threads
 

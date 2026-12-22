@@ -16,8 +16,7 @@ A missing or invalid setting stops Auth before it serves. Its log line
 never the value. Administrative commands print the same reason. Other startup failures
 keep their fixed message, because certificate and SQL errors can repeat secret values.
 
-Auth reads `HOMELAB_AUTH_RESEND_API_KEY` from its own scope. The move from
-`RESEND_API_KEY` was verified on 2026-09-15. Keep the canonical value in
+Auth reads `HOMELAB_AUTH_RESEND_API_KEY` from its own scope. Keep the canonical value in
 `prd` and a reference in the Auth scope. Dashboard needs no Resend access.
 Set `HOMELAB_AUTH_EMAIL_FROM` to a verified sender and qualify delivery
 before enabling email verification or recovery on a new deployment.
@@ -48,11 +47,10 @@ Initialize an empty identity database with its scoped connection in `DATABASE_UR
 homelab-db identity init
 ```
 
-For an existing deployment, follow the [baseline prerequisites](operations.md#configuration-and-rollout).
-Run `homelab-db identity inspect` and `homelab-db identity adopt` against the
-versioned database while writers are stopped. Verify revision 1 again with `inspect`.
-The SQL source is `backend/sql/baseline/identity.sql`. An unversioned database
-needs the older conversion procedure in the prerequisites. Never edit its journal by hand.
+For an installed or restored database, follow the [database checks](operations.md#configuration-and-rollout).
+Run `homelab-db identity inspect` and `homelab-db identity adopt` with writes
+paused. Verify revision 1 with `inspect`. The SQL source is
+`backend/sql/baseline/identity.sql`. Never edit the journal by hand.
 The Auth image contains both executables. Supply private JSON on standard input
 to `homelab-auth create-user` to create the first operator.
 
@@ -182,7 +180,7 @@ The suffix list is bundled in the pinned Rust `psl` dependency, with no startup 
 `apps/auth/config/access-policy.homelab.yml`; the file contains a top-level `routes`
 list. Keep this non-secret policy in version control, mount it read-only in the auth
 deployment and restart auth after a reviewed edit. Secret values remain in Doppler.
-The Rust service reads the policy file. The old `HOMELAB_AUTH_ROUTES` variable has no effect.
+Auth reads the policy file when it starts.
 A missing, malformed, oversized or schema-invalid policy prevents configured startup.
 Unknown origins remain denied; an empty list grants no ForwardAuth destinations.
 
@@ -201,8 +199,7 @@ wins (`bypass`, `two_factor` or `deny`). Put admin restrictions before public ex
 No match defaults to MFA and the route's groups; unknown origins are denied. YAML `&admin`
 defines a reusable rule and `*admin` reuses it, rather than acting as a wildcard.
 
-The checked-in policy originated from Edge's Authelia configuration on 2026-09-15.
-It now lists 13 origins. Compare it with the deployed policy before any routing change.
+Compare the checked-in policy with the deployed policy before any routing change.
 Attach ForwardAuth to each protected Traefik router; a policy cannot protect a service
 whose router bypasses the middleware. Do not wrap the auth service in its own login middleware:
 its public login/OIDC endpoints and authenticated account APIs enforce their own boundaries.

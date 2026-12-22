@@ -98,6 +98,9 @@ fn simulate(
                     "A newly received message from the configured inbox matches."
                 }
                 Event::TaskDue => "The open sample task has reached its due time.",
+                Event::DocumentationApproved => {
+                    "The operator approved this verified Knowledge edit for a draft pull request."
+                }
                 Event::CloudflareChanged => {
                     "Both Cloudflare publications agree on a change to the Edge ranges."
                 }

@@ -40,6 +40,8 @@ export function WorkSettings({
                             settings.serviceTier,
                             fallback && "Custom fallback",
                             settings.useMemory === false && "Memory off",
+                            (settings.useKnowledge ?? settings.useMemory) === false &&
+                                "Knowledge off",
                             settings.useHistory === false && "History off",
                         ]
                             .filter(Boolean)

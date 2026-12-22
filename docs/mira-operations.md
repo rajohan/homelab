@@ -12,11 +12,9 @@ The executor uses a dedicated identity and known-host file for each target. It c
 
 For a service restart, Mira reads the current maintenance plan and proposes its target and revision in the chat. **Queue restart** uses the same admission checks and worker or external controller as Restarts. A changed plan requires a fresh review. Open the proposal in Activity and select **View restart** to see the same job or controller result as in Worker activity. Whole-host reboots use their existing dashboard confirmation.
 
-In 2.0, saved command approvals from older clients cannot start a new inspection.
-Ask for a new inspection in Chat. Old pending task, calendar and memory proposals
-also cannot execute. Current writes use the active run's permissions and record
-their result in the same transaction as the change. Historical activity remains
-available under the normal retention policy.
+Request each new inspection in Chat. A saved approval cannot authorize another
+inspection. Writes use the active run's permissions and record their result in
+the same transaction as the change.
 
 ## Inspecting agent access
 
@@ -106,7 +104,7 @@ In a manual chat or operator-started task, Mira can discover its granted dashboa
 
 To connect a deployment, create a dedicated automation account in dashboard Settings. Supply its token as `HOMELAB_MIRA_DASHBOARD_TOKEN` only to the Mira executor. Set `HOMELAB_MIRA_DASHBOARD_OWNER` to the intended Homelab operator ID and `HOMELAB_MIRA_DASHBOARD_ORIGIN` to the canonical HTTPS dashboard origin. Enabling a view takes the corresponding read permission. For example, checking available updates requires both `updates:refresh` and `jobs:run`; it does not require `updates:apply`. Rotate or revoke this credential in Settings.
 
-On the first rollout, confirm the account and its grants in Settings with recent MFA. Store the token in the deployment secret manager and forward all three settings to the `mira` service in the Compose file used by the host. After deploying, call `mira_dashboard_access` from the owner's chat and check that it returns `configured: true` and the expected views. Verify one granted read, such as `backup_protection`, against the dashboard. Later releases reuse the account and its valid token.
+Confirm the account and its grants in Settings with recent MFA. Store the token in the deployment secret manager and forward all three settings to the `mira` service in the Compose file used by the host. After deploying, call `mira_dashboard_access` from the owner's chat and check that it returns `configured: true` and the expected views. Verify one granted read, such as `backup_protection`, against the dashboard. Later releases reuse the account and its valid token.
 
 The `application_logs` view uses the managed host and full container ID from `applications`. Its range, search and continuation cursor match the dashboard log viewer. Logs reach the selected model provider as untrusted diagnostic text. Manual chat can also queue `clean_expired_history`, which applies the deployment's existing retention policy.
 

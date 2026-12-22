@@ -905,8 +905,8 @@ async fn launch(
     // The assignment's conversation recalls no more than the run that asked: what that run
     // was queued with and what every conversation from the operator's down to its own
     // allows now, whichever is narrower.
-    let (queued, running, depth, memory_off, history_off) =
-        sqlx::query_as::<_, (Value, Option<Value>, i16, bool, bool)>(
+    let (queued, running, depth, memory_off, knowledge_off, history_off) =
+        sqlx::query_as::<_, (Value, Option<Value>, i16, bool, bool, bool)>(
             "WITH RECURSIVE chain AS (
                 SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_runs r
                 JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
@@ -918,6 +918,7 @@ async fn launch(
                 WHERE chain.level<3)
              SELECT r.settings,r.effective_settings,c.depth,
                  EXISTS(SELECT 1 FROM chain WHERE settings->>'useMemory'='false'),
+                 EXISTS(SELECT 1 FROM chain WHERE coalesce(settings->>'useKnowledge',settings->>'useMemory')='false'),
                  EXISTS(SELECT 1 FROM chain WHERE settings->>'useHistory'='false')
              FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
              WHERE r.owner=$1 AND r.id=$2",
@@ -951,6 +952,14 @@ async fn launch(
         if queued[key] == false || off {
             settings[key] = json!(false);
         }
+    }
+    // Legacy conversations which disabled Memory stay opted out. An explicit
+    // knowledge-only choice can travel down a chain without exposing Memory.
+    let knowledge = queued["useKnowledge"]
+        .as_bool()
+        .unwrap_or(queued["useMemory"] != false);
+    if knowledge_off || !knowledge || settings["useMemory"] == false {
+        settings["useKnowledge"] = json!(knowledge && !knowledge_off);
     }
     let chat = Uuid::now_v7();
     let group = previous

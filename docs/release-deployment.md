@@ -6,11 +6,8 @@ This is opt-in. Initial installation must deploy the new schema and deployment-c
 
 ## Manually testing a pre-release
 
-For the **first 1.x to 2.0 switch**, follow the coordinated installation and database
-procedure below even if the first build is a release candidate. The old dashboard
-and host tools cannot select or validate a preview. Stage the matching
-[Linux host tools](rust-backend.md#installing-the-host-tool) on the deployment hosts first. Never
-point an older application at a database that a preview has migrated.
+Confirm the selected channel, version and release evidence before installation.
+Never start a mismatched application against a migrated database.
 
 1. In **Updates → Releases**, refresh the stable release. The version picker
    appears when the ten most recent GitHub releases include a published
@@ -41,18 +38,6 @@ point an older application at a database that a preview has migrated.
 Selection lasts only for the open release panel. It does not change the
 deployment policy, paired computer feed or host update channel. Automatic
 deployment requires both the installed and proposed versions to be stable.
-
-### First upgrade from alpha.3
-
-Alpha.3 cannot confirm a combined installation. Before the next service
-deployment, follow the [host tool procedure](rust-backend.md#installing-the-host-tool)
-on Main and Edge to install the verified build with the
-[history correction](https://github.com/rajohan/homelab/pull/872). Keep the
-existing journals in place. Complete the manual upgrade of the remaining
-Linux hosts and the two guest programs, then verify the installed versions.
-Use the combined confirmation on a subsequent preview once the dashboard,
-worker and destination tools all support it. A previous service confirmation
-never creates a tools job.
 
 ### Incomplete pre-release installation
 
@@ -119,23 +104,20 @@ Keep the independent Docker inspections at submission and activation.
 
 After migration the runner starts and verifies only the proxy units, rewrites the saved `proxyId` and `proxyImageId` values using the verified replacements, and then starts the other units. It preserves the browser-host UUID, socket, network identities and other configuration. The proxy units must not start other selected services, and starting the remaining units must not recreate those proxies. Final verification checks the same IDs again. A failure after migration retains the deployment hold for operator recovery; it never reports successful browser activation with stale proxy IDs. Offline browser configurations without network slots need no proxy startup units.
 
-Before switching to 2.0, finish or cancel pending deployments, drain restart
-batches and verify rollback with the matching previous binaries. Earlier
-dashboards may translate the code role for a 1.0.1 host. Do not send those
-plans to the new host tool. Use a coordinated manual cutover, refresh the
-publication and prepare a new plan with the 2.0 dashboard. Only the
-`code-check` role, image manifest and matching workflow evidence are accepted.
-Keep the previous artifacts for rollback. A stored restart step without the
-original SSH port requires a fresh inspection. Remove the expired
-[application log mappings](applications.md#application-log-configuration-before-20)
-from both consumers before switching. Verify application inventory on the
-previous version with the updated configuration first.
+Drain restart batches and finish or cancel pending deployments. Verify rollback
+with the saved binaries. Prepare a fresh plan from the current publication.
+Confirm the `code-check` image manifest and matching workflow evidence.
+Verify [application log mappings](applications.md#application-log-configuration)
+and inventory on Dashboard and the worker.
 
 For Main code execution, add `localCodeConfigFile` alongside `browserConfigFile`, pointing at the same nonsecret JSON mounted through `HOMELAB_MIRA_LOCAL_CODE_FILE` in dashboard, Mira and the trusted host. Include its dedicated proxy as another `mira-browser-proxy` service and in the proxy-only units. The release's `code-check-image.json` must match the successful Publish release packages workflow's `code-check-manifest-<attempt>.json` artifact. Preparation refuses missing or changed evidence, reused browser/code slots and conflicting host identities. The host pulls the code image and checks its OCI labels before writing its immutable local image ID.
 
 Both runtime files are backed up before changes. New local jobs wait while a deployment is pending; active jobs and pending cleanup must finish before replacement. Proxy identities are refreshed in both files before their consumers start. Pre-migration recovery restores both original configurations with verified replacement proxy IDs; later recovery verifies both backups. The release records the exact previous Main binding in `releasePreviousBinding`. The trusted code host carries forward only a matching existing control for the same owner, host and isolated network. Enabled and paused states are preserved; control versions advance, and existing queued approvals cannot authorize a different image. A different owner, host or network still requires explicit provisioning and consent. Browser-only and non-Mira deployments do not require a code image or configuration file.
 
-For older installations, follow the [database prerequisites](operations.md#configuration-and-rollout) before moving to the current baseline. The last 1.x conversion must finish and both schema revisions must verify before deploying this image.
+Check the [database prerequisites](operations.md#configuration-and-rollout).
+Both installed revisions must have a supported upgrade path to the selected
+release. Complete any prerequisite conversion and inspect both databases
+before proceeding.
 
 This recipe manages one complete dashboard/worker/Mira deployment sharing one database. Include every service and systemd unit that owns those containers, including `terminal-host` with `app: "dashboard"` when the [operator terminal](terminal.md) is deployed. Units must recreate their containers from the configured Compose file when started, and must not regenerate that file or apply database migrations implicitly. Without `composeSource`, the deployment updates image pins and changed environment names in that file. The dashboard image carries the repository's `deploy/compose*.yaml`. A name that the new release passes through from the environment (`NAME:` without a value) and the running release did not is added to the same service as `NAME: null`; a name the running release passed through and the new one does not is removed when the file also holds it without a value. Names with a value of their own, names the operator left out earlier, and everything else in the file stay as they are. Values still come from the secret store, so a new name does nothing until its value exists there. A running release from before the image carried these files gives no changes. A service whose sources have no `environment` mapping passes nothing through, and a mapping header may carry a comment. If either image cannot be read, the preparation fails before the image pins change and can be tried again. The resolved configuration must afterwards equal the expected one apart from exactly these names, and recovery restores the original file. Every selected service requires a Docker healthcheck. The source must use literal immutable image pins; aliases, interpolated images and local source overrides require separate qualification.
 
@@ -178,7 +160,10 @@ the reviewed policy in the deployment overview. If either changes, reopen the
 editor and review the new settings. The time zone shown is the one a save
 would use.
 
-With an Auth recipe, automatic admission also requires matching Auth database baseline fingerprints from the installed image and the verified publication. Missing legacy metadata or a schema change requires manual preparation and confirmation. The container workflow hashes each database's baseline SQL file together with its numbered migrations and publishes both identities with the tested images, so a release that adds a migration counts as a schema change.
+An Auth recipe also requires matching Auth schema identities from the installed
+image and the verified publication. The container workflow hashes each baseline
+SQL file together with the numbered migrations. Missing evidence or a change
+in either required schema requires manual preparation and confirmation.
 
 The scheduled `homelab.automatic` check uses the existing network job lane every five minutes and respects ordinary queue and schedule pauses. User-started checks enforce the same policy and window. A policy can be paused independently, with a reason and optional resume time. Saving a changed scope preserves an existing pause. Times follow the server clock shown in the editor; a nonexistent start during the spring DST transition is skipped. Window duration is elapsed time from its scheduled start, including across midnight.
 
@@ -186,7 +171,8 @@ Automatic deployment requires every configured service to run an older stable ve
 
 An admitted operation uses the same durable queue drain, backup, host execution and completion verification as manual deployment. Policy version and the original window are checked again under the queue lock immediately before submission. Pausing or changing a policy while it waits cancels it before replacement; work already submitted is allowed to finish. Cancelled candidates are not re-admitted during the same window. Failed, uncertain or previously successful automatic candidates are not silently retried. Recovery and any intentional retry use the existing manual controls. The thirty-minute drain limit is checked again when recording the first submission. A paired deployment that already started on Auth continues through Main and verification. Host execution remains bounded.
 
-The initial release introducing this feature requires the ordinary qualified manual installation. Older releases lack the required migration evidence. Authentication remains independently runnable; when an Auth recipe is configured, the target's policy includes that recipe and requires its separate schema evidence. Without an Auth recipe, the policy only covers the configured dashboard/Mira services.
+Auth runs independently. Without an Auth recipe the policy covers only the
+configured Dashboard and Mira services.
 
 ## Execution and recovery
 
@@ -216,13 +202,9 @@ If restoring the original proxy images recreates their containers, restore the o
 
 The runner has a thirty-minute systemd lifetime and an 8 GiB backup ceiling. Backups stream directly to the private file; ordinary command output remains limited to 2 MB. Each backup write checks that at least 1 GiB remains free on its filesystem. A size or space refusal stops the backup before migration and verifies recovery of the previous services. After a verified host deployment, the runner records its durable success receipt and removes its temporary database dump. Each new submission retries cleanup of completed deployments before checking free space. Journals and original configuration files remain available for reconciliation and replay detection. PBS provides the homelab’s retained backups. Admission requires 1 GiB free space and fewer than 100 unresolved entries or entries still holding recovery data. Failed and interrupted operations retain their recovery files for operator review.
 
-When counting completed 0.x and 1.x deployments without a dump, the host
-checks the package names used by that release's publisher. The request hash,
-version, revision and every service's healthy pinned image must still match.
-Submitting a release or removing a dump always requires the current image
-rules. Keep all journal directories in place. Hosts running alpha.3 or earlier
-that report `history_limit` need the corrected host tool on both deployment
-targets before their next deployment.
+Keep deployment journals in place. A receipt establishes which request,
+revision and pinned images were verified. Inspect any unresolved entry and
+its associated database backup before deciding whether recovery is complete.
 
 ## Manual verification
 

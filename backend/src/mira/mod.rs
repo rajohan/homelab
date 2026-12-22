@@ -196,6 +196,7 @@ mod history;
 pub(crate) mod host;
 mod improvements;
 mod integration_records;
+mod knowledge;
 pub(crate) use integration_records::mail::inbox::attachment::read as mail_attachment;
 pub(crate) mod integrations;
 mod lifecycle;
@@ -312,6 +313,7 @@ impl Operation {
 fn operations() -> impl Iterator<Item = &'static Operation> {
     memory::OPS
         .iter()
+        .chain(knowledge::OPS)
         .chain(agents::OPS)
         .chain(flows::OPS)
         .chain(git_view::OPS)
@@ -448,6 +450,18 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_agents_assignments"
             | "mira_agents_save"
             | "mira_agents_delete"
+            | "mira_knowledge_library"
+            | "mira_knowledge_list"
+            | "mira_knowledge_read"
+            | "mira_knowledge_view"
+            | "mira_knowledge_history"
+            | "mira_knowledge_search"
+            | "mira_knowledge_lookup"
+            | "mira_knowledge_archive"
+            | "mira_knowledge_save"
+            | "mira_knowledge_import"
+            | "mira_knowledge_restore"
+            | knowledge::CONTRIBUTE
             | "mira_memory_list"
             | "mira_memory_search"
             | "mira_memory_restore"
@@ -623,6 +637,9 @@ pub async fn call(
         }
         name if name.starts_with("mira_agents_") => {
             agents::call(pool, owner, op, input).await
+        }
+        name if name.starts_with("mira_knowledge_") => {
+            knowledge::call(pool, owner, op, input).await
         }
         name if name.starts_with("mira_memory_") => {
             memory::call(pool, owner, op, input).await
