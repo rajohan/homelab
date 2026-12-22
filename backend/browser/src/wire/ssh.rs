@@ -1,7 +1,11 @@
 //! Public host keys travel over the authenticated computer channel only. The
 //! Windows WebView cannot provide key material, addresses, users or SSH options.
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::{Ipv4Addr, Ipv6Addr},
@@ -62,6 +66,18 @@ pub fn ed25519(key: &str) -> bool {
                 && data.starts_with(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20")
                 && data[19..].iter().any(|&v| v != 0)
         })
+}
+
+/// Use OpenSSH's public fingerprint format on both sides of a paired request.
+pub fn fingerprint(key: &str) -> Option<String> {
+    if !ed25519(key) {
+        return None;
+    }
+    let bytes = STANDARD.decode(key).ok()?;
+    Some(format!(
+        "SHA256:{}",
+        STANDARD_NO_PAD.encode(Sha256::digest(bytes))
+    ))
 }
 
 #[derive(Deserialize, Serialize)]

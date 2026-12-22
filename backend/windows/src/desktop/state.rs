@@ -47,6 +47,7 @@ pub(super) struct State {
     pub available: Option<String>,
     pub dialog: Dialog,
     pub setup: super::setup::Status,
+    pub inspection: super::setup::Inspection,
     seq: u64,
     connection: Option<Running>,
     discovery: Option<Running>,
@@ -73,6 +74,7 @@ impl State {
             computer: None,
             available: None,
             setup: super::setup::Status::Idle,
+            inspection: super::setup::Inspection::default(),
             dialog: Dialog {
                 session: 0,
                 revision: 0,
@@ -134,6 +136,15 @@ impl State {
     pub fn can_setup(&self) -> bool {
         self.can_update() && self.dialog.model.is_none()
     }
+    pub fn setup_computer(&self) -> Option<Uuid> {
+        self.computer.filter(|_| {
+            self.can_stop()
+                && self
+                    .connection
+                    .as_ref()
+                    .is_some_and(|c| c.op == Operation::Run)
+        })
+    }
     pub fn can_open_update(&self) -> bool {
         self.can_update() || (self.update_message.is_some() && !self.closing)
     }
@@ -171,6 +182,7 @@ impl State {
             can_update: self.can_open_update(),
             update_percent: self.update_percent,
             setup: Some(self.setup.snapshot(self.can_setup())),
+            setup_check: Some(self.inspection.snapshot(self.setup_computer())),
             start_on_login: None,
             include_prereleases: Some(self.include_prereleases),
             can_change_prereleases: Some(

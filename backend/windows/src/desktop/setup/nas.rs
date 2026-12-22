@@ -20,7 +20,7 @@ const BUSY: &str = "N: is already in use. The existing drive was left in place."
 const UNKNOWN: &str =
     "Windows could not verify drive N:. Check your network and mapped drives.";
 
-fn mapped() -> Result<bool, &'static str> {
+pub(super) fn mapped() -> Result<bool, &'static str> {
     let drive = windows_sys::w!("N:");
     let mut data = [0u16; 1024];
     let mut n = data.len() as u32;
