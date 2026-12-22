@@ -80,9 +80,25 @@ pub fn fingerprint(key: &str) -> Option<String> {
     ))
 }
 
+/// Only a locally confirmed request includes a public key. It never authorizes a login.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Request {
+    pub computer: Uuid,
+    pub public_key: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Offer {
+    pub id: Uuid,
+    pub fingerprint: String,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reply {
     pub computer: Uuid,
     pub hosts: Hosts,
+    pub offer: Option<Offer>,
 }

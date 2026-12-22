@@ -1,6 +1,7 @@
 //! Install only on a clean or matching profile. Trust comes from the paired HTTPS
 //! receiver, never from the dashboard document or an SSH first-use prompt.
 mod client;
+mod scope;
 mod verify;
 use super::{Outcome, Prompt};
 use crate::{
@@ -10,7 +11,7 @@ use crate::{
 };
 use homelab_browser::wire::{
     desktop::{LocalSsh, SetupReport},
-    ssh::{Hosts, Reply, ed25519, fingerprint},
+    ssh::{Hosts, Reply, Request, ed25519, fingerprint},
 };
 use std::{
     fs,
@@ -46,9 +47,9 @@ const UNAVAILABLE: &str = "Could not verify all SSH hosts. Check the paired conn
 const READY: &str = "SSH shortcuts and the Windows key are ready.";
 const LOCKED: &str = "OpenSSH did not unlock this key. Try again on this PC.";
 
-/// The packaged companion owns the paired credential. It returns only the
-/// operator's verified public host set over a private, short-lived pipe.
-fn hosts(computer: Uuid) -> Result<Hosts, &'static str> {
+/// Only the signed companion owns the pairing. The public key, when present,
+/// travels through an inherited pipe, never the command line or WebView.
+fn hosts(computer: Uuid, public_key: Option<String>) -> Result<Reply, &'static str> {
     let exe = package_file("mira-computer.exe").map_err(|_| UNAVAILABLE)?;
     let mut job = Job::spawn(
         &exe,
@@ -56,7 +57,14 @@ fn hosts(computer: Uuid) -> Result<Hosts, &'static str> {
         true,
     )
     .map_err(|_| UNAVAILABLE)?;
-    drop(job.input.take());
+    serde_json::to_writer(
+        job.input.take().ok_or(UNAVAILABLE)?,
+        &Request {
+            computer,
+            public_key,
+        },
+    )
+    .map_err(|_| UNAVAILABLE)?;
     let start = Instant::now();
     while !job.exited().map_err(|_| UNAVAILABLE)? {
         if start.elapsed() > Duration::from_secs(20) {
@@ -81,7 +89,7 @@ fn hosts(computer: Uuid) -> Result<Hosts, &'static str> {
     if reply.computer != computer || !reply.hosts.valid() {
         return Err(UNAVAILABLE);
     }
-    Ok(reply.hosts)
+    Ok(reply)
 }
 
 fn render(hosts: &Hosts) -> (String, String) {
@@ -184,15 +192,36 @@ fn profile() -> Result<PathBuf, &'static str> {
 pub(super) fn inspect(
     computer: Uuid,
     report: &mut SetupReport,
+    selection: Option<(String, Vec<String>)>,
+    probe_at: Instant,
 ) -> Result<LocalSsh, &'static str> {
     let dir = profile()?;
     let Some(key) = key_pair(&dir)? else {
         return Ok(LocalSsh::Missing);
     };
+    let id = fingerprint(&key).ok_or(CREDENTIAL)?;
+    if let Some((expected, aliases)) = selection {
+        if id != expected {
+            return Err(CREDENTIAL);
+        }
+        // Keep the selected aliases even if the receiver disconnects before
+        // verification. Re-read the pins and agent state after any cooldown.
+        scope::save(&id, &aliases)?;
+        if let Some(wait) = probe_at.checked_duration_since(Instant::now()) {
+            thread::sleep(wait);
+            if key_pair(&dir)?.as_ref() != Some(&key) {
+                return Err(CREDENTIAL);
+            }
+        }
+    }
     let Some(tools) = client::tools()? else {
         return Ok(LocalSsh::Missing);
     };
-    let trusted = hosts(computer)?;
+    let Reply {
+        hosts: mut trusted,
+        offer,
+        ..
+    } = hosts(computer, None)?;
     let (config, pins) = render(&trusted);
     if !matches(&dir.join(CONFIG), &config)? || !matches(&dir.join(PINS), &pins)? {
         return Ok(LocalSsh::Missing);
@@ -200,7 +229,10 @@ pub(super) fn inspect(
     if !client::agent()?.ready() || !verify::unlocked(&tools, &dir) {
         return Ok(LocalSsh::Locked);
     }
-    report.fingerprint = fingerprint(&key);
+    scope::filter(&id, &mut trusted)?;
+    report.checked_hosts = Some(trusted.0.keys().cloned().collect());
+    report.offer = offer.filter(|o| o.fingerprint == id).map(|o| o.id);
+    report.fingerprint = Some(id);
     report.accessible = verify::accessible(&tools, &dir, &trusted);
     Ok(LocalSsh::Configured)
 }
@@ -265,7 +297,7 @@ fn publish(stage: &Path, dir: &Path, name: &str) -> Result<(), &'static str> {
 
 pub(super) fn install(prompt: &Prompt, computer: Uuid) -> Outcome {
     let dir = profile()?;
-    let trusted = hosts(computer)?;
+    let trusted = hosts(computer, None)?.hosts;
     let (config, pins) = render(&trusted);
     let configured = matches(&dir.join(CONFIG), &config)?;
     let verified = matches(&dir.join(PINS), &pins)?;
@@ -273,17 +305,21 @@ pub(super) fn install(prompt: &Prompt, computer: Uuid) -> Outcome {
     let tools = client::tools()?;
     if configured
         && verified
-        && existing.is_some()
+        && let Some(key) = &existing
         && let Some(tools) = &tools
         && client::agent()?.ready()
         && verify::unlocked(tools, &dir)
     {
-        return Ok(READY);
+        let id = fingerprint(key).ok_or(CREDENTIAL)?;
+        if !prompt.confirm(&format!("Request SSH access for this PC?\n\n{id}\n\nOnly this public key goes to Homelab. Select hosts and approve access separately in Settings."))? {
+            return Ok("");
+        }
+        return propose(computer, &dir, key, &trusted);
     }
     let message = if existing.is_some() {
         "Use the existing id_ed25519_home key for 12 verified SSH shortcuts? Windows OpenSSH may ask you to unlock it."
     } else {
-        "Create an Ed25519 key and 12 verified SSH shortcuts? Choose a passphrase in OpenSSH, then enter it once more to unlock the key."
+        "Create an Ed25519 key and 12 verified SSH shortcuts? Choose a passphrase in OpenSSH, then enter it once more to unlock the key. Homelab will receive only the public key for your approval."
     };
     let mut consent = format!(
         "{message}\n\nThe Windows SSH agent will remember this key after sign-in. This does not grant server access."
@@ -303,14 +339,19 @@ pub(super) fn install(prompt: &Prompt, computer: Uuid) -> Outcome {
         .tempdir_in(&dir)
         .map_err(|_| LOCAL)?;
     let stage = temp.path();
-    if existing.is_none() {
+    let created = if existing.is_none() {
         console(
             &tools.join("ssh-keygen.exe"),
             stage,
             "ssh-keygen.exe -t ed25519 -C homelab -f id_ed25519_home",
         )?;
-        key_pair(stage)?.ok_or(CREDENTIAL)?;
-    }
+        let key = key_pair(stage)?.ok_or(CREDENTIAL)?;
+        // Never try logging in with a newly created key before approval.
+        scope::save(&fingerprint(&key).ok_or(CREDENTIAL)?, &[])?;
+        Some(key)
+    } else {
+        None
+    };
     if !configured {
         fs::write(stage.join(CONFIG), &config).map_err(|_| LOCAL)?;
     }
@@ -352,6 +393,24 @@ pub(super) fn install(prompt: &Prompt, computer: Uuid) -> Outcome {
         if !verify::unlocked(&tools, &dir) {
             return Err(LOCKED);
         }
+    }
+    if let Some(key) = created {
+        prompt.check_session()?;
+        return propose(computer, &dir, &key, &trusted);
+    }
+    Ok(READY)
+}
+
+fn propose(computer: Uuid, dir: &Path, key: &str, trusted: &Hosts) -> Outcome {
+    let id = fingerprint(key).ok_or(CREDENTIAL)?;
+    if key_pair(dir)?.as_deref() != Some(key) {
+        return Err(CREDENTIAL);
+    }
+    let reply = hosts(computer, Some(key.to_owned()))?;
+    if render(&reply.hosts) != render(trusted)
+        || !reply.offer.is_some_and(|offer| offer.fingerprint == id)
+    {
+        return Err(UNAVAILABLE);
     }
     Ok(READY)
 }

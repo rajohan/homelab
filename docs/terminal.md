@@ -95,6 +95,34 @@ output.
 Copy with **Ctrl+Shift+C** and paste with **Ctrl+Shift+V**, because **Ctrl+C** belongs to the
 shell.
 
+## Paired Windows access
+
+[Windows setup](windows-setup.md) uses this same terminal host to manage
+operator-approved PC keys. The dedicated browser endpoint
+`POST /api/terminal/ssh-access` requires the configured Dashboard owner and
+recent MFA, including for listing keys. The terminal host independently
+verifies the session and its operator allowlist. No agent tool exposes the
+endpoint. A grant consumes a single-use request bound to the current Windows
+connection and public fingerprint. The browser cannot supply a key, address,
+account or shell command.
+
+On a rebuilt Main restore the existing `/etc/homelab-terminal` bundle alongside
+the Dashboard configuration. The Windows inventory expects the private IPv4
+address on port 22, one plain Ed25519 pin per address and the same host key
+in both inventories. Target IDs match the Windows aliases and use `rajohan`,
+except `ha` which maps to `homeassistant` as `root`. Preserve the terminal
+host's operator access in the primary key file.
+
+The managed file is `.ssh/authorized_keys2` in the operator home or
+`/data/.ssh/authorized_keys2` in the Home Assistant SSH app. The server must
+include this path in `AuthorizedKeysFile`. Homelab locks the directory,
+checks the owner, modes and complete file, and replaces only its own entries.
+Foreign files and keys in the primary or system key files stay untouched.
+Each change records the target, PC, fingerprint and outcome in the operations
+audit. The managed files on the hosts are authoritative. After a snapshot
+restore, check **SSH access** before reopening operator access. A restored
+snapshot can bring back a previously revoked key.
+
 ## Deployment
 
 1. Create a dedicated SSH key for each target (or one key for the terminal host). Do not reuse

@@ -58,6 +58,14 @@ pub enum Action {
         enabled: bool,
     },
     InspectSetup {},
+    VerifySsh {
+        #[serde(deserialize_with = "canonical_uuid")]
+        #[schemars(schema_with = "uuid_schema")]
+        computer: Uuid,
+        fingerprint: String,
+        #[schemars(length(max = 12))]
+        hosts: Vec<String>,
+    },
     SetUpSsh {
         #[serde(deserialize_with = "canonical_uuid")]
         #[schemars(schema_with = "uuid_schema")]
@@ -213,6 +221,10 @@ pub struct SetupReport {
     pub ssh: LocalSsh,
     pub ssh_error: Option<String>,
     pub fingerprint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked_hosts: Option<Vec<String>>,
     pub accessible: Vec<String>,
 }
 

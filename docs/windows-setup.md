@@ -26,15 +26,34 @@ drive mapping or a configured key replaces the corresponding setup button.
    pair. Enter the passphrase again when OpenSSH asks to unlock the key in
    the Windows SSH agent. Homelab never reads the private key contents or
    handles the passphrase. **Unlock key** reuses an existing pair.
-4. The app verifies a fresh round trip on each host using only the agent,
-   the approved public key, the pinned server and a fixed echo operation.
-   Short names, full home names and the listed IPv4 and
-   IPv6 addresses use the same pinned host key. Home Assistant accepts both
-   `ha` and `homeassistant` as shortcuts.
-5. **Server access is separate.** Obtain approval for each intended account
-   before installing the public `id_ed25519_home.pub` key. Compare its
-   fingerprint locally and on the target. No key is uploaded automatically.
-   Removing a PC pairing does not revoke separately granted SSH access.
+4. A new key goes to the paired receiver for review after local confirmation.
+   Only the public part travels. With an existing key, choose **Add hosts** and
+   confirm the fingerprint in Windows. PCs that already reach every host need
+   no change. A request expires after ten minutes, a reconnect, a Dashboard
+   restart or a replacement request. Use **Check** and request access again.
+5. Choose **Review**, check the PC name and fingerprint, select the intended
+   hosts and review the selection. **Grant access** requires recent MFA from
+   the configured owner. Home Assistant gives root access to its SSH app.
+   Other targets use the configured operator account. Each host is independent.
+6. Wait for **Sign-in verified**. The PC tests a fresh round trip using only
+   the Windows agent, the approved public key and the pinned server. If setup
+   stops after installation, open **SSH access** on this PC and choose
+   **Verify sign-in** to retry the check without granting anything again.
+   If a host was unreachable, check it again before requesting a new change.
+
+Short names, full home names and the listed IPv4 and IPv6 addresses use the
+same pinned host key. Home Assistant accepts both `ha` and `homeassistant`.
+The local `ssh-checks.json` stores only a fingerprint and the aliases to check.
+It does not grant access.
+
+## Remove access
+
+Open **SSH access** in Computers in the app or browser. Check the PC and
+fingerprint, select hosts, choose **Review removal** and **Revoke access**.
+Confirm the result on every host. An unconfirmed host may still allow access.
+Existing SSH sessions and separately installed keys are unaffected. The host
+list remains available for a lost or unpaired PC. Revoking the PC pairing alone
+does not remove SSH access. Use both actions when retiring a PC.
 
 ## Connect N:
 
@@ -51,7 +70,8 @@ if it is no longer needed. This action does not require pairing.
 Obtain deployment approval before updating the private [computer proxy](../backend/host/files/main/etc/nginx/sites-available/mira-computer-https)
 and Dashboard environment. Main's host tool installs the proxy and checks its
 peer filter and enabled site during bootstrap and upgrades. Restore the existing
-Dashboard secrets and TLS certificate on a rebuilt Main. The `ssh-hosts` endpoint is for the configured owner's
+Dashboard secrets, TLS certificate and [terminal configuration and keys](terminal.md#paired-windows-access)
+on a rebuilt Main. The `ssh-hosts` endpoint is for the configured owner's
 active, version-matched Windows pairing. Keep it on the private listener.
 
 Set `HOMELAB_MIRA_COMPUTER_SSH_HOSTS` in the Dashboard configuration to a
@@ -69,4 +89,5 @@ inventory. Never trust an unauthenticated first connection. Each address and
 public key must be distinct. Missing or invalid data blocks SSH setup alone.
 For a host key rotation, verify the new fingerprint independently, update the
 approved list and review existing PCs' pin files. The app never silently replaces
-a trusted key. Removing this setting stops new setups and leaves PCs unchanged.
+a trusted key. Removing this setting blocks setup and access management. It does
+not revoke installed keys.

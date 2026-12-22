@@ -43,6 +43,9 @@ const customFormats = {
 const compiler = new Ajv2020({
     code: { source: true, esm: false, formats: new Name("httpFormats") },
     ownProperties: true,
+    // Browser contracts expose boolean type guards. Each caller supplies the
+    // operator-facing error, so omit Ajv's per-branch diagnostic strings.
+    messages: false,
 });
 addFormats(compiler);
 // tsType names a library-owned protocol type for the TypeScript emitter.

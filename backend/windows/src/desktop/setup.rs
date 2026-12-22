@@ -21,6 +21,7 @@ pub(super) type Outcome = Result<&'static str, &'static str>;
 pub(super) struct Inspection {
     checking: bool,
     checked: Option<Instant>,
+    next_probe: Option<Instant>,
     report: Option<wire::SetupReport>,
 }
 
@@ -54,7 +55,25 @@ impl Inspection {
         events: super::Events,
         computer: Option<Uuid>,
         refresh: bool,
+        selection: Option<(String, Vec<String>)>,
     ) -> Result<(), &'static str> {
+        let mut probe_at = Instant::now();
+        let mut next_probe = self.next_probe;
+        if let Some((id, hosts)) = &selection {
+            if !self.report.as_ref().is_some_and(|r| {
+                computer.is_some()
+                    && r.computer == computer
+                    && r.fingerprint.as_ref() == Some(id)
+            }) {
+                return Err("Check this PC again before verifying access.");
+            }
+            // Save every confirmed change. Only the actual sign-in attempts
+            // need spacing when the operator changes access twice in a row.
+            if !hosts.is_empty() {
+                probe_at = self.next_probe.map_or(probe_at, |t| t.max(probe_at));
+                next_probe = Some(probe_at + Duration::from_secs(10));
+            }
+        }
         if self.checking || (!refresh && !self.can_refresh(computer)) {
             return Ok(());
         }
@@ -69,18 +88,22 @@ impl Inspection {
                     ssh: wire::LocalSsh::Disconnected,
                     ssh_error: None,
                     fingerprint: None,
+                    offer: None,
+                    checked_hosts: None,
                     accessible: Vec::new(),
                 };
                 if let Some(id) = computer {
-                    report.ssh = ssh::inspect(id, &mut report).unwrap_or_else(|error| {
-                        report.ssh_error = Some(error.to_owned());
-                        wire::LocalSsh::Unavailable
-                    });
+                    report.ssh = ssh::inspect(id, &mut report, selection, probe_at)
+                        .unwrap_or_else(|error| {
+                            report.ssh_error = Some(error.to_owned());
+                            wire::LocalSsh::Unavailable
+                        });
                 }
                 events.push(super::Event::SetupChecked(report));
             })
             .map_err(|_| "Windows could not check this PC.")?;
         self.checking = true;
+        self.next_probe = next_probe;
         self.report = None;
         Ok(())
     }

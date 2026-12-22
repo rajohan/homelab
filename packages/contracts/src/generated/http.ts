@@ -207,6 +207,18 @@ export type DesktopRequest =
           type: "mira-desktop";
       }
     | {
+          action: "verifySsh";
+          computer: string;
+          fingerprint: string;
+          /**
+           * @maxItems 12
+           */
+          hosts: string[];
+          id: string;
+          protocol: 1;
+          type: "mira-desktop";
+      }
+    | {
           action: "setUpSsh";
           computer: string;
           id: string;
@@ -739,6 +751,23 @@ export type TerminalServerMessage =
           type: "error";
           [k: string]: unknown;
       };
+export type SshAccessRequest =
+    | {
+          action: "inspect";
+      }
+    | {
+          action: "grant";
+          computer: string;
+          fingerprint: string;
+          hosts: string[];
+          offer: string;
+      }
+    | {
+          action: "revoke";
+          computer: string;
+          fingerprint: string;
+          hosts: string[];
+      };
 
 export interface HttpContracts {
     attachmentDelete: {
@@ -1197,6 +1226,10 @@ export interface HttpContracts {
     terminalSession: {
         client: TerminalClientMessage;
         server: TerminalServerMessage;
+    };
+    terminalSshAccess: {
+        input: SshAccessRequest;
+        output: SshAccessReport;
     };
     terminalTargets: {
         output: TerminalCatalog;
@@ -1776,10 +1809,12 @@ export interface Reply {
             checking: boolean;
             report: {
                 accessible: string[];
+                checkedHosts?: string[] | null;
                 computer: string | null;
                 driveError: string | null;
                 fingerprint: string | null;
                 mapped: boolean;
+                offer?: string | null;
                 ssh: "disconnected" | "missing" | "locked" | "unavailable" | "configured";
                 sshError: string | null;
             } | null;
@@ -2153,6 +2188,19 @@ export interface Request1 {
  */
 export interface TerminalEnd {
     session: string;
+}
+export interface SshAccessReport {
+    hosts: {
+        alias: string;
+        keys: {
+            computer: string;
+            fingerprint: string;
+            [k: string]: unknown;
+        }[];
+        status: "ready" | "external" | "conflict" | "unavailable";
+        [k: string]: unknown;
+    }[];
+    [k: string]: unknown;
 }
 /**
  * Targets this operator can open and their shells that can be resumed.
@@ -2535,6 +2583,11 @@ export const httpOperations = {
         payloadProtocol: "terminal",
         subprotocol: "homelab-terminal",
         transport: "websocket",
+    },
+    terminalSshAccess: {
+        method: "POST",
+        path: "/api/terminal/ssh-access",
+        transport: "http",
     },
     terminalTargets: { method: "POST", path: "/api/terminal/targets", transport: "http" },
 } as const;

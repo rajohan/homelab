@@ -12,7 +12,7 @@ import {
     useClock,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Monitor, Plus, Unplug } from "lucide-react";
+import { KeyRound, Monitor, Plus, Unplug } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -23,6 +23,8 @@ import { ComputerPairDialog } from "./ComputerPairDialog";
 import { olderComputerVersion } from "./computerVersions";
 import { DesktopComputer } from "./DesktopComputer";
 import { EditorSync } from "./EditorSync";
+import type { SshOffer } from "./sshAccess";
+import { SshAccessDialog } from "./SshAccessDialog";
 import { computerName, useComputers } from "./useComputers";
 import { WindowsSetup } from "./WindowsSetup";
 
@@ -50,6 +52,7 @@ export function MiraComputers() {
             section.clientTop;
     }, []);
     const [pairing, setPairing] = useState(false);
+    const [access, setAccess] = useState<SshOffer | "manage">();
     const [selected, setSelected] = useState<MiraComputerSummary>();
     const { query, fresh } = useComputers(15_000);
     const computers = query.data ?? [];
@@ -63,6 +66,16 @@ export function MiraComputers() {
     const expiresAt = Date.parse(release.data?.expiresAt ?? "");
     const expired = useExpired(expiresAt);
     const download = !release.isError && !expired ? release.data?.download : null;
+    const manageKeys = (
+        <Button
+            icon={KeyRound}
+            size="sm"
+            variant="secondary"
+            onClick={() => setAccess("manage")}
+        >
+            SSH access
+        </Button>
+    );
     const revoke = useOperation((computer: MiraComputerSummary, signal) =>
         api.mira.computers.revoke.mutate(
             { id: computer.id, version: computer.version },
@@ -84,18 +97,34 @@ export function MiraComputers() {
                 title="Computers"
                 icon={Monitor}
                 actions={
-                    <ActionGroup>
-                        {download && (
+                    download ? (
+                        <ActionGroup>
                             <WindowsDownload
                                 url={download.url}
                                 expiresAt={expiresAt}
                                 refresh={() => void release.refetch()}
                             />
-                        )}
-                        <Button icon={Plus} size="sm" onClick={() => setPairing(true)}>
-                            Pair computer
-                        </Button>
-                    </ActionGroup>
+                            {manageKeys}
+                        </ActionGroup>
+                    ) : (
+                        manageKeys
+                    )
+                }
+                primary={
+                    <Button
+                        icon={Plus}
+                        size="sm"
+                        aria-label="Pair computer"
+                        onClick={() => setPairing(true)}
+                    >
+                        <span>
+                            Pair
+                            <span className="@max-[22rem]/inventory-tools:hidden">
+                                {" "}
+                                computer
+                            </span>
+                        </span>
+                    </Button>
                 }
             >
                 <QueryStatus
@@ -113,7 +142,15 @@ export function MiraComputers() {
             </InventoryToolbar>
             <div className="space-y-3 bg-surface-panel p-4 sm:p-5">
                 <DesktopComputer />
-                <WindowsSetup computers={computers} fresh={fresh} />
+                <WindowsSetup computers={computers} fresh={fresh} onReview={setAccess} />
+                {access && (
+                    <SshAccessDialog
+                        computers={computers}
+                        fresh={fresh}
+                        offer={access === "manage" ? null : access}
+                        onClose={() => setAccess(undefined)}
+                    />
+                )}
                 <EditorSync computers={computers} fresh={fresh} />
                 <QueryStatus
                     query={query}
@@ -220,7 +257,7 @@ export function MiraComputers() {
                     description={
                         changed
                             ? "The pairing changed. Close this dialog and check the current computer."
-                            : `${selected.label} will no longer be able to connect with this pairing.`
+                            : `${selected.label} will no longer be able to connect with this pairing.${selected.platform === "win32" ? " SSH keys are separate. Use SSH access to revoke them." : ""}`
                     }
                     confirmDisabled={changed || !fresh}
                     confirmLabel={

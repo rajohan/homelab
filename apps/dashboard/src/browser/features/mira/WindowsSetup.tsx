@@ -7,10 +7,12 @@ import {
     LaptopMinimal,
     Plug,
     RefreshCw,
+    ShieldCheck,
     UnlockKeyhole,
 } from "lucide-react";
 
 import { hasDesktopBridge, requestDesktop } from "./desktopClient";
+import type { SshOffer } from "./sshAccess";
 import { stateKey, useDesktopState } from "./useDesktopState";
 import { WindowsSetupRow } from "./WindowsSetupRow";
 
@@ -21,9 +23,11 @@ import { WindowsSetupRow } from "./WindowsSetupRow";
 export function WindowsSetup({
     computers,
     fresh,
+    onReview,
 }: {
     computers: readonly MiraComputerSummary[];
     fresh: boolean;
+    onReview: (offer: SshOffer) => void;
 }) {
     const client = useQueryClient();
     const desktop = useDesktopState();
@@ -70,7 +74,37 @@ export function WindowsSetup({
     const locked = report?.ssh === "locked";
     const error = action.error ?? inspection.error;
     const pending = checking ? "Checking" : "Not checked";
-    const sshStatus = ready ? `${verified} of 12 verified` : pending;
+    const total = report?.checkedHosts?.length ?? 12;
+    const checkCount =
+        total > 0 ? `${verified} of ${total} verified` : "No hosts verified";
+    const sshStatus = ready ? checkCount : pending;
+    const proposal =
+        ready && verified < 12 && connected && report?.fingerprint && report.offer
+            ? {
+                  computer: connected,
+                  fingerprint: report.fingerprint,
+                  offer: report.offer,
+              }
+            : null;
+    const canAdd = ready && verified < 12 && report?.checkedHosts !== undefined;
+    const setupLabel = canAdd ? "Add hosts" : "Set up SSH";
+    const detail = canAdd ? sshStatus : undefined;
+    let sshAction;
+    if (proposal) {
+        sshAction = {
+            icon: ShieldCheck,
+            label: "Review",
+            disabled: busy || checking,
+            run: () => onReview(proposal),
+        };
+    } else if (connected && (!check || report?.ssh === "missing" || locked || canAdd)) {
+        sshAction = {
+            icon: locked ? UnlockKeyhole : KeyRound,
+            label: locked ? "Unlock key" : setupLabel,
+            disabled: busy || checking,
+            run: () => action.mutate({ action: "setUpSsh", computer: connected }),
+        };
+    }
     const resultTone = setup.failed ? "danger" : "positive";
     return (
         <section className="@container/pc-setup space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4">
@@ -114,21 +148,9 @@ export function WindowsSetup({
                     title="SSH"
                     problem={connected ? report?.sshError : null}
                     status={connected ? sshStatus : "Disconnected"}
+                    detail={proposal ? "Approval needed" : detail}
                     tone={ready ? (verified === 12 ? "positive" : "warning") : "neutral"}
-                    action={
-                        connected && (!check || report?.ssh === "missing" || locked)
-                            ? {
-                                  icon: locked ? UnlockKeyhole : KeyRound,
-                                  label: locked ? "Unlock key" : "Set up SSH",
-                                  disabled: busy || checking,
-                                  run: () =>
-                                      action.mutate({
-                                          action: "setUpSsh",
-                                          computer: connected,
-                                      }),
-                              }
-                            : undefined
-                    }
+                    action={sshAction}
                 />
                 <WindowsSetupRow
                     icon={HardDrive}

@@ -715,6 +715,17 @@ export declare const terminalSession: {
     readonly checkClient: typeof checkTerminalSessionClient;
     readonly checkServer: typeof checkTerminalSessionServer;
 };
+export declare function checkTerminalSshAccessInput(
+    value: unknown
+): value is HttpContracts["terminalSshAccess"]["input"];
+export declare function checkTerminalSshAccessOutput(
+    value: unknown
+): value is HttpContracts["terminalSshAccess"]["output"];
+export declare const terminalSshAccess: {
+    readonly name: "terminalSshAccess";
+    readonly checkInput: typeof checkTerminalSshAccessInput;
+    readonly checkOutput: typeof checkTerminalSshAccessOutput;
+};
 export declare function checkTerminalTargetsOutput(
     value: unknown
 ): value is HttpContracts["terminalTargets"]["output"];
