@@ -64,24 +64,22 @@ pub fn run(args: &[String]) -> Result {
     for bin in bins {
         fs::copy(target.join(bin), out.join(bin))?;
     }
-    // A recipient with another C library runs the certificate receiver: link it alone
-    // statically, on the dependencies that were just built.
-    command(Command::new("cargo").args([
-        "rustc",
-        "--release",
-        "--locked",
-        "--package",
-        "homelab-host",
-        "--bin",
-        "homelab-certificate-receive",
-        "--",
-        "-C",
-        "target-feature=+crt-static",
-    ]))?;
-    fs::copy(
-        target.join("homelab-certificate-receive"),
-        out.join("homelab-certificate-receive"),
-    )?;
+    // The SSH app uses a different C library. Link its receivers statically.
+    for bin in ["homelab-certificate-receive", "homelab-ssh-access"] {
+        command(Command::new("cargo").args([
+            "rustc",
+            "--release",
+            "--locked",
+            "--package",
+            "homelab-host",
+            "--bin",
+            bin,
+            "--",
+            "-C",
+            "target-feature=+crt-static",
+        ]))?;
+        fs::copy(target.join(bin), out.join(bin))?;
+    }
     command(
         Command::new("rustc")
             .args([

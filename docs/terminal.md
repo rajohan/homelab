@@ -123,14 +123,74 @@ audit. The managed files on the hosts are authoritative. After a snapshot
 restore, check **SSH access** before reopening operator access. A restored
 snapshot can bring back a previously revoked key.
 
+### Activate paired access on a target
+
+This is a separately approved change to operator access. A dashboard upgrade
+alone leaves existing terminal-only keys in place. A key restricted to
+`test -t 0 && cd / && exec /bin/bash -l` permits an interactive shell but
+rejects every background operation, including inspection. Keep that rule on
+hosts which should have only a terminal.
+
+Use the [verified Linux release archive](rust-backend.md#qualification-before-cutover)
+for the target architecture. On Linux the receiver is a subcommand of
+`/usr/local/libexec/homelab-host`. It runs as `rajohan` without sudo.
+For the Home Assistant SSH app, install the matching static
+`homelab-ssh-access` as `/data/homelab-ssh-access` (root, mode 0700) in
+the app's private storage. Verify its checksum there. Do not install it in
+Core or a shared directory. The app's `/root/.ssh` must resolve to
+`/data/.ssh`. This receiver needs separate installation and verification
+when it changes. It is outside the two programs in the preview update plan.
+
+Keep an independent console available. Preserve the terminal public key,
+its `from=` restriction and its other restrictions. Change the forced
+command on **that line only**. Do not add an unrestricted duplicate.
+The following examples use a documentation address and a placeholder for
+the public key. Each example is one line. If an app generates the primary
+key file on startup, update its persistent configuration and confirm that
+the rule survives a restart during an approved maintenance window.
+
+**Linux operator**
+
+```text
+restrict,pty,from="192.0.2.2",command="if test -t 0; then test -z \"${SSH_ORIGINAL_COMMAND-}\" && cd / && exec /bin/bash -l; else exec /usr/local/libexec/homelab-host ssh-access; fi" ssh-ed25519 PUBLIC_KEY
+```
+
+**Home Assistant SSH app**
+
+```text
+restrict,pty,from="192.0.2.2",command="if test -t 0; then test -z \"${SSH_ORIGINAL_COMMAND-}\" && cd / && exec /bin/bash -l; else exec /data/homelab-ssh-access; fi" ssh-ed25519 PUBLIC_KEY
+```
+
+A shell needs a terminal and no supplied command. Without a terminal the
+receiver accepts exactly `homelab-ssh-access-v1` and one bounded request
+to inspect, grant or revoke. It never evaluates the original command.
+The terminal host checks the receiver greeting before sending any data.
+Only PC identifiers and fingerprints come back. A failed connection leaves
+access unknown. Check again before making another change.
+
+### Verify and roll back
+
+1. Confirm **Terminal** can still open an interactive shell. Check that
+   ordinary non-interactive commands fail with this identity and that
+   **SSH access** reports the host, even when it has no managed keys.
+2. With a separately authorized disposable PC, verify login fails before
+   approval, works after a grant to one host and fails again on a fresh
+   connection after revocation. Check that other hosts and any existing
+   operator keys remain unchanged. Confirm both audit outcomes.
+3. For rollback, inspect and revoke any grants that should end first.
+   Restore the saved terminal-only rule and verify interactive login again.
+   Restoring the rule stops management. It does not revoke existing grants.
+   Keep the operator recovery channel until access has been verified.
+
 ## Deployment
 
 1. Create a dedicated SSH key for each target (or one key for the terminal host). Do not reuse
    the worker's update identity or Mira's administration keys.
-2. On each host, add the public key to the operator account's `authorized_keys`. Restrict it
-   to the terminal host's address and disable forwarding, for example
-   `from="192.0.2.2",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 …`.
-   Do not use `restrict` without `pty`, because the shell needs a remote terminal.
+2. On each host restrict the dedicated public key in the operator's
+   `authorized_keys` to the terminal host address and the intended shell.
+   For a terminal-only Bash host use
+   `restrict,pty,from="192.0.2.2",command="test -t 0 && cd / && exec /bin/bash -l" ssh-ed25519 PUBLIC_KEY`.
+   For paired PCs, follow [target activation](#activate-paired-access-on-a-target).
 3. Pin each host key in a `known_hosts` file. Compare it with the fingerprint printed on the
    host itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`).
 4. Put the keys and `known_hosts` in a private directory owned by UID 1000 with mode `0700`.

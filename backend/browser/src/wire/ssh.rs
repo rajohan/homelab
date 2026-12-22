@@ -12,6 +12,10 @@ use std::{
 };
 use uuid::Uuid;
 
+#[cfg(target_os = "linux")]
+#[path = "ssh/access.rs"]
+pub mod access;
+
 pub const ALIASES: [&str; 12] = [
     "main",
     "pve",
@@ -78,6 +82,15 @@ pub fn fingerprint(key: &str) -> Option<String> {
         "SHA256:{}",
         STANDARD_NO_PAD.encode(Sha256::digest(bytes))
     ))
+}
+
+pub fn valid_fingerprint(value: &str) -> bool {
+    value.strip_prefix("SHA256:").is_some_and(|s| {
+        s.len() == 43
+            && STANDARD_NO_PAD
+                .decode(s)
+                .is_ok_and(|bytes| bytes.len() == 32)
+    })
 }
 
 /// Only a locally confirmed request includes a public key. It never authorizes a login.

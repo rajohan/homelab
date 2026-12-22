@@ -7,7 +7,7 @@ pub(super) use remote::apply;
 use super::{relay, wire::HostRequest};
 use crate::{Caller, Error, companion::workstation};
 use axum::{Extension, Json, http::StatusCode, response::Response};
-use homelab_browser::wire::ssh::{ALIASES, Hosts};
+use homelab_browser::wire::ssh::{ALIASES, Hosts, valid_fingerprint};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -69,11 +69,7 @@ impl Request {
                 .iter()
                 .enumerate()
                 .all(|(i, a)| ALIASES.contains(a) && !hosts[..i].contains(a))
-            && fingerprint.strip_prefix("SHA256:").is_some_and(|s| {
-                s.len() == 43
-                    && s.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'+'))
-            })
+            && valid_fingerprint(fingerprint)
     }
 }
 

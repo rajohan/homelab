@@ -3,85 +3,16 @@
 use super::{Entry, Key, Report, Request, Status, Task};
 use crate::terminal::config::{Config, Target};
 use futures_util::future::join_all;
-use homelab_browser::wire::ssh::{Host, fingerprint};
-use std::{collections::BTreeMap, io, process::Stdio, time::Duration};
+use homelab_browser::wire::ssh::{
+    Host,
+    access::{COMMAND, MAX_KEYS, Operation, Outcome},
+    fingerprint, valid_fingerprint,
+};
+use std::{io, process::Stdio, time::Duration};
 use tokio::{
-    io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncReadExt, AsyncWriteExt},
     time::timeout,
 };
-use uuid::Uuid;
-
-const HEADER: &str = "# Homelab Windows SSH access v1\n";
-const MAX_KEYS: usize = 32;
-type Keys = BTreeMap<String, Uuid>;
-
-fn render(keys: &Keys) -> String {
-    let mut text = HEADER.to_owned();
-    for (key, computer) in keys {
-        text.push_str(&format!("ssh-ed25519 {key} homelab-pc-{computer}\n"));
-    }
-    text
-}
-
-// Even a single option, comment or unrecognized line makes this a foreign file.
-fn parse(text: &str) -> Option<Keys> {
-    let mut keys = Keys::new();
-    if text.is_empty() {
-        return Some(keys);
-    }
-    for row in text.strip_prefix(HEADER)?.lines() {
-        let (key, raw) = row
-            .strip_prefix("ssh-ed25519 ")?
-            .split_once(" homelab-pc-")?;
-        let computer = Uuid::parse_str(raw).ok()?;
-        fingerprint(key)?;
-        if computer.is_nil()
-            || keys.len() >= MAX_KEYS
-            || keys.insert(key.to_owned(), computer).is_some()
-        {
-            return None;
-        }
-    }
-    (render(&keys) == text).then_some(keys)
-}
-
-fn revise(keys: &mut Keys, task: &Task) -> Result<(), Status> {
-    match &task.request {
-        Request::Inspect {} => (),
-        Request::Grant { computer, .. } => {
-            let key = task.public_key.as_ref().ok_or(Status::Conflict)?;
-            if let Some(old) = keys.get(key) {
-                if old != computer {
-                    return Err(Status::Conflict);
-                }
-            } else {
-                if keys.len() >= MAX_KEYS {
-                    return Err(Status::Conflict);
-                }
-                keys.insert(key.clone(), *computer);
-            }
-        }
-        Request::Revoke {
-            computer,
-            fingerprint: expected,
-            ..
-        } => {
-            // The same key may have moved to a new pairing since the review.
-            // Never acknowledge removal while it still grants access.
-            if let Some((key, owner)) = keys
-                .iter()
-                .find(|(k, _)| fingerprint(k).as_ref() == Some(expected))
-            {
-                if owner != computer {
-                    return Err(Status::Conflict);
-                }
-                let key = key.clone();
-                keys.remove(&key);
-            }
-        }
-    }
-    Ok(())
-}
 
 async fn pinned(target: &Target, trusted: &Host) -> bool {
     if target.port != 22 || target.host != trusted.address.to_string() {
@@ -120,16 +51,22 @@ async fn pinned(target: &Target, trusted: &Host) -> bool {
     matched
 }
 
-async fn line(reader: &mut (impl AsyncBufRead + Unpin)) -> io::Result<String> {
-    let mut text = String::new();
-    reader.take(32).read_line(&mut text).await?;
-    if text.pop() != Some('\n') {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(text)
-}
-
 async fn exchange(target: &Target, task: &Task) -> io::Result<Result<Vec<Key>, Status>> {
+    let operation = match &task.request {
+        Request::Inspect {} => Operation::Inspect {},
+        Request::Grant { computer, .. } => Operation::Grant {
+            computer: *computer,
+            key: task.public_key.clone().ok_or(io::ErrorKind::InvalidInput)?,
+        },
+        Request::Revoke {
+            computer,
+            fingerprint,
+            ..
+        } => Operation::Revoke {
+            computer: *computer,
+            fingerprint: fingerprint.clone(),
+        },
+    };
     let mut child = crate::ssh::client(
         &target.host,
         target.port,
@@ -137,53 +74,52 @@ async fn exchange(target: &Target, task: &Task) -> io::Result<Result<Vec<Key>, S
         &target.identity_file,
         &target.known_hosts_file,
     )
-    .arg(include_str!("keys.sh"))
+    .arg(COMMAND)
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
     .spawn()?;
     let mut input = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-    let mut output =
-        BufReader::new(child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?);
-    let public = task.public_key.as_deref().unwrap_or_default();
-    input
-        .write_all(format!("{}\n{public}\n", target.user).as_bytes())
-        .await?;
-    let size = match line(&mut output).await?.trim() {
-        "external" => return Ok(Err(Status::External)),
-        "conflict" => return Ok(Err(Status::Conflict)),
-        s => match s.parse::<usize>() {
-            Ok(n) if n <= 8192 => n,
-            _ => return Ok(Err(Status::Conflict)),
-        },
-    };
-    let mut bytes = vec![0; size];
-    output.read_exact(&mut bytes).await?;
-    let Some(mut keys) = std::str::from_utf8(&bytes).ok().and_then(parse) else {
-        return Ok(Err(Status::Conflict));
-    };
-    if let Err(status) = revise(&mut keys, task) {
-        return Ok(Err(status));
+    let mut output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    // Only speak to a matching receiver. Never fall back to an interactive shell.
+    let mut greeting = [0; COMMAND.len()];
+    output.read_exact(&mut greeting).await?;
+    if greeting != COMMAND.as_bytes() {
+        return Err(io::ErrorKind::InvalidData.into());
     }
-    let next = render(&keys);
-    if next.as_bytes() == bytes || (bytes.is_empty() && keys.is_empty()) {
-        input.write_all(b"done\n").await?;
-    } else {
-        let digest = crate::ops::sha256(next.as_bytes());
-        input
-            .write_all(format!("{digest}\n{next}commit\n").as_bytes())
-            .await?;
-    }
+    input.write_all(&serde_json::to_vec(&operation)?).await?;
     drop(input);
-    let answer = line(&mut output).await?;
-    if answer != "ok" || !child.wait().await?.success() {
-        return Ok(Err(Status::Conflict));
+    let mut reply = Vec::new();
+    output.take(8193).read_to_end(&mut reply).await?;
+    if reply.len() > 8192 || !child.wait().await?.success() {
+        return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(Ok(keys
+    let fingerprints = match serde_json::from_slice(&reply)? {
+        Outcome::External => return Ok(Err(Status::External)),
+        Outcome::Conflict => return Ok(Err(Status::Conflict)),
+        Outcome::Ready { fingerprints } => fingerprints,
+    };
+    if fingerprints.len() > MAX_KEYS
+        || fingerprints
+            .iter()
+            .any(|(fp, pc)| pc.is_nil() || !valid_fingerprint(fp))
+        || match &task.request {
+            Request::Inspect {} => false,
+            Request::Grant {
+                computer,
+                fingerprint,
+                ..
+            } => fingerprints.get(fingerprint) != Some(computer),
+            Request::Revoke { fingerprint, .. } => fingerprints.contains_key(fingerprint),
+        }
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(Ok(fingerprints
         .into_iter()
-        .map(|(key, computer)| Key {
+        .map(|(fingerprint, computer)| Key {
             computer,
-            fingerprint: fingerprint(&key).expect("validated key"),
+            fingerprint,
         })
         .collect()))
 }

@@ -13,6 +13,10 @@ drive mapping or a configured key replaces the corresponding setup button.
 
 ## Set up SSH
 
+Each target must have [paired access enabled](terminal.md#activate-paired-access-on-a-target).
+If Terminal opens but **SSH access** cannot inspect any host, check the
+forced command and receiver versions before changing anything on Windows.
+
 1. Connect the paired PC in the current Windows app. If needed, Windows asks
    for permission to install only the OpenSSH Client optional feature and to
    start the OpenSSH agent automatically. Approve the Windows prompts to proceed.
@@ -71,7 +75,8 @@ Obtain deployment approval before updating the private [computer proxy](../backe
 and Dashboard environment. Main's host tool installs the proxy and checks its
 peer filter and enabled site during bootstrap and upgrades. Restore the existing
 Dashboard secrets, TLS certificate and [terminal configuration and keys](terminal.md#paired-windows-access)
-on a rebuilt Main. The `ssh-hosts` endpoint is for the configured owner's
+on a rebuilt Main. Restore and verify the approved forced command on each
+rebuilt target before granting any PC access. The `ssh-hosts` endpoint is for the configured owner's
 active, version-matched Windows pairing. Keep it on the private listener.
 
 Set `HOMELAB_MIRA_COMPUTER_SSH_HOSTS` in the Dashboard configuration to a
