@@ -36,8 +36,10 @@ Check live state again before operating a service.
 Tell Mira or a specialist what you have decided. In a chat with shared
 Knowledge and write access, the agent should save a concise summary and the
 reason, if given. There is no separate save request or routine confirmation.
-**From chat** links to the specific operator message. The summary can inform
-later work. Only an operator can mark a page **Confirmed**.
+**From chat** links to the specific operator message. Agents look up earlier
+choices with `mira_knowledge_search` when they matter. You can keep using
+the summary without a confirmation step. Only an operator can mark a page
+**Confirmed** and make its text eligible for automatic context.
 
 The service matches a short phrase against one operator-authored message
 in the active conversation turn, including follow-ups already delivered to
@@ -170,13 +172,13 @@ Selected context goes to the chosen model provider.
 Standing preferences come first. Up to 50 share 3,000 characters, newest
 first. Six matching memories share a separate 6,000-character allowance.
 Recent memories can fill places when fewer than two preferences are marked.
-Knowledge adds up to three shared excerpts of 520 characters. Automatic
-context can use operator-verified pages, decisions sourced from the
-operator's chat, evidence-backed agent reviews and current release manuals
-with their packaged titles and text. Unverified edits, imports, external
-contributions, stale pages and conflicts are available only on explicit
-lookup. A contributor's write permission cannot qualify a page for recall.
-Review and verify an imported page before relying on it automatically.
+Knowledge adds up to three shared excerpts of 520 characters. Only pages
+verified by the operator and current release manuals with their packaged
+titles and text qualify for automatic context. A release conflict blocks
+automatic use. Explicit searches can also return **From chat** decisions,
+**Agent reviewed** pages, imports, other contributions and stale or
+conflicting material. A record of reading evidence cannot verify what an
+agent wrote about it. Review the exact revision before confirming it.
 
 ## Conversation history
 
@@ -261,8 +263,10 @@ the scheduled run before it uses model quota.
 
 When sharing is allowed, daily upkeep also gets up to three shared technical
 page references. The selection advances by three positions per Oslo calendar
-day. It skips decisions, archived pages, **Only me** pages and external API
-contributions. Archiving and reopening preserve authorship. This review uses
+day. Eligible sources are release manuals, operator edits and operator imports.
+The rotation skips decisions, archived pages and **Only me** pages. Agents
+and external contributors cannot enroll their own text for automatic reading.
+Archiving and reopening preserve authorship. This review uses
 the permitted tasks, reports and conversation history. An idle conversation
 review never receives the rotating list. A review can lead to an evidence-backed technical update
 or a linked finding. It cannot renew an operator verification or confirm a decision.
