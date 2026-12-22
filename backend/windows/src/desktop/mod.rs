@@ -3,6 +3,7 @@ use homelab_browser::wire::desktop as wire;
 mod activation;
 mod installation;
 mod page;
+mod placement;
 mod process;
 mod protocol;
 mod setup;

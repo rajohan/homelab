@@ -2,6 +2,7 @@
 use super::{
     Event, Events,
     activation::{MAIN_CLASS, OPEN_EXISTING},
+    placement,
     state::State,
 };
 use crate::{
@@ -16,7 +17,7 @@ pub(super) fn dialog_key(msg: &MSG) -> bool {
     recovery::dialog_key(msg)
 }
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     io,
     mem::size_of,
     ptr::{null, null_mut},
@@ -59,6 +60,7 @@ const TIMER_CHECK: usize = 1;
 const TIMER_VERIFY: usize = 2;
 const TIMER_DIALOG: usize = 3;
 const TIMER_RESUME: usize = 4;
+const TIMER_SIZE: usize = 5;
 thread_local! {
     static SENDER:RefCell<Option<Events>>=const{RefCell::new(None)};
     static MENU:RefCell<Vec<(u16,String)>>=const{RefCell::new(Vec::new())};
@@ -98,7 +100,14 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
         OPEN_EXISTING if !child && !notice_window(hwnd) => emit(Event::Command(OPEN)),
         WM_LBUTTONUP if recovery::dismiss(hwnd) => (),
         WM_CLOSE => emit(Event::Close),
-        WM_ENDSESSION if w != 0 => emit(Event::Close),
+        WM_ENDSESSION if w != 0 => {
+            placement::remember(hwnd);
+            emit(Event::Close);
+        }
+        WM_SYSCOMMAND if w as u32 & 0xfff0 == SC_MINIMIZE => {
+            placement::remember(hwnd);
+            return unsafe { DefWindowProcW(hwnd, msg, w, l) };
+        }
         WM_WTSSESSION_CHANGE => match w as u32 {
             WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT | WTS_SESSION_LOGON
             | WTS_SESSION_UNLOCK => emit(Event::SessionChanged(true)),
@@ -129,6 +138,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
             emit(Event::SessionChanged(w as u32 != PBT_APMSUSPEND))
         }
         WM_SIZE => {
+            if !child && !notice_window(hwnd) && unsafe { IsWindowVisible(hwnd) } != 0 {
+                // Coalesce resize events. Never persist the hidden startup window.
+                unsafe { SetTimer(hwnd, TIMER_SIZE, 400, None) };
+            }
             if w == SIZE_MINIMIZED as usize && !child {
                 unsafe {
                     ShowWindow(hwnd, SW_HIDE);
@@ -164,6 +177,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
             emit(Event::Command((w & 65535) as u16))
         }
         WM_TIMER => match w {
+            TIMER_SIZE if !child && !notice_window(hwnd) => {
+                unsafe { KillTimer(hwnd, TIMER_SIZE) };
+                placement::remember(hwnd);
+            }
             TIMER_CHECK => emit(Event::Check),
             TIMER_VERIFY => emit(Event::VerifySize),
             TIMER_RESUME => emit(Event::SessionChanged(true)),
@@ -312,6 +329,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
 pub struct Window {
     pub id: WindowId,
     pub child: bool,
+    maximize_on_open: Cell<bool>,
     tray: Option<NOTIFYICONDATAW>,
     pub(super) frame: Option<Frame>,
     card: Option<recovery::Card>,
@@ -355,8 +373,11 @@ impl Window {
                     | WS_MAXIMIZEBOX
                     | WS_CLIPCHILDREN
             };
+            let size = (parent.is_none() && !notice).then(placement::load);
             let r = if notice {
                 frame::initial_bounds(640, 400)
+            } else if let Some(size) = &size {
+                size.bounds()
             } else {
                 frame::initial_bounds(1280, 820)
             };
@@ -388,6 +409,7 @@ impl Window {
             let mut shell = Self {
                 id: WindowId(hwnd),
                 child: parent.is_some(),
+                maximize_on_open: Cell::new(size.is_some_and(|s| s.maximized)),
                 tray: None,
                 frame: None,
                 card: None,
@@ -661,7 +683,9 @@ impl Window {
         unsafe {
             ShowWindow(
                 self.id.0,
-                if IsIconic(self.id.0) != 0 {
+                if self.maximize_on_open.take() {
+                    SW_SHOWMAXIMIZED
+                } else if IsIconic(self.id.0) != 0 {
                     SW_RESTORE
                 } else {
                     SW_SHOW
@@ -772,6 +796,7 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         unsafe {
+            placement::remember(self.id.0);
             if let Some(t) = self.tray.take() {
                 Shell_NotifyIconW(NIM_DELETE, &t);
             }

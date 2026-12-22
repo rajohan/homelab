@@ -429,6 +429,10 @@ between origins or follows redirects.
 Connect starts the companion. Stop ends the connection and any owned native
 processes. Minimizing hides the window in the system tray without disconnecting.
 The tray uses the shared Homelab icon and shows connection status in its tooltip.
+The dashboard starts at 1360 × 940 logical pixels when space allows. It remembers
+the last normal size and maximized state locally. At launch it centers the normal
+window within the primary display's current work area, leaving the taskbar visible.
+Background startup stays hidden until the first open.
 Its menu offers Open Homelab, Settings, the available connection and update actions,
 and Exit Homelab. Double-click restores the window.
 Closing the window or choosing Exit stops the connection before exiting.

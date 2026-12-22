@@ -142,7 +142,8 @@ begin
   Image.SetBounds(Page.Width div 20, (Page.Height - Side) div 2, Side, Side);
 end;
 
-procedure CenterIntro(Page: TNewNotebookPage; Image: TBitmapImage; Heading, Body: TNewStaticText);
+procedure CenterIntro(Page: TNewNotebookPage; Image: TBitmapImage; Heading, Body: TNewStaticText;
+  RestartChoice: Boolean);
 var X, W, Y, Gap: Integer;
 begin
   PlaceMark(Page, Image);
@@ -157,9 +158,15 @@ begin
   WizardForm.AdjustLabelHeight(Body);
   Gap := ScaleY(12);
   Y := (Page.Height - Heading.Height - Gap - Body.Height) div 2;
+  if RestartChoice then
+    Y := Y - (Gap + WizardForm.YesRadio.Height + WizardForm.NoRadio.Height) div 2;
   if Y < 0 then Y := 0;
   Heading.Top := Y;
   Body.Top := Heading.Top + Heading.Height + Gap;
+  if RestartChoice then with WizardForm do begin
+    YesRadio.SetBounds(X, Body.Top + Body.Height + Gap, W, YesRadio.Height);
+    NoRadio.SetBounds(X, YesRadio.Top + YesRadio.Height, W, NoRadio.Height);
+  end;
 end;
 
 procedure CenterPage(Page: TNewNotebookPage; Image: TBitmapImage; Panel: TPanel;
@@ -174,7 +181,12 @@ begin
   Description.SetBounds(X, ScaleY(36), W, ScaleY(32));
   Gap := Pages.Top - Panel.Top;
   Y := (Page.Height - Gap - ContentHeight) div 2;
-  if (ContentHeight <= 0) or (Y < 0) then Y := 0;
+  if ContentHeight = 0 then begin
+    { Preparing initially shows only the heading and description. }
+    WizardForm.AdjustLabelHeight(Description);
+    Y := (Page.Height - Heading.Top - Description.Top - Description.Height) div 2;
+  end;
+  if (ContentHeight < 0) or (Y < 0) then Y := 0;
   Panel.Top := Y;
   Pages.SetBounds(X, Y + Gap, W, Page.Height - Y - Gap);
 end;
@@ -191,9 +203,9 @@ procedure CurPageChanged(CurPageID: Integer);
 var I, ContentHeight: Integer; Arg: String;
 begin
   with WizardForm do begin
-    ContentHeight := 0;
+    ContentHeight := -1; { Keep the full page available to unmeasured lists. }
     case CurPageID of
-      wpWelcome: CenterIntro(WelcomePage, WizardBitmapImage, WelcomeLabel1, WelcomeLabel2);
+      wpWelcome: CenterIntro(WelcomePage, WizardBitmapImage, WelcomeLabel1, WelcomeLabel2, False);
       wpSelectTasks: ContentHeight := TasksList.Top + ScaleY(24);
       wpReady: begin
         { Startup is the only choice. Show both outcomes without a scrolling memo. }
@@ -207,11 +219,16 @@ begin
         AdjustLabelHeight(ReadyLabel);
         ContentHeight := ReadyLabel.Top + ReadyLabel.Height;
       end;
+      wpPreparing: if not PreparingMemo.Visible then begin
+        ContentHeight := 0;
+        if PreparingLabel.Visible then
+          ContentHeight := PreparingLabel.Top + PreparingLabel.Height;
+        if PreparingNoRadio.Visible then
+          ContentHeight := PreparingNoRadio.Top + PreparingNoRadio.Height;
+      end;
       wpInstalling: ContentHeight := ProgressGauge.Top + ProgressGauge.Height;
-      wpFinished: if YesRadio.Visible then
-        PlaceMark(FinishedPage, WizardBitmapImage2)
-      else
-        CenterIntro(FinishedPage, WizardBitmapImage2, FinishedHeadingLabel, FinishedLabel);
+      wpFinished: CenterIntro(FinishedPage, WizardBitmapImage2, FinishedHeadingLabel,
+        FinishedLabel, YesRadio.Visible);
     end;
     if (CurPageID <> wpWelcome) and (CurPageID <> wpFinished) then
       CenterPage(InnerPage, WizardSmallBitmapImage, MainPanel, PageNameLabel,
