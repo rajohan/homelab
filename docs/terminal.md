@@ -106,6 +106,11 @@ endpoint. A grant consumes a single-use request bound to the current Windows
 connection and public fingerprint. The browser cannot supply a key, address,
 account or shell command.
 
+Closing the dialog can leave the previous check finishing on the hosts.
+Opening it again waits up to 18 seconds for that operation and rechecks
+the session before reading the keys. A grant or removal never queues
+behind another operation and never retries automatically.
+
 On a rebuilt Main restore the existing `/etc/homelab-terminal` bundle alongside
 the Dashboard configuration. The Windows inventory expects the private IPv4
 address on port 22, one plain Ed25519 pin per address and the same host key

@@ -60,6 +60,8 @@ export async function sshAccess(input: SshRequest, signal: AbortSignal) {
     }
     if (!checkTerminalSshAccessOutput(data))
         throw new Error("Invalid SSH access report. Check the hosts again.");
+    if (input.action === "inspect" && !data.hosts.some((h) => h.status === "ready"))
+        throw new Error("Could not check any hosts. SSH access is unknown.");
     return data.hosts;
 }
 

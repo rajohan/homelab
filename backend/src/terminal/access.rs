@@ -116,6 +116,21 @@ struct Key {
 // One operator action at a time. Never retry a write after an ambiguous reply.
 static ACTIVE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+async fn reserve(
+    request: &Request,
+) -> Result<tokio::sync::MutexGuard<'static, ()>, Error> {
+    let busy = || Error::conflict("Another SSH check is in progress.");
+    if matches!(request, Request::Inspect {}) {
+        // Closing Settings cancels the HTTP request, but the terminal host
+        // can still be checking a slow target for up to 14 seconds.
+        tokio::time::timeout(std::time::Duration::from_secs(18), ACTIVE.lock())
+            .await
+            .map_err(|_| busy())
+    } else {
+        ACTIVE.try_lock().map_err(|_| busy())
+    }
+}
+
 pub(super) async fn manage(
     Extension(caller): Extension<Caller>,
     Extension(pool): Extension<PgPool>,
@@ -135,11 +150,9 @@ pub(super) async fn manage(
     if !request.valid() {
         return Err(Error::bad("Check the SSH key and host selection."));
     }
-    let trusted = workstation::trusted_hosts()?;
-    let active = ACTIVE
-        .try_lock()
-        .map_err(|_| Error::conflict("Another SSH check is in progress."))?;
+    let active = reserve(&request).await?;
     who.revalidate(true).await?;
+    let trusted = workstation::trusted_hosts()?;
     let mut tx = pool.begin().await?;
     let public_key = if let Request::Grant {
         computer,
