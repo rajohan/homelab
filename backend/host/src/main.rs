@@ -48,6 +48,8 @@ mod secrets;
 #[cfg(unix)]
 mod sentinel_watch;
 mod software;
+#[cfg(target_os = "linux")]
+mod ssh_access;
 #[cfg(unix)]
 mod stack;
 mod stack_pin;
@@ -83,6 +85,11 @@ async fn main() -> std::process::ExitCode {
 
 async fn run() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(target_os = "linux")]
+    if args.as_slice() == ["ssh-access"] {
+        ssh_access::run(false)?;
+        return Ok(());
+    }
     if args.as_slice() == ["--version"] {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return Ok(());

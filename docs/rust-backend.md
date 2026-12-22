@@ -82,10 +82,12 @@ when completing an interrupted installation after checking the target.
 
 The archive also contains the static `homelab-core-restart` observer for the
 Home Assistant Core container and the static `homelab-certificate-receive`
-for its SSH container. The `native-host` Docker target exports the same three
-executables for local builds. A host can read its matching preview archive to
+and [`homelab-ssh-access`](terminal.md#activate-paired-access-on-a-target)
+for its SSH app. The `native-host` Docker target exports the same four
+executables for local builds. The paired access receiver has a separate
+activation step. A host can read its matching preview archive to
 identify its Home Assistant programs. A manual **Deploy pre-release**
-confirmation can cover both programs when the dialog lists them. The
+confirmation can cover the observer and certificate receiver when the dialog lists them. The
 hypervisor checks its archive against the exact approved version and digest.
 Unknown program builds and downgrades require operator review.
 
