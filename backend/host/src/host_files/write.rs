@@ -11,6 +11,8 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+mod nginx;
+
 const PREVIOUS: &str = "/var/backups/homelab-host-files";
 /// Units whose configuration was replaced but whose reload has not succeeded yet.
 const PENDING: &str = "/var/lib/homelab-host-files/pending-reload";
@@ -163,6 +165,11 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     let mut stale = Vec::new();
     let mut guarded = Vec::new();
     let mut waiting = Vec::new();
+    let proxy = if host == "main" {
+        Some(nginx::inspect(apply, &mut waiting)?)
+    } else {
+        None
+    };
     for entry in table::FILES
         .iter()
         .filter(|e| e.hosts.contains(&host.as_str()))
@@ -173,7 +180,14 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
                 .push(json!({"path":entry.path,"needs":format!("group {}",entry.group)}));
             continue;
         }
-        if matches(entry, gid)? {
+        let checked_site =
+            matches!(entry.path, table::COMPUTER_SITE | table::COMPUTER_PEERS);
+        if checked_site && matches!(proxy, Some(nginx::Site::Waiting)) {
+            continue;
+        }
+        let link_missing = entry.path == table::COMPUTER_SITE
+            && matches!(proxy, Some(nginx::Site::Missing));
+        if matches(entry, gid)? && !link_missing {
             continue;
         }
         // Matching files and guarded changes do not need their validator here.
@@ -260,6 +274,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         }
         // Stage and validate every other file before the first one is replaced.
         let mut staged = Vec::new();
+        let mut checked_nginx = false;
         for entry in &stale {
             let temp = stage(
                 Path::new(entry.path),
@@ -269,7 +284,12 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
                 true,
             )?;
             if let Rollout::Checked { check, unit } = entry.rollout {
-                if !accepted(check, temp.path()).await? {
+                if unit == "nginx.service" {
+                    if !checked_nginx {
+                        nginx::validate(check).await?;
+                        checked_nginx = true;
+                    }
+                } else if !accepted(check, temp.path()).await? {
                     return Err(format!("host_file_rejected: {}", entry.path).into());
                 }
                 if !units.contains(&unit) {
@@ -308,6 +328,13 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         }
         for (temp, path) in staged {
             persist(temp, Path::new(path))?;
+        }
+        match proxy {
+            Some(nginx::Site::Waiting) if units.contains(&"nginx.service") => {
+                return Err("computer_proxy_reload_waiting".into());
+            }
+            Some(nginx::Site::Waiting) | None => {}
+            Some(site) => nginx::verify(site).await?,
         }
     }
     if apply {

@@ -254,12 +254,17 @@ pub(super) const DIRECTORIES: &[Directory] = &[
     ),
 ];
 
-/// Links from the path a service reads to a file that is made at run time.
-pub(super) const LINKS: &[(&str, &str, &[&str])] = &[(
-    "/etc/adguardhome-sync/config.yaml",
-    "/run/homelab-secrets/adguard-sync.yml",
-    &["adguard"],
-)];
+pub(super) const COMPUTER_LINK: &str = "/etc/nginx/sites-enabled/mira-computer-https";
+
+/// Links from the path a service reads to its configuration.
+pub(super) const LINKS: &[(&str, &str, &[&str])] = &[
+    (
+        "/etc/adguardhome-sync/config.yaml",
+        "/run/homelab-secrets/adguard-sync.yml",
+        &["adguard"],
+    ),
+    (COMPUTER_LINK, super::table::COMPUTER_SITE, &["main"]),
+];
 
 /// A file of a package that is moved aside so a link to a host file takes its place.
 pub(super) struct Diversion {
@@ -319,9 +324,16 @@ pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/local/bin/gh", &["main"]),
 ];
 
+pub(super) const COMPUTER_CERT: [&str; 2] = [
+    "/etc/letsencrypt/live/code.home.rajohan.no/fullchain.pem",
+    "/etc/letsencrypt/live/code.home.rajohan.no/privkey.pem",
+];
+
 /// External inputs for the host tool and deployed services. Check for missing paths
 /// without reading credentials. Directory presence cannot prove its contents or access.
 pub(super) const SECRETS: &[(&str, &[&str])] = &[
+    (COMPUTER_CERT[0], &["main"]),
+    (COMPUTER_CERT[1], &["main"]),
     ("/etc/homelab-secrets/doppler.token", ALL),
     // NUT monitor credentials are local. Restore PVE's shutdown policy with them.
     ("/etc/nut/upsmon.conf", &["pve", "sentinel"]),

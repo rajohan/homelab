@@ -56,8 +56,8 @@ never enables uploads.
 2. Pause the old `code-server-gist-bridge.timer` and wait for its service to
    finish before replacing the host binary. Keep the timer and its state
    available for rollback. Never run two importers on the same settings.
-3. Apply the reviewed sudoers entry for `homelab-updater` on Main and validate
-   the private nginx configuration against the [computer proxy](../deploy/nginx/computer.conf.example).
+3. Apply the reviewed sudoers entry for `homelab-updater` on Main. The host tool
+   provisions and validates the [computer proxy](../backend/host/files/main/etc/nginx/sites-available/mira-computer-https).
    Keep the listener and peer restrictions. Verify that only the fixed
    `code-server-sync` command is allowed, never `code-server-import` as root.
 4. Confirm the matching Dashboard, worker, host tool and Windows app versions.

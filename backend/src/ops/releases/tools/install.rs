@@ -13,6 +13,10 @@ async fn linux(target: &Target, archives: &Archives) -> Result<Value, Error> {
     if report.apply_pending != Some(false)
         || if current {
             configuration::catalog_match(&target.source, &report) != Some(true)
+                || report
+                    .changed
+                    .iter()
+                    .any(|path| path.starts_with("/etc/nginx/"))
         } else {
             !archives.newer_than(installed)
         }

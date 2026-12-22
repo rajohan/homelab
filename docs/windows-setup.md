@@ -38,8 +38,10 @@ if it is no longer needed. This action does not require pairing.
 
 ## Configure SSH hosts on Main
 
-Obtain deployment approval before updating the private [computer proxy](../deploy/nginx/computer.conf.example)
-and Dashboard environment. The `ssh-hosts` endpoint is for the configured owner's
+Obtain deployment approval before updating the private [computer proxy](../backend/host/files/main/etc/nginx/sites-available/mira-computer-https)
+and Dashboard environment. Main's host tool installs the proxy and checks its
+peer filter and enabled site during bootstrap and upgrades. Restore the existing
+Dashboard secrets and TLS certificate on a rebuilt Main. The `ssh-hosts` endpoint is for the configured owner's
 active, version-matched Windows pairing. Keep it on the private listener.
 
 Set `HOMELAB_MIRA_COMPUTER_SSH_HOSTS` in the Dashboard configuration to a
