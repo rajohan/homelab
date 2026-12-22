@@ -198,7 +198,7 @@ export function EditorSync({
             )}
             {status.capturedAt && (
                 <>
-                    <div className="min-w-0 divide-y divide-primary-700 overflow-hidden rounded-lg border border-primary-700">
+                    <div className="min-w-0 divide-y divide-primary-700 overflow-hidden rounded-lg border border-primary-700 [&>details]:bg-white/5">
                         <FeedDisclosure
                             title="Portable settings"
                             icon={<Settings2 />}
