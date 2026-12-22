@@ -106,6 +106,12 @@ pub(crate) async fn forget(origin: &Url) -> Result<()> {
     let _guard = mutation_lock()?;
     vault::remove(&account(origin)).await?;
     if origin.origin().ascii_serialization() == "https://computer.home.rajohan.no" {
+        #[cfg(windows)]
+        for restore in [false, true] {
+            if let Ok(path) = crate::installation::editor_grant_path(restore) {
+                let _ = fs::remove_file(path);
+            }
+        }
         let retired = client::origin("https://computer.home.rajohan.no:3443")?;
         vault::remove(&account(&retired)).await?;
     }

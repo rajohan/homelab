@@ -20,6 +20,8 @@ export const miraDevices = {
         },
         download: query("computers_download"),
         list: query("computers_list"),
+        editor: query("computers_editor"),
+        syncEditor: mutation("computers_editor_sync"),
         pair: mutation("computers_pair"),
         revoke: mutation("computers_revoke"),
     },

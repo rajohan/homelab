@@ -16,9 +16,11 @@ mod docker;
 mod doh;
 #[cfg(unix)]
 mod edge_ddns;
-mod files;
 #[cfg(unix)]
-mod gist_bridge;
+mod editor_extensions;
+#[cfg(unix)]
+mod editor_sync;
+mod files;
 mod ha;
 mod host_files;
 #[cfg(unix)]
@@ -228,10 +230,13 @@ async fn run() -> Result<()> {
             return Ok(());
         }
         #[cfg(unix)]
-        [verb, rest @ ..] if verb == "code-server-gist-bridge" => {
-            gist_bridge::run(rest).await;
-            return Ok(());
-        }
+        [verb] if verb == "code-server-sync" => editor_sync::sync()
+            .await
+            .map_err(|_| "Editor sync failed")?,
+        #[cfg(unix)]
+        [verb] if verb == "code-server-import" => editor_sync::import()
+            .await
+            .map_err(|_| "Editor import failed")?,
         #[cfg(unix)]
         [verb] if verb == "code-server-password" => {
             return code_server::set_password().await;
@@ -424,10 +429,14 @@ fn install_result(
 }
 
 fn read_input<T: serde::de::DeserializeOwned>() -> Result<T> {
+    read_bounded(65_536)
+}
+
+fn read_bounded<T: serde::de::DeserializeOwned>(limit: usize) -> Result<T> {
     use std::io::Read;
     let mut data = Vec::new();
-    io::stdin().take(65537).read_to_end(&mut data)?;
-    if data.len() > 65536 {
+    io::stdin().take(limit as u64 + 1).read_to_end(&mut data)?;
+    if data.len() > limit {
         return Err("Request exceeds limit".into());
     }
     Ok(serde_json::from_slice(&data)?)

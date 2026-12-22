@@ -70,7 +70,7 @@ export function FeedRow({
         </>
     );
     const row = render({
-        className: `feed-row group @container/row flex w-full min-w-0 flex-1 cursor-pointer items-start gap-x-(--feed-gap) text-left text-sm [--feed-gap:0.5rem] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 sm:[--feed-gap:0.75rem] ${accessory ? "min-h-16 px-3 py-2.5 @max-[18rem]:pe-0" : "relative p-3 transition-colors duration-150 hover:bg-white/6 motion-reduce:transition-none"}`,
+        className: `feed-row group @container/row flex w-full min-w-0 flex-1 cursor-pointer ${disclosure && !detail ? "items-center" : "items-start"} gap-x-(--feed-gap) text-left text-sm [--feed-gap:0.5rem] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 sm:[--feed-gap:0.75rem] ${accessory ? "min-h-16 px-3 py-2.5 @max-[18rem]:pe-0" : "relative p-3 transition-colors duration-150 hover:bg-white/6 motion-reduce:transition-none"}`,
         children: content,
     });
     if (!accessory) return row;

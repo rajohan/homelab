@@ -125,6 +125,7 @@ services:
             HOMELAB_MIRA_AGENTMAIL_API_KEY: null
             HOMELAB_MIRA_AGENTMAIL_UPDATE_API_KEY: null
             HOMELAB_MIRA_GITHUB_OWNER: null
+            HOMELAB_MIRA_DASHBOARD_OWNER: ${HOMELAB_MIRA_DASHBOARD_OWNER:?Set the Homelab account ID Mira acts for in the dashboard}
             HOMELAB_MIRA_COMPUTER_HOST: 172.21.0.2
             HOMELAB_MIRA_COMPUTER_PORT: "3113"
             HOMELAB_DASHBOARD_DEPLOYMENT_TARGETS: *deployment-targets

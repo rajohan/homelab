@@ -132,6 +132,68 @@ export type ArrayOf_Access = {
     scope?: "desktop" | "displays";
     state: "active" | "pending" | "expired" | "stopped" | "unavailable";
 }[];
+export type Nullable_Status = {
+    appliedAt: string | null;
+    capturedAt: string | null;
+    computer: string | null;
+    extensions: {
+        allowed: boolean | null;
+        id: string;
+        state:
+            | "waiting"
+            | "unavailable"
+            | "restricted"
+            | "failed"
+            | "managed"
+            | "installed"
+            | null;
+        version: string;
+    }[];
+    pendingRemovals: string[];
+    restoreState:
+        | "pending"
+        | "running"
+        | "restored"
+        | "partial"
+        | "missing"
+        | "failed"
+        | "expired"
+        | null;
+    restoreTarget: string | null;
+    revision: string | null;
+    settings: string[];
+    state:
+        | "off"
+        | "offline"
+        | "missing"
+        | "unreadable"
+        | "waiting"
+        | "queued"
+        | "failed"
+        | "synced";
+} | null;
+export type Change =
+    | {
+          action: "enable";
+          computer: string;
+          revision?: string | null;
+      }
+    | {
+          action: "disable";
+          revision: string;
+      }
+    | {
+          action: "restore";
+          computer: string;
+          revision: string;
+      }
+    | {
+          action: "extension";
+          allow: boolean;
+          extension: string;
+          revision: string;
+      };
+export type Nullable_Uuid = string | null;
 export type ArrayOf_Computer = {
     companionVersion: string | null;
     connected: boolean;
@@ -1337,6 +1399,14 @@ export interface ToolContracts {
         input: Empty;
         output: Download;
     };
+    computers_editor: {
+        input: Empty;
+        output: Nullable_Status;
+    };
+    computers_editor_sync: {
+        input: Change;
+        output: Nullable_Uuid;
+    };
     computers_list: {
         input: Empty;
         output: ArrayOf_Computer;
@@ -1602,7 +1672,7 @@ export interface ToolContracts {
         output: ArrayOf_Switch;
     };
     mira_controls_set: {
-        input: Change;
+        input: Change1;
         output: null;
     };
     mira_conversation_history: {
@@ -1610,7 +1680,7 @@ export interface ToolContracts {
         output: BrowsePage;
     };
     mira_conversations_change: {
-        input: Change1;
+        input: Change2;
         output: null;
     };
     mira_conversations_count: {
@@ -1834,15 +1904,15 @@ export interface ToolContracts {
         output: Inbox;
     };
     mira_mail_manage: {
-        input: Change2;
+        input: Change3;
         output: Flags;
     };
     mira_mail_organize: {
-        input: Change2;
+        input: Change3;
         output: Flags;
     };
     mira_mail_organize_propose: {
-        input: Change2;
+        input: Change3;
         output: Awaiting;
     };
     mira_mail_prepare: {
@@ -1926,7 +1996,7 @@ export interface ToolContracts {
         output: ArrayOf_Pending;
     };
     mira_reports_change: {
-        input: Change1;
+        input: Change2;
         output: null;
     };
     mira_reports_create: {
@@ -5257,7 +5327,7 @@ export interface Wait1 {
     requestMode?: ("view" | "control") | null;
     waitSeconds?: number | null;
 }
-export interface Change {
+export interface Change1 {
     enabled: boolean;
     inboxId?: string | null;
     key: string;
@@ -5298,7 +5368,7 @@ export interface BrowsePage {
     }[];
     source: string;
 }
-export interface Change1 {
+export interface Change2 {
     action: "archive" | "restore" | "delete";
     id: string;
     version: number;
@@ -6947,7 +7017,7 @@ export interface Inbox {
     nextCursor: string | null;
     trust: "untrusted_mail";
 }
-export interface Change2 {
+export interface Change3 {
     action:
         | "markRead"
         | "markUnread"

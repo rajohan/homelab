@@ -200,6 +200,15 @@ export type DesktopRequest =
           type: "mira-desktop";
       }
     | {
+          action: "editorSync";
+          computer: string;
+          grant: string;
+          id: string;
+          protocol: 1;
+          restore: boolean;
+          type: "mira-desktop";
+      }
+    | {
           action: "setPrereleases";
           enabled: boolean;
           id: string;

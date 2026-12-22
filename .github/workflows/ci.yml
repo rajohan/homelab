@@ -173,7 +173,7 @@ jobs:
                       [[ "$BASE" == "$(git rev-parse --verify HEAD^1)" || "$BASE" == "$(git rev-parse --quiet --verify HEAD^1^2)" ]] &&
                       git diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$BASE" HEAD^1 -- &&
                       # Windows builds share these inputs with otherwise excluded server crates.
-                      git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- backend/src/ops/dependencies/webview2/url.rs backend/versions/src/product.rs &&
+                      git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- backend/src/ops/dependencies/webview2/url.rs backend/versions/src/editor.rs backend/versions/src/product.rs &&
                       git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- . \
                           ':(exclude)docs' ':(top,exclude,glob)*.md' \
                           ':(exclude)deploy/README.md' ':(exclude)deploy/nut/README.md' \

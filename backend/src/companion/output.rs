@@ -158,6 +158,8 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "computers_access_list" => serialized_schema::<Vec<Access>>(),
         "computers_access_request" => serialized_schema::<Access>(),
         "computers_access_stop" | "computers_revoke" => serialized_schema::<()>(),
+        "computers_editor" => serialized_schema::<Option<super::editor::Status>>(),
+        "computers_editor_sync" => serialized_schema::<Option<Uuid>>(),
         "computers_list" => serialized_schema::<Vec<Computer>>(),
         "computers_pair" => serialized_schema::<Pairing>(),
         "computers_download" => serialized_schema::<Download>(),

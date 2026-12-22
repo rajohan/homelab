@@ -33,6 +33,7 @@ secret-service.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 imagesize.workspace = true
+regex.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Security_Credentials",
     "Win32_Foundation",

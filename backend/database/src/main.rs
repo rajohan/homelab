@@ -24,6 +24,11 @@ const MIGRATIONS: &[Migration] = &[
         revision: 44,
         sql: include_str!("../../sql/migrations/dashboard/0044-chatgpt-account.sql"),
     },
+    Migration {
+        component: "dashboard",
+        revision: 45,
+        sql: include_str!("../../sql/migrations/dashboard/0045-editor-sync.sql"),
+    },
 ];
 
 #[derive(Deserialize)]

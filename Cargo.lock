@@ -2089,6 +2089,7 @@ dependencies = [
  "chrono",
  "hex",
  "imagesize",
+ "regex",
  "reqwest 0.13.5",
  "rpassword",
  "rustls",

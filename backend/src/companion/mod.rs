@@ -2,6 +2,7 @@ pub(crate) mod browser;
 mod commands;
 mod consent;
 mod device;
+pub(crate) mod editor;
 pub(crate) mod model;
 mod operator;
 mod output;
@@ -72,6 +73,14 @@ pub(crate) fn catalog() -> Vec<Tool> {
             "computers_download",
             "Inspect the current verified companion installer in the release inventory.",
         ),
+        tool::<Empty>(
+            "computers_editor",
+            "Inspect portable editor sync for the signed-in code-server owner.",
+        ),
+        tool::<editor::Change>(
+            "computers_editor_sync",
+            "Change the editor source or extension consent, or authorize one local restore.",
+        ),
         tool::<Pair>(
             "computers_pair",
             "Create a one-use computer pairing ticket after operator verification.",
@@ -92,6 +101,9 @@ pub(crate) async fn cleanup(pool: &PgPool) -> Result<(), Error> {
         commands::reconcile(&mut tx, &owner).await?;
         tx.commit().await?;
     }
+    sqlx::query("UPDATE mira_editor_sync SET computer_id=NULL,connection_id=NULL,issue=NULL,next_attempt_at=NULL,revision=$1
+        WHERE computer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mira_computers c WHERE c.id=computer_id AND c.owner=mira_editor_sync.owner AND c.state='paired' AND c.expires_at>now())")
+        .bind(Uuid::new_v4()).execute(pool).await?;
     sqlx::query(include_str!("prune_devices.sql"))
         .execute(pool)
         .await?;
@@ -157,6 +169,13 @@ pub(crate) async fn call(
             let mut db = pool.acquire().await?;
             update::download(&mut db).await
         }
+        "computers_editor" => {
+            let _: Empty = serde_json::from_value(input)?;
+            editor::status(pool, owner).await
+        }
+        "computers_editor_sync" => {
+            editor::change(pool, owner, serde_json::from_value(input)?).await
+        }
         "computers_pair" => {
             let Pair { label } = serde_json::from_value(input)?;
             let label = label.trim();
@@ -208,6 +227,7 @@ pub(crate) async fn call(
                     "Computer changed or is no longer available. Refresh before retrying.",
                 ));
             }
+            editor::disconnect(&mut tx, id).await?;
             device::retire(&mut tx, owner, id).await?;
             crate::event(&mut tx, owner, "computer.revoked", &id.to_string()).await?;
             tx.commit().await?;

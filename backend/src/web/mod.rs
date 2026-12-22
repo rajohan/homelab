@@ -101,10 +101,14 @@ impl Browser {
             | "system_weather"
             | "automation_list"
             | "computers_list"
+            | "computers_editor"
             | "computers_download"
             | "computers_access_list"
             | "computers_access_stop" => false,
-            "computers_pair" | "computers_revoke" | "computers_access_request" => true,
+            "computers_pair"
+            | "computers_editor_sync"
+            | "computers_revoke"
+            | "computers_access_request" => true,
             _ if op.starts_with("browser_") => crate::browser::requires_fresh(op),
             "tasks.create" | "tasks.update" => {
                 input["assignee"] == "mira"

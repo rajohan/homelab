@@ -4,6 +4,11 @@ mod device;
 #[cfg(windows)]
 mod driver;
 #[cfg(windows)]
+#[path = "../../versions/src/editor.rs"]
+pub mod editor;
+#[cfg(windows)]
+mod editor_sync;
+#[cfg(windows)]
 mod installation;
 mod pairing;
 mod presence;

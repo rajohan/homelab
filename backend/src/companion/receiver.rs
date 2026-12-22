@@ -88,6 +88,7 @@ async fn handle(
         "enroll"
             | "connect"
             | "heartbeat"
+            | "editor-sync"
             | "update"
             | "access/pending"
             | "access/accept"
@@ -143,6 +144,8 @@ async fn handle(
     };
     let maximum = if matches!(op.as_str(), "commands/finish" | "browser/poll") {
         3 * 1024 * 1024
+    } else if op == "editor-sync" {
+        homelab_versions::editor::PROFILE_LIMIT + 512
     } else if op == "browser/navigation" {
         8192
     } else {
@@ -161,6 +164,7 @@ async fn handle(
     };
     let result = match op.as_str() {
         "enroll" => device::enroll(&s.pool, &token, input).await,
+        "editor-sync" => super::editor::receive(&s.pool, &token, input).await,
         "connect" => device::connect(&s.pool, &token, input).await,
         "update" => check_update(&s.pool, &token, input, release_status).await,
         "commands/claim" => super::commands::claim(&s.pool, &token, input).await,

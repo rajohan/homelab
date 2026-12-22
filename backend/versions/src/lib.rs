@@ -1,4 +1,6 @@
 //! Shared package versions and release identities for dashboard and host verification.
+pub mod editor;
+pub mod editor_sync;
 pub mod exporter;
 pub mod github;
 pub mod preview;

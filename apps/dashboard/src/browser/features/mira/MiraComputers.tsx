@@ -22,6 +22,7 @@ import { WindowsDownload } from "../releases/WindowsDownload";
 import { ComputerPairDialog } from "./ComputerPairDialog";
 import { olderComputerVersion } from "./computerVersions";
 import { DesktopComputer } from "./DesktopComputer";
+import { EditorSync } from "./EditorSync";
 import { computerName, useComputers } from "./useComputers";
 
 const platforms = { win32: "Windows", darwin: "macOS", linux: "Linux" };
@@ -111,6 +112,7 @@ export function MiraComputers() {
             </InventoryToolbar>
             <div className="space-y-3 bg-surface-panel p-4 sm:p-5">
                 <DesktopComputer />
+                <EditorSync computers={computers} fresh={fresh} />
                 <QueryStatus
                     query={query}
                     label="Loading computers…"
