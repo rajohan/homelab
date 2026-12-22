@@ -205,6 +205,9 @@ pub struct State {
     pub can_stop: bool,
     pub can_update: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 100))]
+    pub update_percent: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Setup")]
     pub setup: Option<Setup>,
     #[serde(skip_serializing_if = "Option::is_none")]

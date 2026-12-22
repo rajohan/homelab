@@ -578,8 +578,15 @@ and **Cancel update and disconnect** in the tray stop both the connection
 and the update. When the PC is already disconnected, the tray offers
 **Cancel update**. Work running on the server continues.
 
-The companion reports the verified version as soon as the download begins. When the
-download finishes it transfers a separate bounded metadata line and the exact installer
+The download meter uses bytes written from the network against the verified
+release size. The companion sends at most 100 increasing integer percentages
+after the version. The last one requires the complete size and matching hash.
+The app then shows **Verifying** while the second release check and local
+verification finish. During setup the meter follows Inno Setup's own gauge.
+Its messages affect presentation only. Only a successful installer exit
+confirms installation. The first upgrade from an older app uses its old UI.
+
+When the download finishes, the companion transfers a separate bounded metadata line and the exact installer
 bytes over its private launcher pipe, never a credential, URL or local path. The launcher
 verifies its own copy and keeps a native read handle that denies modification
 and deletion. It requires clean download-process exit and unexpired evidence

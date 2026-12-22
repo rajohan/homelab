@@ -59,7 +59,7 @@ pub(super) fn offer(
     download: bool,
     include_prereleases: bool,
     directory: &Path,
-    notify: impl FnOnce(&str),
+    notify: impl Fn(&str, u8),
 ) -> io::Result<OfferResult> {
     let info: Offer =
         serde_json::from_str(&line(&mut input, 1024)?).map_err(|_| invalid())?;
@@ -81,7 +81,19 @@ pub(super) fn offer(
             Some(v),
         ) => OfferResult::State(s, Some(v)),
         (None, Some(v)) if download => {
-            notify(&v);
+            // Only strictly increasing percentages precede the signed-off
+            // receipt and bytes. Progress itself grants no trust to the file.
+            let mut percent = 0;
+            notify(&v, percent);
+            while percent < 100 {
+                let next: u8 =
+                    serde_json::from_str(&line(&mut input, 3)?).map_err(|_| invalid())?;
+                if next <= percent || next > 100 {
+                    return Err(invalid());
+                }
+                percent = next;
+                notify(&v, percent);
+            }
             return Ok(OfferResult::Download(Artifact::receive(
                 input,
                 directory,
@@ -190,14 +202,16 @@ impl Artifact {
         }
         Ok(())
     }
-    pub fn install(mut self) -> io::Result<bool> {
+    pub fn install(mut self, progress_id: u32) -> io::Result<bool> {
         self.require_fresh()?;
+        let progress = format!("/HOMELABPROGRESS={progress_id}");
         let args = [
             "/CURRENTUSER",
             "/VERYSILENT",
             "/SUPPRESSMSGBOXES",
             "/NORESTART",
             "/SP-",
+            &progress,
         ]
         .map(String::from);
         let mut job = Job::spawn(&self.file, &args, false)?;

@@ -149,6 +149,7 @@ export type Nullable_Dialog =
                 detail: string;
                 kind: "offer" | "progress" | "notice" | "recovery";
                 offline?: boolean;
+                percent?: number | null;
                 revision: number;
                 session: number;
                 title: string;
@@ -1765,6 +1766,7 @@ export interface Reply {
             running: boolean;
         };
         startOnLogin?: boolean;
+        updatePercent?: number | null;
         [k: string]: unknown;
     };
     type: "mira-desktop";
