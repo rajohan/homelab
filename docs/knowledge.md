@@ -170,9 +170,13 @@ Selected context goes to the chosen model provider.
 Standing preferences come first. Up to 50 share 3,000 characters, newest
 first. Six matching memories share a separate 6,000-character allowance.
 Recent memories can fill places when fewer than two preferences are marked.
-Knowledge adds up to three excerpts of 520 characters. A stale or conflicting
-page is omitted from automatic context. Explicit searches can still find it
-for correction. Unverified decisions are suggestions.
+Knowledge adds up to three shared excerpts of 520 characters. Automatic
+context can use operator-verified pages, decisions sourced from the
+operator's chat, evidence-backed agent reviews and current release manuals
+with their packaged titles and text. Unverified edits, imports, external
+contributions, stale pages and conflicts are available only on explicit
+lookup. A contributor's write permission cannot qualify a page for recall.
+Review and verify an imported page before relying on it automatically.
 
 ## Conversation history
 
@@ -257,7 +261,8 @@ the scheduled run before it uses model quota.
 
 When sharing is allowed, daily upkeep also gets up to three shared technical
 page references. The selection advances by three positions per Oslo calendar
-day. It skips decisions, archived pages and **Only me** pages. This review uses
+day. It skips decisions, archived pages, **Only me** pages and external API
+contributions. Archiving and reopening preserve authorship. This review uses
 the permitted tasks, reports and conversation history. An idle conversation
 review never receives the rotating list. A review can lead to an evidence-backed technical update
 or a linked finding. It cannot renew an operator verification or confirm a decision.

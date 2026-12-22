@@ -66,6 +66,7 @@ pub(in crate::mira) struct History {
 
 /// Supply only versioned pointers to an existing daily upkeep run. No copied
 /// article content, new schedule or cursor survives an access change.
+/// An external contributor cannot direct upkeep to read a page it supplied.
 pub(in crate::mira) async fn upkeep_pages(
     pool: &PgPool,
     run: &authority::RunPrincipal,
@@ -80,6 +81,7 @@ pub(in crate::mira) async fn upkeep_pages(
         "SELECT jsonb_build_object('id',m.id,'version',m.version)
          FROM mira_memory m WHERE m.owner=$1 AND m.deleted_at IS NULL
            AND m.knowledge->>'private'='false' AND m.knowledge->>'kind'<>'decision'
+           AND m.editor<>'contributor'
            AND EXISTS (SELECT FROM mira_runs r
              JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner
              WHERE r.id=$2 AND r.owner=m.owner AND r.automation_kind='memory'

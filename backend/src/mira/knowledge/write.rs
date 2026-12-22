@@ -500,9 +500,11 @@ pub(super) async fn archive(
     if q.archived {
         memory::snapshot(tx, owner, id, version, true).await?;
     }
+    // Preserve authorship across archival and reopening. The audit below
+    // records who changed visibility without treating it as an operator edit.
     let row=sqlx::query_as::<_,(String,String)>(
-        "UPDATE mira_memory SET deleted_at=CASE WHEN $4 THEN now() ELSE NULL END,version=version+1,
-          editor='operator',source_run=NULL,updated_at=now()
+        "UPDATE mira_memory SET deleted_at=CASE WHEN $4 THEN now() ELSE NULL END,
+          version=version+1,updated_at=now()
          WHERE owner=$1 AND id=$2 AND version=$3 AND knowledge IS NOT NULL AND upstream IS NULL
            AND (deleted_at IS NULL)=$4 RETURNING title,content")
         .bind(owner).bind(id).bind(version).bind(q.archived).fetch_optional(&mut **tx).await?
