@@ -119,23 +119,28 @@ fn login(tools: &Path, dir: &Path, alias: &str, host: &Host) -> io::Result<Job> 
 
 pub(super) fn accessible(tools: &Path, dir: &Path, hosts: &Hosts) -> Vec<String> {
     let mut verified = Vec::new();
-    let mut remaining = hosts.0.iter();
-    loop {
-        let deadline = Instant::now() + Duration::from_secs(7);
-        let mut pending = Vec::new();
-        for (name, host) in remaining.by_ref().take(4) {
-            pending.push((name, login(tools, dir, name, host)));
-        }
-        if pending.is_empty() {
-            return verified;
-        }
-        for (name, job) in pending {
-            if job
-                .and_then(|job| round_trip(job, deadline))
-                .unwrap_or(false)
-            {
-                verified.push(name.clone());
+    let targets: Vec<_> = hosts.0.iter().collect();
+    for batch in targets.chunks(4) {
+        thread::scope(|scope| {
+            // Send and read each challenge independently. One stalled SSH
+            // session must not consume another host's response window.
+            let mut pending = Vec::new();
+            for &(name, host) in batch {
+                if let Ok(check) = thread::Builder::new().spawn_scoped(scope, move || {
+                    let deadline = Instant::now() + Duration::from_secs(7);
+                    login(tools, dir, name, host)
+                        .and_then(|job| round_trip(job, deadline))
+                        .unwrap_or(false)
+                }) {
+                    pending.push((name, check));
+                }
             }
-        }
+            for (name, check) in pending {
+                if check.join().unwrap_or(false) {
+                    verified.push(name.clone());
+                }
+            }
+        });
     }
+    verified
 }
