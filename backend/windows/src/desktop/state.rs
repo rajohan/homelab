@@ -27,6 +27,14 @@ impl Dialog {
         self.model = None;
         self.revision += 1;
     }
+    fn progress(&mut self, message: &str, percent: Option<u8>) {
+        self.show("progress", message, "");
+        if let (Some(model), Some(value)) = (&mut self.model, percent) {
+            model["percent"] = json!(value);
+            // The native recovery surface displays text if WebView2 is missing.
+            model["detail"] = json!(format!("{value}%"));
+        }
+    }
 }
 struct Running {
     seq: u64,
@@ -45,9 +53,10 @@ pub(super) struct State {
     include_prereleases: bool,
     download: Option<Running>,
     update_message: Option<String>,
+    update_percent: Option<u8>,
     verified: Option<Artifact>,
     install_after_stop: bool,
-    installing: bool,
+    installing: Option<u32>,
     reconnect: bool,
     resume_on_unlock: bool,
     stopping: bool,
@@ -75,9 +84,10 @@ impl State {
             include_prereleases: super::installation::prereleases(None).unwrap_or(false),
             download: None,
             update_message: None,
+            update_percent: None,
             verified: None,
             install_after_stop: false,
-            installing: false,
+            installing: None,
             reconnect: false,
             resume_on_unlock: false,
             stopping: false,
@@ -93,7 +103,7 @@ impl State {
             || self.resume_on_unlock
             || self.update_message.is_some()
             || self.download.is_some()
-            || self.installing
+            || self.installing.is_some()
     }
     pub fn can_start(&self) -> bool {
         !self.setup.running()
@@ -103,10 +113,10 @@ impl State {
             && !self.closing
     }
     pub fn can_stop(&self) -> bool {
-        self.busy() && !self.stopping && !self.installing
+        self.busy() && !self.stopping && self.installing.is_none()
     }
     pub fn can_exit(&self) -> bool {
-        !self.installing && !self.closing && !self.setup.running()
+        self.installing.is_none() && !self.closing && !self.setup.running()
     }
     pub fn can_update(&self) -> bool {
         !self.setup.running()
@@ -115,7 +125,7 @@ impl State {
             && !self.closing
             && self.update_message.is_none()
             && self.download.is_none()
-            && !self.installing
+            && self.installing.is_none()
             && self
                 .connection
                 .as_ref()
@@ -159,6 +169,7 @@ impl State {
             can_start: self.can_start(),
             can_stop: self.can_stop(),
             can_update: self.can_open_update(),
+            update_percent: self.update_percent,
             setup: Some(self.setup.snapshot(self.can_setup())),
             start_on_login: None,
             include_prereleases: Some(self.include_prereleases),
@@ -226,6 +237,7 @@ impl State {
         self.verified.take();
         self.dialog.dismiss();
         self.update_message = None;
+        self.update_percent = None;
         self.message = "Stopping…".into();
         if self.connection.is_none() && self.download.is_none() {
             self.stopping = false;
@@ -276,7 +288,7 @@ impl State {
             && self.connection.is_none()
             && self.download.is_none()
             && self.discovery.is_none()
-            && !self.installing
+            && self.installing.is_none()
     }
     pub fn set_prereleases(&mut self, enabled: bool) -> Result<(), &'static str> {
         if !self.can_update() {
@@ -303,28 +315,30 @@ impl State {
             return;
         }
         if let Some(msg) = &self.update_message {
-            self.dialog.show("progress", msg, "");
+            self.dialog.progress(msg, self.update_percent);
             return;
         }
         if !self.can_update() {
             return;
         }
         self.reconnect = false;
-        self.progress("Checking for updates…".into(), true);
+        self.progress("Checking for updates…".into(), None, true);
         if let Some(d) = &self.discovery {
             let _ = d.stop.send(());
         } else {
             self.start_download();
         }
     }
-    fn progress(&mut self, s: String, open: bool) {
+    fn progress(&mut self, s: String, percent: Option<u8>, open: bool) {
         if open || self.dialog.model.is_some() {
-            self.dialog.show("progress", &s, "");
+            self.dialog.progress(&s, percent);
         }
         self.update_message = Some(s);
+        self.update_percent = percent;
     }
     fn end(&mut self, notice: Option<(&str, &str)>) {
         self.update_message = None;
+        self.update_percent = None;
         self.install_after_stop = false;
         self.verified.take();
         if let Some((title, detail)) = notice
@@ -357,6 +371,7 @@ impl State {
             detail,
         );
         self.update_message = Some(format!("Homelab {} is ready to install.", a.version));
+        self.update_percent = None;
         self.verified = Some(a);
     }
     pub fn decision(&mut self, action: &str) {
@@ -371,7 +386,7 @@ impl State {
         } else if action == format!("accept:{}", self.dialog.revision)
             && self.verified.is_some()
             && !self.install_after_stop
-            && !self.installing
+            && self.installing.is_none()
         {
             if let Some(c) = &self.connection {
                 self.install_after_stop = true;
@@ -379,6 +394,7 @@ impl State {
                 let _ = c.stop.send(());
                 self.progress(
                     "Ending local computer access before updating…".into(),
+                    None,
                     true,
                 );
             } else {
@@ -398,15 +414,38 @@ impl State {
             )));
             return;
         }
-        self.installing = true;
+        let id = (Uuid::new_v4().as_u128() as u32 & i32::MAX as u32).max(1);
+        self.installing = Some(id);
         let version = a.version.clone();
-        self.progress(format!("Installing Homelab {version}…"), true);
+        self.progress(format!("Installing Homelab {version}…"), None, true);
         self.lease.take();
         let events = self.events.clone();
-        thread::spawn(move || events.push(Event::Installed(version, a.install())));
+        thread::spawn(move || events.push(Event::Installed(version, a.install(id))));
+    }
+    // Installer messages are for display only. Only the supervised job can
+    // confirm the result, release the lease or start the new app.
+    pub fn install_progress(&mut self, id: u32, percent: u8) {
+        if id == 0
+            || self.installing != Some(id)
+            || self.update_percent.is_some_and(|old| old >= percent)
+        {
+            return;
+        }
+        if percent == 101 {
+            // Ignore late gauge messages during Setup's final checks.
+            self.installing = Some(0);
+            self.progress("Finishing installation…".into(), None, false);
+        } else if let Some(version) = &self.available {
+            self.progress(
+                format!("Installing Homelab {version}…"),
+                Some(percent),
+                false,
+            );
+        }
     }
     pub fn installed(&mut self, version: String, result: io::Result<bool>) {
-        self.installing = false;
+        self.installing = None;
+        self.update_percent = None;
         match result {
             Ok(true) => {
                 self.installed = Some(version);
@@ -464,10 +503,22 @@ impl State {
                 self.computer = None;
                 return;
             }
-            Notice::Downloading(version) => {
+            Notice::Downloading(version, percent) => {
                 if !self.closing && !self.stopping {
                     self.available = Some(version.clone());
-                    self.progress(format!("Downloading Homelab {version}…"), false);
+                    if percent == 100 {
+                        self.progress(
+                            format!("Verifying Homelab {version}…"),
+                            None,
+                            false,
+                        );
+                    } else {
+                        self.progress(
+                            format!("Downloading Homelab {version}…"),
+                            Some(percent),
+                            false,
+                        );
+                    }
                 }
                 return;
             }

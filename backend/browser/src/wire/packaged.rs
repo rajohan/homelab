@@ -120,6 +120,9 @@ pub struct DesktopNotice {
     pub revision: u64,
     pub kind: Notice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 100))]
+    pub percent: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub offline: Option<bool>,
     pub title: String,

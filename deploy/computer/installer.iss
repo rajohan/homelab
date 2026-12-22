@@ -82,6 +82,8 @@ var
   Maintenance: THandle;
   RollbackVersion: String;
   ExpectedPaths, ExpectedHashes: TArrayOfString;
+  ProgressId, LastProgress: Integer;
+  ProgressWindow: HWND;
 
 { Use the native caption so Windows can apply the same black frame to
   Setup and Uninstall. Older systems keep their own caption colors. }
@@ -107,6 +109,27 @@ end;
 procedure InitializeWizard;
 begin
   StyleCaption(WizardForm.Handle);
+  if WizardSilent then begin
+    ProgressId := StrToIntDef(ExpandConstant('{param:HOMELABPROGRESS|0}'), 0);
+    if ProgressId > 0 then
+      ProgressWindow := FindWindowByClassName('Homelab.Desktop.Main');
+  end;
+  LastProgress := -1;
+end;
+
+{ Only tell the running Windows app what Setup's own gauge shows. A missing
+  or closed window must not prevent manual installs or repairs. }
+procedure ReportProgress(Value: Integer);
+begin
+  if (ProgressWindow = 0) or (Value <= LastProgress) then Exit;
+  LastProgress := Value;
+  PostMessage(ProgressWindow, $8004, ProgressId, Value);
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+begin
+  if (MaxProgress > 0) and (CurProgress >= 0) and (CurProgress <= MaxProgress) then
+    ReportProgress((Int64(CurProgress) * 100) div MaxProgress);
 end;
 
 { Share one logo column and one content column across all standard pages.
@@ -445,6 +468,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var EngineDir: String; Code: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
+  ReportProgress(101);
   EngineDir := ExpandConstant('{app}\browser-engines\{#Engine}');
   CheckLocalPath(EngineDir);
   if not Exec(ExpandConstant('{sys}\icacls.exe'),

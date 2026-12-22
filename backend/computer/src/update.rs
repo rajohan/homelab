@@ -134,7 +134,12 @@ fn asset_redirect(from: &Url, location: &str) -> Result<Url> {
     Ok(to)
 }
 
-async fn stage(http: &Client, mut asset: Url, release: &Release) -> Result<File> {
+async fn stage(
+    http: &Client,
+    mut asset: Url,
+    release: &Release,
+    out: &mut (impl AsyncWrite + Unpin),
+) -> Result<File> {
     let mut redirects = 0;
     let mut response = loop {
         // No private headers or cookies are copied to the asset request or its redirects.
@@ -165,6 +170,8 @@ async fn stage(http: &Client, mut asset: Url, release: &Release) -> Result<File>
         tempfile::tempfile().map_err(|_| "Could not stage the installer.")?,
     );
     let mut size = 0;
+    let mut sent = 0;
+    let mut last = Instant::now();
     let mut hash = Sha256::new();
     while let Some(bytes) = response
         .chunk()
@@ -179,10 +186,20 @@ async fn stage(http: &Client, mut asset: Url, release: &Release) -> Result<File>
         file.write_all(&bytes)
             .await
             .map_err(|_| "Could not stage the installer.")?;
+        // Count the network transfer, not the later copy of the verified
+        // installer. The validated release size is 1 byte to 512 MiB.
+        let percent = size * 100 / release.size;
+        if percent > sent && percent < 100 && last.elapsed() >= Duration::from_millis(100)
+        {
+            line(out, &percent).await?;
+            sent = percent;
+            last = Instant::now();
+        }
     }
     if size != release.size || hex::encode(hash.finalize()) != release.sha256 {
         return Err("The installer does not match the verified release.");
     }
+    line(out, &100).await?;
     file.rewind()
         .await
         .map_err(|_| "Could not read the staged installer.")?;
@@ -226,7 +243,7 @@ pub(crate) async fn run(
 
     // Keep the verified file handle across the second private lookup and the handoff.
     let (mut file, confirmation, new_expiry) = timeout_at(expires, async {
-        let file = stage(http, asset, &release).await?;
+        let file = stage(http, asset, &release, out).await?;
         match discover(http, &endpoint, token, installed, include_prereleases).await? {
             Offer::Available {
                 release: fresh,

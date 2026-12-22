@@ -45,7 +45,7 @@ pub(super) enum Notice {
     Reconnecting,
     Paired(Uuid),
     Unpaired,
-    Downloading(String),
+    Downloading(String, u8),
     Finished { clean: bool, result: Option<Output> },
 }
 pub(super) fn start(
@@ -201,7 +201,7 @@ fn read_output(
             matches!(op, Operation::Download(_)),
             previews,
             &base,
-            |version| notify(Notice::Downloading(version.to_owned())),
+            |version, percent| notify(Notice::Downloading(version.to_owned(), percent)),
         )
         .map(Output::Release);
     }

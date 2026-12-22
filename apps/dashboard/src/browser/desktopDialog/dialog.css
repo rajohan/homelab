@@ -1,5 +1,6 @@
 @import "../../../../../packages/ui/src/styles/index.css";
 @source "./DesktopDialog.tsx";
+@source "./WindowsUpdateProgress.tsx";
 @source "./ComputerConsentDialog.tsx";
 
 :root {

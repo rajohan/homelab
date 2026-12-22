@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Monitor, Plug, Square, Unplug } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { WindowsUpdateProgress } from "../../desktopDialog/WindowsUpdateProgress";
 import { hasDesktopBridge, requestDesktop } from "./desktopClient";
 import { stateKey, useDesktopState } from "./useDesktopState";
 
@@ -70,8 +71,18 @@ export function DesktopComputer() {
             <SectionHeader
                 title="This Windows PC"
                 icon={Monitor}
-                description={current?.message ?? ""}
+                description={
+                    typeof current?.updatePercent === "number"
+                        ? ""
+                        : (current?.message ?? "")
+                }
             />
+            {typeof current?.updatePercent === "number" && (
+                <WindowsUpdateProgress
+                    label={current.message}
+                    percent={current.updatePercent}
+                />
+            )}
             {state.isPending && <LoadingState label="Checking Windows app…" />}
             {connectionError && <ErrorNotice error={connectionError} />}
             {current && (

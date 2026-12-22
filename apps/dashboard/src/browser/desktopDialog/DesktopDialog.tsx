@@ -2,6 +2,8 @@ import type { HttpContracts } from "@homelab/contracts/generated/http";
 import { ActionGroup, Button, Modal } from "@homelab/ui";
 import { Check, Clock3, Download, EyeOff, Info, RefreshCw, WifiOff } from "lucide-react";
 
+import { WindowsUpdateProgress } from "./WindowsUpdateProgress";
+
 type DesktopDialogState = Exclude<
     NonNullable<HttpContracts["desktopDialog"]["output"]>,
     { kind: "consent" }
@@ -51,13 +53,17 @@ export function DesktopDialog({
                 </ActionGroup>
             }
         >
-            <output
+            <div
                 data-autofocus
                 tabIndex={-1}
                 className="block text-sm leading-6 text-primary-200 outline-none"
             >
-                {state.kind === "progress" ? state.title : state.detail}
-            </output>
+                {state.kind === "progress" ? (
+                    <WindowsUpdateProgress label={state.title} percent={state.percent} />
+                ) : (
+                    <output>{state.detail}</output>
+                )}
+            </div>
         </Modal>
     );
 }

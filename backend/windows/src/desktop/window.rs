@@ -42,6 +42,8 @@ use windows_sys::Win32::{
 
 pub const WAKE: u32 = WM_APP + 1;
 const TRAY: u32 = WM_APP + 2;
+// Mirrors the Inno Setup callback. 101 means post-install checks are running.
+const INSTALL_PROGRESS: u32 = WM_APP + 4;
 pub const OPEN: u16 = 10;
 pub const SETTINGS: u16 = 11;
 pub const CONNECT: u16 = 12;
@@ -82,6 +84,14 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
     let child = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CHILD != 0 };
     match msg {
         WAKE => (),
+        INSTALL_PROGRESS
+            if !child
+                && !notice_window(hwnd)
+                && w <= i32::MAX as usize
+                && (0..=101).contains(&l) =>
+        {
+            emit(Event::InstallProgress(w as u32, l as u8))
+        }
         created if created != 0 && created == taskbar_created() && !child => {
             emit(Event::TaskbarCreated)
         }

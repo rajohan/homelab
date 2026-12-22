@@ -51,6 +51,7 @@ enum Event {
     Detached(u64),
     Address(u64),
     Process(u64, Operation, Notice),
+    InstallProgress(u32, u8),
     Installed(String, io::Result<bool>),
     SetupFinished(setup::Outcome),
     Decision(String),
@@ -642,6 +643,9 @@ impl App {
                 }
             }
             Event::Decision(s) => self.state.decision(&s),
+            Event::InstallProgress(id, percent) => {
+                self.state.install_progress(id, percent)
+            }
             Event::Installed(v, result) => self.state.installed(v, result),
             Event::SetupFinished(result) => {
                 self.state.setup = setup::Status::Finished(result);
