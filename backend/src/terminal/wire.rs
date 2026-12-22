@@ -192,6 +192,11 @@ pub(crate) struct EndRequest {
     deny_unknown_fields
 )]
 pub(crate) enum HostRequest {
+    SshAccess {
+        token: String,
+        owner: String,
+        task: Box<super::access::Task>,
+    },
     Catalog {
         token: String,
         login: String,
@@ -255,6 +260,9 @@ pub(crate) struct Record {
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum HostReply {
+    SshAccess {
+        report: super::access::Report,
+    },
     Catalog {
         granted: bool,
         targets: Vec<TargetSummary>,

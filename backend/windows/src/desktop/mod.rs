@@ -371,7 +371,27 @@ impl App {
         let computer = self.state.setup_computer();
         self.state
             .inspection
-            .start(self.events.clone(), computer, refresh)
+            .start(self.events.clone(), computer, refresh, None)
+    }
+    fn verify_ssh(
+        &mut self,
+        computer: Uuid,
+        fingerprint: String,
+        hosts: Vec<String>,
+    ) -> std::result::Result<(), &'static str> {
+        if !self.page_ready
+            || !self.win.visible()
+            || !self.state.can_setup()
+            || self.state.setup_computer() != Some(computer)
+        {
+            return Err("Reconnect this PC to verify SSH access.");
+        }
+        self.state.inspection.start(
+            self.events.clone(),
+            Some(computer),
+            true,
+            Some((fingerprint, hosts)),
+        )
     }
     fn start_setup(
         &mut self,
@@ -492,6 +512,11 @@ impl App {
                 return;
             }
             Action::InspectSetup {} => self.inspect_setup(false).err(),
+            Action::VerifySsh {
+                computer,
+                fingerprint,
+                hosts,
+            } => self.verify_ssh(computer, fingerprint, hosts).err(),
             Action::SetUpSsh { computer } => self.start_setup(Some(computer)).err(),
             Action::ConnectNas {} => self.start_setup(None).err(),
             Action::EditorSync {

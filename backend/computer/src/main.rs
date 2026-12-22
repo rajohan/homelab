@@ -15,6 +15,9 @@ mod presence;
 mod presence_status;
 #[path = "../../versions/src/product.rs"]
 pub mod product;
+#[cfg(windows)]
+#[path = "../../browser/src/wire/ssh.rs"]
+pub mod ssh;
 mod update;
 
 use std::io::{IsTerminal, Read};
@@ -81,13 +84,33 @@ async fn run() -> Result<()> {
     let client = client::http()?;
     #[cfg(windows)]
     if action == "ssh-hosts" {
+        let invalid = "Invalid SSH setup request.";
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .take(257)
+            .read_to_end(&mut bytes)
+            .map_err(|_| invalid)?;
+        let input: ssh::Request = serde_json::from_slice(&bytes).map_err(|_| invalid)?;
+        if bytes.len() > 256
+            || input
+                .public_key
+                .as_deref()
+                .is_some_and(|k| !ssh::ed25519(k))
+        {
+            return Err(invalid);
+        }
         let url = origin
             .join("/api/mira/computers/ssh-hosts")
             .map_err(|_| "Unknown setup server.")?;
-        let reply: serde_json::Value =
-            client::post(&client, url, &token, &serde_json::json!({}), false)
-                .await
-                .map_err(|_| "SSH host keys unavailable.")?;
+        let reply: serde_json::Value = client::post(
+            &client,
+            url,
+            &token,
+            &serde_json::to_value(input).map_err(|_| invalid)?,
+            false,
+        )
+        .await
+        .map_err(|_| "SSH host keys unavailable.")?;
         println!("{reply}");
         return Ok(());
     }

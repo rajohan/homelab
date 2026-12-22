@@ -674,6 +674,31 @@ impl Host {
         }
     }
 
+    async fn ssh_access(
+        &self,
+        token: &str,
+        owner: &str,
+        task: super::access::Task,
+    ) -> HostReply {
+        let verified = match self.operator(token, true).await {
+            Ok(account) => account,
+            Err(error) => return error,
+        };
+        if verified != owner || self.granted(&verified).is_err() {
+            return failure(
+                ErrorCode::Forbidden,
+                "SSH access is not granted to this account.",
+            );
+        }
+        match super::access::apply(&self.config, task).await {
+            Some(report) => HostReply::SshAccess { report },
+            None => failure(
+                ErrorCode::BadRequest,
+                "Check the SSH request and trusted host list.",
+            ),
+        }
+    }
+
     /// End one of this sign-in's shells without attaching to it.
     async fn finish(&self, token: &str, login: &str, id: Uuid) -> HostReply {
         let owner = match self.operator(token, false).await {
@@ -1005,6 +1030,11 @@ async fn respond(host: Arc<Host>, stream: UnixStream) {
         return;
     };
     let opened = match request {
+        HostRequest::SshAccess { token, owner, task } => {
+            let reply = host.ssh_access(&token, &owner, *task).await;
+            let _ = wire::write_line(&mut write, &reply).await;
+            return;
+        }
         HostRequest::Journal { epoch, after } => {
             let reply = host.journal.after(epoch, after);
             let _ = wire::write_line(&mut write, &reply).await;

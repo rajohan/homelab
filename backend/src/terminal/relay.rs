@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
     body::Bytes,
     extract::{
-        Extension, WebSocketUpgrade,
+        DefaultBodyLimit, Extension, WebSocketUpgrade,
         ws::{Message, WebSocket},
     },
     http::{StatusCode, header},
@@ -58,6 +58,10 @@ pub(crate) fn router(pool: sqlx::PgPool) -> Router {
     // Browser routes require Origin, which browsers send on POST and WebSocket upgrades.
     Router::new()
         .route(super::TARGETS, post(catalog))
+        .route(
+            super::SSH_ACCESS,
+            post(super::access::manage).layer(DefaultBodyLimit::max(2048)),
+        )
         .route(super::END, post(end))
         .route(super::SESSION, get(session))
         .layer(Extension(pool))
@@ -184,6 +188,29 @@ async fn exchange(
     Ok((read, write, reply))
 }
 
+pub(super) async fn ssh_access(
+    request: &HostRequest,
+) -> Result<super::access::Report, Error> {
+    match exchange(request).await {
+        Ok((_, _, HostReply::SshAccess { report })) => Ok(report),
+        Ok((
+            _,
+            _,
+            HostReply::Error {
+                code: ErrorCode::StepUpRequired,
+                ..
+            },
+        )) => Err(Error::precondition("STEP_UP_REQUIRED")),
+        Ok((_, _, HostReply::Error { code, message })) => {
+            Err(Error(status(code), message))
+        }
+        _ => Err(Error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not confirm SSH access. Check the hosts again before retrying.".into(),
+        )),
+    }
+}
+
 fn status(code: ErrorCode) -> StatusCode {
     match code {
         ErrorCode::StepUpRequired => StatusCode::PRECONDITION_FAILED,
@@ -210,7 +237,7 @@ fn code(error: &Error) -> ErrorCode {
     }
 }
 
-fn reply<T: serde::Serialize>(status: StatusCode, body: &T) -> Response {
+pub(super) fn reply<T: serde::Serialize>(status: StatusCode, body: &T) -> Response {
     (
         status,
         [(header::CACHE_CONTROL, "private, no-store")],
@@ -442,7 +469,10 @@ async fn relay(ws: WebSocket, who: crate::web::Browser, pool: sqlx::PgPool) {
         HostReply::Error { code, message } => {
             return refuse(&mut sink, code, message).await;
         }
-        HostReply::Catalog { .. } | HostReply::Ended | HostReply::Journal { .. } => {
+        HostReply::Catalog { .. }
+        | HostReply::Ended
+        | HostReply::Journal { .. }
+        | HostReply::SshAccess { .. } => {
             let (code, message) = unavailable();
             return refuse(&mut sink, code, message).await;
         }
