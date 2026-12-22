@@ -42,7 +42,7 @@ pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
         .count();
     let timeout = (120_000
         + config.sources.len() * 60_000
-        + owned * 90_000
+        + owned * ha::INVENTORY_TIMEOUT.as_millis() as usize
         + apt.div_ceil(8) * 15_000)
         .min(3_540_000);
     Definition{
@@ -260,7 +260,34 @@ fn merge_apt(out: &mut Value, mut fresh: Value) -> Result<(), Error> {
     Ok(())
 }
 
-pub(in crate::ops) async fn live_ha(target: &Target) -> Result<Value, Error> {
+/// Read just the configured local component. This never refreshes the store
+/// and the partial reply cannot be saved as a complete guest inventory.
+pub(in crate::ops) async fn live_ha_item(target: &Target) -> Result<Value, Error> {
+    let Driver::HomeAssistant {
+        vmid, guest, item, ..
+    } = &target.driver
+    else {
+        return Err(invalid());
+    };
+    if ha::Update::reported(item) != Some(ha::Update::Checksummed) {
+        return Err(invalid());
+    }
+    let mut response = host::call(
+        target,
+        "ha-inventory",
+        &json!({"vmid":vmid,"guest":guest,"item":item}),
+        ha::ITEM_TIMEOUT,
+    )
+    .await?;
+    let mut row = response.get_mut("item").ok_or_else(invalid)?.take();
+    report::checked_item(&mut row, true)?;
+    if row["id"] != *item || row["kind"] != "application" {
+        return Err(invalid());
+    }
+    Ok(row)
+}
+
+async fn live_ha(target: &Target) -> Result<Value, Error> {
     let Driver::HomeAssistant { vmid, guest, .. } = &target.driver else {
         return Err(invalid());
     };
@@ -268,7 +295,7 @@ pub(in crate::ops) async fn live_ha(target: &Target) -> Result<Value, Error> {
         target,
         "ha-inventory",
         &json!({"vmid":vmid,"guest":guest}),
-        Duration::from_secs(90),
+        ha::INVENTORY_TIMEOUT,
     )
     .await?;
     let complete = answer["complete"].as_bool().ok_or_else(invalid)?;
@@ -602,25 +629,11 @@ async fn candidate_matches(target: &Target, report: &Value) -> Result<bool, Erro
     }
 
     let fresh = match &target.driver {
-        Driver::HomeAssistant {
-            vmid, guest, item, ..
-        } => {
-            let Ok(mut response) = host::call(
-                target,
-                "ha-inventory",
-                &json!({"vmid":vmid,"guest":guest,"item":item}),
-                Duration::from_secs(90),
-            )
-            .await
-            else {
+        Driver::HomeAssistant { .. } => {
+            let Ok(row) = live_ha_item(target).await else {
                 // Older tools accept only full inventory requests.
                 return Ok(false);
             };
-            if response["item"].is_null() {
-                return Ok(false);
-            }
-            let mut row = response["item"].take();
-            report::checked_item(&mut row, true)?;
             row
         }
         Driver::Docker { .. } | Driver::Native { .. } => {

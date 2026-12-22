@@ -31,6 +31,13 @@ selects the release at execution time, which may include a newly published major
 The dashboard reports the installed version and excludes these updates from group
 installations and automatic policies.
 
+The full Home Assistant check allows up to 75 seconds for Supervisor and another
+75 seconds for the local components. A retry of the component list reuses a
+successful store refresh. If the local phase runs out of time, the report is
+incomplete. A pre-release tool rollout checks Supervisor health and reads
+each selected program directly before and after installation. These reads
+never refresh the store or replace the full inventory.
+
 Bubble Card appears under Home Assistant when Lovelace registers the local module
 `/local/hjem/vendor/card-loader.js?card=bubble-card`. Install the loader from
 `deploy/home-assistant/cardLoader.js` as `/config/www/hjem/vendor/card-loader.js`. It reads the

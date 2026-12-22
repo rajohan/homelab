@@ -162,8 +162,8 @@ fn item(id: &str, name: &str, kind: &str, info: &Value) -> Result<Value> {
     )
 }
 
-async fn inventory(session: &Session) -> Result<Value> {
-    let mut data = supervisor_inventory(session).await?;
+async fn local_inventory(session: &Session, mut data: Value) -> Result<Value> {
+    session.verify_guest().await?;
     if let Some(card) = card::observe(session).await {
         data["items"]
             .as_array_mut()
@@ -175,6 +175,11 @@ async fn inventory(session: &Session) -> Result<Value> {
         .as_array_mut()
         .expect("inventory array")
         .extend(programs.into_iter().chain(app::observe(session).await));
+    // Optional providers report unknown per item. An exhausted guest budget,
+    // however, means we did not finish checking the host.
+    if session.remaining().is_err() {
+        data["complete"] = false.into();
+    }
     Ok(data)
 }
 
@@ -259,7 +264,7 @@ pub async fn observe(request: Inventory) -> Result<Value> {
         vmid: request.vmid,
         guest: request.guest,
     };
-    let session = Session::new(guest, Duration::from_secs(75))?;
+    let session = Session::new(guest.clone(), ha::INVENTORY_PHASE)?;
     session.verify_guest().await?;
     // Supervisor's refresh-updates does not supply these local candidates.
     // Return a distinct shape so a partial reading can never replace inventory.
@@ -278,10 +283,22 @@ pub async fn observe(request: Inventory) -> Result<Value> {
         };
         return Ok(json!({"item":item}));
     }
+    // A slow store refresh (including its retry) must not consume the time
+    // for reading local files, checksums and the installed Alloy image.
+    let data = refresh_supervisor(&session).await?;
+    let local = Session::new(guest, ha::INVENTORY_PHASE)?;
+    local_inventory(&local, data).await
+}
+
+async fn refresh_supervisor(session: &Session) -> Result<Value> {
+    let mut refreshed = false;
     for attempt in 0..2 {
         let result = async {
-            session.cli(&["refresh-updates"]).await?;
-            inventory(&session).await
+            if !refreshed {
+                session.cli(&["refresh-updates"]).await?;
+                refreshed = true;
+            }
+            supervisor_inventory(session).await
         }
         .await;
         if result.is_ok()

@@ -28,14 +28,8 @@ async fn linux(target: &Target, archives: &Archives) -> Result<Value, Error> {
     )
 }
 
-fn program(report: &Value, target: &Target, archives: &Archives) -> Result<Value, Error> {
-    let Driver::HomeAssistant { item, .. } = &target.driver else {
-        return Err(changed());
-    };
-    let entry = report["items"]
-        .as_array()
-        .and_then(|items| items.iter().find(|e| e["id"] == *item))
-        .ok_or_else(changed)?;
+async fn program(target: &Target, archives: &Archives) -> Result<Value, Error> {
+    let entry = checker::live_ha_item(target).await?;
     let installed = entry["installed"].as_str().ok_or_else(changed)?;
     if entry["candidateVerified"] != true
         || !evidence::hash(&entry["availableChecksum"], 64)
@@ -45,14 +39,14 @@ fn program(report: &Value, target: &Target, archives: &Archives) -> Result<Value
     {
         return Err(changed());
     }
-    Ok(entry.clone())
+    Ok(entry)
 }
 
 async fn observe(target: &Target, archives: &Archives) -> Result<Value, Error> {
     if matches!(target.driver, Driver::Native { .. }) {
         return linux(target, archives).await;
     }
-    let current = program(&checker::live_ha(target).await?, target, archives)?;
+    let current = program(target, archives).await?;
     if current["available"] != archives.version {
         return Err(changed());
     }
@@ -72,12 +66,11 @@ async fn preflight(
     }
     // Read the guest before replacing the hypervisor tool, while its
     // current archive still identifies the programs already on the guest.
-    if let Some(parent) = targets.programs.first() {
+    if !targets.programs.is_empty() {
         job.progress(pool, "Checking the installed Home Assistant programs.")
             .await?;
-        let report = checker::live_ha(parent).await?;
         for t in &targets.programs {
-            program(&report, t, archives)?;
+            program(t, archives).await?;
         }
     }
     Ok(())
