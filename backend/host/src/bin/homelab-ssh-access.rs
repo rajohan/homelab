@@ -6,8 +6,18 @@ mod ssh_access;
 
 fn main() {
     #[cfg(target_os = "linux")]
-    if std::env::args_os().len() == 1 && ssh_access::run(true).is_ok() {
-        return;
+    {
+        let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+        let result = match &args[..] {
+            [] => ssh_access::run(true),
+            [arg] if arg == "restore-terminal" => {
+                ssh_access::recovery::restore("ha", true)
+            }
+            _ => Err(std::io::ErrorKind::InvalidInput.into()),
+        };
+        if result.is_ok() {
+            return;
+        }
     }
     eprintln!("Use the paired SSH access command.");
     std::process::exit(2);

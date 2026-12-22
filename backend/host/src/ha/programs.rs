@@ -47,7 +47,7 @@ const LIMIT: u64 = 64 << 20;
 // one guest process, and every changing value is its own argument. The new file has to
 // run and answer its probe before it replaces the installed one, so a program that
 // cannot start here is never activated and there is nothing to put back.
-const REPLACE: &str = r#"
+pub(super) const REPLACE: &str = r#"
 set -eu
 directory=$1; name=$2; old=$3; new=$4; url=$5; archive=$6; size=$7; mode=$8; machine=$9
 shift 9
@@ -57,6 +57,10 @@ probe=$1; status=$2; answer=$3
 exec 9<.
 flock -n 9
 matches() {
+    if [ "$2" = absent ]; then
+        [ ! -L "$1" ] && [ ! -e "$1" ]
+        return
+    fi
     [ ! -L "$1" ] && [ -f "$1" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]
 }
 matches "$name" "$old" || exit 1
@@ -73,7 +77,12 @@ code=0
 said=$("$stage/$name" ${probe:+"$probe"} 2>&1 < /dev/null) || code=$?
 [ "$code" -eq "$status" ] && [ "$said" = "$answer" ] || exit 1
 matches "$name" "$old" || exit 1
-mv -f "$stage/$name" "$name"
+if [ "$old" = absent ]; then
+    # BusyBox supports linking into the current directory without replacement.
+    ln "$stage/$name" .
+else
+    mv -f "$stage/$name" "$name"
+fi
 sync -f .
 "#;
 

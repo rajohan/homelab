@@ -17,35 +17,51 @@ use std::{
 };
 use uuid::Uuid;
 
+#[path = "ssh_access/recovery.rs"]
+pub(crate) mod recovery;
+use recovery::Terminal;
+
 const HEADER: &str = "# Homelab Windows SSH access v1\n";
 type Keys = BTreeMap<String, Uuid>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn render(keys: &Keys) -> String {
+fn render(terminal: Option<&Terminal>, keys: &Keys) -> String {
     let mut text = HEADER.to_owned();
+    if let Some(terminal) = terminal {
+        text.push_str(&terminal.rule());
+        text.push_str(" homelab-terminal\n");
+    }
     for (key, computer) in keys {
         text.push_str(&format!("ssh-ed25519 {key} homelab-pc-{computer}\n"));
     }
     text
 }
 
-// Even a single option, comment or unrecognized line makes this a foreign file.
-fn parse(text: &str) -> Option<Keys> {
+// Only a local restore can install the optional, restricted terminal identity.
+// Enrolling and revoking PCs must preserve that line byte for byte.
+fn parse(text: &str, ha: bool) -> Option<(Option<Terminal>, Keys)> {
+    let mut rows = text.strip_prefix(HEADER)?.lines().peekable();
+    let terminal = if rows.peek().is_some_and(|s| s.starts_with("restrict,")) {
+        Some(Terminal::parse(rows.next()?, ha)?)
+    } else {
+        None
+    };
     let mut keys = Keys::new();
-    for row in text.strip_prefix(HEADER)?.lines() {
+    for row in rows {
         let (key, raw) = row
             .strip_prefix("ssh-ed25519 ")?
             .split_once(" homelab-pc-")?;
         let computer = Uuid::parse_str(raw).ok()?;
         fingerprint(key)?;
         if computer.is_nil()
+            || terminal.as_ref().is_some_and(|t| t.key == key)
             || keys.len() >= MAX_KEYS
             || keys.insert(key.to_owned(), computer).is_some()
         {
             return None;
         }
     }
-    (render(&keys) == text).then_some(keys)
+    (render(terminal.as_ref(), &keys) == text).then_some((terminal, keys))
 }
 
 fn read(path: &Path, owner: Option<u32>) -> Result<Option<Vec<u8>>> {
@@ -76,7 +92,12 @@ fn read(path: &Path, owner: Option<u32>) -> Result<Option<Vec<u8>>> {
     Ok(Some(bytes))
 }
 
-fn apply(directory: &Path, uid: u32, operation: Operation) -> Result<Outcome> {
+enum Change {
+    Remote(Operation),
+    Restore(Terminal),
+}
+
+fn apply(directory: &Path, uid: u32, change: Change) -> Result<Outcome> {
     let lock = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
@@ -90,13 +111,63 @@ fn apply(directory: &Path, uid: u32, operation: Operation) -> Result<Outcome> {
     let dir = Path::new("/proc/self/fd").join(lock.as_raw_fd().to_string());
     let file = dir.join("authorized_keys2");
     let previous = read(&file, Some(uid))?;
-    let mut keys = match previous.as_deref() {
-        Some(bytes) => parse(std::str::from_utf8(bytes)?).ok_or("foreign key file")?,
-        None => Keys::new(),
+    let (mut terminal, mut keys) = match previous.as_deref() {
+        Some(bytes) => {
+            parse(std::str::from_utf8(bytes)?, uid == 0).ok_or("foreign key file")?
+        }
+        None => (None, Keys::new()),
     };
-    match operation {
-        Operation::Inspect {} => (),
-        Operation::Grant { computer, key } => {
+    // Never shadow a restricted key from one of sshd's other authorization files.
+    let external = |key: &str, approved: Option<&Terminal>| -> Result<bool> {
+        let system = if uid == 0 { "root" } else { "rajohan" };
+        let mut found = false;
+        for path in [
+            dir.join("authorized_keys"),
+            Path::new("/etc/ssh").join(format!("homelab-authorized-keys.{system}")),
+        ] {
+            let Some(data) = read(&path, None)? else {
+                continue;
+            };
+            for row in data.split(|&b| b == b'\n') {
+                if !row.windows(key.len()).any(|s| s == key.as_bytes()) {
+                    continue;
+                }
+                let Some(expected) = approved else {
+                    return Ok(true);
+                };
+                // A previously approved deployment may already use the primary
+                // file. Accept its exact rule once, with any trailing comment.
+                if found
+                    || !row
+                        .strip_prefix(expected.rule().as_bytes())
+                        .is_some_and(|tail| {
+                            tail.is_empty()
+                                || tail.starts_with(b" ")
+                                || tail.starts_with(b"\t")
+                        })
+                {
+                    return Err("conflicting terminal rule".into());
+                }
+                found = true;
+            }
+        }
+        Ok(found)
+    };
+    match change {
+        Change::Restore(approved) => {
+            if external(&approved.key, Some(&approved))? {
+                if terminal.is_some() || keys.contains_key(&approved.key) {
+                    return Ok(Outcome::Conflict);
+                }
+            } else if terminal.as_ref() != Some(&approved) {
+                if terminal.is_some() || !keys.is_empty() {
+                    return Ok(Outcome::Conflict);
+                }
+                terminal = Some(approved);
+            }
+        }
+        Change::Remote(Operation::Inspect {}) => (),
+        Change::Remote(Operation::Grant { computer, key }) => {
             if computer.is_nil()
                 || fingerprint(&key).is_none()
                 || keys.get(&key).is_some_and(|owner| owner != &computer)
@@ -104,26 +175,23 @@ fn apply(directory: &Path, uid: u32, operation: Operation) -> Result<Outcome> {
             {
                 return Ok(Outcome::Conflict);
             }
-            // A second copy must never remove restrictions on an existing key.
-            let system = if uid == 0 { "root" } else { "rajohan" };
-            for path in [
-                dir.join("authorized_keys"),
-                Path::new("/etc/ssh").join(format!("homelab-authorized-keys.{system}")),
-            ] {
-                if read(&path, None)?.is_some_and(|data| {
-                    data.windows(key.len()).any(|s| s == key.as_bytes())
-                }) {
-                    return Ok(Outcome::External);
-                }
+            if terminal.as_ref().is_some_and(|t| t.key == key) || external(&key, None)? {
+                return Ok(Outcome::External);
             }
             keys.insert(key, computer);
         }
-        Operation::Revoke {
+        Change::Remote(Operation::Revoke {
             computer,
             fingerprint: expected,
-        } => {
+        }) => {
             if computer.is_nil() || !valid_fingerprint(&expected) {
                 return Ok(Outcome::Conflict);
+            }
+            if terminal
+                .as_ref()
+                .is_some_and(|t| fingerprint(&t.key).as_ref() == Some(&expected))
+            {
+                return Ok(Outcome::External);
             }
             if let Some((key, owner)) = keys
                 .iter()
@@ -137,8 +205,8 @@ fn apply(directory: &Path, uid: u32, operation: Operation) -> Result<Outcome> {
             }
         }
     }
-    let next = render(&keys);
-    if (previous.is_some() || !keys.is_empty())
+    let next = render(terminal.as_ref(), &keys);
+    if (previous.is_some() || terminal.is_some() || !keys.is_empty())
         && previous.as_deref() != Some(next.as_bytes())
     {
         let mut stage = tempfile::Builder::new()
@@ -198,8 +266,8 @@ pub(crate) fn run(home_assistant: bool) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let operation = serde_json::from_slice(&data)?;
-    let outcome =
-        apply(Path::new(directory), uid, operation).unwrap_or(Outcome::Conflict);
+    let outcome = apply(Path::new(directory), uid, Change::Remote(operation))
+        .unwrap_or(Outcome::Conflict);
     serde_json::to_writer(&mut output, &outcome)?;
     output.flush()
 }
