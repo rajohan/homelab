@@ -100,7 +100,8 @@ export function useAutomationActions(onHistory: (item: MiraAutomation) => void) 
         });
         const canRun =
             item.schedule.kind !== "event" ||
-            item.schedule.event !== "cloudflare_changed";
+            (item.schedule.event !== "cloudflare_changed" &&
+                item.schedule.event !== "documentation_approved");
         const menu: DropdownMenuAction[] = [];
         if (canRun)
             menu.push({

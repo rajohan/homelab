@@ -567,11 +567,22 @@ async fn serve(pool: &PgPool, runtime: &Providers, once: bool) -> Result<(), Err
         Ok::<(), Error>(())
     };
     let providers = async {
+        let mut docs_owner = std::env::var("HOMELAB_MIRA_DASHBOARD_OWNER")
+            .ok()
+            .filter(|owner| !owner.is_empty());
         let mut tick = timer(5);
         loop {
             tick.tick().await;
             if let Err(error) = integrations.cycle(pool).await {
                 tracing::warn!(error = %error.1, "Mira integration dispatch could not complete");
+            }
+            if let Some(owner) = docs_owner.as_ref() {
+                match super::knowledge::prepare(pool, owner).await {
+                    Ok(()) => docs_owner = None,
+                    Err(error) => {
+                        tracing::warn!(error=%error.1,"Mira will retry documentation indexing")
+                    }
+                }
             }
             if let Err(error) = super::memory::index(pool).await {
                 tracing::warn!(error = %error.1, "Mira will retry indexing saved memory");

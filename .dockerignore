@@ -15,7 +15,8 @@
 !backend/src/ops/**/backups
 !backend/src/ops/**/backups/**
 .github
-docs
+docs/*
+!docs/*.md
 
 **/.env
 **/.env.*

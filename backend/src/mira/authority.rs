@@ -71,6 +71,7 @@ pub(crate) struct RunPrincipal {
     recall: bool,
     history: bool,
     memory: bool,
+    knowledge: bool,
     memory_upkeep: bool,
     /// The run works on an assignment another run delegated, or continues from such an
     /// assignment's answer. It may read, give and wait for assignments of its own, and
@@ -240,6 +241,9 @@ impl RunPrincipal {
                 self.manual
                     && super::integration_records::mail::inbox::for_owner(&self.owner)
             }
+            super::knowledge::CONTRIBUTE => {
+                self.knowledge && (self.manual || self.memory_upkeep)
+            }
             "mira_memory_create" | "mira_memory_update" | "mira_memory_delete" => {
                 self.memory && (self.manual || self.memory_upkeep)
             }
@@ -276,6 +280,9 @@ impl RunPrincipal {
             | "mira_reports_list" | "mira_runs_list" => true,
             "calendar.list" | "calendar.get" | "mira_reports_read"
             | "mira_skills_read" | "mira_skills_list" => self.contextual,
+            "mira_knowledge_list" | "mira_knowledge_search" | "mira_knowledge_read" => {
+                self.knowledge
+            }
             "mira_memory_list" | "mira_memory_search" => self.memory,
             // Publishing the produced report is a service action, not a grant to edit arbitrary reports.
             _ => false,
@@ -305,6 +312,7 @@ impl RunPrincipal {
             "mira:observations:read" => self.manual || self.report,
             "tasks:read" | "mira:runs:read" | "mira:reports:read" => true,
             "mira:memory:read" => self.memory,
+            "mira:knowledge:read" => self.knowledge,
             "mira:automations:read" => self.manual || self.report || self.assessment,
             "calendar:read" | "mira:skills:read" => self.contextual,
             _ => {
@@ -375,6 +383,20 @@ impl RunPrincipal {
         lease: Uuid,
         inspect_dashboard: bool,
     ) -> Result<Self, Error> {
+        let mut run = Self::in_connection(&mut *pool.acquire().await?, id, lease).await?;
+        if inspect_dashboard && (run.manual || run.report) {
+            (run.endpoint, run.dashboard) =
+                dashboard_access(pool, &run.owner).await.unzip();
+        }
+        Ok(run)
+    }
+    /// Recheck the same limits under the write transaction's control locks.
+    /// This grants no dashboard access and never checks out a second connection.
+    pub(super) async fn in_connection(
+        db: &mut sqlx::PgConnection,
+        id: Uuid,
+        lease: Uuid,
+    ) -> Result<Self, Error> {
         // The conversations the run's work comes from: its own, and each that delegated to
         // the one before, up to the operator's. A delegated run recalls and changes no more
         // than every conversation above it allows, and works only while every run that passed
@@ -399,6 +421,16 @@ impl RunPrincipal {
             EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
             (r.settings->>'useMemory' IS DISTINCT FROM 'false'
                 AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.settings->>'useMemory'='false')) AS memory,
+            (coalesce(r.settings->>'useKnowledge',r.settings->>'useMemory') IS DISTINCT FROM 'false'
+                AND NOT EXISTS(SELECT 1 FROM limits WHERE coalesce(limits.settings->>'useKnowledge',limits.settings->>'useMemory')='false')
+                AND (r.automation_id IS NULL OR (
+                    NOT EXISTS(SELECT FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner
+                        AND coalesce(a.settings->>'useKnowledge',a.settings->>'useMemory')='false')
+                    AND NOT EXISTS(SELECT FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id
+                        AND e.kind='chat_idle' AND e.owner=r.owner WHERE d.run_id=r.id AND NOT EXISTS(
+                            SELECT FROM mira_conversations src WHERE src.owner=r.owner AND src.id::text=split_part(e.source_key,':',1)
+                            AND src.deleted_at IS NULL AND src.settings->>'useMemory' IS DISTINCT FROM 'false'
+                            AND src.settings->>'useHistory' IS DISTINCT FROM 'false' AND src.settings->>'useKnowledge' IS DISTINCT FROM 'false'))))) AS knowledge,
             (r.settings->>'useHistory' IS DISTINCT FROM 'false'
                 AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.settings->>'useHistory'='false')) AS history,
             (c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AS delegated,
@@ -421,7 +453,7 @@ impl RunPrincipal {
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))"))
             .bind(id).bind(lease).bind(super::integration_records::mail::inbox::organize::CONTROL)
-        .fetch_optional(pool).await?.ok_or_else(||Error::forbidden("This Mira run no longer has an active lease or permission."))?;
+        .fetch_optional(db).await?.ok_or_else(||Error::forbidden("This Mira run no longer has an active lease or permission."))?;
         let owner: String = row.get("owner");
         let automated = row.get::<Option<Uuid>, _>("automation_id").is_some();
         let kind = row.get::<Option<String>, _>("automation_kind");
@@ -442,11 +474,6 @@ impl RunPrincipal {
         let memory = recall
             && row.get::<bool, _>("memory")
             && (!upkeep || row.get::<bool, _>("memory_upkeep"));
-        let (endpoint, dashboard) = if inspect_dashboard && (manual || report) {
-            dashboard_access(pool, &owner).await.unzip()
-        } else {
-            (None, None)
-        };
         Ok(Self {
             chat: row.get("conversation_id"),
             recall,
@@ -485,6 +512,7 @@ impl RunPrincipal {
             assessment,
             reminder,
             memory,
+            knowledge: recall && row.get::<bool, _>("knowledge") && (!upkeep || memory),
             delegated: row.get("delegated"),
             bounded: row.get("bounded"),
             working: !automated && row.get("working"),
@@ -495,8 +523,8 @@ impl RunPrincipal {
                 && !row.get::<bool, _>("bounded"),
             reacts: manual && row.get::<bool, _>("conversing"),
             memory_upkeep: upkeep && memory,
-            dashboard,
-            endpoint,
+            dashboard: None,
+            endpoint: None,
         })
     }
 }
@@ -533,6 +561,7 @@ fn delegated_change(op: &str) -> bool {
             | "calendar.create"
             | "calendar.update"
             | "mira_reports_create"
+            | super::knowledge::CONTRIBUTE
     )
 }
 

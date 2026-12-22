@@ -1848,7 +1848,7 @@ export interface ToolContracts {
         output: Status2;
     };
     mira_improvement_submit: {
-        input: Submission;
+        input: Request5;
         output: Submitted;
     };
     mira_improvements_allow: {
@@ -1868,8 +1868,60 @@ export interface ToolContracts {
         output: ArrayOf_Integration;
     };
     mira_integrations_check: {
-        input: Request5;
+        input: Request6;
         output: ArrayOf_ResultRow;
+    };
+    mira_knowledge_archive: {
+        input: Archive;
+        output: Record1;
+    };
+    mira_knowledge_contribute: {
+        input: Contribution;
+        output: Record1;
+    };
+    mira_knowledge_history: {
+        input: Revisions;
+        output: History1;
+    };
+    mira_knowledge_import: {
+        input: Import;
+        output: Record1;
+    };
+    mira_knowledge_library: {
+        input: List2;
+        output: Page9;
+    };
+    mira_knowledge_list: {
+        input: List2;
+        output: Page9;
+    };
+    mira_knowledge_lookup: {
+        input: Search2;
+        output: Matches;
+    };
+    mira_knowledge_propose: {
+        input: Request7;
+        output: Record1;
+    };
+    mira_knowledge_read: {
+        input: Read3;
+        output: Article;
+    };
+    mira_knowledge_restore: {
+        input: Restore;
+        output: Record1;
+    };
+    mira_knowledge_save: {
+        input: Save3;
+        output: Record1;
+    };
+    mira_knowledge_search: {
+        input: Search2;
+        output: Matches;
+    };
+    mira_knowledge_view: {
+        input: View;
+        output: Article;
     };
     mira_live_assistance_finish: {
         input: Empty;
@@ -1880,7 +1932,7 @@ export interface ToolContracts {
         output: Mail;
     };
     mira_mail_attachment_import: {
-        input: Import;
+        input: Import1;
         output: Imported;
     };
     mira_mail_browse: {
@@ -1893,11 +1945,11 @@ export interface ToolContracts {
     };
     mira_mail_deliveries: {
         input: Before;
-        output: Page9;
+        output: Page10;
     };
     mira_mail_drafts_list: {
         input: Filter1;
-        output: Page9;
+        output: Page10;
     };
     mira_mail_list: {
         input: Window;
@@ -1928,7 +1980,7 @@ export interface ToolContracts {
         output: Mail1 | Mail2;
     };
     mira_mail_save: {
-        input: Save3;
+        input: Save4;
         output: Mail;
     };
     mira_mail_send: {
@@ -1952,8 +2004,8 @@ export interface ToolContracts {
         output: null;
     };
     mira_memory_list: {
-        input: List2;
-        output: Page10;
+        input: List3;
+        output: Page11;
     };
     mira_memory_restore: {
         input: Versioned;
@@ -1976,8 +2028,8 @@ export interface ToolContracts {
         output: Action1;
     };
     mira_proposals_actions: {
-        input: Page11;
-        output: Page12;
+        input: Page12;
+        output: Page13;
     };
     mira_proposals_answer: {
         input: Answer;
@@ -2004,15 +2056,15 @@ export interface ToolContracts {
         output: Record1;
     };
     mira_reports_list: {
-        input: List3;
-        output: Page13;
+        input: List4;
+        output: Page14;
     };
     mira_reports_read: {
         input: Record;
         output: Detail1;
     };
     mira_request_user_input: {
-        input: Request6;
+        input: Request8;
         output: Asked;
     };
     mira_runs_cancel: {
@@ -2020,8 +2072,8 @@ export interface ToolContracts {
         output: null;
     };
     mira_runs_list: {
-        input: List4;
-        output: Page14;
+        input: List5;
+        output: Page15;
     };
     mira_runs_read: {
         input: Read1;
@@ -2029,7 +2081,7 @@ export interface ToolContracts {
     };
     mira_runs_usage: {
         input: Window1;
-        output: History1;
+        output: History2;
     };
     mira_runtime_default: {
         input: Preferred;
@@ -2048,7 +2100,7 @@ export interface ToolContracts {
         output: RuntimeStatus;
     };
     mira_service_restart_propose: {
-        input: Request7;
+        input: Request9;
         output: Awaiting;
     };
     mira_skills_list: {
@@ -2057,7 +2109,7 @@ export interface ToolContracts {
         output: ArrayOf_OperatorSkill | ArrayOf_RunSkill;
     };
     mira_skills_read: {
-        input: Read3;
+        input: Read4;
         output: Document;
     };
     mira_source_accept: {
@@ -2073,7 +2125,7 @@ export interface ToolContracts {
         output: Saved;
     };
     mira_task_work_history: {
-        input: History2;
+        input: History3;
         output: TaskHistory;
     };
     mira_task_work_start: {
@@ -2174,7 +2226,7 @@ export interface ToolContracts {
         unpagedOutput: Output;
     };
     ops_infrastructure_capacity: {
-        input: Request8;
+        input: Request10;
         output: Forecast1 | Projected;
         unpagedOutput: Forecast1;
     };
@@ -2184,7 +2236,7 @@ export interface ToolContracts {
         unpagedOutput: ResourceHistory;
     };
     ops_infrastructure_impact: {
-        input: Request9;
+        input: Request11;
         output: Impact | Projected;
         unpagedOutput: Impact;
     };
@@ -2228,8 +2280,8 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page15 | Projected;
-        unpagedOutput: Page15;
+        output: Page16 | Projected;
+        unpagedOutput: Page16;
     };
     ops_logs_sources: {
         input: OpsAlertsRecurringInput;
@@ -2417,11 +2469,11 @@ export interface ToolContracts {
     };
     ops_workspace_incident: {
         input: Occurrence;
-        output: History3 | Projected;
-        unpagedOutput: History3;
+        output: History4 | Projected;
+        unpagedOutput: History4;
     };
     ops_workspace_saveViews: {
-        input: Save4;
+        input: Save5;
         output: SavedViews;
     };
     ops_workspace_search: {
@@ -2460,11 +2512,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page16;
+        output: Page17;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page17;
+        output: Page18;
     };
     tasks_read: {
         input: Lookup;
@@ -2485,7 +2537,7 @@ export interface Access {
 export interface Create {
     /**
      * @minItems 1
-     * @maxItems 49
+     * @maxItems 51
      */
     capabilities: [
         (
@@ -2500,6 +2552,8 @@ export interface Create {
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
+            | "mira:knowledge:read"
+            | "mira:knowledge:write"
             | "mira:memory:read"
             | "mira:memory:write"
             | "mira:reports:read"
@@ -2551,6 +2605,8 @@ export interface Create {
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
+            | "mira:knowledge:read"
+            | "mira:knowledge:write"
             | "mira:memory:read"
             | "mira:memory:write"
             | "mira:reports:read"
@@ -2631,6 +2687,8 @@ export interface Accounts {
         | "mira:activity:read"
         | "mira:conversations:read"
         | "mira:conversations:write"
+        | "mira:knowledge:read"
+        | "mira:knowledge:write"
         | "mira:memory:read"
         | "mira:memory:write"
         | "mira:reports:read"
@@ -2684,7 +2742,7 @@ export interface Accounts {
 export interface Permissions {
     /**
      * @minItems 1
-     * @maxItems 49
+     * @maxItems 51
      */
     capabilities: [
         (
@@ -2699,6 +2757,8 @@ export interface Permissions {
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
+            | "mira:knowledge:read"
+            | "mira:knowledge:write"
             | "mira:memory:read"
             | "mira:memory:write"
             | "mira:reports:read"
@@ -2750,6 +2810,8 @@ export interface Permissions {
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
+            | "mira:knowledge:read"
+            | "mira:knowledge:write"
             | "mira:memory:read"
             | "mira:memory:write"
             | "mira:reports:read"
@@ -3414,6 +3476,7 @@ export interface Access2 {
     incidents: boolean;
     infrastructure: boolean;
     jobs: boolean;
+    knowledge: boolean | null;
     memory: boolean | null;
     mode: string;
     path: {
@@ -3854,6 +3917,7 @@ export interface Definition {
                         | (
                               | "agentmail"
                               | "cloudflare_changed"
+                              | "documentation_approved"
                               | "task_due"
                               | "task_changed"
                               | "incident_opened"
@@ -3939,6 +4003,7 @@ export interface Settings {
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
+    useKnowledge?: boolean | null;
     useMemory?: boolean | null;
 }
 /**
@@ -4098,6 +4163,7 @@ export interface Schedules {
                             | (
                                   | "agentmail"
                                   | "cloudflare_changed"
+                                  | "documentation_approved"
                                   | "task_due"
                                   | "task_changed"
                                   | "incident_opened"
@@ -4139,6 +4205,7 @@ export interface Schedules {
             model: string | null;
             serviceTier: string | null;
             useHistory?: boolean;
+            useKnowledge?: boolean;
             useMemory?: boolean;
         };
         title: string;
@@ -4165,6 +4232,7 @@ export interface Preview {
                         | (
                               | "agentmail"
                               | "cloudflare_changed"
+                              | "documentation_approved"
                               | "task_due"
                               | "task_changed"
                               | "incident_opened"
@@ -4209,6 +4277,7 @@ export interface Preview {
                         | (
                               | "agentmail"
                               | "cloudflare_changed"
+                              | "documentation_approved"
                               | "task_due"
                               | "task_changed"
                               | "incident_opened"
@@ -4307,6 +4376,7 @@ export interface Update1 {
                         | (
                               | "agentmail"
                               | "cloudflare_changed"
+                              | "documentation_approved"
                               | "task_due"
                               | "task_changed"
                               | "incident_opened"
@@ -4394,6 +4464,7 @@ export interface Settings1 {
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
+    useKnowledge?: boolean | null;
     useMemory?: boolean | null;
 }
 export interface BackupSelection {
@@ -4548,6 +4619,7 @@ export interface Settings2 {
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
+    useKnowledge?: boolean | null;
     useMemory?: boolean | null;
 }
 export interface StepTarget {
@@ -5623,6 +5695,7 @@ export interface Transcript {
             model: string | null;
             serviceTier: string | null;
             useHistory?: boolean;
+            useKnowledge?: boolean;
             useMemory?: boolean;
         };
         title: string;
@@ -6750,11 +6823,20 @@ export interface Status2 {
         version: number;
     };
 }
-export interface Submission {
-    body: string;
+export interface Request5 {
+    /**
+     * Required except for operator-approved documentation.
+     */
+    body?: string | null;
     commit: string;
-    plan: Replacements;
-    title: string;
+    /**
+     * Required except for operator-approved documentation.
+     */
+    plan?: Replacements | null;
+    /**
+     * Required except for operator-approved documentation.
+     */
+    title?: string | null;
 }
 export interface Replacements {
     commit: string;
@@ -6810,7 +6892,7 @@ export interface Resolve1 {
     reason: string;
     reviewed: boolean;
 }
-export interface Request5 {
+export interface Request6 {
     requestId?: string | null;
     /**
      * @minItems 1
@@ -6842,6 +6924,317 @@ export interface Request5 {
             | "backups"
         )[],
     ];
+}
+export interface Archive {
+    archived: boolean;
+    current: Versioned4;
+}
+export interface Versioned4 {
+    id: string;
+    version: number;
+}
+export interface Contribution {
+    area: string;
+    /**
+     * Flag incompatible evidence for operator review.
+     */
+    conflicting?: boolean;
+    content: string;
+    current?: Versioned5 | null;
+    /**
+     * New decisions only. A short exact phrase from one direct operator message in this turn to locate its source. Summarize the choice in content. Never quote secrets, indirect requests, questions, examples or a bare assent.
+     */
+    decisionText?: string | null;
+    kind: "wiki" | "documentation" | "decision" | "lesson" | "runbook" | "research";
+    /**
+     * @maxItems 32
+     */
+    links: string[];
+    /**
+     * Set only after checking a technical change. First source needs a claim, the record date in Oslo and /reports/UUID, /tasks?task=NUMBER or /jobs?run=UUID#history. Read that report, completed task or successful job in this run with just id (task: number).
+     */
+    reviewed?: boolean;
+    /**
+     * @maxItems 16
+     */
+    sources: Source2[];
+    title: string;
+}
+export interface Versioned5 {
+    id: string;
+    version: number;
+}
+export interface Source2 {
+    /**
+     * The claim or finding supported by this source.
+     */
+    claim?: string | null;
+    date?: string | null;
+    label: string;
+    /**
+     * Public reference or a path in this dashboard. Omit for offline evidence.
+     */
+    url?: string | null;
+}
+export interface Revisions {
+    before?: number | null;
+    id: string;
+}
+export interface History1 {
+    nextCursor: number | null;
+    rows: {
+        editor: string;
+        sourceRun: string | null;
+        title: string;
+        updatedAt: string;
+        version: number;
+    }[];
+}
+export interface Import {
+    area: string;
+    content: string;
+    key: string;
+    kind: "wiki" | "documentation" | "decision" | "lesson" | "runbook" | "research";
+    private: boolean;
+    /**
+     * References to previously imported summaries, identified by their source keys.
+     *
+     * @maxItems 64
+     */
+    related: string[];
+    /**
+     * @minItems 1
+     * @maxItems 32
+     */
+    sources: [Source3, ...Source3[]];
+    title: string;
+}
+export interface Source3 {
+    /**
+     * The claim or finding supported by this source.
+     */
+    claim?: string | null;
+    date?: string | null;
+    label: string;
+    /**
+     * Public reference or a path in this dashboard. Omit for offline evidence.
+     */
+    url?: string | null;
+}
+export interface List2 {
+    archived?: boolean;
+    before?: string | null;
+}
+export interface Page9 {
+    nextCursor: string | null;
+    rows: {
+        area: string | null;
+        checked: string | null;
+        /**
+         * A changed upstream document needs reconciliation before the next edit.
+         */
+        conflict: boolean;
+        editor: string;
+        general: boolean;
+        hasHistory: boolean;
+        id: string;
+        kind:
+            | "wiki"
+            | "documentation"
+            | "decision"
+            | "lesson"
+            | "runbook"
+            | "research"
+            | null;
+        links: string[];
+        /**
+         * This version differs from its source in the current release.
+         */
+        modified: boolean;
+        origin: string | null;
+        private: boolean;
+        sources: number;
+        status:
+            | "verified"
+            | "reviewed"
+            | "chat"
+            | "unverified"
+            | "stale"
+            | "conflicting"
+            | null;
+        title: string;
+        updatedAt: string;
+        version: number;
+    }[];
+}
+export interface Search2 {
+    query: string;
+    /**
+     * Enable remote query embeddings. Browser searches default to local words.
+     */
+    semantic?: boolean | null;
+}
+export interface Matches {
+    rows: {
+        checked: string | null;
+        excerpt: string;
+        id: string;
+        kind:
+            | "wiki"
+            | "documentation"
+            | "decision"
+            | "lesson"
+            | "runbook"
+            | "research"
+            | null;
+        /**
+         * Line of the best match in this version of the Markdown.
+         */
+        line: number;
+        origin: string | null;
+        status:
+            | "verified"
+            | "reviewed"
+            | "chat"
+            | "unverified"
+            | "stale"
+            | "conflicting"
+            | null;
+        title: string;
+        updatedAt: string;
+        version: number;
+    }[];
+}
+export interface Request7 {
+    base: string;
+    current: Versioned6;
+}
+export interface Versioned6 {
+    id: string;
+    version: number;
+}
+export interface Read3 {
+    id: string;
+    /**
+     * UTF-16 offset returned by the previous read.
+     */
+    offset?: number;
+    version?: number | null;
+}
+export interface Article {
+    archived: boolean;
+    content: string;
+    editor: string;
+    general: boolean;
+    id: string;
+    /**
+     * The competing file and its exact digest. Only sent to the operator.
+     */
+    incoming: string | null;
+    metadata: {
+        area: string;
+        checked: string | null;
+        kind: "wiki" | "documentation" | "decision" | "lesson" | "runbook" | "research";
+        /**
+         * @maxItems 64
+         */
+        links: string[];
+        /**
+         * Visible only to the operator. No automatic context or remote embedding.
+         */
+        private: boolean;
+        /**
+         * @maxItems 32
+         */
+        sources: {
+            /**
+             * The claim or finding supported by this source.
+             */
+            claim: string | null;
+            date: string | null;
+            label: string;
+            /**
+             * Public reference or a path in this dashboard. Omit for offline evidence.
+             */
+            url: string | null;
+        }[];
+        status: "verified" | "reviewed" | "chat" | "unverified" | "stale" | "conflicting";
+    } | null;
+    nextOffset: number | null;
+    origin: string | null;
+    publication: {
+        active: boolean;
+        conversation: string | null;
+        event: string;
+        number: number | null;
+        retry: boolean;
+        state: string;
+    } | null;
+    /**
+     * Exact digest for a new operator-approved documentation request.
+     */
+    publicationBase: string | null;
+    reconcile: string | null;
+    sourceRun: string | null;
+    title: string;
+    updatedAt: string;
+    version: number;
+}
+export interface Restore {
+    current: Versioned7;
+    revision: number;
+}
+export interface Versioned7 {
+    id: string;
+    version: number;
+}
+export interface Save3 {
+    content: string;
+    current?: Versioned8 | null;
+    metadata: Metadata1;
+    /**
+     * Required only when reconciling a competing release edit.
+     */
+    reconcile?: string | null;
+    title: string;
+}
+export interface Versioned8 {
+    id: string;
+    version: number;
+}
+export interface Metadata1 {
+    area: string;
+    checked?: string | null;
+    kind: "wiki" | "documentation" | "decision" | "lesson" | "runbook" | "research";
+    /**
+     * @maxItems 64
+     */
+    links: string[];
+    /**
+     * Visible only to the operator. No automatic context or remote embedding.
+     */
+    private: boolean;
+    /**
+     * @maxItems 32
+     */
+    sources: Source4[];
+    status: "verified" | "reviewed" | "chat" | "unverified" | "stale" | "conflicting";
+}
+export interface Source4 {
+    /**
+     * The claim or finding supported by this source.
+     */
+    claim?: string | null;
+    date?: string | null;
+    label: string;
+    /**
+     * Public reference or a path in this dashboard. Omit for offline evidence.
+     */
+    url?: string | null;
+}
+export interface View {
+    id: string;
+    revision?: number | null;
 }
 export interface Approve2 {
     contentHash: string;
@@ -6900,7 +7293,7 @@ export interface Mail {
     updatedAt: string;
     version: number;
 }
-export interface Import {
+export interface Import1 {
     attachmentId: string;
     messageId: string;
 }
@@ -6952,7 +7345,7 @@ export interface Mailbox {
     }[];
     nextCursor: string | null;
 }
-export interface Page9 {
+export interface Page10 {
     nextCursor: string | null;
     rows: {
         content: {
@@ -7178,7 +7571,7 @@ export interface Mail2 {
     updatedAt: string;
     version: number;
 }
-export interface Save3 {
+export interface Save4 {
     content: Draft1;
     conversationId?: string | null;
     id: string;
@@ -7256,7 +7649,7 @@ export interface Create2 {
     general?: boolean;
     title: string;
 }
-export interface List2 {
+export interface List3 {
     before?: string | null;
     /**
      * List the deleted memories that can still be restored instead.
@@ -7264,7 +7657,7 @@ export interface List2 {
     deleted?: boolean;
     search?: string;
 }
-export interface Page10 {
+export interface Page11 {
     nextCursor: string | null;
     rows: {
         content: string;
@@ -7334,7 +7727,7 @@ export interface Action {
     id: string;
     kind: "code" | "job" | "mail";
 }
-export interface Page11 {
+export interface Page12 {
     before?: Cursor5 | null;
     id?: string | null;
 }
@@ -7343,7 +7736,7 @@ export interface Cursor5 {
     id: string;
     kind: "code" | "job" | "mail";
 }
-export interface Page12 {
+export interface Page13 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -7373,7 +7766,7 @@ export interface Create3 {
     taskId?: string | null;
     title: string;
 }
-export interface List3 {
+export interface List4 {
     archived?: boolean;
     before?: string | null;
     from?: string | null;
@@ -7396,7 +7789,7 @@ export interface List3 {
     source?: ("manual" | "chat" | "automation") | null;
     until?: string | null;
 }
-export interface Page13 {
+export interface Page14 {
     nextCursor: string | null;
     rows: {
         archivedAt: string | null;
@@ -7444,7 +7837,7 @@ export interface Detail1 {
     title: string;
     version: number;
 }
-export interface Request6 {
+export interface Request8 {
     /**
      * @minItems 1
      * @maxItems 3
@@ -7459,7 +7852,7 @@ export interface Question {
     options?: string[];
     title: string;
 }
-export interface List4 {
+export interface List5 {
     /**
      * Filter before sorting and paging, so long-running turns stay visible.
      */
@@ -7485,7 +7878,7 @@ export interface Sort1 {
     direction: "ascending" | "descending";
     id: string;
 }
-export interface Page14 {
+export interface Page15 {
     nextCursor: {
         id: string;
         sort: {
@@ -7621,7 +8014,7 @@ export interface Details {
 export interface Window1 {
     period: "7d" | "30d" | "90d";
 }
-export interface History1 {
+export interface History2 {
     agents: {
         counts: {
             finished: number;
@@ -7770,6 +8163,7 @@ export interface Settings3 {
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
+    useKnowledge?: boolean | null;
     useMemory?: boolean | null;
 }
 export interface RuntimeStatus {
@@ -7811,11 +8205,11 @@ export interface RuntimeStatus {
     ready: boolean;
     version: string | null;
 }
-export interface Request7 {
+export interface Request9 {
     revision: string;
     target: string;
 }
-export interface Read3 {
+export interface Read4 {
     file?: string | null;
     id: "task-tracking" | "github" | "frontend-improvement";
     offset?: number;
@@ -7864,6 +8258,7 @@ export interface Settings4 {
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
+    useKnowledge?: boolean | null;
     useMemory?: boolean | null;
 }
 export interface All {
@@ -7883,7 +8278,7 @@ export interface Saved {
     id: string;
     number: number;
 }
-export interface History2 {
+export interface History3 {
     before?: string | null;
     id: string;
 }
@@ -8532,7 +8927,7 @@ export interface Output {
     stepSeconds: number;
     [k: string]: unknown;
 }
-export interface Request8 {
+export interface Request10 {
     group: "pools" | "filesystems" | "databases" | "dumps";
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
@@ -8592,7 +8987,7 @@ export interface OpsInfrastructureHistoryInput {
         path?: string[];
     };
 }
-export interface Request9 {
+export interface Request11 {
     id: string;
     kind: "host" | "application" | "restart";
     /**
@@ -9040,7 +9435,7 @@ export interface Field {
         | "sqlstate";
     value: string;
 }
-export interface Page15 {
+export interface Page16 {
     entries: {
         fields: {
             [k: string]: string;
@@ -10007,7 +10402,7 @@ export interface Occurrence {
         path?: string[];
     };
 }
-export interface History3 {
+export interface History4 {
     agents: {
         at: string;
         id: string;
@@ -10040,7 +10435,7 @@ export interface History3 {
         title: string;
     }[];
 }
-export interface Save4 {
+export interface Save5 {
     revision?: string | null;
     section:
         | "changes"
@@ -10070,9 +10465,9 @@ export interface Save4 {
         | "files"
         | "logs"
         | "mail";
-    views: View[];
+    views: View1[];
 }
-export interface View {
+export interface View1 {
     filters: {
         [k: string]: string;
     };
@@ -10267,6 +10662,7 @@ export interface Edit2 {
         model: string | null;
         serviceTier: string | null;
         useHistory?: boolean | null;
+        useKnowledge?: boolean | null;
         useMemory?: boolean | null;
     } | null;
     status: "todo" | "in_progress" | "blocked" | "done";
@@ -10285,7 +10681,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page16 {
+export interface Page17 {
     nextCursor:
         | (
               | string
@@ -10338,7 +10734,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page17 {
+export interface Page18 {
     nextCursor: string | null;
     /**
      * @maxItems 30
@@ -10451,6 +10847,7 @@ export interface Update3 {
         model: string | null;
         serviceTier: string | null;
         useHistory?: boolean | null;
+        useKnowledge?: boolean | null;
         useMemory?: boolean | null;
     } | null;
     status: "todo" | "in_progress" | "blocked" | "done";
@@ -10519,6 +10916,7 @@ export const taskFields = {
             model: { type: ["string", "null"] },
             serviceTier: { type: ["string", "null"] },
             useHistory: { type: ["boolean", "null"] },
+            useKnowledge: { type: ["boolean", "null"] },
             useMemory: { type: ["boolean", "null"] },
         },
         required: ["model", "effort", "serviceTier"],

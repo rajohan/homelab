@@ -713,7 +713,16 @@ async fn queue(
         .bind(q.target.as_ref().map(|t|t.step.number))
         .bind(q.target.as_ref().map(|t| &t.step.label)).execute(&mut **tx).await?;
     sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(q.conversation_id).execute(&mut **tx).await?;
-    crate::event(tx, owner, "chat.guidance_queued", &id.to_string()).await?;
+    // Keep the original operator receipt if this message later starts a turn.
+    crate::event_with_id(
+        tx,
+        owner,
+        &actor,
+        "chat.guidance_queued",
+        &id.to_string(),
+        id,
+    )
+    .await?;
 
     Ok(json!(Record { id: run }))
 }

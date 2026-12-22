@@ -46,59 +46,31 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 | `HOMELAB_DASHBOARD_WORKER_PORT`        | Private health/metrics port                                     | 3112         |
 
 1. Provision the dedicated role/database and scoped configuration separately.
-2. Stop old dashboard workers before a schema-changing deployment.
+2. Stop dashboard workers before changing the schema.
 3. Run `homelab-db dashboard init` for a new database. For an existing database, the release host runs `homelab-db dashboard adopt` during the write pause. The command recognizes supported revisions, upgrades them in one transaction and verifies the resulting schema. Set `DATABASE_URL` to the selected database.
 4. Start dashboard and worker from the **same pinned dashboard image digest**.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
-**Before installation or upgrade**, inspect each database with the tool
-from its current release and back up both databases. The 2.0 tool supports
-identity revision 1 and dashboard revisions 27, 43 and 44. Homelab 1.18.0 and
-1.18.1 use revision 27. Alpha.2 uses revision 43. A fresh dashboard starts at 44.
-The [account change](../backend/sql/migrations/dashboard/0044-chatgpt-account.sql)
-keeps existing requests as sign-ins. Finish or cancel any device sign-in before
-the write pause. Upgrading from 43 runs only this step.
+For an upgrade, inspect and back up both databases before pausing writes.
+The [schema manifest](../backend/sql/baseline/signatures.json) sets the
+required revisions. For this release the Dashboard transition is from
+revision 45 to 46. Auth stays at revision 1. New databases initialize
+directly at the current baseline.
 
-[Maintenance windows](monitoring-operations.md#maintenance-windows)
-use the existing calendar. The new fields link windows to job lifetimes
-and pin a timed run to its selected automation version. Saved views use one bounded record per operator and list.
+Finish device sign-ins, drain browser sessions, reconcile pending publications
+and verify the [restore rehearsal](#restore-rehearsal) before proceeding.
+Stop if inspection fails. Never initialize over a database or relabel a schema.
 
-Check the old Moltbook and website publication queues before pausing writes.
-Cancel or finish queued website publications. Active website or social publishing
-and social verification block the upgrade. Review any uncertain outcomes with
-the provider. Save any local drafts or delivery details you still need.
-
-Drain browser sessions and pause writes. For the dashboard, the
-[upgrade from 1.18](../backend/sql/migrations/dashboard/0043-from-1.18.sql)
-runs once in a transaction. It retires the conversation model cache, task run
-review table, `reviewed_run_id` and `followup_resolution`. It replaces four
-exact system notices about the former review process. Conversation and run
-settings, usage, progress, operator messages and agent replies remain.
-Existing messages have no new work context. Existing progress notes become
-editable only with matching operator and audit evidence. The upgrade also
-adds shared browser commands, plan guidance, specialist flows, Git links
-and public activity events.
-
-The upgrade drops both retired queues, the social cooldown, their controls,
-event subscriptions and read grants. It keeps reports, tool history, source
-files, mail and GitHub records. External accounts and sites are unchanged.
-If removing these grants leaves an automation account without access, the
-upgrade disables it and revokes its credentials. Accounts with other grants
-keep them and retain their credentials.
-
-Run `inspect` as the respective application roles. Require dashboard 44
-and identity 1 before starting services. Revisions 28–42 were development
-snapshots. Two preview builds used 38 with different job indexes. Recreate
-disposable previews from the current baseline. Keep a backup of any data
-you need and never relabel a schema by hand.
-Recovering the retired fields or rolling back to 1.18 requires the matching
-pre-upgrade backup.
-For earlier revisions or unversioned installations, use the [1.18.0 procedures](https://github.com/rajohan/homelab/blob/v1.18.0/docs/operations.md)
-and matching binaries on a restored copy first. Finish any pending legacy sandbox
-cleanup and reconcile uncertain publications before retiring that runtime.
-Never initialize over an existing database. See [release deployment](release-deployment.md)
-for the write pause, rollback and verification requirements.
+Run `inspect` as the application roles before starting services. Require
+Dashboard 46 and Auth 1. Verify the [editor profile](editor-sync.md),
+[Knowledge and existing memory](../backend/sql/migrations/dashboard/0046-knowledge.sql),
+including IDs, grants, chunks and embeddings. Open the [library](knowledge.md)
+and compare a packaged manual with the checked-out release. Check the
+[Services](services.md) and [Tools](tools.md) deep links from their repositories.
+A rollback across schema
+changes requires the matching pre-upgrade backup. Follow the
+[release procedure](release-deployment.md) for the write pause and recovery.
 
 The dashboard baseline requires pgvector before tables are created. Install
 `postgresql-19-pgvector` on the database host. In a new dashboard database,
@@ -132,16 +104,14 @@ revision after the oldest has one SQL transition from its predecessor.
 verifies an existing installation and applies the transitions it lacks.
 `inspect` is read-only.
 
-Each transition has a digest of the objects it adds, changes or removes.
-The tool checks that digest even for a converted 1.x database with a distinct
-recorded schema. Any recorded fingerprint must agree with the current schema.
-A known fingerprint for a different revision is never accepted as a converted
-schema. Unknown revisions and failed checks abort the transaction. If another
-writer changes the revision or recorded fingerprint during an upgrade,
-the tool rolls its own work back. Keep writes paused while investigating.
+Each transition has a digest of the objects it adds, changes or removes. The
+tool verifies this digest and compares the recorded fingerprint with the
+actual schema. Unknown revisions, mismatched fingerprints and concurrent
+changes to the revision abort the transaction. Keep writes paused while
+investigating.
 
 To change a schema during development, write the next SQL file under
-`backend/sql/migrations/<component>/`, for example `0038-add-index.sql`.
+`backend/sql/migrations/<component>/` using the next revision number.
 Register the target in `MIGRATIONS` in
 [the database tool](../backend/database/src/main.rs). Use transactional SQL.
 Update the component's `revision` and add the target number under both
@@ -163,14 +133,14 @@ The services read the required revision from the same manifest. A baseline
 or upgrade change alters the release schema identity and requires manual
 deployment review even when the revision stays the same.
 
-### Restore rehearsal before 2.0
+### Restore rehearsal
 
 Restore Auth and Dashboard separately into empty, isolated databases with the
 target PostgreSQL and extension versions. Keep jobs, agent execution and external
 connections disabled. Provision the original owner and grantee roles and database
 access first. Restore a trusted logical archive as a recovery administrator with
 `pg_restore --single-transaction --exit-on-error --dbname=<empty-database> <archive>`.
-Keep ownership and object grants. Older release archives omitted grants. Compare
+Keep ownership and object grants. Compare
 against the original permissions and reapply missing grants, including Dashboard
 usage on the `vectors` schema. Verify database access separately.
 
@@ -187,59 +157,11 @@ a failed preview. Investigate missing, changed and extra files before
 reconnecting clients. Keep the original backup until the operator accepts
 the result.
 
-Before starting 2.0 on a restored copy, check for surviving update tasks
-from before [#261](https://github.com/rajohan/homelab/pull/261). Their
-version-8 task IDs once doubled as package selection keys.
-
-```sql
-SELECT count(*) FROM mira_tasks
-WHERE deleted_at IS NULL AND preparation_key IS NULL
-  AND substr(id::text, 15, 1) = '8';
-```
-
-Expect zero. If the count is positive, keep the workers stopped. Reconcile
-those preparations with the prior version before switching, then check
-again. Retain deleted records and linked history. A preparation with a key
-but no recorded package list cannot authorize a new skill plan. Review
-the current versions in Source dependencies.
-
 PostgreSQL 19 can flatten the comparisons generated by `BETWEEN` during a dump
 and restore. The fingerprint treats only the two known spellings of
 `mira_conversations_depth` as equal. A different bound or an unvalidated
 constraint still fails. Investigate any mismatch before starting workers.
 Never update the recorded fingerprint to make a restore pass.
-
-#### Restoring a dashboard archive for 1.18.1
-
-The [December restore exercise](2.0.md#selective-pbs-recovery-14-december)
-and the [rollback rehearsal](2.0.md#release-and-rollback-rehearsal-14-december)
-found that 1.18.1 can reject the restored schema at both 25 and 27.
-For a direct upgrade from 27 to 2.0, use the normal 2.0 procedure.
-The following applies only when 1.18.1 must read a separate, disposable
-PostgreSQL 19 restore. Never run it on a live database.
-
-1. Inspect the copy with the 1.18.1 tool. If it accepts the schema, skip
-   the repair. Upgrade 25 to 27 with 1.18.1 if needed.
-2. If inspection reports a schema mismatch, keep the original dump.
-   In a transaction as the application role, set the local search path
-   to public. Lock `public.mira_conversations` and
-   `homelab_meta.schema_revision` in access exclusive mode.
-   Run the [2.0 fingerprint query](../backend/sql/schema-fingerprint.sql)
-   and compare its digest to the dashboard row in
-   `homelab_meta.schema_revision`. Stop unless the version is 25 or 27,
-   the digest matches exactly and the validated constraint on
-   `public.mira_conversations` has the exact flattened definition
-   recognized by that query.
-3. Only for this match, restore the original expression from the
-   [dashboard baseline](../backend/sql/baseline/dashboard.sql) in that
-   transaction. Replace `mira_conversations_depth` with the same name
-   and `CHECK (depth BETWEEN 0 AND 3 AND (depth = 0) = (parent_run_id IS NULL))`.
-   PostgreSQL must validate the replacement. Roll back on any error.
-4. Commit the repair on the copy. Require a successful 1.18.1
-   `dashboard inspect`. At 25 run the 1.18.1 `dashboard adopt` and inspect
-   again at 27. Compare data and grants as above. For rollback to 1.18.1
-   stay at 27. Only a forward upgrade uses the 2.0 tool to reach 44.
-   Discard the copy and investigate any unexpected result.
 
 ### Extension versions
 
@@ -298,57 +220,13 @@ alone preserves the old filters. If another device changes the list during
 an edit, reopen the picker and check the latest settings before retrying.
 Deleting the last view removes the account's record for that list.
 
-## Index measurements
+## Retention and index checks
 
-Dashboard revision 3 adds two indexes for the hourly retention pass:
-`operation_audit_created` on `operation_audit (created_at)` and `job_runs_finished` on
-`job_runs (finished_at)` for finished states. The other candidates were measured and left
-out.
-
-Production, PostgreSQL 19, release 1.1.2, 30 days of retention, measured read-only on
-2026-12-06 without the indexes:
-
-| Query                                 | Time     | Buffers | Plan                                            | Table                                              |
-| ------------------------------------- | -------- | ------- | ----------------------------------------------- | -------------------------------------------------- |
-| `operation_audit` retention           | 638 ms   | 285,421 | Parallel sequential scan                        | 13.4 million rows, 2,230 MB heap, 2,377 MB indexes |
-| `job_runs` retention                  | 632 ms   | 235,432 | Sequential scan                                 | 3.3 million rows, 1,839 MB heap, 2,712 MB indexes  |
-| `mira_audit` rows for one event       | 0.88 ms  | 178     | Sequential scan                                 | 8,049 rows, 1.4 MB heap                            |
-| `mira_runs` active automation or task | 0.011 ms | 1       | Index scan, `mira_runs_one_active_conversation` | 2,065 rows                                         |
-| `mira_runs` run behind a reply        | 0.61 ms  | 4       | Index scan, `mira_runs_conversation_history`    | 2,065 rows                                         |
-
-Each retention pass read both tables in full, about 4 GiB of pages every hour, to find a
-few thousand expired rows. The pass took 3.9 s at the median and 5.8 s at most over 24
-hours, against a 30 s timeout.
-
-The two indexes were then tried on synthetic rows of the production size (13.4 million
-`operation_audit` and 3.3 million `job_runs` rows over 30 days, in random physical order,
-with the existing indexes) in a disposable PostgreSQL 19 database limited to four cores
-and 6 GB:
-
-| Measurement                                   | Without                 | With                   |
-| --------------------------------------------- | ----------------------- | ---------------------- |
-| `operation_audit` retention select            | 358 ms, 272,909 buffers | 10.8 ms, 1,529 buffers |
-| `job_runs` retention select                   | 169 ms, 253,900 buffers | 3.4 ms, 380 buffers    |
-| `operation_audit` retention delete, one batch | 1,236 ms                | 130 ms                 |
-| `job_runs` retention delete, one batch        | 562 ms                  | 14.6 ms                |
-| Insert 200,000 `operation_audit` rows         | 24.2 s                  | 25.6 s                 |
-| Insert 50,000 `job_runs` rows                 | 13.7 s                  | 10.3 s                 |
-| Finish those 50,000 runs                      | 11.4 s                  | 12.4 s                 |
-
-Building the indexes took 5.0 s and 1.2 s. They occupy 288 MB and 71 MB. The build blocks
-writes to its table for that time, inside the release's write pause. The write timings
-differ by less than they vary between runs. The trial did not use a copy of the production
-data, so the real build time and sizes can differ.
-
-Not added:
-
-- `mira_audit (owner, target, action)`. The scan takes under a millisecond at 8,049 rows.
-  Measure again if the table grows past a few hundred thousand rows.
-- `mira_runs (owner, automation_id)` and `mira_runs (assistant_message_id)`. Existing
-  indexes already serve both queries.
-
-To measure again, run these statements. They only read. Replace the placeholders with
-existing values and use the configured retention days in place of 30.
+Keep the `operation_audit_created` and `job_runs_finished` indexes available
+to the retention pass. The latter covers terminal states. Include those
+states in the predicate when comparing plans. Measure the query, write
+cost and space before changing an index. Use the configured retention
+period and representative identifiers in these read-only checks.
 
 ```sql
 SET default_transaction_read_only = on;
@@ -388,19 +266,10 @@ measurement in the pull request.
 
 ### Job counts and recent activity
 
-Every open dashboard page asks for the signed-in operator's recent job activity every five
-seconds, and every second while one of their runs is active. Overview and Jobs ask for the
-worker overview, with its counts by state, every five seconds. Production, PostgreSQL 19,
-3.3 million runs, measured read-only on 2026-12-10:
-
-| Query                     | Before                                            | After                                                        |
-| ------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
-| Recent activity of a user | 220 ms, parallel sequential scan of `job_runs`    | 1.2 ms, 341 buffers, `job_runs_queue` OR `job_runs_finished` |
-| Counts by state           | 220 ms, 381,481 buffers, parallel index-only scan | One row per state in `job_run_counts`                        |
-
-The activity filter `state IN ('queued', 'running') OR finished_at >= …` could use no
-index. It now names the finished states in its second branch, which lets the partial
-`job_runs_finished` index serve it. Revision 17 adds `job_run_counts`.
+Use `job_run_counts` for state totals. Recent activity combines active
+jobs and recently finished runs. Keep the terminal states explicit in the
+finished branch so PostgreSQL can use the partial index. Check both queries
+with realistic retention and a mix of active and completed work.
 
 ### Retained job history
 
@@ -422,20 +291,9 @@ queries can exceed that horizon. Excess requests return 429. Each statement
 has a 1.5 second timeout. A timeout returns an error so a partial page cannot
 look like the end of history. Unfiltered queue reads stay independent.
 
-A local PostgreSQL 19 comparison on 2026-12-16 used 3.3 million synthetic rows,
-573 distinct combinations and 33 successful runs with warnings. A newest-first
-request for 101 IDs with no matching text took 1,906 ms before and 6.4 ms after
-the existence check. The warning predicate took 270 ms before and 0.11 ms after.
-The two indexes used 23 MB and 16 kB respectively. These are individual query
-plan measurements on an 806 MB test relation. Cost varies with the number of
-distinct jobs and requesters, the filter, the sort and the state of the cache.
-
-On 2026-12-17, a separate PostgreSQL 19 fixture with 3.3 million rows and 574
-distinct identities had one matching older job. The prior chronological scan
-discarded 3,299,999 rows in 1,454 ms. The bounded probe and page took 14.78 ms
-and 0.18 ms. The absent and common terms took 4.99 ms and 14.65 ms combined
-per search. These are individual query plans on synthetic data, without an
-end-to-end latency guarantee.
+Check absent, rare and common search terms against representative data.
+Include an old match, a short final page and a successful job with warnings.
+Compare the plans and the exact result IDs before changing these bounds.
 
 ## PgBouncer
 
@@ -471,9 +329,9 @@ them. Three limits must agree:
   every connection that role opens without PgBouncer, such as migrations and backups.
 - PostgreSQL's `max_connections`: room for that limit beside every other role and database.
 
-Every session sets `lock_timeout` to 60 seconds itself after connecting. From 1.2.1 nothing
-is sent in the startup options, so `ignore_startup_parameters` needs no entry for the
-dashboard beyond what the driver always sends (`extra_float_digits`).
+Every session sets `lock_timeout` to 60 seconds after connecting. The driver
+sends `extra_float_digits` at startup. No `lock_timeout` entry is needed in
+`ignore_startup_parameters`.
 
 ## Queue behavior
 
@@ -616,6 +474,15 @@ separate read/log/start/stop/restart permissions; [notifications](notifications.
 publish permissions. Machine permissions grant no terminal or filesystem authority; the
 [operator terminal](terminal.md) is available only to signed-in operators it lists.
 Machine tokens cannot manage other accounts.
+
+### Paging through results
+
+Jobs, agent runs, incidents, backup snapshots and software updates return
+`nextCursor`. Pass the entire object as `cursor` with the same filters
+and ordering until it is null. Start a new list after changing a filter
+or sort. IDs break ties, and missing sort values come last. Separate
+detail streams such as job events and tool receipts have their own cursors.
+Permissions apply to every read. A cursor does not freeze a changing inventory.
 
 ## Monitoring and development
 

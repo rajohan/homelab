@@ -35,7 +35,10 @@ export function MarkdownCodeBlock({
             language={markdownLanguage(language) || "text"}
             copy={{ text: source, label: `Copy ${language || "code"} block` }}
         >
-            <div className="max-h-(--code-block-height,24rem) overflow-auto overscroll-x-contain">
+            <div
+                data-source-line={node?.properties.dataSourceLine}
+                className="max-h-(--code-block-height,24rem) overflow-auto overscroll-x-contain"
+            >
                 <SyntaxSource source={source} language={language} />
             </div>
         </CodeBlock>

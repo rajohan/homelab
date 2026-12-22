@@ -300,6 +300,20 @@ pub(super) async fn enqueue_for(
     }
     sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
         .bind(owner).bind(turn.chat).execute(&mut **tx).await?;
-    crate::event_as(tx, owner, actor, "run.queued", &id.to_string()).await?;
+    // A direct chat message can pick up a linked task (including /goal) above.
+    // Give only a newly authored message its own audit receipt. Task launches
+    // supply a generated prompt, and reused messages already have a receipt.
+    let receipt = if turn.manual
+        && turn.task.is_none()
+        && turn.existing_message.is_none()
+        && automation.is_none()
+        && !assignment
+    {
+        user
+    } else {
+        Uuid::now_v7()
+    };
+    crate::event_with_id(tx, owner, actor, "run.queued", &id.to_string(), receipt)
+        .await?;
     Ok(id)
 }

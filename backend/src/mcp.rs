@@ -330,11 +330,11 @@ fn structured_only(mut result: CallToolResult, value: Value) -> CallToolResult {
 }
 
 const REQUEST_BYTES: usize = 128 * 1024;
-const INVENTORY_BYTES: usize = 950_000;
-// The host report travels inside a JSON-RPC envelope.
-const FRAMED_INVENTORY_BYTES: usize = INVENTORY_BYTES + 4096;
+const LARGE_REQUEST_BYTES: usize = 950_000;
+// A host report or operator-edited manual travels inside a JSON-RPC envelope.
+const FRAMED_BYTES: usize = LARGE_REQUEST_BYTES + 4096;
 
-fn inventory_fits(body: &[u8]) -> bool {
+fn larger_request_allowed(body: &[u8], caller: Option<&Caller>) -> bool {
     #[derive(serde::Deserialize)]
     struct Invocation<'a> {
         name: &'a str,
@@ -348,8 +348,16 @@ fn inventory_fits(body: &[u8]) -> bool {
     }
     serde_json::from_slice::<Envelope<'_>>(body).is_ok_and(|rpc| {
         rpc.method == "tools/call"
-            && rpc.params.name == "ops_updates_publish"
-            && rpc.params.arguments.get().len() <= INVENTORY_BYTES
+            && match rpc.params.name {
+                "ops_updates_publish" => {
+                    caller.is_some_and(|actor| actor.allows("ops_updates_publish"))
+                }
+                "mira_knowledge_save" | "mira_knowledge_import" => {
+                    matches!(caller, Some(Caller::Browser(_)))
+                }
+                _ => false,
+            }
+            && rpc.params.arguments.get().len() <= LARGE_REQUEST_BYTES
     })
 }
 
@@ -358,19 +366,18 @@ async fn limit_request(request: Request, next: Next) -> Response {
         return next.run(request).await;
     }
     let (parts, body) = request.into_parts();
-    let limit = if parts
-        .extensions
-        .get::<Caller>()
-        .is_some_and(|caller| caller.allows("ops_updates_publish"))
-    {
-        FRAMED_INVENTORY_BYTES
+    let caller = parts.extensions.get::<Caller>();
+    let limit = if caller.is_some_and(|actor| {
+        matches!(actor, Caller::Browser(_)) || actor.allows("ops_updates_publish")
+    }) {
+        FRAMED_BYTES
     } else {
         REQUEST_BYTES
     };
     let Ok(bytes) = to_bytes(body, limit).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    if bytes.len() > REQUEST_BYTES && !inventory_fits(&bytes) {
+    if bytes.len() > REQUEST_BYTES && !larger_request_allowed(&bytes, caller) {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     }
     next.run(Request::from_parts(parts, Body::from(bytes)))
@@ -381,7 +388,7 @@ pub(super) fn route(path: &str, app: Arc<App>, origin: Option<&url::Url>) -> Rou
     let mut config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
-        .with_max_request_body_bytes(FRAMED_INVENTORY_BYTES);
+        .with_max_request_body_bytes(FRAMED_BYTES);
     if let Some(origin) = origin {
         let host = &origin[url::Position::BeforeHost..url::Position::AfterPort];
         // Loopback developer tools may address the same listener by IPv4 or name.

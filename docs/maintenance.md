@@ -53,12 +53,10 @@ Restarting a proxy interrupts requests in that slot. Restarting the terminal
 host disconnects dashboard terminals even when the shell is on another
 machine. Neither operation qualifies for an automatic post-update restart.
 
-For 2.0, replace the old profile's full objects with the reviewed ID list on
-both services together. A deployment with custom recipes can instead leave
-the profile unset and supply the complete objects. Include all required
-controller, physical-host, reported-service and system-bus settings explicitly.
-Check the PgBouncer probe against the pool port (6432 at this site). The
-dashboard no longer infers omitted permissions or rewrites a probe.
+Use the same reviewed ID list on Dashboard and the worker. For custom recipes,
+leave the profile unset and supply complete objects. Include the controller,
+physical-host, reported-service and system-bus settings explicitly. Check the
+PgBouncer probe against the configured pool port (6432 at this site).
 Compare the generated host authorities before switching. Each target refers to
 an existing update connection by ID. No SSH key, new login, shell command
 from the browser, daemon, persistent helper or network route is provisioned
@@ -141,12 +139,11 @@ asks the other node for the expected database address. Sentinel host restart
 also requires UPS mains power without a critical flag. PBS host and API
 restarts require no active tasks.
 
-For 2.0, install the matching host runner before replacing the registered
-authorities. Regenerate the [controller and local policy files](rust-backend.md)
-for PVE and the affected AdGuard, Sentinel, Monitor, Edge, PBS and Nextcloud
-targets. Keep maintenance paused until the worker and hosts agree. The new
-`homelab-host maintenance-check NAME` commands have fixed endpoints and
-bounded timeouts. Custom recipes are unchanged.
+Install the matching host runner before replacing registered authorities.
+Regenerate the [controller and local policy files](host-recovery.md) on PVE
+and each affected target. Keep maintenance paused until the worker and hosts
+agree. Each `homelab-host maintenance-check NAME` has a fixed endpoint and
+a bounded timeout.
 
 The catalog covers 11 hosts plus explicitly configured service recipes. Main and DB,
 their critical services and the physical PVE node have independently verified restart
@@ -189,7 +186,7 @@ instances once the update job has left the queue. It uses the same host permissi
 identity checks, health probes and independent controllers. A cleared requirement is
 skipped. A failed verification stops further work on that host for the batch and
 generates an operator notification. An unavailable Linux measurement remains unknown.
-For 2.0, system-owned batches require a specific rule before dispatch. Local
+System-owned batches require a specific rule before dispatch. Local
 automatic restarts are limited to the configured Node Exporter unit with the
 reviewed metrics probe. The host checks that its main PID owns the only listener on
 port 9100. The packaged exporter can use either an IPv4 or a dual-stack
@@ -208,7 +205,7 @@ the existing confirmation, dependency, queue and health checks.
 
 Host file rollout rearms timers and reloads supported configurations in place.
 It leaves service restarts for review, including after a credentials refresh.
-See [host file handling](rust-backend.md). The final dispatch checks the
+See [host file handling](host-recovery.md). The final dispatch checks the
 confirmation deadline again after the receipt is saved and after any further
 bus or guest identity checks. An idle observation is a snapshot. It cannot
 reserve a socket against a client that arrives after the check.
@@ -309,8 +306,7 @@ next, and it shuts the orders down in reverse, one order at a time. Only two gue
 have a wait: AdGuard (order 0, 5 seconds) for DNS and DB (order 1, 10 seconds) for
 PostgreSQL. Mesh and Edge share order 1. Main, Monitor, NAS and Nextcloud are order 2.
 PBS and Home Assistant are order 3. Place a new guest according to its dependencies.
-On 13 December the ten guests shut down in 58 seconds across these four groups.
-See the [observed sequence and DNS checks](2.0.md#power-and-startup-evidence-13-december-2026)
+Check the guest shutdown sequence, shared DNS and [host recovery](host-recovery.md#verify-a-restored-host)
 before changing the order.
 
 ## Restart navigation
@@ -396,7 +392,7 @@ procedure for Auth/dashboard/worker and their infrastructure dependencies.
 
 ## Build cache retention
 
-Main uses the `homelab-build-cache-cleanup.service` and `.timer` [host files](rust-backend.md#host-files) to prune unused records in Docker's default builder at 04:30, with
+Main uses the `homelab-build-cache-cleanup.service` and `.timer` [host files](host-recovery.md#host-files) to prune unused records in Docker's default builder at 04:30, with
 up to fifteen minutes of random delay. Persistent scheduling catches up after a
 missed run. `docker buildx prune --max-used-space 4GB --all --force` reduces the
 cache toward 4 GB when eligible records are available; actively used records can
@@ -427,7 +423,7 @@ it identifies a single `code-check` digest alongside the Compose-pinned
 dashboard in the same GHCR repository. Apply the same age, predecessor,
 container and recovery protections. Stop if the configured ID changes.
 
-Install the native host executable and run `sudo /usr/local/libexec/homelab-host retain-docker-images main` or use `edge` on the Auth host. After reviewing its output, write the `homelab-docker-image-cleanup.service` and `.timer` [host files](rust-backend.md#host-files) with `homelab-host host-files --apply` as root, then run `systemctl enable --now homelab-docker-image-cleanup.timer`. The timer uses the hostname to select the project directories and runs at 05:15 with up to fifteen minutes of jitter. Check its counts and the Docker removal outcome with `journalctl -u homelab-docker-image-cleanup.service`.
+Install the native host executable and run `sudo /usr/local/libexec/homelab-host retain-docker-images main` or use `edge` on the Auth host. After reviewing its output, write the `homelab-docker-image-cleanup.service` and `.timer` [host files](host-recovery.md#host-files) with `homelab-host host-files --apply` as root, then run `systemctl enable --now homelab-docker-image-cleanup.timer`. The timer uses the hostname to select the project directories and runs at 05:15 with up to fifteen minutes of jitter. Check its counts and the Docker removal outcome with `journalctl -u homelab-docker-image-cleanup.service`.
 
 For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
 
@@ -457,6 +453,14 @@ local server, online UPS and both monitor connections on Sentinel.
 On failure restore the previous packages, unit and private configuration
 together and repeat the connection checks. Defer any physical test.
 
+Keep Sentinel's UPS server retries ten seconds apart so an IPv6 address
+that becomes available late in boot can still bind. The 30-second
+on-battery timer starts the shutdown sequence. It is independent of
+the time until output actually stops. Automatic power-on after AC return
+depends on actual loss and restoration of power to the equipment. After a
+separately authorized test, check both monitor clients, DNS, Auth and
+Dashboard. A completed shutdown alone cannot confirm automatic power-on.
+
 Sentinel's [HOSTSYNC](https://networkupstools.org/historic/v2.8.5/docs/man/upsmon.conf.html)
 limits the wait for secondary logout to 300 seconds. A lost connection,
 a failed guest stop or a slow shutdown can still leave guests running.
@@ -475,9 +479,6 @@ preparation step. Recheck the interface name and vendor pre-start commands
 before adopting a new guest image or changing network assignments.
 
 ## Service restart detection
-
-For installations that still have OpenClaw, the [original retirement steps](https://github.com/rajohan/homelab/blob/a2eafe9ed1cfdb71264106126ea2b5de2895cacf/docs/maintenance.md#retiring-the-legacy-agent)
-apply only to the earlier transition to Mira.
 
 For measured service restart requirements, install the Debian or Ubuntu
 `needrestart` package on each monitored systemd host. The dashboard invokes

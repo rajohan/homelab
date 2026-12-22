@@ -85,13 +85,14 @@ jobs:
               run: |
                   # Compare the tested merge revision with its exact base. Some Markdown
                   # outside this list is compiled into Rust or shipped as a host file.
+                  # The backend embeds Knowledge pages from docs/ with include_str!.
                   # On a GitHub stack the previous test merge can wrap the base commit.
                   # Require its second parent and the entire file tree to match the base.
                   if [[ "$BASE" =~ ^[a-f0-9]{40}$ ]] &&
                       [[ "$BASE" == "$(git rev-parse --verify HEAD^1)" || "$BASE" == "$(git rev-parse --quiet --verify HEAD^1^2)" ]] &&
                       git diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$BASE" HEAD^1 -- &&
                       git diff --quiet --no-ext-diff --no-renames "$BASE" HEAD -- . \
-                          ':(exclude,glob)docs/**/*.md' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
+                          ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
                           ':(exclude)SECURITY.md' ':(exclude)CHANGELOG.md' ':(exclude)deploy/README.md' \
                           ':(exclude)deploy/nut/README.md' ':(exclude)backend/auth/README.md' \
                           ':(exclude)apps/dashboard/config/README.md' \

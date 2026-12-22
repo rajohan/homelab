@@ -44,7 +44,7 @@ async fn permission(
     publishing: bool,
 ) -> Result<bool, Error> {
     let version = i64::from(POLICY.version);
-    Ok(sqlx::query_scalar(concat!("SELECT ($5 AND NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1)) OR EXISTS(
+    let allowed:bool = sqlx::query_scalar(concat!("SELECT ($5 AND NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1)) OR EXISTS(
       SELECT FROM mira_improvements i
       JOIN mira_improvement_grants g ON g.automation_id=i.automation_id AND g.owner=i.owner
       JOIN mira_automations a ON a.id=i.automation_id AND a.owner=i.owner
@@ -65,7 +65,24 @@ async fn permission(
       AND NOT r.cancel_requested AND r.state IN ('running','completed','failed','interrupted','needs_attention') AND c.deleted_at IS NULL
       AND EXISTS(SELECT FROM mira_switches d JOIN mira_integration_receivers h ON h.key=d.key AND h.binding_hash=d.binding_hash AND ", fresh_heartbeat!("h.heartbeat_at"), " WHERE d.owner=i.owner AND d.key='code:main' AND d.enabled AND d.version=i.code_control AND (NOT $5 OR d.binding_hash=j.binding_hash))
       AND EXISTS(SELECT FROM mira_switches h WHERE h.owner=i.owner AND h.key='integration:github' AND h.enabled AND h.version=i.github_control))"))
-       .bind(id).bind(owner).bind(version).bind(publishing).bind(require_check).fetch_one(db).await?)
+       .bind(id).bind(owner).bind(version).bind(publishing).bind(require_check).fetch_one(&mut *db).await?;
+    if !allowed {
+        return Ok(false);
+    }
+    let scope=sqlx::query_as::<_,(Option<Uuid>,String,String)>(
+        "SELECT d.event_id,i.content->>'commit',i.content_hash FROM mira_improvements i
+         JOIN mira_automations a ON a.id=i.automation_id AND a.owner=i.owner
+         LEFT JOIN mira_event_deliveries d ON d.run_id=i.run_id AND d.automation_id=i.automation_id
+         WHERE i.id=$1 AND i.owner=$2 AND a.schedule->>'event'='documentation_approved'")
+        .bind(id).bind(owner).fetch_optional(&mut *db).await?;
+    let Some((event, commit, hash)) = scope else {
+        return Ok(true);
+    };
+    let Some(event) = event else { return Ok(false) };
+    let Some(edit) = knowledge::publication::current(db, owner, event).await? else {
+        return Ok(false);
+    };
+    Ok(automatic::Submission::documentation(commit, edit).hash()? == hash)
 }
 
 pub(super) const OPS: &[Operation] = &[
@@ -73,9 +90,9 @@ pub(super) const OPS: &[Operation] = &[
         "mira_improvement_status",
         "Read this scheduled improvement's coding permission, limits and existing attempt.",
     ),
-    Operation::operator::<automatic::Submission>(
+    Operation::operator::<automatic::Request>(
         "mira_improvement_submit",
-        "Submit one plan of complete text replacements against current main with a scoped PR title. Use a null beforeSha256 for a new file and null content for a deletion. The service checks source, competing Mira pull requests and the fixed Main job before publishing a draft PR. Changes to workflows or local actions require operator review in Jobs. Return the queued status until Jobs records an outcome.",
+        "For documentation_approved submit only commit. Otherwise supply title, body and one plan of complete text replacements against current main with a scoped PR title. Use a null beforeSha256 for a new file and null content for a deletion. The service checks source, competing Mira pull requests and the fixed Main job before publishing a draft PR. Changes to workflows or local actions require operator review in Jobs. Return the queued status until Jobs records an outcome.",
     ),
     Operation::operator::<Record>(
         "mira_improvements_grant",
@@ -180,7 +197,7 @@ async fn block(
         } else { "Review the existing attempt in Jobs before closing this block. No provider write will be retried." }}))
 }
 
-/// Avoid spending a model turn on an Edge proposal while its existing
+/// Avoid spending a model turn on a repository proposal while its existing
 /// Main or GitHub permission is unavailable. Submission checks again.
 pub(super) async fn ready(
     db: &mut PgConnection,

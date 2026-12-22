@@ -170,6 +170,16 @@ snapshot, independent of task success and protection. The latest verified
 copy is dated by its creation time. Verification does not prove a restore.
 The catalog does not list backup contents, download archives or restore data.
 
+### Retention and capacity
+
+The PBS policy keeps the latest three snapshots, one weekly and one monthly
+per group, with no extra daily or yearly tiers. Protected snapshots have
+a separate lifecycle. Use a prune preview before changing policy. Retained
+VM blocks can change even with a fixed number of snapshots. Compare actual
+free space and garbage collection results after pruning. A local database
+dump still needs a matching PBS backup. For a new baseline, see
+[protected recovery points](releases.md#protected-recovery-points-after-the-20-rollout).
+
 ### Recovery readiness
 
 Select **Recovery** on Backups to inspect the twelve expected groups in the
@@ -189,12 +199,12 @@ result. An older verified snapshot cannot cover a newer failed copy.
   lengths, ownership and modes against the local manifest. Only aggregate
   results are added to the report. The check never opens a runtime secret,
   contacts Doppler or copies keys. Keep independent access to credentials,
-  including [SSH for recovery](rust-backend.md#ssh-access-during-recovery).
+  including [SSH for recovery](host-recovery.md#ssh-access-during-recovery).
   A present file does not prove that a replacement can retrieve or use it.
-- Dated evidence comes from the [selective PBS restores](2.0.md#selective-pbs-recovery-14-december)
-  and [isolated Mesh boot](2.0.md#mesh-boot-from-pbs-14-december). These
-  exercises used specific older copies. Update the evidence with the next
-  documented exercise. No replacement enrollment is recorded.
+- Record each [restore check](host-recovery.md#verify-a-restored-host)
+  against its host, backup group, date and scope. Keep the exact exercise
+  reference with the result. Confirm enrollment separately before marking a
+  replacement as tested.
 
 ### Manual backup controls
 

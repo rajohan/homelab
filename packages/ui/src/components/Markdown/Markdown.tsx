@@ -1,5 +1,6 @@
 import { imageSize } from "@homelab/markdown/imageLayout";
 import { markdownPlugins } from "@homelab/markdown/syntax";
+import type { Root } from "mdast";
 import { useContext, useId } from "react";
 import ReactMarkdown from "react-markdown";
 
@@ -19,18 +20,27 @@ export function Markdown({
     tone = "default",
     compact = false,
     externalImages = "show",
+    sourceLine,
 }: {
     /** Use "ask" for text the reader did not write, such as an assistant's reply. */
     readonly externalImages?: "ask" | "show";
-    readonly children: string;
+    /** Raw Markdown or a page of an already parsed document with its reference definitions. */
+    readonly children: string | Root;
     readonly compact?: boolean;
+    /** One-based source line to mark for an in-document search result. */
+    readonly sourceLine?: number;
     readonly tone?: "default" | "onAccent";
 }) {
     const id = useId();
     const components = useContext(MarkdownComponentsContext);
+    const source = typeof children === "string" ? children : "";
     const common = {
-        remarkPlugins: markdownPlugins,
-        rehypePlugins: markdownHtmlPlugins(id),
+        // A selected page still passes through the usual transforms and HTML sanitizer.
+        remarkPlugins:
+            typeof children === "string"
+                ? markdownPlugins
+                : [() => () => structuredClone(children), ...markdownPlugins],
+        rehypePlugins: markdownHtmlPlugins(id, sourceLine),
     };
     if (compact)
         return (
@@ -42,7 +52,7 @@ export function Markdown({
                     p: ({ children }) => <span className="block">{children}</span>,
                 }}
             >
-                {children}
+                {source}
             </ReactMarkdown>
         );
     return (
@@ -67,7 +77,7 @@ export function Markdown({
                     ),
                 }}
             >
-                {children}
+                {source}
             </ReactMarkdown>
         </div>
     );

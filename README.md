@@ -9,7 +9,9 @@
 A home infrastructure dashboard, independent Auth service and Mira assistant.
 The web app and Windows client share the same React UI and server workflows.
 
-See the [2.0 work plan](docs/2.0.md) for the operator decisions and remaining verification.
+See [architecture](docs/architecture.md) for operating principles,
+[host recovery](docs/host-recovery.md) for rebuilding a machine and
+[releases](docs/releases.md#release-checks) for the checks before a rollout.
 
 ## Develop
 
@@ -36,7 +38,7 @@ No production credentials or data are needed, and there are no mock service APIs
 The disposable dashboard includes example tasks and five fictional update sources.
 Preview A is current, B has an unknown version, C has an update, D has a security
 update and E has no report. The preview defines no installation targets for them.
-See the [2.0 review](docs/2.0.md) for the local walkthrough and release checks.
+Use the [local walkthrough](#local-walkthrough) to check these examples.
 
 When developing on Main, forward both application ports:
 
@@ -48,6 +50,26 @@ For an already configured development database, `bun run dev:services`
 starts the Rust identity service and the dashboard. Pass `auth`, `dashboard`,
 `mira` or `worker` to select services. Configuration is described in
 [identity operations](docs/identity-operations.md).
+
+## Local walkthrough
+
+Use only the disposable development account above. Restart with a fresh
+cluster if the examples have aged out.
+
+1. Follow a blocked task from Overview. Move a sample card to Done by drag
+   and drop, inspect Progress and test the equivalent keyboard action.
+2. Inspect agents, delegated permissions and model defaults in Settings.
+   Check schedule details, recent runs and full history. Leave test schedules paused.
+3. Inspect the five example inventories in Updates. Check their status and
+   batch exclusions. Verify the results in Jobs. Change viewport size and
+   check that the section and sort survive.
+4. Follow a file back to its message in Chat. Switch among attachments,
+   navigate a wide diff with the keyboard and inspect the example report.
+5. For an external MCP check, set `HOMELAB_PREVIEW_MCP_TOKEN_FILE` to a new
+   absolute path in a private directory before starting the preview. Read a
+   synthetic task or event through the machine account, edit it in the UI
+   and check the same ID. An empty sibling file with the suffix `.stop`
+   shuts down this preview and removes its token and temporary database.
 
 ## Component preview
 
@@ -106,7 +128,8 @@ verification procedure. See [releases](docs/releases.md),
 [deployment](docs/release-deployment.md) and [dependencies](docs/dependencies.md).
 
 See [contributing](CONTRIBUTING.md), [architecture](docs/architecture.md),
-[security](SECURITY.md), [Mira](docs/mira.md), [operations](docs/operations.md),
+[security](SECURITY.md), [Mira](docs/mira.md), [Knowledge](docs/knowledge.md),
+[operations](docs/operations.md),
 [application controls](docs/applications.md) and the [operator terminal](docs/terminal.md).
 
 English code, documentation and UI. Developed with AI assistance. MIT licensed.

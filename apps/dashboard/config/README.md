@@ -17,7 +17,7 @@ target when a project or connection changes. See the
 The dashboard/worker image includes the registry at `/app/config/update-targets.json`.
 Auth and browser bundles do not include it. Set
 `HOMELAB_DASHBOARD_UPDATE_TARGETS_FILE=/app/config/update-targets.json` explicitly
-in both dashboard and worker, with the legacy inline variable absent. Merely shipping
+in both dashboard and worker, with the inline variable unset. Merely shipping
 the file grants no access and enables no automatic policies. Keys remain separately
 mounted in the worker; target source publishers must also be configured.
 

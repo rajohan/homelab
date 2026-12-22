@@ -74,9 +74,18 @@ export function ImprovementPermission({
     const permissionLabel = grant?.enabled ? "Renew permission" : "Allow code changes";
     const busy = save.isPending || resolve.isPending;
     const error = query.error ?? save.error ?? resolve.error;
+    const documentation =
+        automation.schedule.kind === "event" &&
+        automation.schedule.event === "documentation_approved";
     const ranges =
         automation.schedule.kind === "event" &&
         automation.schedule.event === "cloudflare_changed";
+    const defaultPermission = ranges
+        ? "Confirmed Cloudflare range changes can open a draft PR for the two Edge lists."
+        : "Scheduled runs can check changes on Main and open draft PRs.";
+    const defaultScope = ranges
+        ? "Only confirmed Cloudflare range changes in traefik.yml and edge-sources.yml."
+        : "Any repository path. Changes to workflows or local actions need your approval in Jobs before publication.";
     const ready = resume && active && grant.available && !blocked && query.isSuccess;
     if (ready) {
         return (
@@ -94,9 +103,9 @@ export function ImprovementPermission({
                         </Notice>
                     </div>
                     <p className="text-sm leading-6 text-primary-300">
-                        {ranges
-                            ? "Confirmed Cloudflare range changes can open a draft PR for the two Edge lists."
-                            : "Scheduled runs can check changes on Main and open draft PRs."}{" "}
+                        {documentation
+                            ? "Only a documentation edit you approve in Knowledge can open a draft PR."
+                            : defaultPermission}{" "}
                         You control merge and deployment.
                     </p>
                     {error && <ErrorNotice error={error} />}
@@ -140,18 +149,16 @@ export function ImprovementPermission({
                 <Fieldset legend="Scope and limits">
                     <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-primary-300">
                         <li>
-                            {ranges
-                                ? "Only confirmed Cloudflare range changes in traefik.yml and edge-sources.yml."
-                                : "Any repository path. Changes to workflows or local actions need your approval in Jobs before publication."}
+                            {documentation
+                                ? "Only the exact Markdown file reviewed in Knowledge. Each edit requires fresh approval."
+                                : defaultScope}
                         </li>
                         <li>
-                            Up to{" "}
-                            {ranges
-                                ? Math.min(2, policy.maximumFiles)
-                                : policy.maximumFiles}{" "}
-                            text files, {policy.maximumFileBytes / 1024} KiB each. The
-                            edit plan must fit within {policy.maximumPlanBytes / 1024}{" "}
-                            KiB.
+                            {documentation
+                                ? "One Markdown file"
+                                : `Up to ${ranges ? Math.min(2, policy.maximumFiles) : policy.maximumFiles} text files`}
+                            , {policy.maximumFileBytes / 1024} KiB each. The edit plan
+                            must fit within {policy.maximumPlanBytes / 1024} KiB.
                         </li>
                         <li>
                             One {policy.minutesPerCheck}-minute check per run. Up to{" "}

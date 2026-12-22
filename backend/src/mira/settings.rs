@@ -15,7 +15,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Edit>(
         "mira_runtime_settings",
-        "Save chat preferences, the fallback model and permission to use memory and history.",
+        "Save chat preferences, the fallback model and permission to use memory, knowledge and history.",
     ),
     Operation::operator::<Preferred>(
         "mira_runtime_default",
@@ -124,6 +124,9 @@ pub(crate) struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "preference_schema")]
     use_memory: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "preference_schema")]
+    use_knowledge: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "preference_schema")]
     use_history: Option<bool>,

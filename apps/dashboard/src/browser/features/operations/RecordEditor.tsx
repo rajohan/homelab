@@ -1,6 +1,7 @@
 import { ConfirmDialog, Inspector } from "@homelab/ui";
 import { useBlocker } from "@tanstack/react-router";
 import {
+    BookOpen,
     Bot,
     Brain,
     Cable,
@@ -26,6 +27,7 @@ const editors = {
     reply: { icon: Reply, returnTo: "Mail" },
     "model selection": { icon: Bot, returnTo: "team" },
     memory: { icon: Brain, returnTo: "memory" },
+    page: { icon: BookOpen, returnTo: "knowledge" },
     channel: { icon: Hash, returnTo: "chat history" },
     chat: { icon: Settings2, returnTo: "chat" },
     pause: { icon: Pause, returnTo: "schedules" },

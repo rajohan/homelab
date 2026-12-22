@@ -96,6 +96,22 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         }
         "mira_channels_list" => serialized_schema::<Vec<channels::Channel>>(),
         "mira_images_generate" => serialized_schema::<codex::images::Made>(),
+        "mira_knowledge_list" | "mira_knowledge_library" => {
+            serialized_schema::<Page<knowledge::Entry>>()
+        }
+        "mira_knowledge_view" | "mira_knowledge_read" => {
+            serialized_schema::<knowledge::Article>()
+        }
+        "mira_knowledge_search" | "mira_knowledge_lookup" => {
+            serialized_schema::<memory::Matches>()
+        }
+        "mira_knowledge_history" => serialized_schema::<knowledge::History>(),
+        "mira_knowledge_save"
+        | "mira_knowledge_archive"
+        | "mira_knowledge_import"
+        | "mira_knowledge_propose"
+        | "mira_knowledge_restore"
+        | knowledge::CONTRIBUTE => serialized_schema::<Record>(),
         "mira_memory_list" => serialized_schema::<Page<memory::Memory>>(),
         "mira_memory_search" => serialized_schema::<memory::Found>(),
         "mira_reports_list" => serialized_schema::<Page<reports::Report>>(),

@@ -75,18 +75,104 @@ struct Replacements {
     #[schemars(length(min = 1, max = 10))]
     files: Vec<File>,
 }
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(in crate::mira) struct Request {
+    #[schemars(regex(pattern = r"^[a-f0-9]{40}$"))]
+    commit: String,
+    /// Required except for operator-approved documentation.
+    #[schemars(length(min = 1, max = 160))]
+    title: Option<String>,
+    /// Required except for operator-approved documentation.
+    #[schemars(length(min = 1, max = 16000))]
+    body: Option<String>,
+    /// Required except for operator-approved documentation.
+    plan: Option<Replacements>,
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::mira) struct Submission {
-    #[schemars(regex(pattern = r"^[a-f0-9]{40}$"))]
     pub(super) commit: String,
-    #[schemars(length(min = 1, max = 160))]
     pub(super) title: String,
-    #[schemars(length(min = 1, max = 16000))]
     pub(super) body: String,
     plan: Replacements,
 }
+
+impl Request {
+    async fn resolve(
+        self,
+        db: &mut PgConnection,
+        owner: &str,
+        run: Uuid,
+        automation: Uuid,
+    ) -> Result<Submission, Error> {
+        let (scheduled, event, trigger) = sqlx::query_as::<_,(bool, Option<Uuid>,Option<String>)>(
+            "SELECT coalesce(a.schedule->>'event'='documentation_approved',false),e.id,e.kind FROM mira_automations a
+             LEFT JOIN mira_event_deliveries d ON d.automation_id=a.id AND d.run_id=$3
+             LEFT JOIN mira_events e ON e.id=d.event_id AND e.owner=a.owner WHERE a.id=$1 AND a.owner=$2")
+            .bind(automation).bind(owner).bind(run).fetch_one(&mut *db).await?;
+        let Self {
+            commit,
+            title,
+            body,
+            plan,
+        } = self;
+        if scheduled || trigger.as_deref() == Some("documentation_approved") {
+            if title.is_some() || body.is_some() || plan.is_some() {
+                return Err(Error::bad(
+                    "Submit just the current main commit for an approved Knowledge edit.",
+                ));
+            }
+            let invalid = || {
+                Error::conflict(
+                    "The documentation approval is missing or no longer current.",
+                )
+            };
+            let edit =
+                knowledge::publication::current(db, owner, event.ok_or_else(invalid)?)
+                    .await?
+                    .ok_or_else(invalid)?;
+            return Ok(Submission::documentation(commit, edit));
+        }
+        let (Some(title), Some(body), Some(plan)) = (title, body, plan) else {
+            return Err(Error::bad(
+                "Supply a complete title, body and plan for this improvement.",
+            ));
+        };
+        Ok(Submission {
+            commit,
+            title,
+            body,
+            plan,
+        })
+    }
+}
+
 impl Submission {
+    pub(super) fn documentation(
+        commit: String,
+        edit: knowledge::publication::Edit,
+    ) -> Self {
+        let path = edit.doc.path;
+        Self {
+            title: format!("docs(knowledge): update {path}"),
+            body: format!(
+                "Sync the reviewed Markdown for `{path}` from Knowledge. Check the proposed text against current operations before merging."
+            ),
+            plan: Replacements {
+                version: 1,
+                commit: commit.clone(),
+                files: vec![File {
+                    path: path.to_owned(),
+                    before_sha256: Some(edit.doc.digest.clone()),
+                    content: Some(edit.content),
+                }],
+            },
+            commit,
+        }
+    }
+
     pub(super) fn checked(&self, id: Uuid) -> Result<(Vec<u8>, Plan), Error> {
         self.proposal(id).validate()?;
         let bytes = serde_json::to_vec(&self.plan)?;
@@ -154,13 +240,14 @@ pub(in crate::mira) async fn submit(
     run: &RunPrincipal,
     input: Value,
 ) -> Result<Value, Error> {
-    let proposal: Submission = serde_json::from_value(input)?;
+    let request: Request = serde_json::from_value(input)?;
+    let owner = run.owner();
+    let a = automation(tx, run).await?;
+    let proposal = request.resolve(tx, owner, run.id(), a).await?;
     let id = Uuid::now_v7();
     proposal.checked(id)?;
     let hash = proposal.hash()?;
     let content = json!(proposal);
-    let owner = run.owner();
-    let a = automation(tx, run).await?;
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('mira:improvement:admission',0))",
     )

@@ -59,6 +59,10 @@ export function AttachmentPicker({
     readonly onBrowse?: () => void;
     readonly onBusyChange?: (busy: boolean) => void;
 }) {
+    const regularTools =
+        actions && !controls
+            ? "grid min-w-0 grid-cols-1 gap-2 @min-[17rem]/attachment-picker:flex @min-[17rem]/attachment-picker:justify-between"
+            : "flex min-w-0 flex-wrap items-center justify-between gap-2";
     const input = useRef<HTMLInputElement>(null);
     const list = useRef<HTMLUListElement>(null);
     const attach = useRef<HTMLButtonElement>(null);
@@ -198,7 +202,7 @@ export function AttachmentPicker({
                 className={
                     compact
                         ? "chat-input-tools order-last flex min-w-0 flex-wrap items-center gap-1"
-                        : "flex min-w-0 flex-wrap items-center justify-between gap-2"
+                        : regularTools
                 }
             >
                 {!compact && controls}
@@ -240,16 +244,12 @@ export function AttachmentPicker({
                     </Button>
                 )}
                 {compact && controls}
-                {actions && (
-                    <div
-                        className={
-                            compact
-                                ? "chat-send-tools ml-auto flex max-w-full flex-wrap items-center justify-end gap-1"
-                                : "ml-auto flex shrink-0 items-center gap-2"
-                        }
-                    >
+                {compact && actions ? (
+                    <div className="chat-send-tools ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
                         {actions}
                     </div>
+                ) : (
+                    actions
                 )}
             </div>
             {!compact && children}

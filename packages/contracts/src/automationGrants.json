@@ -54,6 +54,16 @@
         "label": "Edit conversations",
         "description": "Create, rename, archive, restore and delete conversations. Mark messages read or unread. Only an operator can move a conversation."
     },
+    "mira:knowledge:read": {
+        "group": "Mira",
+        "label": "Read knowledge",
+        "description": "Search and read shared knowledge pages and sources. Excludes private pages and personal memory."
+    },
+    "mira:knowledge:write": {
+        "group": "Mira",
+        "label": "Contribute knowledge",
+        "description": "Add sourced pages and revise unverified content. Cannot approve a decision, verify, archive or publish."
+    },
     "mira:memory:read": {
         "group": "Mira",
         "label": "Read memory",

@@ -12,6 +12,7 @@ import * as v from "valibot";
 import { incidentLocation } from "./features/alerts/incidentLocation";
 import { calendarLocation } from "./features/calendar/calendarLocation";
 import { jobLocation } from "./features/jobs/jobLocation";
+import { knowledgeLocation } from "./features/knowledge/location";
 import { logLocation } from "./features/logs/logLocation";
 import { restartLocation } from "./features/maintenance/restartLocation";
 import { taskLocation } from "./features/mira/taskByNumber";
@@ -39,6 +40,7 @@ const Infrastructure = lazyRouteComponent(
     "Infrastructure"
 );
 const Jobs = lazyRouteComponent(() => import("./pages/Jobs"), "Jobs");
+const Knowledge = lazyRouteComponent(() => import("./pages/Knowledge"), "Knowledge");
 const Logs = lazyRouteComponent(() => import("./pages/Logs"), "Logs");
 const Mail = lazyRouteComponent(() => import("./pages/Mail"), "Mail");
 const Mira = lazyRouteComponent(() => import("./pages/Mira"), "Mira");
@@ -143,6 +145,12 @@ export function createDashboardRouter() {
                 getParentRoute: () => root,
                 path: "/files",
                 component: Files,
+            }),
+            createRoute({
+                getParentRoute: () => root,
+                path: "/knowledge",
+                ...linkedView(knowledgeLocation),
+                component: Knowledge,
             }),
             reports.addChildren([
                 createRoute({

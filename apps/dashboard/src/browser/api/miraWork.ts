@@ -43,6 +43,17 @@ export const miraWork = {
         save: mutation("mira_agents_save"),
         delete: mutation("mira_agents_delete"),
     },
+    knowledge: {
+        library: query("mira_knowledge_library"),
+        lookup: query("mira_knowledge_lookup"),
+        view: query("mira_knowledge_view"),
+        history: query("mira_knowledge_history"),
+        save: mutation("mira_knowledge_save"),
+        propose: mutation("mira_knowledge_propose"),
+        archive: mutation("mira_knowledge_archive"),
+        restore: mutation("mira_knowledge_restore"),
+        import: mutation("mira_knowledge_import"),
+    },
     memory: {
         list: query("mira_memory_list"),
         create: mutation("mira_memory_create"),

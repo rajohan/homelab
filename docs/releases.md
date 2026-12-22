@@ -19,16 +19,60 @@ GitHub App creates the release PR, changelog, tag and GitHub release.
    and Linux archives. It checks both database baselines with the compiled release binary.
 5. For the coordinated switch to 2.0, check the [database prerequisites](operations.md#configuration-and-rollout)
    and [deployment and recovery procedure](release-deployment.md) before scheduling
-   the write pause. The [first production switch](rust-backend.md#first-production-switch)
-   records the original 1.0 rollout.
-6. Once 2.0 is running and verified, take and protect a new set of
-   [PBS recovery points](2.0.md#protected-recovery-points-after-the-20-rollout).
+   the write pause. Run the [release checks](#release-checks) on the actual candidate.
+6. Once stable 2.0.0 is running and verified, take and protect a new set of
+   [PBS recovery points](#protected-recovery-points-after-the-20-rollout).
    Verify the set and exercise recovery before relying on it. Existing
    protected copies require a separate retention decision.
 
 `fix` proposes a patch release and `feat` a minor release. `chore(deps)` publishes
 application dependency changes. Ordinary chores and GitHub Actions-only changes do
 not independently trigger a release. Never move or reuse a published version tag.
+
+## Release checks
+
+Verify the exact artifacts, schema transition, authorities and return path
+for the chosen build. A previous exercise or approval covers only its own
+scope. Record which checks were actually completed and repeat affected
+checks after changes.
+
+- Compare a new database with upgrades from supported releases. Rehearse
+  [restore and rollback](operations.md#restore-rehearsal) with permissions
+  and the matching attachments before the write pause. For stable 2.0,
+  consolidate the schema and retain the tested upgrade paths.
+- Match host tools and exported restart and release authorities to the
+  selected build. Check routes, guarded files and recovery after a job.
+  Test idle, busy and unknown usage. Verify both the service result and
+  every installed version in the [tools job](release-deployment.md#manually-testing-a-pre-release).
+- Confirm replacement host enrollment and client network access in isolation.
+  Include an independent Auth check with Dashboard offline. Follow the
+  [restore checks](host-recovery.md#verify-a-restored-host) for each host.
+- On a separately authorized test account, ask for a read-only delegation
+  in ordinary language without naming tools. Check the assignment and its
+  completion receipt. Test recovery from a blocker.
+- Check clean install, upgrade, repair and removal as a normal Windows user.
+  Verify tray, startup, pairing, control, both WebView2 AppContainer grants
+  and browser handoff to the PC and back. Keep the original device profile
+  available for rollback.
+
+Before stable 2.0, walk through Dashboard, Auth and the Windows shell with
+the operator using a [disposable build](../README.md#local-walkthrough).
+Inventory current pages, sections, dialogs and detail panels. Include data,
+empty, loading, long labels, warnings, errors, recovery, permissions and
+confirmations. Try 390 × 844, 820 × 1180 and 1440 × 900, intermediate widths
+including 573 px, focus return, keyboard navigation and deep links. Record
+unavailable states. Keep review galleries, test accounts and tools out of Git.
+
+### Protected recovery points after the 2.0 rollout
+
+Keep the existing protected PBS copies throughout the previews. After stable
+2.0.0 is published, deployed and verified, create a new protected baseline
+for every active guest and host backup group. Include the DB dump and a matching Main file
+snapshot. Record the deployed version, timestamps and PBS verification
+results. Restore a sample and check the database and attachment pairing
+before treating the new set as the recovery baseline. Review protection
+on older copies separately with the operator. Never unprotect them
+as a side effect of capturing the new baseline.
 
 ## Choosing a preview
 
@@ -45,13 +89,12 @@ Release-As: 2.0.0-rc.1
 Check the proposed release PR before merging it. Only the release PR publishes
 the version. Leave it open while testing the previous build.
 
-| Desired next version | How to choose it                                           |
-| -------------------- | ---------------------------------------------------------- |
-| `v2.0.0-alpha.1`     | Set the trailer to `2.0.0-alpha.1`                         |
-| `v2.0.0-alpha.2`     | Merge a fix during alpha                                   |
-| `v2.0.0-beta.1`      | Set the trailer to `2.0.0-beta.1`                          |
-| `v2.0.0-rc.1`        | Set the trailer to `2.0.0-rc.1`                            |
-| `v2.0.0`             | Set the trailer to `2.0.0` and review the final release PR |
+| Desired next version | How to choose it                                              |
+| -------------------- | ------------------------------------------------------------- |
+| Next alpha           | Merge a fix during alpha and check that the suffix increments |
+| `v2.0.0-beta.1`      | Set the trailer to `2.0.0-beta.1`                             |
+| `v2.0.0-rc.1`        | Set the trailer to `2.0.0-rc.1`                               |
+| `v2.0.0`             | Set the trailer to `2.0.0` and review the final release PR    |
 
 The [Release Please prerelease strategy](https://github.com/googleapis/release-please/blob/main/src/versioning-strategies/prerelease.ts)
 continues an existing suffix. We deliberately omit `prerelease-type` so that
@@ -100,10 +143,9 @@ It records the exact version and SHA-256 of both Linux archives. For a
 [combined preview deployment](release-deployment.md#manually-testing-a-pre-release)
 the worker matches both uploaded assets to that build's unexpired evidence.
 This manifest is an Actions artifact. The release asset list stays the same.
-The 2.0 publisher writes only the current code-check manifest and workflow
-evidence. Deployments with the original runtime role must complete the
-[coordinated switch](release-deployment.md) first.
-Services use immutable digests. After the first manual switch, an enabled deployment
+The publisher supplies the `code-check` manifest and matching workflow
+evidence. Check [deployment prerequisites](release-deployment.md) before switching.
+Services use immutable digests. An enabled deployment
 policy can admit eligible patch or minor releases during its maintenance window.
 
 The publisher reuses an existing version tag only when its image config is identical.

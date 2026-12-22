@@ -43,6 +43,7 @@ const miraViews: Readonly<Partial<Record<string, Stream>>> = {
     reports: "report",
     report: "report",
     memory: "memory",
+    knowledge: "memory",
     agents: "agent",
     files: "file",
     "chat-files": "file",

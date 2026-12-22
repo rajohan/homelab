@@ -1,4 +1,9 @@
-# Publishing Homelab Compose pins
+# Compose operations on Main
+
+See [Services](services.md) for playback, search, proxy and import dependencies.
+See [Tools](tools.md) for Shlink, IT-Tools and OpenSpeedTest.
+
+## Working directories
 
 The source workspaces on main are `/srv/workspaces/homelab-services` and
 `/srv/workspaces/homelab-tools`. Their Compose project names match these
@@ -11,9 +16,30 @@ and [homelab-tools](https://github.com/rajohan/homelab-tools) contain the comple
 nonsecret projects: Compose files, settings, the Doppler key names and helper
 scripts. Edge's route files are host files in this repository, under
 `backend/host/files/edge/etc/homelab-edge/dynamic`. Application data, tokens and keys stay on main. The
-live directories are not checkouts and have no Git remote. A change is made on
-main, applied with `homelab-host stack services|tools up`, then committed to the
-repository as Mira so both stay identical.
+live directories have no Git remote. Keep the reviewed project and its
+deployment in sync. Editing a file or merging a PR alone leaves the running
+containers unchanged.
+
+## Review and apply changes
+
+- Keep one service per application file. Use four spaces, LF, explicit
+  port mappings and quoted published ports. Group image and runtime,
+  dependencies, environment, command, networking, storage, permissions and
+  resource limits. Keep health and logging last. Preserve list order.
+- Run `bun --no-env-file fmt --no-script --check compose.yaml "apps/*/compose.yaml"`.
+  For formatting changes compare `docker compose config --hash '*'` before
+  and after with the same environment in the same directory.
+- On Main, use the deployment account and the reviewed project environment.
+  Verify the project with `docker compose config --quiet` and inspect
+  `docker compose ps`. Never share expanded configuration, raw container
+  inspection output or unfiltered logs. They can contain credentials.
+- Apply only the approved scope. For a complete start use the appropriate
+  `homelab-host stack services up` or `homelab-host stack tools up`.
+  Changed environment values require recreating the affected containers.
+  Check health, real requests, dependent services and the current update
+  approvals afterwards.
+
+## Image publication
 
 After an approved single, batch or automatic container update verifies its new
 image, the host records the previous and new public pins in
@@ -39,7 +65,7 @@ the removal of a listed one, fails every container update in that project until
 a release with a matching list is deployed. Add or remove the name here first,
 or use a literal.
 
-Install the matching Linux executable from the [release archive](rust-backend.md#qualification-before-cutover) on Main. To build it from the checked-out release instead, use the source build below. The service and timer are [host files](rust-backend.md#host-files); write them with `homelab-host host-files --apply` as root.
+Install the matching Linux executable from the [release archive](host-recovery.md#installing-the-host-tool) on Main. To build it from the checked-out release instead, use the source build below. The service and timer are [host files](host-recovery.md#host-files); write them with `homelab-host host-files --apply` as root.
 
 ```sh
 docker buildx build --platform linux/amd64 -f deploy/Dockerfile --target native-host --output type=local,dest=dist/host .
