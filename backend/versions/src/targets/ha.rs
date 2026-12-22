@@ -1,6 +1,15 @@
 //! Validate Home Assistant identifiers on both sides of an update or restart.
 //! The host still verifies the live guest and the component before dispatch.
 
+use std::time::Duration;
+
+/// A complete inventory has two sequential phases. A single candidate only
+/// needs one. Leave the worker time to open SSH and read the final reply.
+pub const INVENTORY_PHASE: Duration = Duration::from_secs(75);
+pub const ITEM_TIMEOUT: Duration =
+    INVENTORY_PHASE.saturating_add(Duration::from_secs(15));
+pub const INVENTORY_TIMEOUT: Duration = ITEM_TIMEOUT.saturating_add(INVENTORY_PHASE);
+
 /// Only Supervisor add-ons count against this limit. Core, OS, Supervisor,
 /// the card, the two host programs and the local Alloy app have their own IDs.
 pub const MAX_ADDONS: usize = 512;
