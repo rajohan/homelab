@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.0-alpha.11](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.10...v2.0.0-alpha.11) (2026-12-22)
+
+
+### Bug Fixes
+
+* **settings:** wait for the previous SSH inventory when reopening access ([#925](https://github.com/rajohan/homelab/issues/925)) ([49e115e](https://github.com/rajohan/homelab/commit/49e115ed9f58fc304560665ea48581c0ae504644))
+* **terminal:** restore approved SSH access during host bootstrap ([#927](https://github.com/rajohan/homelab/issues/927)) ([3f45c64](https://github.com/rajohan/homelab/commit/3f45c640fb110593e709798877084087334ef26d))
+* **updates:** keep slow Supervisor checks from hiding local versions ([#924](https://github.com/rajohan/homelab/issues/924)) ([e3a1dfa](https://github.com/rajohan/homelab/commit/e3a1dfa714fa48f11ccd7eaa6ef58c547ebf9022))
+
 ## [2.0.0-alpha.10](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.9...v2.0.0-alpha.10) (2026-12-22)
 
 
