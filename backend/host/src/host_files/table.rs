@@ -1,6 +1,15 @@
 // One row per file and per set of hosts that share its content.
 use super::{Entry, Rollout};
 
+pub(super) const COMPUTER_SITE: &str = "/etc/nginx/sites-available/mira-computer-https";
+pub(super) const COMPUTER_PEERS: &str = "/etc/nginx/conf.d/mira-computer.conf";
+
+// Both fragments form one nginx http context. Validate and reload them together.
+const COMPUTER_PROXY: Rollout = Rollout::Checked {
+    check: &["/usr/sbin/nginx", "-q", "-t", "-c", "{}"],
+    unit: "nginx.service",
+};
+
 // These services require homelab-secrets and start after it.
 // pgAdmin also needs its own sandbox settings and keeps a separate file.
 const fn requires_secrets(path: &'static str, hosts: &'static [&'static str]) -> Entry {
@@ -1883,12 +1892,22 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/etc/nginx/conf.d/mira-computer.conf",
+        path: COMPUTER_PEERS,
         mode: 0o644,
         group: "root",
         hosts: &["main"],
         body: include_bytes!("../../files/all/etc/nginx/conf.d/mira-computer.conf"),
-        rollout: Rollout::Plain,
+        rollout: COMPUTER_PROXY,
+    },
+    Entry {
+        path: COMPUTER_SITE,
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/main/etc/nginx/sites-available/mira-computer-https"
+        ),
+        rollout: COMPUTER_PROXY,
     },
     Entry {
         path: "/etc/apt/apt.conf.d/52homelab-package-lists",

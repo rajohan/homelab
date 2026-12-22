@@ -336,7 +336,8 @@ pub(super) async fn run() -> Result<Value> {
     // After the files: the links point at scripts that are host files.
     divert(host, &mut done, &mut differs, &mut waiting).await?;
     for (path, target, hosts) in needs::LINKS {
-        if hosts.contains(&host) {
+        // The site is enabled by sync only after validating the full pair.
+        if hosts.contains(&host) && *path != needs::COMPUTER_LINK {
             link(path, target, &mut done, &mut differs)?;
         }
     }

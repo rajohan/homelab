@@ -61,7 +61,7 @@ network recreation; do not apply this overlay blindly to a running installation.
 Use Docker Engine 28 or newer for the documented [loopback publication boundary](https://docs.docker.com/engine/network/port-publishing/).
 The address and pool use standard [Compose IPAM](https://docs.docker.com/reference/compose-file/networks/#ipam).
 
-A separately configured TLS proxy **on the same host** must forward the private
+A TLS proxy **on the same host** must forward the private
 computer hostname to `http://127.0.0.1:3113`. Its listener, DNS and firewall must be
 restricted to the approved Meshnet peers or their routed LAN path, including IPv6.
 Do not add this upstream to the public dashboard router, publish `3113` on a
@@ -70,8 +70,17 @@ headers intact so the receiver can reject them. The PC uses outbound HTTPS and
 opens no listener. Host administrators and containers on this bridge remain inside
 the host trust boundary; the overlay is not tenant isolation.
 
-The reviewed [nginx example](nginx/computer.conf.example) provides the same-host
-private TLS boundary. Include it in nginx's `http` context after replacing all
+Main's [private site](../backend/host/files/main/etc/nginx/sites-available/mira-computer-https)
+and [peer filter](../backend/host/files/all/etc/nginx/conf.d/mira-computer.conf)
+ship in the host tool. Main shares port 443 with other sites and restricts both
+the local destination and the original peer for IPv4 and IPv6. Install nginx
+and restore its certificate through the normal certificate owner. With routing
+approval, the usual host bootstrap or tool upgrade installs both fragments,
+enables the site, checks the effective configuration and reloads a changed site.
+An unrelated file or link at the enabled path blocks installation.
+
+For a different topology, the [nginx example](nginx/computer.conf.example)
+uses a dedicated listener. Include it in nginx's `http` context after replacing all
 placeholders: one exact private IPv4 address/port, the private DNS hostname, its
 verified certificate/key paths, and the approved peer address or CIDR. Additional
 peers require explicit entries in the `geo` block. Choose a port with no competing
@@ -96,8 +105,8 @@ Before activation, review the rendered configuration and `nginx -T` output local
 without exposing certificate keys or real credentials. Verify routing, peer source
 addresses, firewall rules, private DNS, public IPv4/IPv6 refusal and loss of the
 Meshnet route from the actual Windows PC. A passing loopback fixture does not prove
-that a production firewall or DNS zone is private. Provisioning and reload are
-separate operator actions; the example and tests do not modify live nginx or DNS.
+that a production firewall or DNS zone is private. Qualify the approved route
+before the host upgrade. DNS and firewall changes remain separate operations.
 
 ## Built artifact
 

@@ -1,0 +1,48 @@
+# Standard HTTPS; only private local addresses and existing authorized peers.
+geo $server_addr $homelab_computer_local {
+    default 0;
+    10.77.20.2 1;
+    fde7:3c56:e387:20::2 1;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name computer.home.rajohan.no;
+    ssl_certificate /etc/letsencrypt/live/code.home.rajohan.no/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/code.home.rajohan.no/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_tickets off;
+    ssl_early_data off;
+    access_log off;
+    error_log stderr warn;
+
+    # Check the original socket peer even if another vhost enables real-IP rewriting.
+    if ($homelab_computer_local = 0) { return 403; }
+    if ($homelab_computer_peer = 0) { return 403; }
+    if ($ssl_server_name != computer.home.rajohan.no) { return 421; }
+    if ($host != computer.home.rajohan.no) { return 421; }
+
+    client_max_body_size 3m;
+    client_body_timeout 5s;
+    send_timeout 10s;
+    keepalive_timeout 15s;
+
+    location ~ ^/api/mira/computers/(enroll|connect|update|heartbeat|editor-sync|ssh-hosts|browser/(poll|navigation)|access/(pending|accept|stop|permit)|commands/(claim|finish))$ {
+        proxy_pass http://127.0.0.1:3113;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+        # Preserve Authorization, Origin and Cookie: the receiver validates/rejects them.
+        proxy_pass_request_headers on;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_next_upstream off;
+        proxy_connect_timeout 3s;
+        proxy_send_timeout 10s;
+        proxy_read_timeout 10s;
+    }
+
+    location / { return 404; }
+}
