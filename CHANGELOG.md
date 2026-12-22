@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0-alpha.8](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.7...v2.0.0-alpha.8) (2026-12-22)
+
+
+### Features
+
+* **windows:** set up trusted SSH shortcuts and connect the NAS drive ([#912](https://github.com/rajohan/homelab/issues/912)) ([9b87955](https://github.com/rajohan/homelab/commit/9b87955833f9692d301e0ff95a4ebfd929f792d2))
+* **windows:** sync a paired VS Code profile to code-server ([#911](https://github.com/rajohan/homelab/issues/911)) ([a69b050](https://github.com/rajohan/homelab/commit/a69b050824b98c5c745a57aca5b32ae1d054f703))
+
+
+### Dependencies
+
+* **deps:** update WebView2 Runtime to 159.0.4402.78 ([#909](https://github.com/rajohan/homelab/issues/909)) ([84606e7](https://github.com/rajohan/homelab/commit/84606e773c3b3056df1b1b53dac1d208a0f8986b))
+
 ## [2.0.0-alpha.7](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.6...v2.0.0-alpha.7) (2026-12-21)
 
 
