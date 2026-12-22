@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.0-alpha.9](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.8...v2.0.0-alpha.9) (2026-12-22)
+
+
+### Features
+
+* **windows:** approve and revoke SSH access for a paired PC ([#919](https://github.com/rajohan/homelab/issues/919)) ([c0a1f4a](https://github.com/rajohan/homelab/commit/c0a1f4a05971b42c584dad26bc3717107ed8b520))
+* **windows:** show verified download and installation progress ([#915](https://github.com/rajohan/homelab/issues/915)) ([645571a](https://github.com/rajohan/homelab/commit/645571a624032f15abf50712c8984888645613bd))
+* **windows:** verify PC setup and enable the OpenSSH agent ([#918](https://github.com/rajohan/homelab/issues/918)) ([cdfee43](https://github.com/rajohan/homelab/commit/cdfee43f9389219fa7b27f6b9d9f860b01ad1acd))
+
+
+### Bug Fixes
+
+* **ops:** provision the private Windows receiver on Main ([#914](https://github.com/rajohan/homelab/issues/914)) ([4132a34](https://github.com/rajohan/homelab/commit/4132a345b45ed7626d68b90b93065f068d941561))
+* **windows:** remember window size and center installer steps ([#917](https://github.com/rajohan/homelab/issues/917)) ([88ba953](https://github.com/rajohan/homelab/commit/88ba9532b3d339f8ff1e85cad5655600f8d011c6))
+
 ## [2.0.0-alpha.8](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.7...v2.0.0-alpha.8) (2026-12-22)
 
 
