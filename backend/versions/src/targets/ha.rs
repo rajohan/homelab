@@ -14,8 +14,12 @@ pub const INVENTORY_TIMEOUT: Duration = ITEM_TIMEOUT.saturating_add(INVENTORY_PH
 /// the card, the two host programs and the local Alloy app have their own IDs.
 pub const MAX_ADDONS: usize = 512;
 
+/// PVE identity shared by inventory, maintenance and local recovery.
+pub const VM_ID: u16 = 105;
+pub const GUEST_NAME: &str = "homeassistant";
+
 pub fn registered_guest(vmid: u16, guest: &str) -> bool {
-    vmid == 105 && guest == "homeassistant"
+    vmid == VM_ID && guest == GUEST_NAME
 }
 
 pub fn valid_hostname(s: &str) -> bool {

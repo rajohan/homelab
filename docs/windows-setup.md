@@ -13,7 +13,8 @@ drive mapping or a configured key replaces the corresponding setup button.
 
 ## Set up SSH
 
-Each target must have [paired access enabled](terminal.md#activate-paired-access-on-a-target).
+Use the Windows app matching the installed Dashboard version. For a preview,
+use the installer from that same release. Each target needs [paired access](terminal.md#recover-paired-access-during-bootstrap).
 If Terminal opens but **SSH access** cannot inspect any host, check the
 forced command and receiver versions before changing anything on Windows.
 
@@ -75,8 +76,8 @@ Obtain deployment approval before updating the private [computer proxy](../backe
 and Dashboard environment. Main's host tool installs the proxy and checks its
 peer filter and enabled site during bootstrap and upgrades. Restore the existing
 Dashboard secrets, TLS certificate and [terminal configuration and keys](terminal.md#paired-windows-access)
-on a rebuilt Main. Restore and verify the approved forced command on each
-rebuilt target before granting any PC access. The `ssh-hosts` endpoint is for the configured owner's
+on a rebuilt Main. Restore each target's approved Terminal profile
+before bootstrap and check **SSH access** before granting PC access. The `ssh-hosts` endpoint is for the configured owner's
 active, version-matched Windows pairing. Keep it on the private listener.
 
 Set `HOMELAB_MIRA_COMPUTER_SSH_HOSTS` in the Dashboard configuration to a
@@ -93,6 +94,7 @@ Verify each fingerprint against the host console or an independently trusted
 inventory. Never trust an unauthenticated first connection. Each address and
 public key must be distinct. Missing or invalid data blocks SSH setup alone.
 For a host key rotation, verify the new fingerprint independently, update the
-approved list and review existing PCs' pin files. The app never silently replaces
+approved list and recovery profile, then review existing PCs' pin files.
+The app never silently replaces
 a trusted key. Removing this setting blocks setup and access management. It does
 not revoke installed keys.

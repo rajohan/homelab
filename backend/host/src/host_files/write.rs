@@ -12,6 +12,8 @@ use std::{
 use tempfile::NamedTempFile;
 
 mod nginx;
+#[cfg(target_os = "linux")]
+mod paired;
 
 const PREVIOUS: &str = "/var/backups/homelab-host-files";
 /// Units whose configuration was replaced but whose reload has not succeeded yet.
@@ -140,9 +142,9 @@ async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
 /// Reports the files that differ from this release, and with `apply` replaces them.
 /// Guarded files are only reported. A file that waits for a group or for its validator
 /// program is passed over; the run then ends as failed and the retry timer repeats it.
-/// `lenient` is for a host that is still being built: such files and the units that
+/// `rebuilding` is for a host that is still being built: such files and the units that
 /// cannot start yet are listed instead, and the run succeeds with the marker left.
-pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
+pub(super) async fn sync(apply: bool, rebuilding: bool) -> Result<Value> {
     let host = crate::short_hostname()?;
     // A host this release has no files for is a new or renamed one, not an up-to-date one.
     if !table::FILES
@@ -385,7 +387,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
             }
             match units::enable(unit).await {
                 Ok(()) => enabled.push(unit.as_str()),
-                Err(_) if lenient => idle.push(unit.as_str()),
+                Err(_) if rebuilding => idle.push(unit.as_str()),
                 Err(_) => failed.push(unit.as_str()),
             }
         }
@@ -421,9 +423,13 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
             return Err(format!("host_file_unit_failed: {}", stuck.join(" ")).into());
         }
     }
+    #[cfg(target_os = "linux")]
+    if apply {
+        paired::restore(&host, rebuilding, &mut waiting).await?;
+    }
     // Named before a unit that did not start: such a unit usually lacks the program or
     // the file that is still waited for, and that is what an operator has to bring.
-    if !lenient && !waiting.is_empty() {
+    if !rebuilding && !waiting.is_empty() {
         let paths = waiting
             .iter()
             .filter_map(|w| w["path"].as_str())
@@ -475,7 +481,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
             .collect::<BTreeMap<_, _>>(),
         "retiredAccounts": accounts,
     });
-    if lenient {
+    if rebuilding {
         report["waiting"] = json!(waiting);
         report["notStarted"] = json!(idle);
     }

@@ -116,7 +116,7 @@ the Dashboard configuration. The Windows inventory expects the private IPv4
 address on port 22, one plain Ed25519 pin per address and the same host key
 in both inventories. Target IDs match the Windows aliases and use `rajohan`,
 except `ha` which maps to `homeassistant` as `root`. Preserve the terminal
-host's operator access in the primary key file.
+host's operator access separately from managed PC keys.
 
 The managed file is `.ssh/authorized_keys2` in the operator home or
 `/data/.ssh/authorized_keys2` in the Home Assistant SSH app. The server must
@@ -127,6 +127,48 @@ Each change records the target, PC, fingerprint and outcome in the operations
 audit. The managed files on the hosts are authoritative. After a snapshot
 restore, check **SSH access** before reopening operator access. A restored
 snapshot can bring back a previously revoked key.
+
+### Recover paired access during bootstrap
+
+Restore the host's SSH identity and approved Terminal profile with the
+private recovery inputs before running `homelab-host bootstrap`. Use
+`/etc/homelab-ssh-access.json` on each Linux target. PVE also holds
+`/etc/homelab-ha-ssh-access.json` for the Home Assistant SSH app. Keep
+both files outside Git, owned by root with group root, mode 0600 and a
+single link. The JSON object contains only these four public fields.
+
+| Field             | Approved value                                                           |
+| ----------------- | ------------------------------------------------------------------------ |
+| `host`            | Target alias, or `ha` for the app                                        |
+| `hostFingerprint` | OpenSSH SHA256 fingerprint of the target's Ed25519 host key              |
+| `source`          | Exact private IPv4 source of Terminal's connection as seen by the target |
+| `terminalKey`     | Base64 field of the dedicated Terminal public key for that target        |
+
+Bootstrap verifies the alias and host fingerprint. It restores the restricted
+Terminal rule in the managed file as the operator, or accepts an identical
+rule already in the primary file. It never rewrites the primary file. If the
+key already has different restrictions, keep the host isolated and review
+them. A changed host identity requires independent verification and a new
+approval. A missing profile leaves SSH untouched and appears in `missingSecrets`.
+
+PVE verifies the registered guest, SSH app and host key. It can install a
+missing receiver or replace a recognized older version using the checksums
+of its own release archive. The SSH app must already exist and retain
+`/data`. Existing unknown files block recovery. Core and shared folders stay
+untouched.
+
+If a target is offline, see `files.waiting`. The host-files timer retries
+only the approval recorded by bootstrap. The private markers are
+`restore-terminal` and `restore-terminal-ha` under
+`/var/lib/homelab-host-files`. To cancel pending recovery, withdraw the
+profile and confirm its marker is gone after the next apply. Changing the
+profile requires a new bootstrap. A regular upgrade does not start recovery
+or restore revoked access. Withdrawing the profile does not revoke a live
+key. To revoke Terminal, also retire its authorized rule and review PC grants.
+
+Verify interactive Terminal and **Settings → Connections → Computers → SSH
+access** separately. A recovered service identity can inspect the host.
+New Windows keys still require review in Settings.
 
 ### Activate paired access on a target
 
@@ -143,8 +185,9 @@ For the Home Assistant SSH app, install the matching static
 `homelab-ssh-access` as `/data/homelab-ssh-access` (root, mode 0700) in
 the app's private storage. Verify its checksum there. Do not install it in
 Core or a shared directory. The app's `/root/.ssh` must resolve to
-`/data/.ssh`. This receiver needs separate installation and verification
-when it changes. It is outside the two programs in the preview update plan.
+`/data/.ssh`. Bootstrap can recover this receiver. On running hosts it stays
+outside the two programs in the preview update plan. Verify any later
+receiver change separately.
 
 Keep an independent console available. Preserve the terminal public key,
 its `from=` restriction and its other restrictions. Change the forced

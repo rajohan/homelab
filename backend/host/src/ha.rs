@@ -9,6 +9,10 @@ mod app;
 mod card;
 pub mod maintenance;
 mod programs;
+#[cfg(target_os = "linux")]
+mod terminal;
+#[cfg(target_os = "linux")]
+pub(crate) use terminal::restore as restore_terminal;
 pub mod update;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]

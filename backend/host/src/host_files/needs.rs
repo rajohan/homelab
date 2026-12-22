@@ -315,7 +315,7 @@ pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/bin/pg_dumpall", &["db"]),
     ("/usr/bin/pg_restore", &["db", "edge", "main", "nextcloud"]),
     ("/usr/lib/postgresql/19/bin/postgres", &["db"]),
-    ("/usr/sbin/runuser", &["db", "nextcloud"]),
+    ("/usr/sbin/runuser", ALL),
     (
         "/usr/bin/openssl",
         &["db", "adguard", "main", "monitor", "pbs", "pve", "sentinel"],
@@ -328,6 +328,11 @@ pub(super) const COMPUTER_CERT: [&str; 2] = [
     "/etc/letsencrypt/live/code.home.rajohan.no/fullchain.pem",
     "/etc/letsencrypt/live/code.home.rajohan.no/privkey.pem",
 ];
+
+// One previously approved Terminal identity per server. Recovery also covers
+// the SSH app reached through the PVE guest agent.
+pub(super) const SSH_ACCESS: &str = "/etc/homelab-ssh-access.json";
+pub(super) const HA_SSH_ACCESS: &str = "/etc/homelab-ha-ssh-access.json";
 
 /// External inputs for the host tool and deployed services. Check for missing paths
 /// without reading credentials. Directory presence cannot prove its contents or access.
@@ -342,6 +347,8 @@ pub(super) const SECRETS: &[(&str, &[&str])] = &[
     (crate::maintenance::LOCAL_AUTHORITY, ALL),
     (crate::maintenance::AUTHORITY, &["pve"]),
     (crate::maintenance::HA_AUTHORITY, &["pve"]),
+    (SSH_ACCESS, ALL),
+    (HA_SSH_ACCESS, &["pve"]),
     // Host-specific settings that only an operator has.
     ("/etc/homelab-database/backup.json", &["db"]),
     ("/etc/homelab-database/plan.json", &["db"]),

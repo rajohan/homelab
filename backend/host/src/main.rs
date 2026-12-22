@@ -90,6 +90,11 @@ async fn run() -> Result<()> {
         ssh_access::run(false)?;
         return Ok(());
     }
+    #[cfg(target_os = "linux")]
+    if args.as_slice() == ["restore-terminal"] {
+        ssh_access::recovery::restore(&short_hostname()?, false)?;
+        return Ok(());
+    }
     if args.as_slice() == ["--version"] {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return Ok(());
