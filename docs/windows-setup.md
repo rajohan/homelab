@@ -1,0 +1,60 @@
+# Set up a Windows PC
+
+Open **Settings → Connections → Computers** in Homelab for Windows. Each action
+has a separate Windows confirmation. Keep the app in the foreground. You do
+not need VS Code, a scheduled task or administrator rights to use these actions.
+[Editor restore](editor-sync.md) is independent.
+
+## Set up SSH
+
+1. Connect the paired PC in the current Windows app. The Windows OpenSSH Client
+   optional feature must already be installed. The app never installs it or
+   requests elevation.
+2. Choose **Set up SSH**. The app obtains the approved public host keys over
+   the private computer connection. If `.ssh/config` or `.ssh/known_hosts_homelab`
+   already differs, setup stops. Keep custom files and reconcile them manually.
+3. If `.ssh/id_ed25519_home` and its `.pub` file are absent, enter a passphrase
+   in the Windows OpenSSH console. OpenSSH generates a new local Ed25519 key.
+   The app leaves a complete existing pair in place and stops on an incomplete
+   pair. It never reads the private key contents or handles the passphrase.
+4. Check `ssh -G main` locally. Check the target, user, identity file and
+   strict host checking. Short names, full home names and the listed IPv4 and
+   IPv6 addresses use the same pinned host key. Home Assistant accepts both
+   `ha` and `homeassistant` as shortcuts.
+5. **Server access is separate.** Obtain approval for each intended account
+   before installing the public `id_ed25519_home.pub` key. Compare its
+   fingerprint locally and on the target. No key is uploaded automatically.
+   Removing a PC pairing does not revoke separately granted SSH access.
+
+## Connect N:
+
+Choose **Connect N:** to map `\\nas.home.rajohan.no\files` for the current Windows
+user. Windows can prompt for credentials and reconnects the drive at sign-in.
+Use Windows Credential Manager for any credentials you choose to save.
+Homelab never receives the password. The current mapping is kept if it already
+points to this share. An occupied letter, a conflicting connection, or a saved
+offline drive requires review in Windows. Disconnect the drive in File Explorer
+if it is no longer needed. This action does not require pairing.
+
+## Configure SSH hosts on Main
+
+Obtain deployment approval before updating the private [computer proxy](../deploy/nginx/computer.conf.example)
+and Dashboard environment. The `ssh-hosts` endpoint is for the configured owner's
+active, version-matched Windows pairing. Keep it on the private listener.
+
+Set `HOMELAB_MIRA_COMPUTER_SSH_HOSTS` in the Dashboard configuration to a
+JSON object keyed by `main`, `pve`, `sentinel`, `adguard`, `pbs`, `mesh`,
+`monitor`, `db`, `edge`, `nas`, `nextcloud` and `ha`. Each value has three fields.
+
+| Field     | Value                                                                                    |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `address` | Host IPv4 address in `10.77.0.0/16`                                                      |
+| `ipv6`    | Unique local IPv6 address                                                                |
+| `key`     | Base64 field from the server's Ed25519 public host key, without the algorithm or comment |
+
+Verify each fingerprint against the host console or an independently trusted
+inventory. Never trust an unauthenticated first connection. Each address and
+public key must be distinct. Missing or invalid data blocks SSH setup alone.
+For a host key rotation, verify the new fingerprint independently, update the
+approved list and review existing PCs' pin files. The app never silently replaces
+a trusted key. Removing this setting stops new setups and leaves PCs unchanged.

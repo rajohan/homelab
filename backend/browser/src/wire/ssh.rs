@@ -1,0 +1,72 @@
+//! Public host keys travel over the authenticated computer channel only. The
+//! Windows WebView cannot provide key material, addresses, users or SSH options.
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::{Ipv4Addr, Ipv6Addr},
+};
+use uuid::Uuid;
+
+pub const ALIASES: [&str; 12] = [
+    "main",
+    "pve",
+    "sentinel",
+    "adguard",
+    "pbs",
+    "mesh",
+    "monitor",
+    "db",
+    "edge",
+    "nas",
+    "nextcloud",
+    "ha",
+];
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Host {
+    pub address: Ipv4Addr,
+    pub ipv6: Ipv6Addr,
+    pub key: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct Hosts(pub BTreeMap<String, Host>);
+
+impl Hosts {
+    pub fn valid(&self) -> bool {
+        let mut addresses = BTreeSet::new();
+        let mut ipv6 = BTreeSet::new();
+        let mut keys = BTreeSet::new();
+        self.0.len() == ALIASES.len()
+            && self.0.iter().all(|(alias, host)| {
+                let [a, b, _, last] = host.address.octets();
+                ALIASES.contains(&alias.as_str())
+                    && (a, b) == (10, 77)
+                    && !matches!(last, 0 | 255)
+                    && addresses.insert(host.address)
+                    && host.ipv6.is_unique_local()
+                    && ipv6.insert(host.ipv6)
+                    && ed25519(&host.key)
+                    && keys.insert(&host.key)
+            })
+    }
+}
+
+pub fn ed25519(key: &str) -> bool {
+    key.len() == 68
+        && STANDARD.decode(key).is_ok_and(|data| {
+            data.len() == 51
+                && data.starts_with(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20")
+                && data[19..].iter().any(|&v| v != 0)
+        })
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reply {
+    pub computer: Uuid,
+    pub hosts: Hosts,
+}

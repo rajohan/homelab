@@ -89,6 +89,7 @@ async fn handle(
             | "connect"
             | "heartbeat"
             | "editor-sync"
+            | "ssh-hosts"
             | "update"
             | "access/pending"
             | "access/accept"
@@ -164,6 +165,7 @@ async fn handle(
     };
     let result = match op.as_str() {
         "enroll" => device::enroll(&s.pool, &token, input).await,
+        "ssh-hosts" => super::workstation::ssh_hosts(&s.pool, &token, input).await,
         "editor-sync" => super::editor::receive(&s.pool, &token, input).await,
         "connect" => device::connect(&s.pool, &token, input).await,
         "update" => check_update(&s.pool, &token, input, release_status).await,

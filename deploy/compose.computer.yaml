@@ -5,6 +5,7 @@ services:
         environment:
             HOMELAB_MIRA_COMPUTER_HOST: ${HOMELAB_MIRA_COMPUTER_HOST:?Set the dashboard's private bridge IPv4 address}
             HOMELAB_MIRA_COMPUTER_PORT: "3113"
+            HOMELAB_MIRA_COMPUTER_SSH_HOSTS: null
         networks:
             default:
                 ipv4_address: ${HOMELAB_MIRA_COMPUTER_HOST:?Set the dashboard's private bridge IPv4 address}

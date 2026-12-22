@@ -22,6 +22,10 @@ there is no bridge timeout while the user considers the dialog. Revoke the serve
 entry too.
 No pairing form covers the chat when an already paired app starts.
 
+On a replacement PC, [Windows setup](windows-setup.md) offers SSH shortcuts
+and the NAS drive separately. [VS Code sync](editor-sync.md) can restore the
+saved editor profile before the new PC takes over.
+
 Minimizing keeps the app in the system tray. Open Homelab and Settings restore the same
 window. Settings opens Connections at Computers, including when Windows started
 Homelab in the tray. Exit shuts down the companion and local controllers. Screen lock/suspend
@@ -29,8 +33,9 @@ stops local access. Chat and automation jobs continue on Main independently of t
 window, network connection and PC power. Screen and input sharing needs separate
 local approval for the current chat.
 
-Only the dashboard origin can send the fixed, bounded local state/pair/connect/stop/
-forget/update messages. Auth pages and other origins receive no bridge authority.
+Only the dashboard origin can send the fixed, bounded local commands for pairing,
+connection, updates, editor consent and Windows setup. Auth pages and other
+origins receive no bridge authority.
 No shell, filesystem, clipboard, generic host object or computer-input bridge is
 exposed to pages. Foreign document navigation is refused in the embedded view;
 user-initiated HTTPS links open in the normal browser. Downloads use WebView2's

@@ -52,7 +52,7 @@ async fn run() -> Result<()> {
     let supported = match action.as_str() {
         "pair" | "forget" => !supervised,
         "run" => !supervised || !std::io::stdin().is_terminal(),
-        "check-update" | "download-update" => {
+        "check-update" | "download-update" | "ssh-hosts" => {
             cfg!(windows)
                 && supervised
                 && !std::io::stdin().is_terminal()
@@ -62,6 +62,11 @@ async fn run() -> Result<()> {
     };
     if !supported {
         return Err("Use a supported Homelab companion command.");
+    }
+    if action == "ssh-hosts"
+        && origin.origin().ascii_serialization() != "https://computer.home.rajohan.no"
+    {
+        return Err("Unknown setup server.");
     }
     #[cfg(windows)]
     let _lease = installation::open()?;
@@ -74,6 +79,18 @@ async fn run() -> Result<()> {
     };
     let (_, token) = pairing::credential(&origin).await?;
     let client = client::http()?;
+    #[cfg(windows)]
+    if action == "ssh-hosts" {
+        let url = origin
+            .join("/api/mira/computers/ssh-hosts")
+            .map_err(|_| "Unknown setup server.")?;
+        let reply: serde_json::Value =
+            client::post(&client, url, &token, &serde_json::json!({}), false)
+                .await
+                .map_err(|_| "SSH host keys unavailable.")?;
+        println!("{reply}");
+        return Ok(());
+    }
     let (stop, closed) = oneshot::channel();
     std::thread::spawn(move || {
         let _ = std::io::stdin().read(&mut [0u8]);

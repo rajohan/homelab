@@ -24,6 +24,7 @@ import { olderComputerVersion } from "./computerVersions";
 import { DesktopComputer } from "./DesktopComputer";
 import { EditorSync } from "./EditorSync";
 import { computerName, useComputers } from "./useComputers";
+import { WindowsSetup } from "./WindowsSetup";
 
 const platforms = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 
@@ -112,6 +113,7 @@ export function MiraComputers() {
             </InventoryToolbar>
             <div className="space-y-3 bg-surface-panel p-4 sm:p-5">
                 <DesktopComputer />
+                <WindowsSetup computers={computers} fresh={fresh} />
                 <EditorSync computers={computers} fresh={fresh} />
                 <QueryStatus
                     query={query}

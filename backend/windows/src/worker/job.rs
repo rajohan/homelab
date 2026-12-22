@@ -125,7 +125,7 @@ fn quote(line: &mut Vec<u16>, value: &OsStr) -> io::Result<()> {
     line.push(34);
     Ok(())
 }
-fn environment() -> Vec<u16> {
+pub(crate) fn environment() -> Vec<u16> {
     let mut output = Vec::new();
     for name in [
         "HOME",

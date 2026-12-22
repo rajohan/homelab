@@ -128,6 +128,7 @@ services:
             HOMELAB_MIRA_DASHBOARD_OWNER: ${HOMELAB_MIRA_DASHBOARD_OWNER:?Set the Homelab account ID Mira acts for in the dashboard}
             HOMELAB_MIRA_COMPUTER_HOST: 172.21.0.2
             HOMELAB_MIRA_COMPUTER_PORT: "3113"
+            HOMELAB_MIRA_COMPUTER_SSH_HOSTS: null
             HOMELAB_DASHBOARD_DEPLOYMENT_TARGETS: *deployment-targets
             HOMELAB_MIRA_LOCAL_CODE: ""
             HOMELAB_MIRA_LOCAL_CODE_FILE: /etc/homelab-mira/code.json

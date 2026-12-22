@@ -1,6 +1,9 @@
 //! The owner selects one Windows source. Only the paired receiver handles profile
 //! contents. The settings UI receives names, versions and status, never the values.
-use super::device;
+use super::{
+    device,
+    workstation::{connected, owner},
+};
 use crate::Error;
 use chrono::{DateTime, Utc};
 use homelab_versions::{
@@ -15,12 +18,6 @@ use uuid::Uuid;
 
 mod transfer;
 pub(super) use transfer::receive;
-
-pub(crate) fn owner() -> Option<String> {
-    std::env::var("HOMELAB_MIRA_DASHBOARD_OWNER")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, tag = "action", rename_all = "camelCase")]
@@ -199,18 +196,6 @@ pub(super) async fn status(pool: &PgPool, account: &str) -> Result<Value, Error>
 
 fn stale() -> Error {
     Error::conflict("Editor sync changed. Refresh Computers and try again.")
-}
-
-async fn connected(
-    db: &mut PgConnection,
-    account: &str,
-    computer: Uuid,
-) -> Result<(), Error> {
-    sqlx::query("SELECT id FROM mira_computers WHERE id=$1 AND owner=$2 AND state='paired' AND platform='win32'
-        AND companion_version=$3 AND connection_expires_at>clock_timestamp() AND expires_at>clock_timestamp() FOR UPDATE")
-        .bind(computer).bind(account).bind(env!("CARGO_PKG_VERSION")).fetch_optional(db).await?
-        .ok_or_else(||Error::precondition("Connect the current Homelab for Windows app first."))?;
-    Ok(())
 }
 
 pub(super) async fn change(
