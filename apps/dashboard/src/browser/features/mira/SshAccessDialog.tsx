@@ -147,6 +147,7 @@ export function SshAccessDialog({
             (offer || (key && host.keys.some((k) => sameKey(k, key))))
     );
     const unavailable = inventory.filter((h) => h.status !== "ready");
+    const checked = inventory.length - unavailable.length;
     const eligible = hosts
         .filter(
             (host) =>
@@ -247,11 +248,9 @@ export function SshAccessDialog({
                 {query.isSuccess && !key && (
                     <EmptyState
                         icon={KeyRound}
-                        message={
-                            unavailable.length > 0
-                                ? "No managed keys on the hosts checked."
-                                : "No SSH keys managed by Homelab. Existing keys set up separately stay on the hosts."
-                        }
+                        compact
+                        title="No managed PC keys"
+                        description={`Checked ${checked} of ${inventory.length} hosts. Keys added separately stay in place.`}
                     />
                 )}
                 {key && query.isSuccess && (
