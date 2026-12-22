@@ -55,6 +55,7 @@ enum Event {
     InstallProgress(u32, u8),
     Installed(String, io::Result<bool>),
     SetupFinished(setup::Outcome),
+    SetupChecked(wire::SetupReport),
     Decision(String),
     DialogFailed,
     DialogDeadline,
@@ -363,6 +364,15 @@ impl App {
             s.browser_attached = Some(self.slot.attached())
         });
     }
+    fn inspect_setup(&mut self, refresh: bool) -> std::result::Result<(), &'static str> {
+        if !self.page_ready || !self.win.visible() || !self.state.can_setup() {
+            return Ok(());
+        }
+        let computer = self.state.setup_computer();
+        self.state
+            .inspection
+            .start(self.events.clone(), computer, refresh)
+    }
     fn start_setup(
         &mut self,
         computer: Option<Uuid>,
@@ -370,6 +380,7 @@ impl App {
         if !self.page_ready
             || !self.win.visible()
             || !self.state.can_setup()
+            || self.state.inspection.busy()
             || unsafe { GetForegroundWindow() } != self.win.id.0
         {
             return Err(
@@ -480,6 +491,7 @@ impl App {
                 }
                 return;
             }
+            Action::InspectSetup {} => self.inspect_setup(false).err(),
             Action::SetUpSsh { computer } => self.start_setup(Some(computer)).err(),
             Action::ConnectNas {} => self.start_setup(None).err(),
             Action::EditorSync {
@@ -650,6 +662,14 @@ impl App {
             Event::Installed(v, result) => self.state.installed(v, result),
             Event::SetupFinished(result) => {
                 self.state.setup = setup::Status::Finished(result);
+                let _ = self.inspect_setup(true);
+            }
+            Event::SetupChecked(report) => {
+                let changed = report.computer != self.state.setup_computer();
+                self.state.inspection.finish(report);
+                if changed {
+                    let _ = self.inspect_setup(false);
+                }
             }
             Event::DialogFailed => {
                 self.dialog.take();
@@ -877,6 +897,23 @@ fn notice(title: &str, detail: &str) -> Result {
     )
 }
 
+struct Com;
+impl Com {
+    fn initialize() -> io::Result<Self> {
+        let status =
+            unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+        if status < 0 {
+            return Err(io::Error::from_raw_os_error(status));
+        }
+        Ok(Self)
+    }
+}
+impl Drop for Com {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() };
+    }
+}
+
 pub fn run() -> Result {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args == ["--installation-lease"] {
@@ -889,20 +926,7 @@ pub fn run() -> Result {
     let _ = unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
     };
-    let status =
-        unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
-    if status < 0 {
-        return Err(io::Error::from_raw_os_error(status).into());
-    }
-    struct Com;
-    impl Drop for Com {
-        fn drop(&mut self) {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-    let _com = Com;
+    let _com = Com::initialize()?;
     let result = start(&args);
     if let Err(err) = &result
         && (args.is_empty() || args == ["--updated-disconnected"])

@@ -1,17 +1,21 @@
-//! Install only on a clean user profile. Trust comes from the paired HTTPS
+//! Install only on a clean or matching profile. Trust comes from the paired HTTPS
 //! receiver, never from the dashboard document or an SSH first-use prompt.
+mod client;
+mod verify;
 use super::{Outcome, Prompt};
 use crate::{
     desktop::protocol::COMPUTER,
     installation::{known_folder, local_path, package_file},
     worker::{Job, environment},
 };
-use homelab_browser::wire::ssh::{Hosts, Reply, ed25519};
+use homelab_browser::wire::{
+    desktop::{LocalSsh, SetupReport},
+    ssh::{Hosts, Reply, ed25519, fingerprint},
+};
 use std::{
-    ffi::OsString,
     fs,
     io::Read,
-    os::windows::ffi::{OsStrExt, OsStringExt},
+    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     ptr::null,
     thread,
@@ -21,13 +25,10 @@ use uuid::Uuid;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, WAIT_OBJECT_0},
     Storage::FileSystem::MoveFileW,
-    System::{
-        SystemInformation::GetSystemDirectoryW,
-        Threading::{
-            CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
-            GetExitCodeProcess, INFINITE, PROCESS_INFORMATION, STARTUPINFOW,
-            WaitForSingleObject,
-        },
+    System::Threading::{
+        CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+        GetExitCodeProcess, INFINITE, PROCESS_INFORMATION, STARTUPINFOW,
+        WaitForSingleObject,
     },
     UI::Shell::FOLDERID_Profile,
 };
@@ -36,14 +37,14 @@ const CONFIG: &str = "config";
 const PINS: &str = "known_hosts_homelab";
 const PRIVATE: &str = "id_ed25519_home";
 const PUBLIC: &str = "id_ed25519_home.pub";
-const MISSING: &str = "Install OpenSSH Client in Windows Optional Features first.";
 const LOCAL: &str =
     "Check the local .ssh folder and file permissions. Existing files were not replaced.";
 const CONFLICT: &str = "This PC has a different SSH configuration or saved host keys. Review the existing files in .ssh.";
 const CREDENTIAL: &str =
     "Check the existing id_ed25519_home key pair in .ssh. Homelab never replaces a key.";
 const UNAVAILABLE: &str = "Could not verify all SSH hosts. Check the paired connection and the trusted host list on Main.";
-const READY: &str = "SSH shortcuts are ready. Server access requires separate approval of id_ed25519_home.pub.";
+const READY: &str = "SSH shortcuts and the Windows key are ready.";
+const LOCKED: &str = "OpenSSH did not unlock this key. Try again on this PC.";
 
 /// The packaged companion owns the paired credential. It returns only the
 /// operator's verified public host set over a private, short-lived pipe.
@@ -148,7 +149,7 @@ fn matches(path: &Path, contents: &str) -> Result<bool, &'static str> {
     Ok(true)
 }
 
-fn key_pair(dir: &Path) -> Result<bool, &'static str> {
+fn key_pair(dir: &Path) -> Result<Option<String>, &'static str> {
     // Only inspect private-file metadata. OpenSSH owns the key and its passphrase.
     let private = present(&dir.join(PRIVATE))?;
     let public = dir.join(PUBLIC);
@@ -161,40 +162,55 @@ fn key_pair(dir: &Path) -> Result<bool, &'static str> {
             .and_then(|f| f.take(4097).read_to_string(&mut line))
             .map_err(|_| CREDENTIAL)?;
         let mut parts = line.split_ascii_whitespace();
+        let algorithm = parts.next();
+        let key = parts.next().filter(|v| ed25519(v)).ok_or(CREDENTIAL)?;
         if line.len() > 4096
             || line.lines().count() != 1
-            || parts.next() != Some("ssh-ed25519")
-            || !parts.next().is_some_and(ed25519)
+            || algorithm != Some("ssh-ed25519")
         {
             return Err(CREDENTIAL);
         }
+        return Ok(Some(key.to_owned()));
     }
-    Ok(private)
+    Ok(None)
 }
 
-fn openssh() -> Result<PathBuf, &'static str> {
-    let mut data = [0_u16; 1024];
-    let size =
-        unsafe { GetSystemDirectoryW(data.as_mut_ptr(), data.len() as u32) } as usize;
-    if size == 0 || size >= data.len() {
-        return Err(MISSING);
-    }
-    let dir = PathBuf::from(OsString::from_wide(&data[..size])).join("OpenSSH");
-    let exe = dir.join("ssh-keygen.exe");
-    if !present(&exe)? || !present(&dir.join("ssh.exe"))? {
-        return Err(MISSING);
-    }
-    Ok(exe)
+fn profile() -> Result<PathBuf, &'static str> {
+    Ok(known_folder(&FOLDERID_Profile)
+        .map_err(|_| LOCAL)?
+        .join(".ssh"))
 }
+
+pub(super) fn inspect(
+    computer: Uuid,
+    report: &mut SetupReport,
+) -> Result<LocalSsh, &'static str> {
+    let dir = profile()?;
+    let Some(key) = key_pair(&dir)? else {
+        return Ok(LocalSsh::Missing);
+    };
+    let Some(tools) = client::tools()? else {
+        return Ok(LocalSsh::Missing);
+    };
+    let trusted = hosts(computer)?;
+    let (config, pins) = render(&trusted);
+    if !matches(&dir.join(CONFIG), &config)? || !matches(&dir.join(PINS), &pins)? {
+        return Ok(LocalSsh::Missing);
+    }
+    if !client::agent()?.ready() || !verify::unlocked(&tools, &dir) {
+        return Ok(LocalSsh::Locked);
+    }
+    report.fingerprint = fingerprint(&key);
+    report.accessible = verify::accessible(&tools, &dir, &trusted);
+    Ok(LocalSsh::Configured)
+}
+
 fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
-fn generate(exe: &Path, dir: &Path) -> Result<(), &'static str> {
-    let mut args: Vec<u16> = "ssh-keygen.exe -t ed25519 -C homelab -f id_ed25519_home"
-        .encode_utf16()
-        .chain([0])
-        .collect();
+fn console(exe: &Path, dir: &Path, command: &'static str) -> Result<(), &'static str> {
+    let mut args: Vec<u16> = command.encode_utf16().chain([0]).collect();
     let startup = STARTUPINFOW {
         cb: size_of::<STARTUPINFOW>() as _,
         ..Default::default()
@@ -218,7 +234,7 @@ fn generate(exe: &Path, dir: &Path) -> Result<(), &'static str> {
             &mut process,
         ) == 0
         {
-            return Err("Windows could not start OpenSSH key generation.");
+            return Err("Windows could not start OpenSSH.");
         }
         CloseHandle(process.hThread);
         let mut code = 1;
@@ -228,8 +244,8 @@ fn generate(exe: &Path, dir: &Path) -> Result<(), &'static str> {
         CloseHandle(process.hProcess);
         ok
     };
-    if !ok || !key_pair(dir)? {
-        return Err("OpenSSH did not finish generating the local key.");
+    if !ok {
+        return Err("OpenSSH did not finish. Try again on this PC.");
     }
     Ok(())
 }
@@ -248,27 +264,38 @@ fn publish(stage: &Path, dir: &Path, name: &str) -> Result<(), &'static str> {
 }
 
 pub(super) fn install(prompt: &Prompt, computer: Uuid) -> Outcome {
-    let dir = known_folder(&FOLDERID_Profile)
-        .map_err(|_| LOCAL)?
-        .join(".ssh");
-    let exe = openssh()?;
+    let dir = profile()?;
     let trusted = hosts(computer)?;
     let (config, pins) = render(&trusted);
     let configured = matches(&dir.join(CONFIG), &config)?;
     let verified = matches(&dir.join(PINS), &pins)?;
     let existing = key_pair(&dir)?;
-    if configured && verified && existing {
+    let tools = client::tools()?;
+    if configured
+        && verified
+        && existing.is_some()
+        && let Some(tools) = &tools
+        && client::agent()?.ready()
+        && verify::unlocked(tools, &dir)
+    {
         return Ok(READY);
     }
-    if !prompt.confirm(
-        if existing {
-            "Set up SSH shortcuts for 12 Homelab hosts using the existing id_ed25519_home key? The app will pin their public host keys. Server access is unchanged."
-        } else {
-            "Set up SSH shortcuts and verified host keys for 12 Homelab hosts? Windows OpenSSH will open a console to create a local Ed25519 key. Choose a passphrase there. Server access requires separate approval."
-        },
-    )? {
+    let message = if existing.is_some() {
+        "Use the existing id_ed25519_home key for 12 verified SSH shortcuts? Windows OpenSSH may ask you to unlock it."
+    } else {
+        "Create an Ed25519 key and 12 verified SSH shortcuts? Choose a passphrase in OpenSSH, then enter it once more to unlock the key."
+    };
+    let mut consent = format!(
+        "{message}\n\nThe Windows SSH agent will remember this key after sign-in. This does not grant server access."
+    );
+    if tools.is_none() || !client::agent()?.ready() {
+        consent.push_str("\n\nWindows will ask for administrator approval to install the OpenSSH Client if missing and enable automatic SSH agent startup.");
+    }
+    if !prompt.confirm(&consent)? {
         return Ok("");
     }
+    let tools = client::prepare(prompt)?;
+    prompt.check_session()?;
     fs::create_dir_all(&dir).map_err(|_| LOCAL)?;
     local_path(&dir, true).map_err(|_| LOCAL)?;
     let temp = tempfile::Builder::new()
@@ -276,8 +303,13 @@ pub(super) fn install(prompt: &Prompt, computer: Uuid) -> Outcome {
         .tempdir_in(&dir)
         .map_err(|_| LOCAL)?;
     let stage = temp.path();
-    if !existing {
-        generate(&exe, stage)?;
+    if existing.is_none() {
+        console(
+            &tools.join("ssh-keygen.exe"),
+            stage,
+            "ssh-keygen.exe -t ed25519 -C homelab -f id_ed25519_home",
+        )?;
+        key_pair(stage)?.ok_or(CREDENTIAL)?;
     }
     if !configured {
         fs::write(stage.join(CONFIG), &config).map_err(|_| LOCAL)?;
@@ -293,7 +325,7 @@ pub(super) fn install(prompt: &Prompt, computer: Uuid) -> Outcome {
     {
         return Err(CONFLICT);
     }
-    if !existing {
+    if existing.is_none() {
         publish(stage, &dir, PRIVATE)?;
         publish(stage, &dir, PUBLIC)?;
     }
@@ -305,9 +337,21 @@ pub(super) fn install(prompt: &Prompt, computer: Uuid) -> Outcome {
     }
     if !matches(&dir.join(CONFIG), &config)?
         || !matches(&dir.join(PINS), &pins)?
-        || !key_pair(&dir)?
+        || key_pair(&dir)?.is_none()
     {
         return Err(LOCAL);
+    }
+    if !verify::unlocked(&tools, &dir) {
+        prompt.check_session()?;
+        console(
+            &tools.join("ssh-add.exe"),
+            &dir,
+            "ssh-add.exe id_ed25519_home",
+        )?;
+        prompt.check_session()?;
+        if !verify::unlocked(&tools, &dir) {
+            return Err(LOCKED);
+        }
     }
     Ok(READY)
 }

@@ -57,6 +57,7 @@ pub enum Action {
     SetStartup {
         enabled: bool,
     },
+    InspectSetup {},
     SetUpSsh {
         #[serde(deserialize_with = "canonical_uuid")]
         #[schemars(schema_with = "uuid_schema")]
@@ -193,6 +194,36 @@ pub struct Setup {
     pub message: String,
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum LocalSsh {
+    Disconnected,
+    Missing,
+    Locked,
+    Unavailable,
+    Configured,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetupReport {
+    pub computer: Option<Uuid>,
+    pub mapped: bool,
+    pub drive_error: Option<String>,
+    pub ssh: LocalSsh,
+    pub ssh_error: Option<String>,
+    pub fingerprint: Option<String>,
+    pub accessible: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetupCheck {
+    pub checking: bool,
+    pub can_refresh: bool,
+    pub report: Option<SetupReport>,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(extend("additionalProperties"=true))]
@@ -210,6 +241,9 @@ pub struct State {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Setup")]
     pub setup: Option<Setup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "SetupCheck")]
+    pub setup_check: Option<SetupCheck>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub start_on_login: Option<bool>,

@@ -1,10 +1,18 @@
 import type { MiraComputerSummary } from "@homelab/contracts/miraComputers";
-import { ActionGroup, Button, ErrorNotice, Notice, SectionHeader } from "@homelab/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { HardDrive, KeyRound, LaptopMinimal } from "lucide-react";
+import { Button, ErrorNotice, Notice, SectionHeader } from "@homelab/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+    HardDrive,
+    KeyRound,
+    LaptopMinimal,
+    Plug,
+    RefreshCw,
+    UnlockKeyhole,
+} from "lucide-react";
 
 import { hasDesktopBridge, requestDesktop } from "./desktopClient";
 import { stateKey, useDesktopState } from "./useDesktopState";
+import { WindowsSetupRow } from "./WindowsSetupRow";
 
 /** Offer independent, locally confirmed Windows actions. Only SSH requires pairing.
  * @param props - The current user's computers and whether their status is fresh.
@@ -27,56 +35,128 @@ export function WindowsSetup({
         onSuccess: (state) => client.setQueryData(stateKey, state),
     });
     const current = desktop.data;
-    if (!hasDesktopBridge() || !current?.setup) return null;
-    const setup = current.setup;
+    const check = current?.setupCheck;
     const pc =
         fresh &&
         computers.find(
-            (c) => c.id === current.computerId && c.connected && c.sharingCompatible
+            (c) => c.id === current?.computerId && c.connected && c.sharingCompatible
         );
+    const connected = pc && current?.canStop ? pc.id : null;
+    // Opening Computers or changing the pairing requests one check. Ordinary
+    // desktop polling reads the cached result and never starts an SSH session.
+    const inspection = useQuery({
+        queryKey: ["mira", "inspectSetup", connected],
+        queryFn: async ({ signal }) => {
+            const reply = await requestDesktop({ action: "inspectSetup" }, signal);
+            if (!signal.aborted) client.setQueryData(stateKey, reply);
+            return true;
+        },
+        enabled:
+            hasDesktopBridge() &&
+            Boolean(check && current?.setup?.available && desktop.isSuccess),
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        retry: false,
+        gcTime: 0,
+    });
+    if (!hasDesktopBridge() || !current?.setup) return null;
+    const setup = current.setup;
+    const checking = Boolean(check?.checking || inspection.isFetching);
     const busy = !setup.available || action.isPending || !desktop.isSuccess;
+    const report = desktop.isSuccess ? check?.report : null;
+    const ready =
+        connected && report?.computer === connected && report.ssh === "configured";
+    const verified = report?.accessible.length ?? 0;
+    const locked = report?.ssh === "locked";
+    const error = action.error ?? inspection.error;
+    const pending = checking ? "Checking" : "Not checked";
+    const sshStatus = ready ? `${verified} of 12 verified` : pending;
     const resultTone = setup.failed ? "danger" : "positive";
     return (
-        <section className="space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4">
+        <section className="@container/pc-setup space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4">
             <SectionHeader
                 title="Windows setup"
                 icon={LaptopMinimal}
                 compactActions
                 actions={
-                    <ActionGroup>
+                    check && (
                         <Button
                             size="sm"
+                            className="w-32 @max-[18rem]/pc-setup:w-full"
                             variant="secondary"
-                            icon={KeyRound}
-                            disabled={busy || !pc || !current.canStop}
-                            onClick={() =>
-                                pc &&
-                                action.mutate({ action: "setUpSsh", computer: pc.id })
+                            aria-label={
+                                checking
+                                    ? "Checking Windows setup"
+                                    : "Check Windows setup"
                             }
+                            aria-busy={checking}
+                            disabled={busy || checking || !check.canRefresh}
+                            onClick={() => {
+                                action.reset();
+                                void inspection.refetch();
+                            }}
                         >
-                            Set up SSH
+                            <RefreshCw
+                                size={16}
+                                aria-hidden="true"
+                                className={
+                                    checking ? "motion-safe:animate-spin" : undefined
+                                }
+                            />
+                            Check
                         </Button>
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            icon={HardDrive}
-                            disabled={busy}
-                            onClick={() => action.mutate({ action: "connectNas" })}
-                        >
-                            Connect N:
-                        </Button>
-                    </ActionGroup>
+                    )
                 }
             />
-            {action.error && <ErrorNotice error={action.error} />}
-            {!action.error && desktop.isSuccess && setup.message && (
-                <Notice tone={setup.running ? "neutral" : resultTone}>
-                    {setup.message}
-                </Notice>
-            )}
-            {!pc && !busy && !action.error && !setup.message && (
-                <p className="text-sm text-primary-400">Connect this PC to set up SSH.</p>
-            )}
+            <div className="divide-y divide-primary-700 border-t border-primary-700">
+                <WindowsSetupRow
+                    icon={KeyRound}
+                    title="SSH"
+                    problem={connected ? report?.sshError : null}
+                    status={connected ? sshStatus : "Disconnected"}
+                    tone={ready ? (verified === 12 ? "positive" : "warning") : "neutral"}
+                    action={
+                        connected && (!check || report?.ssh === "missing" || locked)
+                            ? {
+                                  icon: locked ? UnlockKeyhole : KeyRound,
+                                  label: locked ? "Unlock key" : "Set up SSH",
+                                  disabled: busy || checking,
+                                  run: () =>
+                                      action.mutate({
+                                          action: "setUpSsh",
+                                          computer: connected,
+                                      }),
+                              }
+                            : undefined
+                    }
+                />
+                <WindowsSetupRow
+                    icon={HardDrive}
+                    title="NAS drive"
+                    problem={report?.driveError}
+                    status={report?.mapped ? "N: connected" : pending}
+                    tone={report?.mapped ? "positive" : "neutral"}
+                    action={
+                        !check || report?.mapped === false
+                            ? {
+                                  icon: Plug,
+                                  label: "Connect N:",
+                                  disabled: busy || checking,
+                                  run: () => action.mutate({ action: "connectNas" }),
+                              }
+                            : undefined
+                    }
+                />
+            </div>
+            {error && <ErrorNotice error={error} />}
+            {!error &&
+                desktop.isSuccess &&
+                setup.message &&
+                (setup.running || setup.failed || !check) && (
+                    <Notice tone={setup.running ? "neutral" : resultTone}>
+                        {setup.message}
+                    </Notice>
+                )}
         </section>
     );
 }

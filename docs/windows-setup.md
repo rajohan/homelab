@@ -2,23 +2,33 @@
 
 Open **Settings → Connections → Computers** in Homelab for Windows. Each action
 has a separate Windows confirmation. Keep the app in the foreground. You do
-not need VS Code, a scheduled task or administrator rights to use these actions.
+not need VS Code or a scheduled task. Windows can ask for administrator
+approval for missing system components. Homelab itself stays unprivileged.
 [Editor restore](editor-sync.md) is independent.
+
+Opening Computers, completing setup or choosing **Check** refreshes the local
+status. The app also refreshes when the connected PC changes. Opening in the tray
+does not start SSH checks. The settings poll reads the last result. An existing
+drive mapping or a configured key replaces the corresponding setup button.
 
 ## Set up SSH
 
-1. Connect the paired PC in the current Windows app. The Windows OpenSSH Client
-   optional feature must already be installed. The app never installs it or
-   requests elevation.
+1. Connect the paired PC in the current Windows app. If needed, Windows asks
+   for permission to install only the OpenSSH Client optional feature and to
+   start the OpenSSH agent automatically. Approve the Windows prompts to proceed.
+   No SSH server is installed. A required restart remains under your control.
 2. Choose **Set up SSH**. The app obtains the approved public host keys over
    the private computer connection. If `.ssh/config` or `.ssh/known_hosts_homelab`
    already differs, setup stops. Keep custom files and reconcile them manually.
 3. If `.ssh/id_ed25519_home` and its `.pub` file are absent, enter a passphrase
    in the Windows OpenSSH console. OpenSSH generates a new local Ed25519 key.
    The app leaves a complete existing pair in place and stops on an incomplete
-   pair. It never reads the private key contents or handles the passphrase.
-4. Check `ssh -G main` locally. Check the target, user, identity file and
-   strict host checking. Short names, full home names and the listed IPv4 and
+   pair. Enter the passphrase again when OpenSSH asks to unlock the key in
+   the Windows SSH agent. Homelab never reads the private key contents or
+   handles the passphrase. **Unlock key** reuses an existing pair.
+4. The app verifies a fresh round trip on each host using only the agent,
+   the approved public key, the pinned server and a fixed echo operation.
+   Short names, full home names and the listed IPv4 and
    IPv6 addresses use the same pinned host key. Home Assistant accepts both
    `ha` and `homeassistant` as shortcuts.
 5. **Server access is separate.** Obtain approval for each intended account

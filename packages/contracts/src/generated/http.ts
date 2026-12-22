@@ -201,6 +201,12 @@ export type DesktopRequest =
           type: "mira-desktop";
       }
     | {
+          action: "inspectSetup";
+          id: string;
+          protocol: 1;
+          type: "mira-desktop";
+      }
+    | {
           action: "setUpSsh";
           computer: string;
           id: string;
@@ -1764,6 +1770,19 @@ export interface Reply {
             failed: boolean;
             message: string;
             running: boolean;
+        };
+        setupCheck?: {
+            canRefresh: boolean;
+            checking: boolean;
+            report: {
+                accessible: string[];
+                computer: string | null;
+                driveError: string | null;
+                fingerprint: string | null;
+                mapped: boolean;
+                ssh: "disconnected" | "missing" | "locked" | "unavailable" | "configured";
+                sshError: string | null;
+            } | null;
         };
         startOnLogin?: boolean;
         updatePercent?: number | null;
