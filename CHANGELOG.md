@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-alpha.17](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.16...v2.0.0-alpha.17) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ops:** prevent host file retries from interrupting a verified release ([#946](https://github.com/rajohan/homelab/issues/946)) ([9f4330a](https://github.com/rajohan/homelab/commit/9f4330acbdcd8cea2986bc5cfc160a5f7e02e520))
+
 ## [2.0.0-alpha.16](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.15...v2.0.0-alpha.16) (2026-12-23)
 
 
