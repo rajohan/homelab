@@ -356,6 +356,7 @@ async fn run() -> Result<()> {
             let action = match flags {
                 [] => Action::Report,
                 [flag] if flag == "--apply" => Action::Apply,
+                [flag] if flag == "--retry" => Action::Retry,
                 [flag, path] if flag == "--apply-guarded" => Action::ApplyGuarded(path),
                 [flag, path] if flag == "--restore" => Action::Restore(path),
                 [flag, unit] if flag == "--restart" => Action::Restart(unit),

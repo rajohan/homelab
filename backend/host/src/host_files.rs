@@ -23,6 +23,7 @@ use manifest::{Entry, Rollout};
 pub(crate) enum Action<'a> {
     Report,
     Apply,
+    Retry,
     ApplyGuarded(&'a str),
     Restore(&'a str),
     /// Restarts a unit that still runs with the files of an earlier release.
@@ -38,8 +39,9 @@ pub(crate) enum Action<'a> {
 #[cfg(unix)]
 pub(crate) async fn run(action: Action<'_>) -> Result<Value> {
     match action {
-        Action::Report => write::sync(false, false).await,
-        Action::Apply => write::sync(true, false).await,
+        Action::Report => write::sync(write::Mode::Report).await,
+        Action::Apply => write::sync(write::Mode::Apply).await,
+        Action::Retry => write::sync(write::Mode::Retry).await,
         Action::ApplyGuarded(path) => write::guarded(path).await,
         Action::Restore(path) => write::restore(path).await,
         Action::Restart(unit) => write::restart(unit).await,

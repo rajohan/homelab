@@ -7,20 +7,35 @@ use crate::ops::updates::{checker, configuration, worker};
 const REVIEW: &str = "The pre-release tools could not be verified. Check the last reported target before continuing manually.";
 
 async fn linux(target: &Target, archives: &Archives) -> Result<Value, Error> {
-    let report = configuration::observe(target).await?;
-    let installed = report.tool_version.as_deref().ok_or_else(changed)?;
-    let current = installed == archives.version;
-    if report.apply_pending != Some(false)
-        || if current {
-            configuration::catalog_match(&target.source, &report) != Some(true)
+    let mut report = configuration::observe(target).await?;
+    let installed = report.tool_version.take().ok_or_else(changed)?;
+    if installed == archives.version {
+        // A retry started by the previous timer can still be finishing its write.
+        // Only repeat the read for the confirmed tool. Never repeat an install.
+        let mut delays = [250, 500, 1000, 2000].into_iter();
+        loop {
+            if configuration::catalog_match(&target.source, &report) != Some(true)
                 || report
                     .changed
                     .iter()
                     .any(|path| path.starts_with("/etc/nginx/"))
-        } else {
-            !archives.newer_than(installed)
+            {
+                return Err(changed());
+            }
+            match report.apply_pending {
+                Some(false) => break,
+                Some(true) => {
+                    let ms = delays.next().ok_or_else(changed)?;
+                    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                    report = configuration::observe(target).await?;
+                    if report.tool_version.as_ref() != Some(&installed) {
+                        return Err(changed());
+                    }
+                }
+                None => return Err(changed()),
+            }
         }
-    {
+    } else if report.apply_pending != Some(false) || !archives.newer_than(&installed) {
         return Err(changed());
     }
     Ok(

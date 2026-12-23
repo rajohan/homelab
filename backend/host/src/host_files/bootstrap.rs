@@ -332,7 +332,7 @@ pub(super) async fn run() -> Result<Value> {
     let mut waiting = Vec::new();
     create_accounts(host, &mut done, &mut differs).await?;
     create_directories(host, &mut done, &mut differs, &mut waiting)?;
-    let files = write::sync(true, true).await?;
+    let files = write::sync(write::Mode::Bootstrap).await?;
     // After the files: the links point at scripts that are host files.
     divert(host, &mut done, &mut differs, &mut waiting).await?;
     for (path, target, hosts) in needs::LINKS {
