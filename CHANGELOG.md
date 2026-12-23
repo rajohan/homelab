@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.0-alpha.14](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.13...v2.0.0-alpha.14) (2026-12-23)
+
+
+### Features
+
+* **calendar:** choose a model, thinking level and fallback for each Mira reminder ([#934](https://github.com/rajohan/homelab/issues/934)) ([2832648](https://github.com/rajohan/homelab/commit/28326483b18c9a476dbda82b09a6d7efc1fb52fb))
+* **mira:** add specialist schedules and shared starter flows ([#938](https://github.com/rajohan/homelab/issues/938)) ([81fa471](https://github.com/rajohan/homelab/commit/81fa4715635bc0e10c58e42ed9138e9aceeb03e3))
+* **mira:** review the checked changes before scheduled publication ([#937](https://github.com/rajohan/homelab/issues/937)) ([d8bbca7](https://github.com/rajohan/homelab/commit/d8bbca787ba9d884c2942c7a390641928df11640))
+* **mira:** run a selected specialist flow on any automation schedule ([#936](https://github.com/rajohan/homelab/issues/936)) ([09679cb](https://github.com/rajohan/homelab/commit/09679cb3442990b1e1caaa766b2a7c45cb90c58f))
+
+
+### Bug Fixes
+
+* **mira:** distinguish inherited, provider and fixed model choices ([#933](https://github.com/rajohan/homelab/issues/933)) ([92154a5](https://github.com/rajohan/homelab/commit/92154a5a4dda24a2eede1cdd625b887e1d2261b0))
+
 ## [2.0.0-alpha.13](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.12...v2.0.0-alpha.13) (2026-12-23)
 
 
