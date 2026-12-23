@@ -239,9 +239,6 @@ async fn save(
         scope.validate()?;
         scope.check_inventory(&mut tx).await?;
     }
-    if let Some(pin) = d.flow {
-        flows::pinned(&mut tx, owner, pin).await?;
-    }
     if d.schedule.once() && next.is_none() {
         return Err(Error::bad("Choose a future time for this automation."));
     }
@@ -299,6 +296,16 @@ async fn save(
         .await?;
         id
     };
+    if let Some(pin) = d.flow {
+        let flow = flows::pinned(&mut tx, owner, pin).await?;
+        if matches!(d.kind, Kind::Improvement) {
+            // Updates can omit settings, so use the lead actually saved.
+            let lead = sqlx::query_scalar::<_,Option<String>>(
+                "SELECT settings->>'agent' FROM mira_automations WHERE id=$1 AND owner=$2")
+                .bind(id).bind(owner).fetch_one(&mut *tx).await?;
+            flow.check_submitter(lead.as_deref())?;
+        }
+    }
     crate::event(
         &mut tx,
         owner,

@@ -40,15 +40,34 @@ struct Integrations {
 pub(super) const DRAIN: &str = "SELECT id FROM release_deployments WHERE finished_at IS NULL UNION ALL SELECT (value->>'id')::uuid FROM operation_snapshots WHERE key='maintenance.proxmox.active' LIMIT 1";
 
 impl Integrations {
-    async fn cycle(&self, pool: &PgPool) -> Result<(), Error> {
-        let _active = self.active.read().await;
+    async fn enter(
+        &self,
+        pool: &PgPool,
+    ) -> Result<Option<tokio::sync::RwLockReadGuard<'_, ()>>, Error> {
+        let active = self.active.read().await;
         if sqlx::query_scalar::<_, Uuid>(DRAIN)
             .fetch_optional(pool)
             .await?
             .is_some()
         {
-            return Ok(());
+            return Ok(None);
         }
+        Ok(Some(active))
+    }
+    async fn improvement(
+        &self,
+        pool: &PgPool,
+        runtime: &impl Runtime,
+    ) -> Result<(), Error> {
+        let Some(_active) = self.enter(pool).await? else {
+            return Ok(());
+        };
+        super::improvements::coordinator::cycle(pool, self.github, runtime).await
+    }
+    async fn cycle(&self, pool: &PgPool) -> Result<(), Error> {
+        let Some(_active) = self.enter(pool).await? else {
+            return Ok(());
+        };
         let delivery = async {
             outbox::reconcile(pool, self.mail.as_ref()).await?;
             if let Some(mail) = &self.mail {
@@ -82,7 +101,6 @@ impl Integrations {
             intake.boxed(),
             publications.boxed(),
             repository.boxed(),
-            super::improvements::coordinator::cycle(pool, self.github).boxed(),
         ])
         .buffer_unordered(2);
         let mut result = Ok(());
@@ -530,6 +548,7 @@ async fn serve(pool: &PgPool, runtime: &Providers, once: bool) -> Result<(), Err
             heartbeat(pool, worker, runtime, &observed, &integrations).await?;
         }
         integrations.cycle(pool).await?;
+        integrations.improvement(pool, runtime).await?;
         runner::run(pool, runtime, worker, true).await?;
         super::lifecycle::archive_completed(pool, None).await?;
         cleanup(pool, runtime).await?;
@@ -598,6 +617,17 @@ async fn serve(pool: &PgPool, runtime: &Providers, once: bool) -> Result<(), Err
         #[allow(unreachable_code)]
         Ok::<(), Error>(())
     };
+    // A tool-free review can take minutes. Keep mail, GitHub and indexing
+    // responsive while preserving the same deployment drain boundary.
+    let improvements = async {
+        let mut tick = timer(5);
+        loop {
+            tick.tick().await;
+            if let Err(error) = integrations.improvement(pool, runtime).await {
+                tracing::warn!(error = %error.1, "Mira improvement dispatch could not complete");
+            }
+        }
+    };
     let providers = async {
         let mut docs_owner = std::env::var("HOMELAB_MIRA_DASHBOARD_OWNER")
             .ok()
@@ -637,6 +667,7 @@ async fn serve(pool: &PgPool, runtime: &Providers, once: bool) -> Result<(), Err
     let result = tokio::select! {
       res=health::serve(listener,vec![(health_rx,Duration::from_secs(30))])=>res,res=persistence=>res,res=logins=>res,res=files=>res,res=runner::run(pool,runtime,worker,false)=>res,
       _=providers=>Err(Error::precondition("Mira integration polling stopped unexpectedly.")),
+      _=improvements=>Err(Error::precondition("Mira improvement polling stopped unexpectedly.")),
       _=archives=>Err(Error::precondition("Mira task chat archiving stopped unexpectedly.")),
       _=inspections=>Err(Error::precondition("Mira provider polling stopped unexpectedly.")),
       _=crate::worker::shutdown()=>Ok(()),

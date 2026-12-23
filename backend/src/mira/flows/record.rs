@@ -157,8 +157,13 @@ pub(in crate::mira) async fn register(
             finished_at: None,
         });
     }
-    let required =
-        !editors.is_empty() && flow.steps.iter().any(|step| step.kind == Kind::Review);
+    // An improvement lead submits the actual edits after the flow has assessed
+    // the proposal. That assessment cannot authorize publication of those bytes.
+    let required = (!editors.is_empty()
+        || who
+            .scheduled_flow()
+            .is_some_and(|a| a.kind == "improvement"))
+        && flow.steps.iter().any(|step| step.kind == Kind::Review);
     let mut trace = Trace {
         id: chat,
         name: flow.name.clone(),

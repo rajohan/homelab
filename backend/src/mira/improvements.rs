@@ -51,11 +51,19 @@ async fn permission(
       JOIN mira_switches s ON s.owner=i.owner AND s.key='automation:'||a.id::text
       LEFT JOIN mira_switches u ON u.owner=i.owner AND u.key='autonomy'
       JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner AND r.automation_id=i.automation_id AND r.conversation_id=i.conversation_id AND r.automation_kind='improvement'
+      JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=r.conversation_id
       JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner
       LEFT JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner AND j.content_hash=i.check_hash
       LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner AND p.content_hash=i.publication_hash
       WHERE i.id=$1 AND i.owner=$2 AND (NOT $5 OR j.id IS NOT NULL) AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND ", recent_db_time!("i.created_at", "1 hour"), "
       AND g.enabled AND g.version=i.grant_version AND g.binding_hash=i.binding_hash AND a.kind='improvement' AND a.version=g.automation_version AND a.deleted_at IS NULL
+      AND a.flow IS NOT DISTINCT FROM m.work_context->'investigation'
+      AND (a.flow IS NULL OR EXISTS(
+        SELECT FROM mira_flow_runs f JOIN mira_flows v ON v.owner=f.owner AND v.id=f.flow_id AND v.version=f.version
+        WHERE f.parent_run_id=r.id AND f.owner=i.owner AND f.direct AND f.state='completed'
+          AND a.flow=jsonb_build_object('id',v.id,'version',v.version)
+          AND (NOT $4 OR NOT v.steps @> '[{\"kind\":\"review\"}]'::jsonb
+               OR (f.requires_review AND f.edits_sha256=j.content#>>'{inputs,0,sha256}'))))
       AND (a.schedule->>'event' IS DISTINCT FROM 'cloudflare_changed' OR EXISTS(
         SELECT FROM mira_event_deliveries d JOIN mira_events e ON d.event_id=e.id AND e.owner=i.owner AND e.kind='cloudflare_changed'
         JOIN operation_snapshots snapshot ON snapshot.key='homelab.cloudflare' AND snapshot.value->>'episode'=e.source_key

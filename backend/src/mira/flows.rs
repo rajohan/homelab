@@ -51,6 +51,24 @@ pub(super) struct Flow {
     pub steps: Vec<Step>,
 }
 
+impl Flow {
+    /// The lead can differ from the flow's work specialists. Check the
+    /// identity responsible for submitting the finished edits as well.
+    pub(super) fn check_submitter(&self, agent: Option<&str>) -> Result<(), Error> {
+        if let Some(lead) = agent
+            && self
+                .steps
+                .iter()
+                .any(|s| s.kind == Kind::Review && s.agent_id.to_string() == lead)
+        {
+            return Err(Error::precondition(
+                "Choose a lead who does not review this code change.",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Save {
@@ -251,7 +269,7 @@ mod context;
 pub(in crate::mira) use context::{Context, FollowUp, Reference};
 mod driver;
 mod record;
-mod review;
+pub(super) mod review;
 mod work;
 pub(in crate::mira) use driver::{coordinate, notify, verify_snapshot};
 pub(super) use record::{Trace, publication, register};

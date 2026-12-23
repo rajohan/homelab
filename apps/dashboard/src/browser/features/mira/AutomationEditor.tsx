@@ -57,6 +57,7 @@ import { DashboardMarkdownField } from "./DashboardMarkdownField";
 import { FallbackModel } from "./FallbackModel";
 import { RecallSettings } from "./RecallSettings";
 import type { CodeSchedule } from "./useAutomationActions";
+import { useFlows } from "./useFlows";
 import { useWorkChoices } from "./useWorkChoices";
 import { WorkSettings } from "./WorkSettings";
 
@@ -251,6 +252,19 @@ export function AutomationEditor({
         if (custom) return timedCustom && code ? "improvement" : "custom";
         return automation?.kind ?? (report ? "summary" : "custom");
     };
+    const directory = useFlows();
+    const selfReview =
+        runKind() === "improvement" &&
+        !!settings.agent &&
+        !!flow &&
+        !!directory.data?.some(
+            (item) =>
+                item.id === flow.id &&
+                item.version === flow.version &&
+                item.steps.some(
+                    (step) => step.kind === "review" && step.agentId === settings.agent
+                )
+        );
     const save = useOperation(async () => {
         if (timestamp !== undefined && !Number.isFinite(timestamp))
             throw new Error("Choose a valid local date and time.");
@@ -289,7 +303,7 @@ export function AutomationEditor({
             }
             accessory={!automation && <Badge>Starts paused</Badge>}
             dirty={dirty}
-            invalid={invalid}
+            invalid={invalid || selfReview}
             error={save.error}
             pending={save.isPending}
             onSave={() => save.mutateAsync(undefined)}
@@ -597,7 +611,12 @@ export function AutomationEditor({
                     )}
                 </div>
             )}
-            <AutomationFlow pin={flow} onChange={setFlow} disabled={save.isPending} />
+            <AutomationFlow
+                pin={flow}
+                onChange={setFlow}
+                disabled={save.isPending}
+                selfReview={selfReview}
+            />
             <WorkSettings
                 choices={choices}
                 scope="Automation"
