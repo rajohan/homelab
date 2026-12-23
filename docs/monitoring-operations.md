@@ -150,6 +150,12 @@ health collector timestamps and results,
 including PBS guest jobs, host/config jobs, verification and PostgreSQL logical
 backups when the corresponding collectors publish them.
 
+On PBS, schedule `pve-weekly-verify` for `pve-backups` at 05:00 daily in
+Europe/Oslo, after the nightly backups. Keep the exact job ID so the collector
+recognizes the results. Skip verified snapshots and recheck them after 30 days.
+Each daily backup and verification becomes overdue 32 hours after its last
+successful completion. A failed attempt raises a separate alert.
+
 Success comes from the task's completion result and maximum allowed age, not a
 recent scrape. Disabled, running, failed, overdue and unknown remain distinct.
 Missing exporter data never carries forward old healthy measurements. Backup

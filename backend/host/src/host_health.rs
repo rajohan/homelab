@@ -17,6 +17,7 @@ use std::{
 
 const SUCCESS_ID: &str = "39f53479d3a045ac8e11786248231fbf";
 const FAILURE_ID: &str = "be02cf6855d2428ba40df7e9d022f03d";
+const BACKUP_MAX_AGE_SECONDS: f64 = 32.0 * 3600.0;
 const HOST_UNITS: [(&str, &str, &str); 3] = [
     ("pve", "pve-backup", "pve-host"),
     ("sentinel", "sentinel-backup", "sentinel-host"),
@@ -173,6 +174,7 @@ fn pbs_events(text: &str, state: &mut State, now: f64) -> Result<()> {
                 .iter()
                 .find(|backup| backup.0 == id)
                 .map(|backup| backup.1),
+            // The daily job retains its original PBS ID and task history.
             (Some("verificationjob"), Some("pve-backups:pve-weekly-verify")) => {
                 Some("pbs-verification")
             }
@@ -210,11 +212,6 @@ fn task_metrics(state: &State, expected: &[&str]) -> Vec<String> {
         let record = state.get(*task).copied().unwrap_or_default();
         let (successful, failed) = (record.success, record.failure);
         let labels = [("task", *task)];
-        let age = if *task == "pbs-verification" {
-            9.0 * 86400.0
-        } else {
-            32.0 * 3600.0
-        };
         lines.extend([
             sample(
                 "homelab_backup_last_success_timestamp_seconds",
@@ -236,7 +233,11 @@ fn task_metrics(state: &State, expected: &[&str]) -> Vec<String> {
                 flag(successful > 0.0 && successful >= failed),
                 &labels,
             ),
-            sample("homelab_backup_max_age_seconds", age, &labels),
+            sample(
+                "homelab_backup_max_age_seconds",
+                BACKUP_MAX_AGE_SECONDS,
+                &labels,
+            ),
         ]);
     }
     lines
@@ -778,7 +779,7 @@ pub(super) async fn run_database(options: &[String]) -> Result<()> {
             ("last_success_timestamp_seconds", success),
             ("history_known", flag(success > 0.0 || failed)),
             ("last_completed_success", flag(success > 0.0 && !failed)),
-            ("max_age_seconds", 32.0 * 3600.0),
+            ("max_age_seconds", BACKUP_MAX_AGE_SECONDS),
         ] {
             lines.push(sample(&format!("homelab_backup_{metric}"), value, &labels));
         }
