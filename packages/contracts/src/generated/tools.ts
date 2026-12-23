@@ -264,6 +264,7 @@ export type ArrayOf_Agent = {
         | "compass"
         | "rocket"
         | "brain"
+        | "mail"
         | null;
     id: string;
     model: string | null;
@@ -3844,6 +3845,7 @@ export interface Profile {
         | "compass"
         | "rocket"
         | "brain"
+        | "mail"
         | null;
     id: string;
     instructions: string;
@@ -3905,6 +3907,7 @@ export interface AgentProfile {
               | "compass"
               | "rocket"
               | "brain"
+              | "mail"
           )
         | null;
     /**
@@ -4115,6 +4118,10 @@ export interface Schedules {
         events: number;
         paused: number;
     } | null;
+    /**
+     * Existing operators can opt in once. No effect on live jobs.
+     */
+    defaultsAvailable?: boolean | null;
     nextCursor: {
         id: string;
         sort: {
@@ -4273,6 +4280,8 @@ export interface Schedules {
 }
 export interface Presets {
     created: number;
+    flows: number;
+    unavailable: string[];
 }
 export interface Preview {
     /**

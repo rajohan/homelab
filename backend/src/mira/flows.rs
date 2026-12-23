@@ -132,6 +132,52 @@ pub(super) async fn lock(db: &mut PgConnection, owner: &str) -> Result<(), Error
     Ok(())
 }
 
+/// Create a named recipe under the team lock. A missing starter or a name
+/// collision must never silently substitute an operator's own specialist or flow.
+pub(super) async fn starter(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    team: &std::collections::BTreeMap<&str, Uuid>,
+    name: &str,
+    steps: &[(&str, Kind, &str)],
+) -> Result<Option<Versioned>, Error> {
+    let mut recipe = Save {
+        id: None,
+        version: None,
+        name: name.into(),
+        steps: Vec::new(),
+    };
+    for &(member, kind, brief) in steps {
+        let Some(&agent_id) = team.get(member) else {
+            return Ok(None);
+        };
+        recipe.steps.push(Step {
+            agent_id,
+            kind,
+            brief: brief.into(),
+            prefer_other: kind == Kind::Review,
+        });
+    }
+    recipe.check()?;
+    let id = Uuid::now_v7();
+    let version = sqlx::query_scalar::<_, i32>(
+        "INSERT INTO mira_flows(id,owner,name,steps) VALUES($1,$2,$3,$4)
+        ON CONFLICT(owner,lower(name)) DO NOTHING RETURNING version",
+    )
+    .bind(id)
+    .bind(owner)
+    .bind(recipe.name)
+    .bind(Json(recipe.steps))
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(version) = version {
+        crate::event_as(tx, owner, "system:agents", "flow.created", &id.to_string())
+            .await?;
+        return Ok(Some(Versioned { id, version }));
+    }
+    Ok(None)
+}
+
 /// Read one owned definition and protect the selection until the caller commits.
 pub(super) async fn read(
     db: &mut PgConnection,

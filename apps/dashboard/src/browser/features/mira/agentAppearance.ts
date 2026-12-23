@@ -6,6 +6,7 @@ import {
     FlaskConical,
     Hammer,
     type LucideIcon,
+    Mail,
     PenLine,
     Rocket,
     Search,
@@ -44,6 +45,7 @@ export const AGENT_ICONS: Readonly<
     compass: { label: "Compass", icon: Compass },
     rocket: { label: "Rocket", icon: Rocket },
     brain: { label: "Brain", icon: Brain },
+    mail: { label: "Mail", icon: Mail },
 };
 
 /** Mira, who leads the agents. No agent record holds her, and her picture is her own. */

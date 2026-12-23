@@ -248,12 +248,37 @@ editing or maintenance permissions. Event triggers including incoming mail,
 reports and investigations cannot configure a window through this option.
 Homelab handles its own disruptive jobs independently of this switch.
 
-The [six presets](../backend/src/mira/automations/presets.json) install paused.
-Morning brief and Evening summary save private reports. Heartbeat, Memory upkeep
-and Memory review have their own triggers. Dashboard improvement can submit one
-bounded change per pass. Its [repository permission](mira-improvements.md)
-allows a fixed Main check and a draft PR after success. It cannot merge, deploy
-or restart hosts.
+### Starter schedules
+
+The first dashboard request for agents, flows or schedules on a new installation
+adds [12 paused schedules](../backend/src/mira/automations/presets.json).
+No new permissions are granted. The lead is responsible for the result.
+When a flow is selected, its specialists work in order before the lead replies.
+
+| Schedule                          | Lead          | Work before delivery                                                                                                                                            |
+| --------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Morning brief and Evening summary | Mira          | **Daily briefing** runs Monitor → Planner → Writer. Mira checks the draft and delivers one private report.                                                      |
+| Heartbeat                         | Monitor       | Check tasks and operational changes every 30 minutes in a single turn.                                                                                          |
+| Task changes                      | Planner       | Assess the change. The task retains its own work settings.                                                                                                      |
+| Incoming email                    | Correspondent | Triage the triggering message with the configured mailbox permissions.                                                                                          |
+| Investigate serious incidents     | Monitor       | Investigate new error-level incidents.                                                                                                                          |
+| Investigate failed backups        | Recovery      | Check coverage and retries after a five-minute delay.                                                                                                           |
+| Memory upkeep and Memory review   | Mira          | Maintain saved context and review idle conversations.                                                                                                           |
+| Dashboard improvement             | Coder         | **Code improvement** runs Planner → Coder → Reviewer → QA. The lead submits the proposal. Reviewers check the actual diff and check results before publication. |
+| Review Cloudflare ranges          | Coder         | Reconcile both Edge lists on a confirmed change.                                                                                                                |
+| Update approved documentation     | Writer        | Prepare the approved documentation edit.                                                                                                                        |
+
+On an existing installation, **Automations → Schedules → Add defaults** adds
+missing items once. Existing jobs keep their leads, models, flows, permissions
+and pause state. Select a flow in each existing job where you want to use it.
+Edit the shared steps under **Settings → Agents and models**. After an edit,
+select the new revision in each affected schedule before it can run again.
+Setup skips conflicting names and schedules that require a missing or customized
+starter. It leaves existing event listeners in place.
+
+Each code schedule needs its own [repository permission](mira-improvements.md).
+It allows a bounded change, a fixed Main check and a draft PR after success.
+It cannot merge, deploy or restart hosts.
 
 Follow the adapter guides for [AgentMail](mira-agentmail.md) and
 [GitHub](mira-github.md). A request for a draft returns wording or files in
