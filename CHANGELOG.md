@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-alpha.16](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.15...v2.0.0-alpha.16) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ops:** flag overdue daily PBS verification after 32 hours ([#944](https://github.com/rajohan/homelab/issues/944)) ([f7fd6ba](https://github.com/rajohan/homelab/commit/f7fd6ba6b23ab07c24a7db83b94637e6f481a8dd))
+
 ## [2.0.0-alpha.15](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.14...v2.0.0-alpha.15) (2026-12-23)
 
 
