@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Link2, LockKeyhole, UserRound } from "lucide-react";
 
 import { KnowledgeIcon } from "./KnowledgeIcon";
-import { type Entry, kinds, state, symbol } from "./library";
+import { type Entry, kinds, type Review, state, symbol } from "./library";
 
 /** Show the same link and context in recent, search and review lists.
  * @param props - Record, current selection and the optional reason for this match.
@@ -22,13 +22,17 @@ export function KnowledgeRow({
     readonly entry: Entry;
     readonly prefix: string;
     readonly selected?: string | undefined;
-    readonly reason?: string | undefined;
+    readonly reason?: Review | undefined;
     readonly excerpt?: string | undefined;
     readonly line?: number | undefined;
     readonly history?: boolean;
     readonly archived?: boolean;
 }) {
     const badge = reason ? undefined : state(entry);
+    const attention =
+        entry.conflict || entry.status === "conflicting"
+            ? "text-red-300"
+            : "text-amber-300";
     const date = formatDateTimeParts(entry.updatedAt)[0];
     return (
         <Link
@@ -81,12 +85,10 @@ export function KnowledgeRow({
                 {reason ? (
                     <span
                         className={
-                            entry.conflict || entry.status === "conflicting"
-                                ? "text-red-300"
-                                : "text-amber-300"
+                            reason.group === "library" ? "text-primary-300" : attention
                         }
                     >
-                        {reason}
+                        {reason.label}
                     </span>
                 ) : (
                     <span>{entry.kind ? kinds[entry.kind][2] : "Memory"}</span>

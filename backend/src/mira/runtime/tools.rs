@@ -186,7 +186,7 @@ pub(in crate::mira) fn concurrent(tool: &str) -> bool {
 
 /// One tool call a model made during a run.
 pub(in crate::mira) struct Invocation<'a> {
-    /// Unique within the run. A repeated identifier is refused.
+    /// Unique within this model session. A repeated identifier is refused.
     pub id: &'a str,
     pub tool: &'a str,
     pub arguments: &'a Value,
@@ -222,6 +222,20 @@ pub(in crate::mira) async fn call(
         return Err(refused);
     }
     let rid = Uuid::now_v7();
+    // The daily sessions share a run ID. Namespace even provider-supplied
+    // IDs so that a personal read cannot count as shared review evidence.
+    let scoped;
+    let call = if claim.kind == "memory" {
+        let scope = if principal.reviewing_knowledge() {
+            "knowledge"
+        } else {
+            "memory"
+        };
+        scoped = format!("{scope}:{call}");
+        scoped.as_str()
+    } else {
+        call
+    };
     let policy = policy(operation);
     let read_only = policy.read_only(input);
     let reading = if read_only && principal.manual_activity() {

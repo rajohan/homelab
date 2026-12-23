@@ -6939,6 +6939,9 @@ export interface Contribution {
      * Flag incompatible evidence for operator review.
      */
     conflicting?: boolean;
+    /**
+     * Full text or, with replace, the new passage only.
+     */
     content: string;
     current?: Versioned5 | null;
     /**
@@ -6950,6 +6953,10 @@ export interface Contribution {
      * @maxItems 32
      */
     links: string[];
+    /**
+     * For a reviewed correction, copy one exact, unique passage from the current version here. Keep the title, kind and area unchanged. Existing sources and links are retained. Required for pages over 32000 characters.
+     */
+    replace?: string | null;
     /**
      * Set only after checking a technical change. First source needs a claim, the record date in Oslo and /reports/UUID, /tasks?task=NUMBER or /jobs?run=UUID#history. Read that report, completed task or successful job in this run with just id (task: number).
      */
@@ -7123,6 +7130,13 @@ export interface Read3 {
 }
 export interface Article {
     archived: boolean;
+    /**
+     * Newest shared pages that refer to this page. Outside the editable link list.
+     */
+    backlinks?: {
+        id: string;
+        version: number;
+    }[];
     content: string;
     editor: string;
     general: boolean;

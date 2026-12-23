@@ -35,6 +35,8 @@ pub(in crate::mira) struct Claim {
     pub channel: Option<String>,
     pub title: String,
     pub kind: String,
+    /// Set only on the fresh, isolated second invocation of daily upkeep.
+    pub knowledge_review: bool,
     pub(super) maintenance: bool,
     pub budget: u64,
     /// The models the work falls back to when its model cannot run it.
@@ -378,6 +380,7 @@ pub(super) async fn claim(
         title: r.get("title"),
         maintenance: r.get("planned"),
         kind,
+        knowledge_review: false,
         prompt: r.get("content"),
         context,
         files,
@@ -497,6 +500,10 @@ impl Claim {
         text: &str,
         parts: &Value,
     ) -> Result<(), Error> {
+        // Only the combined final answer may replace the personal checkpoint.
+        if self.knowledge_review {
+            return Ok(());
+        }
         let changed=sqlx::query("UPDATE mira_messages SET content=$3,parts=$4 WHERE id=$5 AND EXISTS(SELECT 1 FROM mira_runs WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp())")
             .bind(self.id).bind(self.token).bind(text).bind(parts).bind(self.assistant).execute(pool).await?;
         if changed.rows_affected() == 0 {
@@ -550,11 +557,14 @@ impl Claim {
         } else {
             // The quiet answer says nothing happened. It cannot stand for an automation whose
             // write failed, unless the same call, with the same input, succeeded afterwards.
-            let unreported = published.trim() == QUIET
+            let unreported = (published.trim() == QUIET || answer.quiet_upkeep.is_some())
                 && matches!(self.kind.as_str(), "custom" | "memory" | "improvement")
                 && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts f WHERE f.run_id=$1 AND f.state='failed' AND NOT f.read_only
-                    AND NOT EXISTS(SELECT 1 FROM mira_tool_receipts s WHERE s.run_id=f.run_id AND s.tool=f.tool AND s.input_hash=f.input_hash AND s.state='succeeded' AND s.created_at>f.created_at))")
-                    .bind(self.id).fetch_one(&mut *tx).await?;
+                    AND ($2::text IS NULL OR starts_with(f.call_id,$2))
+                    AND NOT EXISTS(SELECT 1 FROM mira_tool_receipts s WHERE s.run_id=f.run_id AND s.tool=f.tool AND s.input_hash=f.input_hash
+                        AND s.state='succeeded' AND s.created_at>f.created_at
+                        AND (NOT $3 OR starts_with(s.call_id,'knowledge:')=starts_with(f.call_id,'knowledge:'))))")
+                    .bind(self.id).bind(answer.quiet_upkeep).bind(self.kind=="memory").fetch_one(&mut *tx).await?;
             // A reaction can say all a turn in the operator's conversation has to say, so a
             // turn that reacted completes without a reply.
             let answered = !published.trim().is_empty()

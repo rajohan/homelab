@@ -459,7 +459,7 @@ impl Runtime {
         claim: &Claim,
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
-        let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
+        let principal = RunPrincipal::load(pool, claim).await?;
         continuation::scope(self.work(pool, claim, &principal, reply)).await
     }
 

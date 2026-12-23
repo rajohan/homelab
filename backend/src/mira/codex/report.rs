@@ -36,7 +36,7 @@ impl Runtime {
         claim: &Claim,
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
-        let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
+        let principal = RunPrincipal::load(pool, claim).await?;
         let packages = crate::mira::runtime::skills::permitted(pool, &principal).await?;
         let catalog = crate::mira::runtime::skills::catalog(&packages);
         let command = self.config.command.clone();

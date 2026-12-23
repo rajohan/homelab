@@ -35,6 +35,9 @@ pub(in crate::mira) struct Article {
     pub(super) general: bool,
     pub(super) metadata: Option<Metadata>,
     pub(super) origin: Option<String>,
+    /// Newest shared pages that refer to this page. Outside the editable link list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    backlinks: Vec<Versioned>,
     updated_at: String,
     editor: String,
     source_run: Option<Uuid>,
@@ -62,40 +65,6 @@ struct Revision {
 pub(in crate::mira) struct History {
     rows: Vec<Revision>,
     next_cursor: Option<i32>,
-}
-
-/// Supply only versioned pointers to an existing daily upkeep run. No copied
-/// article content, new schedule or cursor survives an access change.
-/// Only operator and release sources can be scheduled for automatic reading.
-pub(in crate::mira) async fn upkeep_pages(
-    pool: &PgPool,
-    run: &authority::RunPrincipal,
-    day: NaiveDate,
-) -> Result<Vec<Value>, Error> {
-    if !run.allows(CONTRIBUTE) || !run.allows("mira_knowledge_read") {
-        return Ok(Vec::new());
-    }
-    // Advance by three positions per day. For a stable list, any consecutive
-    // ceil(count / 3) daily runs cover every eligible page at least once.
-    Ok(sqlx::query_scalar(
-        "SELECT jsonb_build_object('id',m.id,'version',m.version)
-         FROM mira_memory m WHERE m.owner=$1 AND m.deleted_at IS NULL
-           AND m.knowledge->>'private'='false' AND m.knowledge->>'kind'<>'decision'
-           AND m.editor IN ('operator','release','import')
-           AND EXISTS (SELECT FROM mira_runs r
-             JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner
-             WHERE r.id=$2 AND r.owner=m.owner AND r.automation_kind='memory'
-               AND a.kind='memory' AND a.deleted_at IS NULL AND a.schedule->>'kind'='daily'
-               AND NOT EXISTS (SELECT FROM mira_event_deliveries d WHERE d.run_id=r.id))
-         ORDER BY (row_number() OVER (ORDER BY m.id) + 3 * ($3::date - date '2000-01-01'))
-                  % count(*) OVER ()
-         LIMIT 3",
-    )
-    .bind(run.owner())
-    .bind(run.id())
-    .bind(day)
-    .fetch_all(pool)
-    .await?)
 }
 
 pub(super) async fn list(
@@ -184,6 +153,10 @@ pub(super) async fn view(
         "SELECT m.id,m.origin,m.upstream,(m.deleted_at IS NOT NULL) AS archived,
             d.version,d.title,d.content,d.general,d.knowledge,
             d.updated_at::text AS updated,d.editor,d.source_run,
+            ARRAY(SELECT jsonb_build_object('id',p.id,'version',p.version)
+                FROM mira_memory p WHERE $4 AND p.owner=m.owner AND p.deleted_at IS NULL
+                AND p.knowledge->>'private'='false' AND p.knowledge->'links' ? m.id::text
+                ORDER BY p.updated_at DESC,p.id LIMIT 12) AS backlinks,
             ARRAY(SELECT p.id FROM jsonb_array_elements_text(d.knowledge->'links') l
                 JOIN mira_memory p ON p.id=l.value::uuid AND p.owner=m.owner
                 WHERE p.knowledge->>'private'='false' AND p.deleted_at IS NULL) AS visible
@@ -250,6 +223,11 @@ pub(super) async fn view(
         general: row.try_get("general")?,
         metadata,
         origin,
+        backlinks: row
+            .try_get::<Vec<sqlx::types::Json<Versioned>>, _>("backlinks")?
+            .into_iter()
+            .map(|entry| entry.0)
+            .collect(),
         updated_at: row.try_get("updated")?,
         editor: row.try_get("editor")?,
         source_run,

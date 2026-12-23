@@ -101,10 +101,10 @@ async fn write_reviewed(
         .bind(owner).bind(run.chat()).fetch_optional(&mut *tx).await?
         .ok_or_else(||Error::conflict("The conversation is no longer active."))?;
     if !super::executor::leases::dispatch_allowed(&mut tx, run.id()).await?
-        || (op == knowledge::CONTRIBUTE
-            && !RunPrincipal::in_connection(&mut tx, run.id(), run.lease())
-                .await?
-                .allows(op))
+        || ((op == knowledge::CONTRIBUTE
+            || op.starts_with("mira_memory_")
+            || run.reviewing_knowledge())
+            && !run.recheck(&mut tx).await?.allows(op))
     {
         return Err(Error::conflict(
             "This run no longer has permission to change the record.",

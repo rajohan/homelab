@@ -73,6 +73,9 @@ pub(crate) struct RunPrincipal {
     memory: bool,
     knowledge: bool,
     memory_upkeep: bool,
+    /// Only a new model session can enter the shared half of daily upkeep.
+    daily_knowledge: bool,
+    reviewing_knowledge: bool,
     /// The run works on an assignment another run delegated, or continues from such an
     /// assignment's answer. It may read, give and wait for assignments of its own, and
     /// change only what `working` and `coding` allow.
@@ -149,7 +152,48 @@ impl RunPrincipal {
     pub(crate) fn reminder_run(&self) -> Option<Uuid> {
         self.reminder.then_some(self.id)
     }
+    pub(in crate::mira) fn reviewing_knowledge(&self) -> bool {
+        self.reviewing_knowledge
+    }
+    /// The executor starts a separate session for these tools. Neither the
+    /// provider nor an instruction in a page can select or change this scope.
+    pub(in crate::mira) fn knowledge_review(&self) -> Option<Self> {
+        if !self.daily_knowledge || self.reviewing_knowledge {
+            return None;
+        }
+        let mut review = self.clone();
+        review.reviewing_knowledge = true;
+        review.knowledge = true;
+        review.memory = false;
+        review.recall = false;
+        review.history = false;
+        Some(review)
+    }
+    fn for_session(self, shared: bool) -> Result<Self, Error> {
+        if shared {
+            self.knowledge_review()
+                .ok_or_else(|| Error::forbidden("Shared Knowledge review is disabled."))
+        } else {
+            Ok(self)
+        }
+    }
     pub(crate) fn allows(&self, operation: &str) -> bool {
+        if self.reviewing_knowledge {
+            return matches!(
+                operation,
+                "mira_knowledge_read"
+                    | "mira_knowledge_search"
+                    | "mira_knowledge_list"
+                    | super::knowledge::CONTRIBUTE
+                    | "tasks.list"
+                    | "tasks.read"
+                    | "tasks.progress"
+                    | "tasks.references"
+                    | "mira_reports_list"
+                    | "mira_reports_read"
+                    | "mira_reports_create"
+            );
+        }
         if self.reminder {
             return operation == "calendar.get";
         }
@@ -305,6 +349,12 @@ impl RunPrincipal {
             .ok_or_else(|| Error::forbidden("The dashboard connection is unavailable."))
     }
     pub(crate) fn has_grant(&self, grant: &str) -> bool {
+        if self.reviewing_knowledge {
+            return matches!(
+                grant,
+                "mira:knowledge:read" | "tasks:read" | "mira:reports:read"
+            );
+        }
         if self.reminder {
             return grant == "calendar:read";
         }
@@ -322,12 +372,21 @@ impl RunPrincipal {
             }
         }
     }
-    pub(crate) async fn load(
+    pub(in crate::mira) async fn load(
         pool: &PgPool,
-        id: Uuid,
-        lease: Uuid,
+        claim: &super::executor::leases::Claim,
     ) -> Result<Self, Error> {
-        Self::current(pool, id, lease, true).await
+        Self::current(pool, claim.id, claim.token, true)
+            .await?
+            .for_session(claim.knowledge_review)
+    }
+    pub(super) async fn recheck(
+        &self,
+        db: &mut sqlx::PgConnection,
+    ) -> Result<Self, Error> {
+        Self::in_connection(db, self.id, self.lease)
+            .await?
+            .for_session(self.reviewing_knowledge)
     }
     pub(super) async fn check_lease(
         pool: &PgPool,
@@ -375,7 +434,7 @@ impl RunPrincipal {
                 .await?
                 .filter(|fresh| fresh.subject == account.subject);
         }
-        Ok(now)
+        now.for_session(self.reviewing_knowledge)
     }
     async fn current(
         pool: &PgPool,
@@ -417,6 +476,9 @@ impl RunPrincipal {
             ) END AS mail_event,
             EXISTS(SELECT 1 FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL
                 AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
+            (NOT EXISTS(SELECT FROM mira_event_deliveries d WHERE d.run_id=r.id)
+                AND EXISTS(SELECT FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner
+                    AND a.kind='memory' AND a.schedule->>'kind'='daily')) AS daily_upkeep,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
             EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
             (r.settings->>'useMemory' IS DISTINCT FROM 'false'
@@ -474,6 +536,7 @@ impl RunPrincipal {
         let memory = recall
             && row.get::<bool, _>("memory")
             && (!upkeep || row.get::<bool, _>("memory_upkeep"));
+        let knowledge = recall && row.get::<bool, _>("knowledge");
         Ok(Self {
             chat: row.get("conversation_id"),
             recall,
@@ -512,7 +575,7 @@ impl RunPrincipal {
             assessment,
             reminder,
             memory,
-            knowledge: recall && row.get::<bool, _>("knowledge") && (!upkeep || memory),
+            knowledge: knowledge && !upkeep,
             delegated: row.get("delegated"),
             bounded: row.get("bounded"),
             working: !automated && row.get("working"),
@@ -523,6 +586,13 @@ impl RunPrincipal {
                 && !row.get::<bool, _>("bounded"),
             reacts: manual && row.get::<bool, _>("conversing"),
             memory_upkeep: upkeep && memory,
+            daily_knowledge: upkeep
+                && memory
+                && knowledge
+                && row.get::<bool, _>("daily_upkeep")
+                && !row.get::<bool, _>("delegated")
+                && !manual,
+            reviewing_knowledge: false,
             dashboard: None,
             endpoint: None,
         })

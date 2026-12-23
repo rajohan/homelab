@@ -58,11 +58,14 @@ pub(super) async fn checked(
         "SELECT EXISTS (SELECT FROM mira_tool_receipts t
           JOIN mira_runs r ON r.id=t.run_id AND r.owner=$1
           WHERE t.run_id=$2 AND t.tool=$3 AND t.state='succeeded' AND t.read_only
+            AND (r.automation_kind IS DISTINCT FROM 'memory' OR starts_with(t.call_id,'knowledge:'))
             AND t.input_hash=encode(sha256(convert_to($4,'UTF8')),'hex')
             AND CASE t.tool
               WHEN 'mira_reports_read' THEN EXISTS (
                 SELECT FROM mira_reports p WHERE p.id=$5 AND p.owner=r.owner
                 AND p.run_id IS DISTINCT FROM r.id AND p.deleted_at IS NULL
+                AND NOT EXISTS (SELECT FROM mira_runs source WHERE source.id=p.run_id
+                                AND source.automation_kind='memory')
                 AND p.created_at<=t.created_at AND (p.created_at AT TIME ZONE 'Europe/Oslo')::date=$7)
               WHEN 'tasks_read' THEN EXISTS (
                 SELECT FROM mira_tasks a WHERE a.task_number=$6 AND a.owner=r.owner
