@@ -139,12 +139,21 @@ async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
     Ok(status.success())
 }
 
-/// Reports the files that differ from this release, and with `apply` replaces them.
+pub(super) enum Mode {
+    Report,
+    Apply,
+    Retry,
+    Bootstrap,
+}
+
+/// Reports the files that differ from this release and optionally replaces them.
 /// Guarded files are only reported. A file that waits for a group or for its validator
 /// program is passed over; the run then ends as failed and the retry timer repeats it.
 /// `rebuilding` is for a host that is still being built: such files and the units that
 /// cannot start yet are listed instead, and the run succeeds with the marker left.
-pub(super) async fn sync(apply: bool, rebuilding: bool) -> Result<Value> {
+pub(super) async fn sync(mode: Mode) -> Result<Value> {
+    let apply = !matches!(mode, Mode::Report);
+    let rebuilding = matches!(mode, Mode::Bootstrap);
     let host = crate::short_hostname()?;
     // A host this release has no files for is a new or renamed one, not an up-to-date one.
     if !table::FILES
@@ -157,6 +166,11 @@ pub(super) async fn sync(apply: bool, rebuilding: bool) -> Result<Value> {
         // A run that finishes must not clear the marker of one still going.
         let lock = lock()?;
         let marker = Path::new(UNFINISHED);
+        // systemd checks the marker before starting the service. A successful
+        // installer may have removed it while this retry waited for the lock.
+        if matches!(mode, Mode::Retry) && !marker.try_exists()? {
+            return Ok(json!({"applied":false,"applyPending":false}));
+        }
         persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
         Some(lock)
     } else {

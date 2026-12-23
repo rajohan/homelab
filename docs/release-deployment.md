@@ -47,6 +47,11 @@ queue, expired confirmation or changed target may leave all tools untouched.
 An interrupted job may have updated some targets. The **Incomplete** status
 keeps the successful service result visible.
 
+When the confirmed Linux tool is already installed and its files are still
+being applied, the worker can repeat the read-only check up to four times.
+The installer runs once. A missing status, a changed version, a mismatched
+catalog or a persistent pending marker stops the batch.
+
 Read the last job result, check the actual installed versions, catalog and
 pending file application on the affected hosts, then complete outstanding
 work manually against the same verified archives. If a host reply was lost,
