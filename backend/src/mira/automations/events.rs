@@ -392,7 +392,7 @@ pub(super) async fn dispatch(
         LEFT JOIN mira_tasks t ON t.owner=e.owner AND t.id=e.task_id
         LEFT JOIN mira_agents g ON g.owner=a.owner AND g.id::text=a.settings->>'agent'
         WHERE d.state='pending' AND d.next_attempt_at<=$1
-        AND (NOT a.schedule ? 'conditions' OR e.id=ANY($2)) AND ",
+        AND (NOT a.schedule ? 'conditions' OR e.id=ANY($2)) AND ", current_flow!(), " AND ",
         automation_ready!("t.fallback_models"),
         " ORDER BY d.next_attempt_at,e.id,d.automation_id LIMIT 20 FOR UPDATE OF d,a SKIP LOCKED")).bind(now).bind(signals).fetch_all(&mut **tx).await?;
     let mut count = 0;
@@ -477,8 +477,10 @@ pub(super) async fn dispatch(
             if let Some(rule) = conditions.as_ref()
                 && rule.cooldown_minutes > 0
                 && let Some(until) = sqlx::query_scalar::<_, DateTime<Utc>>(
-                    "SELECT created_at+make_interval(mins=>$2) FROM mira_runs
-                 WHERE automation_id=$1 AND NOT manual ORDER BY created_at DESC LIMIT 1",
+                    "SELECT r.created_at+make_interval(mins=>$2) FROM mira_runs r
+                 JOIN mira_conversations c ON c.id=r.conversation_id
+                 WHERE r.automation_id=$1 AND NOT r.manual AND c.parent_run_id IS NULL
+                 ORDER BY r.created_at DESC LIMIT 1",
                 )
                 .bind(automation)
                 .bind(i32::from(rule.cooldown_minutes))

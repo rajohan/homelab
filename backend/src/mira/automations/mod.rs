@@ -1,3 +1,13 @@
+// An edited flow must be selected again. Filter before either scheduler's
+// batch limit so an out-of-date selection cannot hold up unrelated work.
+macro_rules! current_flow {
+    () => {
+        "(a.flow IS NULL OR EXISTS(SELECT FROM mira_flows f WHERE f.owner=a.owner
+          AND f.id::text=a.flow->>'id' AND f.version::text=a.flow->>'version'))"
+    };
+}
+pub(super) use current_flow;
+
 // Before the conversation exists, mirror agents::defaults at enqueue.
 // A model or effort on the automation keeps its own pair.
 macro_rules! automation_ready {
@@ -58,6 +68,8 @@ struct Definition {
     #[serde(default = "changes")]
     delivery: Delivery,
     schedule: schedule::MiraSchedule,
+    /// Run this saved revision before the lead finishes. Omit for the lead alone.
+    flow: Option<Versioned>,
     /// For timed custom work only. Open the window while the automation runs.
     maintenance: Option<Scope>,
     settings: Option<settings::Settings>,
@@ -81,6 +93,8 @@ pub(super) struct Automation {
     kind: Kind,
     delivery: Delivery,
     schedule: schedule::MiraSchedule,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow: Option<Versioned>,
     #[serde(skip_serializing_if = "Option::is_none")]
     maintenance: Option<Scope>,
     settings: settings::Settings,
@@ -171,8 +185,8 @@ async fn insert(
     settings: Value,
     reason: &str,
 ) -> Result<(), Error> {
-    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings,fallback_models,maintenance) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11,'[]'::jsonb),$12)")
-     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).bind(d.fallback_models.as_ref().map(|list| json!(list))).bind(d.maintenance.as_ref().map(Json)).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings,fallback_models,maintenance,flow) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11,'[]'::jsonb),$12,$13)")
+     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).bind(d.fallback_models.as_ref().map(|list| json!(list))).bind(d.maintenance.as_ref().map(Json)).bind(d.flow.map(Json)).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO mira_switches(owner,key,enabled,reason) VALUES($1,'automation:'||$2,false,$3)").bind(owner).bind(id.to_string()).bind(reason).execute(&mut **tx).await?;
     Ok(())
 }
@@ -225,7 +239,7 @@ async fn save(
         scope.validate()?;
         scope.check_inventory(&mut tx).await?;
     }
-    if let Some(pin) = d.schedule.flow() {
+    if let Some(pin) = d.flow {
         flows::pinned(&mut tx, owner, pin).await?;
     }
     if d.schedule.once() && next.is_none() {
@@ -241,7 +255,7 @@ async fn save(
         if !matches!(d.kind, Kind::Improvement) {
             has_improvement(&mut tx, owner, id).await?
         }
-        let (old,saved)=sqlx::query_as::<_,(Value,Value)>("SELECT schedule,fallback_models FROM mira_automations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE").bind(id).bind(owner).bind(version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The automation changed. Refresh before saving."))?;
+        let (old,saved,flow)=sqlx::query_as::<_,(Value,Value,Option<Json<Versioned>>)>("SELECT schedule,fallback_models,flow FROM mira_automations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE").bind(id).bind(owner).bind(version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The automation changed. Refresh before saving."))?;
         if let Some(list) = &d.fallback_models {
             let saved: Fallbacks = serde_json::from_value(saved).unwrap_or_default();
             list.validate(&mut tx, Some(&saved)).await?;
@@ -251,10 +265,11 @@ async fn save(
         // Recalculate missed occurrences just as on resume.
         sqlx::query("UPDATE mira_automations SET title=$2,prompt=$3,kind=$4,delivery=$5,schedule=$6,budget_seconds=$7,
             next_run_at=CASE WHEN schedule=$6 AND next_run_at>statement_timestamp() THEN next_run_at ELSE $8 END,
-            version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models),maintenance=$11 WHERE id=$1")
-          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).bind(d.maintenance.as_ref().map(Json)).execute(&mut *tx).await?;
+            version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models),maintenance=$11,flow=$12 WHERE id=$1")
+          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).bind(d.maintenance.as_ref().map(Json)).bind(d.flow.map(Json)).execute(&mut *tx).await?;
         if old["event"] != schedule["event"]
             || old["conditions"] != schedule["conditions"]
+            || (schedule["event"].is_string() && flow.map(|p| p.0) != d.flow)
         {
             sqlx::query("WITH changed AS (UPDATE mira_runs r SET state='interrupted',message='Automation trigger changed before execution.',finished_at=now() WHERE r.owner=$1 AND r.automation_id=$2 AND NOT r.manual AND r.state='queued' AND EXISTS(SELECT 1 FROM mira_event_deliveries d WHERE d.run_id=r.id) RETURNING assistant_message_id) UPDATE mira_messages SET state='interrupted' FROM changed WHERE id=changed.assistant_message_id").bind(owner).bind(id).execute(&mut *tx).await?;
             let key = format!("automation:{id}");
@@ -316,7 +331,7 @@ async fn launch(
     manual_version: Option<i32>,
 ) -> Result<Value, Error> {
     let config = sqlx::query(
-        "SELECT version,title,prompt,settings,kind,budget_seconds,schedule->>'event' AS event,maintenance IS NOT NULL AS planned
+        "SELECT version,title,prompt,settings,kind,flow,budget_seconds,schedule->>'event' AS event,maintenance IS NOT NULL AS planned
          FROM mira_automations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(id)
@@ -328,6 +343,11 @@ async fn launch(
         return Err(Error::conflict(
             "The automation changed. Review it before running.",
         ));
+    }
+    if manual_version.is_some()
+        && let Some(Json(pin)) = config.try_get("flow")?
+    {
+        flows::pinned(tx, owner, pin).await?;
     }
     if config.get::<Option<String>, _>("event").as_deref()
         == Some("documentation_approved")

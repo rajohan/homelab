@@ -166,6 +166,20 @@ macro_rules! assigned_editor {
     };
 }
 
+// Scheduled steps refer to the original request. Never persist copies of
+// incoming messages or a private conversation excerpt in assignment chats.
+// Shared between the executor and the tool-free review request.
+macro_rules! assignment_prompt {
+    () => {
+        "CASE WHEN r.automation_id IS NOT NULL AND c.parent_run_id IS NOT NULL THEN
+          (SELECT message.content FROM mira_runs lead
+           JOIN mira_messages message ON message.id=lead.user_message_id AND message.conversation_id=lead.conversation_id
+           WHERE lead.id=c.parent_run_id AND lead.owner=r.owner AND lead.automation_id=r.automation_id
+               AND lead.automation_kind=r.automation_kind AND lead.state='running' AND NOT lead.cancel_requested)
+         ELSE m.content END"
+    };
+}
+
 // Both executor admission and tool access must reach a live root within three hops.
 macro_rules! delegation_chain {
     () => {

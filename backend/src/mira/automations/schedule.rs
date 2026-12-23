@@ -70,16 +70,6 @@ impl MiraSchedule {
         }
         Ok(())
     }
-    pub(super) fn flow(&self) -> Option<Versioned> {
-        match self {
-            Self::Trigger(Trigger::Event {
-                conditions: Some(c),
-                ..
-            }) => c.flow,
-            _ => None,
-        }
-    }
-
     pub(super) fn once(&self) -> bool {
         matches!(self, Self::Trigger(Trigger::Once { .. }))
     }
@@ -120,6 +110,8 @@ pub(crate) async fn tick(pool: &PgPool) -> Result<usize, Error> {
         "
          LEFT JOIN mira_agents g ON g.owner=a.owner AND g.id::text=a.settings->>'agent'
          WHERE a.deleted_at IS NULL AND a.next_run_at<=$1 AND ",
+        current_flow!(),
+        " AND ",
         automation_ready!("NULL::jsonb"),
         " ORDER BY a.next_run_at,a.id LIMIT 20"
     ))
@@ -130,13 +122,14 @@ pub(crate) async fn tick(pool: &PgPool) -> Result<usize, Error> {
         controls(&mut tx, owner).await?
     }
     let ids: Vec<_> = due.into_iter().map(|(id, _)| id).collect();
-    let rows=sqlx::query("SELECT a.id,a.owner,a.schedule,a.next_run_at,
+    let rows=sqlx::query(concat!("SELECT a.id,a.owner,a.schedule,a.next_run_at,
         EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled)
         AND NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='autonomy' AND NOT s.enabled)
         AND (a.kind<>'memory' OR a.settings->>'useMemory' IS DISTINCT FROM 'false')
         AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled)) AS allowed,
         EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=a.owner AND r.automation_id=a.id AND r.state IN ('queued','running')) AS active
-        FROM mira_automations a WHERE a.id=ANY($1) AND a.deleted_at IS NULL AND a.next_run_at<=$2 ORDER BY a.next_run_at,a.id FOR UPDATE SKIP LOCKED").bind(ids).bind(now).fetch_all(&mut *tx).await?;
+        FROM mira_automations a WHERE a.id=ANY($1) AND a.deleted_at IS NULL AND a.next_run_at<=$2
+        AND ", current_flow!(), " ORDER BY a.next_run_at,a.id FOR UPDATE OF a SKIP LOCKED")).bind(ids).bind(now).fetch_all(&mut *tx).await?;
     let mut queued = 0;
     for r in rows {
         let id: Uuid = r.get("id");

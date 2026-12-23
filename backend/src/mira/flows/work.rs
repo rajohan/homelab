@@ -32,7 +32,7 @@ pub(super) struct ResultData {
 async fn guard<'a>(pool: &'a PgPool, who: &RunPrincipal) -> Result<turns::Tx<'a>, Error> {
     let principal = who.refresh(pool, false).await?;
     if principal.delegated()
-        || (principal.investigation().is_none()
+        || (principal.scheduled_flow().is_none()
             && !principal.allows("mira_agents_delegate"))
     {
         return Err(Error::forbidden("This run cannot start a specialist flow."));
@@ -50,14 +50,12 @@ pub(super) async fn direct(
     who: &RunPrincipal,
     claim: &leases::Claim,
 ) -> Result<Option<Uuid>, Error> {
-    if who.investigation().is_some() {
+    if who.scheduled_flow().is_some() {
         let pin = claim
             .context
             .as_ref()
-            .and_then(|c| c.investigation)
-            .ok_or_else(|| {
-                Error::conflict("The investigation lost its flow selection.")
-            })?;
+            .and_then(|c| c.scheduled_flow)
+            .ok_or_else(|| Error::conflict("The automation lost its flow selection."))?;
         let mut tx = guard(pool, who).await?;
         let definition = super::pinned(&mut tx, who.owner(), pin).await?;
         let first = agents::flow_start(
@@ -166,12 +164,14 @@ pub(super) async fn request(
     id: Uuid,
 ) -> Result<Request, Error> {
     let (text, Json(files), context) =
-        sqlx::query_as::<_, (String, Json<Vec<Uuid>>, Option<Json<Context>>)>(
-            "SELECT m.content,m.attachment_ids,m.work_context FROM mira_messages m
+        sqlx::query_as::<_, (String, Json<Vec<Uuid>>, Option<Json<Context>>)>(concat!(
+            "SELECT ",
+            assignment_prompt!(),
+            ",m.attachment_ids,m.work_context FROM mira_messages m
         JOIN mira_runs r ON r.user_message_id=m.id AND m.conversation_id=r.conversation_id
         JOIN mira_conversations c ON c.id=r.conversation_id AND r.owner=c.owner
-        WHERE c.owner=$1 AND c.id=$2 AND c.parent_run_id=$3 AND c.flow_run_id=$2",
-        )
+        WHERE c.owner=$1 AND c.id=$2 AND c.parent_run_id=$3 AND c.flow_run_id=$2"
+        ))
         .bind(who.owner())
         .bind(id)
         .bind(who.id())
@@ -198,7 +198,7 @@ pub(super) async fn next(
 ) -> Result<(), Error> {
     let step = &record.recipe.steps[record.trace.current];
     let context = Context {
-        investigation: None,
+        scheduled_flow: None,
         reference: task.reference.clone(),
         brief: step.brief.clone(),
         handoff: Some(Handoff {

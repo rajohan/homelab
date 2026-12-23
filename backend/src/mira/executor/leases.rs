@@ -171,7 +171,12 @@ pub(super) async fn claim(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:claim',0))")
         .execute(&mut *tx)
         .await?;
-    let r=sqlx::query(concat!("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,r.maintenance_version IS NOT NULL AS planned,a.delivery,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,m.work_context,r.budget_seconds,f.fallbacks,
+    let r=sqlx::query(concat!("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,r.maintenance_version IS NOT NULL AS planned,a.delivery,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,
+      ",assignment_prompt!()," AS content,m.attachment_ids,m.work_context,r.budget_seconds,f.fallbacks,
+      coalesce(c.parent_run_id,r.id) AS origin,
+      (r.automation_id IS NOT NULL AND c.parent_run_id IS NULL AND
+          (a.flow IS DISTINCT FROM m.work_context->'investigation'
+           OR NOT ", crate::mira::automations::current_flow!(), ")) AS flow_changed,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
       ", resolved_model!("COALESCE(r.settings->>'model',s.model)"), " AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,m.sender,
       CASE WHEN s.model=", resolved_model!("s.chosen_model"), " THEN s.chosen_effort END AS default_effort FROM mira_runs r
@@ -209,6 +214,13 @@ pub(super) async fn claim(
     let task: Option<Uuid> = r.get("task_id");
     let kind: String = r.get("kind");
     let mut interrupted = None;
+    let prompt = r.get::<Option<String>, _>("content");
+    if r.get::<bool, _>("flow_changed") {
+        interrupted = Some("The automation flow changed before this run started.");
+    }
+    if prompt.is_none() {
+        interrupted = Some("The scheduled assignment is no longer active.");
+    }
     if r.get::<bool, _>("delegated") && !dispatch_allowed(&mut tx, id).await? {
         interrupted = Some("The run that delegated this assignment stopped.");
     }
@@ -242,7 +254,7 @@ pub(super) async fn claim(
                      AND c.settings->>'useMemory' IS DISTINCT FROM 'false'
                      AND c.settings->>'useHistory' IS DISTINCT FROM 'false'))",
         )
-        .bind(id)
+        .bind(r.get::<Uuid, _>("origin"))
         .bind(&owner)
         .fetch_one(&mut *tx)
         .await?
@@ -304,7 +316,9 @@ pub(super) async fn claim(
     let primary: Option<String> = r.get("model");
     // Only the changes policy compares observations. Avoid reading inventories
     // under the claim lock for conversations, silent checks and every-report delivery.
-    let evidence = if r.get::<Option<&str>, _>("delivery") == Some("changes") {
+    let evidence = if !r.get::<bool, _>("delegated")
+        && r.get::<Option<&str>, _>("delivery") == Some("changes")
+    {
         Some(notifications::fingerprint(&mut tx, &owner, id).await?)
     } else {
         None
@@ -381,7 +395,7 @@ pub(super) async fn claim(
         maintenance: r.get("planned"),
         kind,
         knowledge_review: false,
-        prompt: r.get("content"),
+        prompt: prompt.unwrap_or_default(),
         context,
         files,
         images: choice.images,
@@ -601,8 +615,7 @@ impl Claim {
                 Outcome::Unavailable(message) => ("failed", Some(message.as_str())),
             }
         };
-        // A delegated investigation inherits the summary's limits. Its reply
-        // remains assignment evidence until the lead publishes the result.
+        // Only the lead publishes a report, even in a multi-step flow.
         if !self.delegated && state == "completed" && matches!(self.kind.as_str(), "brief" | "summary")
             && !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_reports WHERE run_id=$1 AND owner=$2 AND deleted_at IS NULL)")
                 .bind(self.id).bind(&self.owner).fetch_one(&mut *tx).await? {

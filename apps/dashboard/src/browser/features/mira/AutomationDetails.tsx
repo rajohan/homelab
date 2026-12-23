@@ -34,6 +34,7 @@ import { maintenanceTarget } from "../calendar/maintenanceScope";
 import { WorkDuration } from "../jobs/WorkDuration";
 import { AgentLabel } from "./AgentLabel";
 import { AgentRunStatus } from "./AgentRunStatus";
+import { AutomationFlow } from "./AutomationFlow";
 import { AutomationPreview } from "./AutomationPreview";
 import type { ScheduleReading } from "./automationSchedule";
 import { miraStatusTone } from "./statusTone";
@@ -154,8 +155,14 @@ export function AutomationDetails({
                         </div>
                     </div>
                     <AgentLabel agent={automation.settings.agent ? agent : "mira"}>
+                        {automation.flow && "Lead · "}
                         {assignment}
                     </AgentLabel>
+                    {automation.flow && (
+                        <div className="mt-3 border-t border-primary-700 pt-3">
+                            <AutomationFlow pin={automation.flow} />
+                        </div>
+                    )}
                     <div className="mt-3 border-t border-primary-700 pt-3">
                         <DetailFacts
                             layout="row"

@@ -135,7 +135,7 @@ pub(in crate::mira) async fn register(
             .ok_or_else(|| {
                 Error::conflict("A flow specialist is no longer available.")
             })?;
-        if who.investigation().is_none()
+        if who.scheduled_flow().is_none()
             && stage.kind == Kind::Work
             && *may_edit
             && !editors.contains(&stage.agent_id)
@@ -190,10 +190,11 @@ pub(in crate::mira) async fn register(
 /// Recheck the deadline after waiting, including for a lock on the flow itself.
 pub(super) async fn lock_lead(tx: &mut Tx<'_>, who: &RunPrincipal) -> Result<(), Error> {
     sqlx::query("SELECT id FROM mira_runs WHERE owner=$1 AND id=$2 AND lease_token=$3
-        AND ((manual AND automation_id IS NULL) OR (automation_id=$4 AND automation_kind='summary'))
+        AND ((manual AND automation_id IS NULL) OR (automation_id=$4 AND automation_kind=$5))
         AND ceiling_conversation_id IS NULL
         AND state='running' AND NOT cancel_requested AND approval_revoked_at IS NULL FOR UPDATE")
-        .bind(who.owner()).bind(who.id()).bind(who.lease()).bind(who.investigation().map(|v|v.0))
+        .bind(who.owner()).bind(who.id()).bind(who.lease())
+        .bind(who.scheduled_flow().map(|a|a.id)).bind(who.scheduled_flow().map(|a|a.kind.as_str()))
         .fetch_optional(&mut **tx).await?.ok_or_else(||Error::conflict("The flow lost its parent run."))?;
     ensure_live(tx, who).await
 }

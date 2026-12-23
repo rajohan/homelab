@@ -47,6 +47,15 @@ pub(in crate::mira) async fn still_authorized(
     .await?)
 }
 
+/// A specialist must run under the originating automation, including on Run now.
+#[derive(Clone)]
+pub(super) struct ScheduledFlow {
+    pub id: Uuid,
+    pub kind: String,
+    pub budget: i32,
+    pub manual: bool,
+}
+
 /// Constructed by the local executor from its own live lease, never from HTTP headers or a model.
 #[derive(Clone)]
 pub(crate) struct RunPrincipal {
@@ -60,8 +69,7 @@ pub(crate) struct RunPrincipal {
     mail_event: Option<String>,
     browser: bool,
     report: bool,
-    /// Only an operator-pinned automatic investigation may route assignments.
-    investigation: Option<(Uuid, i32, bool)>,
+    scheduled_flow: Option<ScheduledFlow>,
     optional_report: bool,
     improvement: bool,
     assessment: bool,
@@ -131,9 +139,9 @@ impl RunPrincipal {
     pub(in crate::mira) fn manual_activity(&self) -> bool {
         self.manual
     }
-    /// Parent automation, shared run budget and manual launch flag for a pinned investigation.
-    pub(in crate::mira) fn investigation(&self) -> Option<(Uuid, i32, bool)> {
-        self.investigation
+    /// Only the root run can dispatch a flow pinned by the operator.
+    pub(super) fn scheduled_flow(&self) -> Option<&ScheduledFlow> {
+        self.scheduled_flow.as_ref()
     }
     /// Whether the run works within an assignment's permissions: on the assignment itself,
     /// or continuing from its answer.
@@ -480,7 +488,9 @@ impl RunPrincipal {
                 AND EXISTS(SELECT FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner
                     AND a.kind='memory' AND a.schedule->>'kind'='daily')) AS daily_upkeep,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
-            EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
+            EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner
+                WHERE d.run_id=coalesce(c.parent_run_id,r.id) AND d.automation_id=r.automation_id
+                  AND e.kind IN ('task_changed','task_due')) AS assessment,
             (r.settings->>'useMemory' IS DISTINCT FROM 'false'
                 AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.settings->>'useMemory'='false')) AS memory,
             (coalesce(r.settings->>'useKnowledge',r.settings->>'useMemory') IS DISTINCT FROM 'false'
@@ -489,7 +499,7 @@ impl RunPrincipal {
                     NOT EXISTS(SELECT FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner
                         AND coalesce(a.settings->>'useKnowledge',a.settings->>'useMemory')='false')
                     AND NOT EXISTS(SELECT FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id
-                        AND e.kind='chat_idle' AND e.owner=r.owner WHERE d.run_id=r.id AND NOT EXISTS(
+                        AND e.kind='chat_idle' AND e.owner=r.owner WHERE d.run_id=coalesce(c.parent_run_id,r.id) AND NOT EXISTS(
                             SELECT FROM mira_conversations src WHERE src.owner=r.owner AND src.id::text=split_part(e.source_key,':',1)
                             AND src.deleted_at IS NULL AND src.settings->>'useMemory' IS DISTINCT FROM 'false'
                             AND src.settings->>'useHistory' IS DISTINCT FROM 'false' AND src.settings->>'useKnowledge' IS DISTINCT FROM 'false'))))) AS knowledge,
@@ -511,7 +521,7 @@ impl RunPrincipal {
             AND NOT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
             AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
             AND ",standing_limits!(),"
-            AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
+            AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.kind=r.automation_kind AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))"))
             .bind(id).bind(lease).bind(super::integration_records::mail::inbox::organize::CONTROL)
@@ -549,17 +559,16 @@ impl RunPrincipal {
             mail_management: row.get("mail_management"),
             mail_event: row.get("mail_event"),
             report,
-            investigation: if report
+            scheduled_flow: if automated
                 && !row.get::<bool, _>("delegated")
                 && row.get::<bool, _>("investigation")
-                && kind.as_deref() == Some("summary")
-                && row.get::<Option<Uuid>, _>("task_id").is_none()
             {
-                Some((
-                    row.get("automation_id"),
-                    row.get("budget_seconds"),
-                    row.get("manual"),
-                ))
+                Some(ScheduledFlow {
+                    id: row.try_get("automation_id")?,
+                    kind: row.try_get("automation_kind")?,
+                    budget: row.get("budget_seconds"),
+                    manual: row.get("manual"),
+                })
             } else {
                 None
             },

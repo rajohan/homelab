@@ -12,7 +12,6 @@ import {
     isInvestigation,
     operationsEvents,
 } from "./automationSchedule";
-import { InvestigationFlow } from "./InvestigationFlow";
 
 const severityLabel = {
     info: "Any severity",
@@ -28,9 +27,11 @@ export type Sample = NonNullable<ForecastInput["sample"]>;
 export function AutomationPreview({
     schedule,
     saved,
+    flow = saved?.flow,
 }: {
     readonly schedule: MiraSchedule;
     readonly saved?: MiraAutomation | undefined;
+    readonly flow?: MiraAutomation["flow"];
 }) {
     const [anchor] = useState(() => new Date().toISOString());
     const [testing, setTesting] = useState(false);
@@ -38,6 +39,7 @@ export function AutomationPreview({
     const probe = tested?.sample;
     const request: ForecastInput = {
         schedule,
+        ...(flow && { flow }),
         ...(saved ? { saved: { id: saved.id, version: saved.version } } : { anchor }),
     };
     const query = useQuery({
@@ -170,9 +172,6 @@ export function AutomationPreview({
                             {resource.area}
                             <ArrowRight size={15} aria-hidden="true" />
                         </Link>
-                    )}
-                    {saved && event && schedule.conditions?.flow && (
-                        <InvestigationFlow pin={schedule.conditions.flow} />
                     )}
                     {blocked && (
                         <Notice tone="warning">{result.blockers.join(" ")}</Notice>

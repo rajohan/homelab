@@ -39,9 +39,14 @@ pub(super) struct Handoff {
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(in crate::mira) struct Context {
-    /// Internal routing only. This never comes from the prompt or a tool request.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub investigation: Option<crate::mira::Versioned>,
+    /// Keep the stored key for investigations already queued before the upgrade.
+    /// This never comes from the prompt or a tool request.
+    #[serde(
+        default,
+        rename = "investigation",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub scheduled_flow: Option<crate::mira::Versioned>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub brief: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -141,7 +146,7 @@ impl Context {
         text: &str,
     ) -> Result<(), Error> {
         let context = self.evidence()?;
-        if context.is_empty() && self.investigation.is_none() {
+        if context.is_empty() && self.scheduled_flow.is_none() {
             return Ok(());
         }
         if !context.is_empty() && text.chars().count() + context.chars().count() > 32000 {

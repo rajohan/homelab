@@ -126,8 +126,7 @@ export function AutomationSchedules({
     const current = visible ?? (detail.data === undefined ? initial : detail.data);
     const directory = useFlows();
     function present(item: MiraAutomation, outdated = stale) {
-        const pin =
-            item.schedule.kind === "event" ? item.schedule.conditions?.flow : undefined;
+        const pin = item.flow;
         const flow = pin ? directory.data?.find((f) => f.id === pin.id) : undefined;
         const changed = !!pin && directory.isSuccess && flow?.version !== pin.version;
         const reading = automationSchedule(item, switches, outdated, changed);

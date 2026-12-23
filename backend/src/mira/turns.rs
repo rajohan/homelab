@@ -266,22 +266,22 @@ pub(super) async fn enqueue_for(
         .bind(if turn.manual {100} else {0}).bind(budget).bind(turn.manual).bind(settings).bind(turn.device).bind(automation.map(|a|a.0)).bind(automation.map(|a|a.1))
         .bind(turn.ceiling)
         .execute(&mut **tx).await?;
-    // Only the server can pin the operator's read-only flow. An assignment
-    // inherits the automation ceiling but never starts its parent's flow again.
+    // Capture the operator's revision once for every entry point. Assignments
+    // inherit the same automation ceiling without recursively starting its flow.
     if !assignment
-        && let Some((definition, "summary", _)) = automation
+        && let Some((definition, kind, _)) = automation
         && let Some(pin) = sqlx::query_scalar::<_, sqlx::types::Json<Versioned>>(
-            "SELECT schedule#>'{conditions,flow}' FROM mira_automations
-         WHERE owner=$1 AND id=$2 AND kind='summary' AND deleted_at IS NULL
-         AND jsonb_typeof(schedule#>'{conditions,flow}')='object' FOR SHARE",
+            "SELECT flow FROM mira_automations
+         WHERE owner=$1 AND id=$2 AND kind=$3 AND deleted_at IS NULL AND flow IS NOT NULL FOR SHARE",
         )
         .bind(owner)
         .bind(definition)
+        .bind(kind)
         .fetch_optional(&mut **tx)
         .await?
     {
         let mut context = flows::Context::default();
-        context.investigation = Some(pin.0);
+        context.scheduled_flow = Some(pin.0);
         context.attach(tx, owner, id, turn.text).await?;
     }
     for (position, other) in others.iter().enumerate() {

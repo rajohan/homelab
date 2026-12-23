@@ -16,7 +16,7 @@ export function FlowPath({
 }) {
     return (
         <ol
-            className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-xs"
+            className="@container/flow flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-xs"
             aria-label="Flow order"
         >
             {steps.map(({ agentId, kind }, index) => {
@@ -25,7 +25,7 @@ export function FlowPath({
                 return (
                     <li
                         key={index}
-                        className="inline-flex max-w-full min-w-0 items-center gap-1.5"
+                        className="inline-flex max-w-full min-w-0 items-center gap-1.5 @max-[19rem]/flow:gap-1"
                     >
                         {index > 0 && (
                             <ArrowRight
@@ -34,7 +34,7 @@ export function FlowPath({
                                 className="shrink-0 text-primary-400"
                             />
                         )}
-                        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-white/7 bg-white/4 py-1 ps-1 pe-2 text-primary-100">
+                        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-white/7 bg-white/4 py-1 ps-1 pe-2 text-primary-100 @max-[19rem]/flow:gap-1 @max-[19rem]/flow:pe-1.5">
                             {agent ? (
                                 <AgentPicture agent={agent} />
                             ) : (
