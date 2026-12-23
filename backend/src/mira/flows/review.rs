@@ -24,7 +24,7 @@ pub(super) async fn reviewers(
 ) -> Result<Vec<Reviewer>, Error> {
     let rows=sqlx::query_as::<_,(String,String,String)>(concat!("WITH candidates AS (
         SELECT DISTINCT ON (p->>'provider') p->>'provider' AS provider,m->>'model' AS model,
-            a.instructions,coalesce(m->>'model'=a.model,false) AS preferred,
+            a.instructions,coalesce(m->>'model'=",resolved_model!("a.model"),",false) AS preferred,
             (SELECT min(n) FROM jsonb_array_elements_text(a.fallback_models) WITH ORDINALITY t(model,n)
              WHERE t.model=m->>'model') AS priority,
             coalesce(m->>'model'=s.model,false) AS standard,

@@ -21,6 +21,7 @@ import { AgentEditor } from "./AgentEditor";
 import { DefaultModelsPanel } from "./DefaultModelsPanel";
 import { FlowEditor } from "./FlowEditor";
 import { FlowLibrary } from "./FlowLibrary";
+import { modelName } from "./modelChoices";
 import { SpecialistCard } from "./SpecialistCard";
 import { useFlows } from "./useFlows";
 import { useWorkChoices } from "./useWorkChoices";
@@ -65,8 +66,7 @@ export function AgentSettings() {
         "Delegated access only. Leads use the permissions of their chat or automation.";
     const directory = agents.data ?? [];
     const saved = flows.data ?? [];
-    const model = (id: string | null) =>
-        models.find((m) => m.model === id)?.displayName || id || "Inherits model";
+    const model = (id: string | null) => (id ? modelName(models, id) : "Inherits model");
     const matches = (...values: (string | null | undefined)[]) =>
         values.some((value) => value?.toLowerCase().includes(query));
     const people = directory.filter((a) =>

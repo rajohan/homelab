@@ -137,6 +137,36 @@ fn quota(inspection: &Inspection, state: &str, stored: Option<&Value>) -> Option
     )
 }
 
+// A previously resolved model identifies the account to stay on, not a
+// permanent choice of model. Only an explicit selection can change accounts.
+fn account_model<'a>(
+    models: &'a [Value],
+    provider: Option<&str>,
+    chosen: Option<&'a str>,
+    previous: Option<&'a str>,
+) -> Option<&'a str> {
+    let mut own = models
+        .iter()
+        .filter(|entry| provider.is_none_or(|id| entry["provider"] == id));
+    let offered = |id: &&str| own.clone().any(|entry| entry["model"] == *id);
+    if let Some(fixed) = chosen.filter(offered) {
+        return Some(fixed);
+    }
+    let default = own
+        .clone()
+        .find(|entry| entry["isDefault"] == true)
+        .and_then(|entry| entry["model"].as_str());
+    if chosen.is_some_and(|id| id.starts_with('@')) {
+        // Never infer a named provider's default from its catalog order.
+        return default.or(chosen);
+    }
+    default
+        .or_else(|| previous.filter(offered))
+        .or_else(|| own.next().and_then(|entry| entry["model"].as_str()))
+        .or(chosen)
+        .or(previous)
+}
+
 async fn heartbeat(
     pool: &PgPool,
     worker: Uuid,
@@ -205,27 +235,21 @@ async fn heartbeat(
             .find(|i| i.account.id == account.id)
             .map_or("error", status)
     };
-    let offered = |m: &&str| available.iter().any(|v| v["model"] == *m);
-    let model = runtime
-        .configured_model()
-        // The operator's choice, while the account still offers it.
-        .or_else(|| chosen.as_deref().filter(offered))
-        .or_else(|| {
-            // A default whose account is not connected stays the default, so work using it
-            // waits for that account instead of moving to another provider. Only a model
-            // its connected account no longer offers is replaced.
-            previous
-                .as_deref()
-                .filter(|m| offered(m) || state(runtime.account(m)) != "connected")
-        })
-        .or_else(|| {
-            available
-                .iter()
-                .find(|v| v["isDefault"] == true)
-                .and_then(|v| v["model"].as_str())
-        })
-        .or_else(|| available.first().and_then(|v| v["model"].as_str()))
-        .or(previous.as_deref());
+    let model = runtime.configured_model().or_else(|| {
+        let preference = chosen.as_deref().or(previous.as_deref());
+        let account = preference.map(|id| runtime.account(id));
+        // The catalog can be cached while disconnected. Leave work on its
+        // own account so only an authorized fallback can take it elsewhere.
+        if account.is_some_and(|a| state(a) != "connected") {
+            return preference;
+        }
+        account_model(
+            available,
+            account.map(|a| a.id),
+            chosen.as_deref(),
+            previous.as_deref(),
+        )
+    });
     let drain = sqlx::query_scalar::<_, Uuid>(DRAIN)
         .fetch_optional(&mut *tx)
         .await?;
@@ -369,6 +393,14 @@ impl Runtime for Providers {
         });
     }
     fn account(&self, model: &str) -> &'static Account {
+        if let Some(account) = super::settings::default_account(model) {
+            return account;
+        }
+        // Claude Code lists resolved claude-* IDs. Retiring such an ID or
+        // disconnecting Claude must never reclassify it as a ChatGPT model.
+        if model.starts_with("claude-") {
+            return &super::claude::ACCOUNT;
+        }
         match &self.claude {
             Some(claude) if claude.runs(model) => claude.account(model),
             _ => self.codex.account(model),

@@ -68,7 +68,7 @@ import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { GitPanel } from "./GitPanel";
 import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
-import { shownChoice } from "./modelChoices";
+import { modelEntry, shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
@@ -579,7 +579,7 @@ export function ChatPanel({
         catalog.data?.defaultModel ??
         catalog.data?.models.find((model) => model.isDefault)?.model ??
         null;
-    const selectedModel = catalog.data?.models.find((model) => model.model === modelId);
+    const selectedModel = modelEntry(catalog.data?.models, modelId);
     const supportsImages = Boolean(
         catalog.data?.fresh && selectedModel?.inputModalities.includes("image")
     );

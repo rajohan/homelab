@@ -97,12 +97,33 @@ macro_rules! connected_account {
     };
 }
 
+// Match a saved provider preference against the same catalog snapshot as
+// the queue, claim and reviewer. Leave an unavailable reference unmatched
+// instead of silently substituting Mira's model or a different provider.
+macro_rules! resolved_model {
+    ($choice:literal) => {
+        concat!(
+            "(CASE WHEN starts_with(",
+            $choice,
+            ",'@') THEN COALESCE((
+                SELECT d->>'model' FROM jsonb_array_elements(s.models) d
+                WHERE d->>'isDefault'='true' AND '@'||(d->>'provider')=",
+            $choice,
+            " LIMIT 1),",
+            $choice,
+            ") ELSE ",
+            $choice,
+            " END)"
+        )
+    };
+}
+
 macro_rules! connected_model {
     ($primary:literal, $fallbacks:expr) => {
         concat!(
             "EXISTS(SELECT FROM jsonb_array_elements(s.models) m
              JOIN jsonb_array_elements(s.providers) p ON p->>'provider'=m->>'provider' AND ", connected_account!(), "
-             WHERE m->>'model'=", $primary, " OR ", $fallbacks, " ? (m->>'model'))"
+             WHERE m->>'model'=", resolved_model!($primary), " OR ", $fallbacks, " ? (m->>'model'))"
         )
     };
 }

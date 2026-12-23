@@ -49,15 +49,21 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
   chosen in the header's model settings, which a new chat also has before its first
   message. Chat settings hold its agent, voice, context and display. **Settings →
   Agents and models** holds the shared default model, a thinking level for it
-  and a default fallback model. Tasks, reminders, automations and conversations that chose no
-  model run on the default, and those that also chose no thinking level use the
-  default's. The shared defaults are saved separately. A model, thinking
-  level, speed or fallback model left open
-  shows what the work runs on and whose choice that is, such as the agent's model, Mira's
-  default or the model's own, instead of a bare default. A model pinned in the deployment
-  configuration wins over the choice, and a chosen model the account no longer offers
-  is passed over until it returns. The choice takes effect at the executor's next
-  heartbeat, within seconds, and clearing it returns to the provider's own default.
+  and a default fallback model. When a conversation, task or automation leaves
+  both model and Thinking open, it uses the assigned specialist's selection if
+  present. Otherwise it inherits Mira's. Reminders inherit Mira's defaults.
+- **Use Mira's model** follows the shared selection. **Use ChatGPT's default**
+  and **Use Claude's default** follow the named account even if Mira changes
+  provider. These choices appear only when the provider identifies a default.
+  The picker shows the current model alongside each choice. Pick a specific model
+  by name to keep it across provider changes. The fallback is always a named model.
+- An unpinned Mira follows the current account's published default, even when
+  its previous model is still available. A deployment pin takes priority.
+  If a fixed shared model leaves the catalog, Mira uses another model on the
+  same account until the choice returns. A named provider preference with no
+  reported default waits or uses the configured fallback. Work resolves its
+  model when claimed and uses only supported Thinking levels and speeds.
+  A running attempt keeps the model it started with.
 - After the initial account checks, each account refreshes independently
   30 seconds after its own check finishes. A sign-in triggers another check.
   A recent executor heartbeat alone cannot make an account available.
