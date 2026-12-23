@@ -87,6 +87,9 @@ pub(in crate::mira) struct Reply {
     /// Set when the provider said the model cannot run the work, rather than that the
     /// work failed.
     pub unavailable: Option<super::Unavailable>,
+    /// Which session alone answered quietly, if the other had a summary.
+    /// Its unsuccessful writes still have to be accounted for at settlement.
+    pub quiet_upkeep: Option<&'static str>,
 }
 impl Reply {
     pub(in crate::mira) fn new(untitled: bool) -> Self {
@@ -150,6 +153,24 @@ impl Reply {
         if let Some(part) = self.parts.iter_mut().find(|p| p.provider_id == id) {
             part.commentary = true
         }
+    }
+    /// Combine final answers only after both isolated sessions are over.
+    /// Preserve the automation's exact quiet response if both were quiet.
+    pub(in crate::mira) fn append_review(&mut self, review: Self) -> Result<(), Error> {
+        use crate::mira::executor::leases::QUIET;
+        let text = review.published_text();
+        match (self.published_text().trim() == QUIET, text.trim() == QUIET) {
+            (true, true) => {}
+            (false, true) => self.quiet_upkeep = Some("knowledge:"),
+            (true, false) => {
+                *self = review;
+                self.quiet_upkeep = Some("memory:");
+            }
+            (false, false) => {
+                self.update(&uuid::Uuid::now_v7().to_string(), &text, true)?;
+            }
+        }
+        Ok(())
     }
     pub(in crate::mira) fn published_text(&self) -> String {
         self.parts

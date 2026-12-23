@@ -116,6 +116,8 @@ pub(super) async fn call(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
+    // Reports from this or earlier Memory runs can contain personal details.
+    let isolated = super::active_run().is_ok_and(|run| run.reviewing_knowledge());
     match op {
         "mira_reports_list" => {
             let q: List = serde_json::from_value(input)?;
@@ -128,20 +130,22 @@ pub(super) async fn call(
                 AND ($8::timestamptz IS NULL OR p.created_at >= $8)
                 AND ($9::timestamptz IS NULL OR p.created_at < $9)
                 AND (NOT $10 OR r.state IN ('failed','interrupted','needs_attention'))
+                AND (NOT $11 OR r.automation_kind IS DISTINCT FROM 'memory')
                 ORDER BY p.id DESC LIMIT 31"))
                 .bind(owner).bind(q.archived).bind(q.before).bind(bounded(&q.search,0,160)?)
                 .bind(q.kind.as_ref().map(Kind::value)).bind(q.outcome.as_ref().map(Outcome::value))
-                .bind(q.source.as_ref().map(Source::value)).bind(q.from).bind(q.until).bind(q.issues).fetch_all(pool).await?;
+                .bind(q.source.as_ref().map(Source::value)).bind(q.from).bind(q.until).bind(q.issues).bind(isolated).fetch_all(pool).await?;
             Ok(output::Page::from_rows(rows, 30, |r| r.id))
         }
         "mira_reports_read" => {
             let q: Record = serde_json::from_value(input)?;
             sqlx::query_scalar::<_, sqlx::types::Json<Detail>>(report_query!(
                 ",p.deleted_at IS NOT NULL AS deleted",
-                "AND p.id=$2"
+                "AND p.id=$2 AND (NOT $3 OR r.automation_kind IS DISTINCT FROM 'memory')"
             ))
             .bind(owner)
             .bind(q.id)
+            .bind(isolated)
             .fetch_optional(pool)
             .await?
             .map(|row| json!(row.0))

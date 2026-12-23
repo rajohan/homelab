@@ -295,9 +295,13 @@ conflicts, archived or private pages and external API contributions.
   Search results and failed runs do not count. Reading, indexing and age
   never change a verification date.
 
-Finish personal Memory work before opening shared material. From its first
-shared lookup the daily job is limited to shared Knowledge, task and report
-reads and its summary report. A correction requires a successful read with
+The daily job uses separate model sessions within the same time limit.
+Personal upkeep cannot open shared pages. If there are pages to check,
+a fresh session receives only the references and review instructions.
+It can read shared Knowledge, tasks and reports outside Memory upkeep,
+correct eligible pages and save a summary. It cannot access personal notes,
+chat history, the first session's answer or Memory reports. Only reads in
+the shared session count for this review. A correction requires a successful read with
 the exact page ID and version and separate primary evidence. Where a protected
 page needs a correction, link the finding back to that page. Agents cannot
 renew operator verification, confirm a decision or infer permission to act.

@@ -20,6 +20,39 @@ use std::{
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+/// Each provider invocation starts a fresh session for an automated run.
+/// Keep the existing deadline. Do not give the second session the personal
+/// reply or replay the first session on a provider failure.
+async fn review_knowledge(
+    pool: &PgPool,
+    runtime: &impl Runtime,
+    principal: &RunPrincipal,
+    claim: &Claim,
+    reply: &mut Reply,
+) -> Result<Outcome, Error> {
+    let Some(review) =
+        crate::mira::knowledge::review_claim(pool, claim, principal).await?
+    else {
+        return Ok(Outcome::Completed);
+    };
+    let mut shared = Reply::new(false);
+    let result = runtime.report(pool, &review, &mut shared).await;
+    if let Some(reason) = shared.unavailable {
+        return Ok(Outcome::Unavailable(format!(
+            "Knowledge review could not finish ({}).",
+            reason.text()
+        )));
+    }
+    let outcome = result?;
+    if matches!(outcome, Outcome::Completed) {
+        if shared.published_text().trim().is_empty() {
+            return Ok(Outcome::Failed);
+        }
+        reply.append_review(shared)?;
+    }
+    Ok(outcome)
+}
+
 #[tracing::instrument(name = "mira_run", skip_all, fields(run_id = %claim.id))]
 async fn execute(
     pool: &PgPool,
@@ -44,7 +77,7 @@ async fn execute(
         // A model that cannot run the work, before it did any, hands the run to the next
         // of its fallback models within the same budget.
         let turn = crate::mira::github::with_cache(async {
-            let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
+            let principal = RunPrincipal::load(pool, &claim).await?;
             if claim.maintenance
                 && let Some(outcome) = claim.start_maintenance(pool).await?
             {
@@ -66,6 +99,16 @@ async fn execute(
                                 let result =
                                     runtime.report(pool, &attempt, &mut reply).await;
                                 let Some(reason) = reply.unavailable.take() else {
+                                    if attempt.kind == "memory"
+                                        && matches!(result, Ok(Outcome::Completed))
+                                        && !reply.published_text().trim().is_empty()
+                                    {
+                                        return Box::pin(review_knowledge(
+                                            pool, runtime, &principal, &attempt,
+                                            &mut reply,
+                                        ))
+                                        .await;
+                                    }
                                     return result;
                                 };
                                 if reply.parts_len() > 0 {

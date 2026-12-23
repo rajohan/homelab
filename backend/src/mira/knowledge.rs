@@ -14,7 +14,7 @@ mod write;
 
 pub(super) use documents::prepare;
 pub(super) use read::{Article, Entry, History};
-pub(super) use upkeep::upkeep_pages;
+pub(super) use upkeep::review_claim;
 pub(super) use write::contribute;
 
 const READ: &str = "mira:knowledge:read";
