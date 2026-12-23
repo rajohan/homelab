@@ -34,6 +34,7 @@ import { MIRA, namedAgent } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
 import { AgentRunStatus } from "./AgentRunStatus";
 import { unavailableReasons } from "./fallbackText";
+import { modelName } from "./modelChoices";
 import { PermissionSummary } from "./PermissionSummary";
 import { RunPlan } from "./RunPlan";
 import { toolOutcome } from "./statusTone";
@@ -70,7 +71,6 @@ export function MiraRunDetails({
     );
     const catalog = useChatModels();
     const profiles = useAgents(Boolean(run?.agent && run.agent !== MIRA.name));
-    const model = catalog.data?.models.find((entry) => entry.model === run?.model);
     return (
         <Inspector
             compactTitle="Agent run"
@@ -128,7 +128,10 @@ export function MiraRunDetails({
                                         ? [
                                               {
                                                   label: "Model",
-                                                  value: model?.displayName || run.model,
+                                                  value: modelName(
+                                                      catalog.data?.models,
+                                                      run.model
+                                                  ),
                                               },
                                           ]
                                         : []),

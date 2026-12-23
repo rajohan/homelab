@@ -52,7 +52,8 @@ export function FallbackModel({
         current,
         inherits
             ? keptChoice(inherits.models.map(named).join(", ") || "None", inherits.from)
-            : { value: "", label: "None" }
+            : { value: "", label: "None" },
+        "fallback"
     );
     return (
         <FormField label={label}>

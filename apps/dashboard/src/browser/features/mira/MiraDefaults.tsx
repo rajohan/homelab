@@ -14,10 +14,13 @@ import { useOperation } from "../operations/useOperation";
 import { FallbackModel } from "./FallbackModel";
 import {
     compatibleEffort,
+    inheritedModel,
     keptChoice,
-    modelOptions,
+    modelEntry,
+    modelName,
     thinkingOptions,
 } from "./modelChoices";
+import { ModelSelect } from "./ModelSelect";
 import type { WorkChoices } from "./useWorkChoices";
 
 interface MiraDefaultChoice {
@@ -76,16 +79,12 @@ export function MiraDefaults({
     );
     const disabled = save.isPending || changed || !fresh;
     const modelButton = useRef<HTMLButtonElement>(null);
-    const own = models.find((entry) => entry.isDefault);
-    const selected = models.find((entry) => entry.model === (value.model ?? own?.model));
-    const options = modelOptions(
-        models,
-        value.model,
-        keptChoice(own ? own.displayName || own.model : "None", "provider's default")
-    );
-    // A thinking level goes with a chosen model.
+    // Existing automatic defaults remain implicit when editing only the fallback.
+    const active = inheritedModel({}, undefined, catalog.data).model;
+    const selected = modelEntry(models, value.model ?? active);
+    const choice = value.model ?? (selected?.isDefault ? "@" + selected.provider : "");
     const thinking =
-        value.model &&
+        choice &&
         selected &&
         (selected.supportedReasoningEfforts.length > 0 || !!value.effort);
     return (
@@ -115,14 +114,22 @@ export function MiraDefaults({
                 </Notice>
             )}
             <FormField label="Default model">
-                <Select
+                <ModelSelect
                     triggerRef={modelButton}
                     label="Default model"
-                    value={value.model ?? ""}
+                    value={choice}
                     disabled={disabled}
-                    options={options}
+                    models={models}
+                    inherit={
+                        choice
+                            ? undefined
+                            : keptChoice(
+                                  active ? modelName(models, active) : "Unavailable",
+                                  "current model"
+                              )
+                    }
                     onChange={(next) => {
-                        const entry = models.find((item) => item.model === next);
+                        const entry = modelEntry(models, next);
                         onChange({
                             ...value,
                             model: next || null,
@@ -139,7 +146,9 @@ export function MiraDefaults({
                         value={value.effort ?? ""}
                         disabled={disabled}
                         options={thinkingOptions(selected, value.effort)}
-                        onChange={(next) => onChange({ ...value, effort: next || null })}
+                        onChange={(next) =>
+                            onChange({ ...value, model: choice, effort: next || null })
+                        }
                     />
                 </FormField>
             )}

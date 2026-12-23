@@ -173,8 +173,8 @@ pub(super) async fn claim(
         .await?;
     let r=sqlx::query(concat!("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,r.maintenance_version IS NOT NULL AS planned,a.delivery,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,m.work_context,r.budget_seconds,f.fallbacks,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
-      COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,m.sender,
-      CASE WHEN s.model=s.chosen_model THEN s.chosen_effort END AS default_effort FROM mira_runs r
+      ", resolved_model!("COALESCE(r.settings->>'model',s.model)"), " AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,m.sender,
+      CASE WHEN s.model=", resolved_model!("s.chosen_model"), " THEN s.chosen_effort END AS default_effort FROM mira_runs r
       LEFT JOIN mira_calendar_events e ON e.mira_reminder_run_id=r.id AND e.owner=r.owner
       JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=r.conversation_id AND m.role='user'
       JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.archived_at IS NULL AND c.deleted_at IS NULL

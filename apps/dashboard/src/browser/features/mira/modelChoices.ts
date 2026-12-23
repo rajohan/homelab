@@ -12,19 +12,25 @@ export function thinkingName(level: string, model?: MiraModel): string {
     return model && !compatibleEffort(model, level) ? label + " (unavailable)" : label;
 }
 
-type Choice = { value: string; label: string; selected?: string; disabled?: boolean };
+type Choice = {
+    value: string;
+    label: string;
+    selected?: string;
+    source?: string;
+    disabled?: boolean;
+};
 
 function choices(
-    first: Choice,
+    first: Choice | undefined,
     available: Choice[],
     saved: string | null | undefined,
     name = saved
 ) {
     // Provider IDs determine what will be saved. A repeated display name
     // may still represent two different models.
-    const seen = new Set([first.value]);
-    const options = [first];
-    for (const option of available) {
+    const seen = new Set<string>();
+    const options: Choice[] = [];
+    for (const option of first ? [first, ...available] : available) {
         if (seen.has(option.value)) continue;
         seen.add(option.value);
         options.push(option);
@@ -44,25 +50,72 @@ function choices(
     );
 }
 
+/** Resolve a fixed model or the current default of the named provider.
+ * @param models - Models actually listed by the executor.
+ * @param choice - Saved model ID or provider reference.
+ * @returns The matching catalog entry, without guessing a missing default.
+ */
+export function modelEntry(
+    models: readonly MiraModel[] | undefined,
+    choice: string | null | undefined
+) {
+    return choice?.startsWith("@")
+        ? models?.find((m) => m.isDefault && "@" + m.provider === choice)
+        : models?.find((m) => m.model === choice);
+}
+
+function providerName(id: string) {
+    if (id === "chatgpt") return "ChatGPT";
+    return id === "claude" ? "Claude" : id;
+}
+
+/** Display a saved selection even while its provider is unavailable.
+ * @param models - Current catalog, if loaded.
+ * @param choice - Model ID or provider reference.
+ * @returns The concrete name when known, otherwise a readable selection.
+ */
+export function modelName(models: readonly MiraModel[] | undefined, choice: string) {
+    const entry = modelEntry(models, choice);
+    if (entry) return entry.displayName || entry.model;
+    return choice.startsWith("@") ? providerName(choice.slice(1)) + " default" : choice;
+}
+
 /**
  * Offer the same model names in every picker and retain a missing saved value.
  * @param models - The provider catalog in display order.
  * @param saved - The explicit selection, if any.
- * @param inherit - The choice that removes the explicit selection.
+ * @param inherit - The choice that removes the explicit selection, if applicable.
+ * @param scope - A fallback names a fixed model, independent of provider defaults.
  * @returns The inherited choice, offered models and any unavailable selection.
  */
 export function modelOptions(
     models: readonly MiraModel[],
     saved: string | null | undefined,
-    inherit: Choice
+    inherit?: Choice,
+    scope: "primary" | "fallback" = "primary"
 ) {
+    const defaults =
+        scope === "primary"
+            ? models
+                  .filter((m) => m.isDefault)
+                  .map((m) => ({
+                      value: "@" + m.provider,
+                      label: "Use " + providerName(m.provider) + "'s default",
+                      source: providerName(m.provider) + " default",
+                      selected: m.displayName || m.model,
+                  }))
+            : [];
     return choices(
         inherit,
-        models.map((model) => ({
-            value: model.model,
-            label: model.displayName || model.model,
-        })),
-        saved
+        [
+            ...defaults,
+            ...models.map((model) => ({
+                value: model.model,
+                label: model.displayName || model.model,
+            })),
+        ],
+        saved,
+        saved && modelName(models, saved)
     );
 }
 
@@ -124,7 +177,7 @@ export function ownThinking(model: MiraModel | undefined): string {
  * @returns The unpinned option, separate from each selectable provider ID.
  */
 export function keptChoice(value: string, source: string) {
-    return { value: "", label: "Use " + source, selected: value };
+    return { value: "", label: "Use " + source, selected: value, source };
 }
 
 /** Keep automatic speed and explicit tiers distinct even when they resolve to the same value.
@@ -165,9 +218,14 @@ export function shownChoice<
     agent: Parameters<typeof inheritedModel>[1],
     defaults: ModelDefaults | undefined
 ): T {
-    if (settings.model) return settings;
     const kept = inheritedModel(settings, agent, defaults);
-    return { ...settings, model: kept.model, effort: settings.effort ?? kept.effort };
+    const entry = modelEntry(defaults?.models, kept.model);
+    const effort = settings.effort ?? kept.effort;
+    return {
+        ...settings,
+        model: kept.model,
+        effort: entry ? compatibleEffort(entry, effort) : effort,
+    };
 }
 
 /**
@@ -192,21 +250,26 @@ export function inheritedModel(
     defaults: ModelDefaults | undefined
 ) {
     const neither = !settings.model && !settings.effort;
-    if (neither && agent?.model)
+    if (neither && agent?.model) {
+        const entry = modelEntry(defaults?.models, agent.model);
+        const effort = entry ? compatibleEffort(entry, agent.effort) : agent.effort;
         return {
-            model: agent.model,
+            model: entry?.model ?? agent.model,
             modelFrom: `${agent.name}'s model`,
-            effort: agent.effort,
-            effortFrom: agent.effort ? `${agent.name}'s level` : "model settings",
+            effort,
+            effortFrom: effort ? `${agent.name}'s level` : "model settings",
         };
-    const model =
-        settings.model ??
-        defaults?.defaultModel ??
-        defaults?.models.find((entry) => entry.isDefault)?.model ??
-        null;
+    }
+    const model = settings.model
+        ? (modelEntry(defaults?.models, settings.model)?.model ?? settings.model)
+        : checkedModel(defaults);
+    const selected = modelEntry(defaults?.models, defaults?.chosenModel);
+    const level = selected
+        ? compatibleEffort(selected, defaults?.chosenEffort)
+        : defaults?.chosenEffort;
     const mira =
-        neither && model === defaults?.chosenModel
-            ? (defaults?.chosenEffort ?? null)
+        neither && model === (selected?.model ?? defaults?.chosenModel)
+            ? (level ?? null)
             : null;
     return {
         model,
@@ -224,6 +287,7 @@ export function inheritedModel(
  */
 function checkedModel(defaults: ModelDefaults | undefined) {
     return (
+        modelEntry(defaults?.models, defaults?.defaultModel)?.model ??
         defaults?.defaultModel ??
         defaults?.models.find((entry) => entry.isDefault)?.model ??
         null
@@ -255,12 +319,18 @@ export function keptShown<
     defaults: ModelDefaults | undefined
 ): T {
     if (next.model || (!next.effort && !next.serviceTier)) return next;
+    // Keep following the specialist's provider when pinning just a level.
+    const source =
+        modelEntry(defaults?.models, agent?.model)?.model === shown.model
+            ? agent?.model
+            : null;
+    if (source?.startsWith("@") && next.effort) return { ...next, model: source };
     if (
         checkedModel(defaults) === shown.model &&
         inheritedModel(next, agent, defaults).model === shown.model
     )
         return next;
-    return { ...next, model: shown.model, effort: next.effort ?? shown.effort };
+    return { ...next, model: source ?? shown.model, effort: next.effort ?? shown.effort };
 }
 
 /**
@@ -341,7 +411,7 @@ export function workSummary(
     const effort = effective.effort ?? model?.defaultReasoningEffort;
     return [
         settings.agent ? (agent?.name ?? "Agent unavailable") : "Mira",
-        model?.displayName || effective.model || "Default model",
+        effective.model ? modelName(catalog?.models, effective.model) : "Default model",
         effort && thinkingName(effort, model),
     ]
         .filter(Boolean)

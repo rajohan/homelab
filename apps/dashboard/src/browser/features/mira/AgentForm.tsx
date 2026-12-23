@@ -22,9 +22,11 @@ import {
     compatibleEffort,
     inheritedModel,
     keptChoice,
-    modelOptions,
+    modelEntry,
+    modelName,
     thinkingOptions,
 } from "./modelChoices";
+import { ModelSelect } from "./ModelSelect";
 import type { WorkChoices } from "./useWorkChoices";
 
 /**
@@ -62,9 +64,8 @@ export function AgentForm({
         icon: agent?.icon ?? null,
     });
     const { agents, catalog, models, fresh } = choices;
-    const selected = models.find((entry) => entry.model === model);
+    const selected = modelEntry(models, model);
     const inherited = inheritedModel({}, undefined, catalog.data).model;
-    const automatic = models.find((entry) => entry.model === inherited);
     const modelChanged =
         model !== (agent?.model ?? null) || effort !== (agent?.effort ?? null);
     const save = useOperation((_: void, signal) =>
@@ -180,21 +181,18 @@ export function AgentForm({
                             </span>
                         }
                     >
-                        <Select
+                        <ModelSelect
                             triggerRef={modelButton}
                             label="Agent model"
                             value={model ?? ""}
                             disabled={!fresh || save.isPending}
-                            options={modelOptions(
-                                models,
-                                model,
-                                keptChoice(
-                                    automatic?.displayName || inherited || "Unavailable",
-                                    "Mira's model"
-                                )
+                            models={models}
+                            inherit={keptChoice(
+                                inherited ? modelName(models, inherited) : "Unavailable",
+                                "Mira's model"
                             )}
                             onChange={(next) => {
-                                const entry = models.find((item) => item.model === next);
+                                const entry = modelEntry(models, next);
                                 setModel(next || null);
                                 setEffort(compatibleEffort(entry, effort));
                             }}

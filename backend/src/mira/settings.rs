@@ -231,13 +231,17 @@ impl Settings {
         &self.fallback_models
     }
     pub(super) fn value(&self) -> Result<Value, Error> {
-        for key in [&self.model, &self.effort, &self.service_tier]
-            .into_iter()
-            .flatten()
+        if self
+            .model
+            .as_deref()
+            .is_some_and(|id| !identifier(id) && default_account(id).is_none())
+            || self.effort.as_deref().is_some_and(|id| !identifier(id))
+            || self
+                .service_tier
+                .as_deref()
+                .is_some_and(|id| !identifier(id))
         {
-            if !identifier(key) {
-                return Err(Error::bad("Invalid model, effort or service tier."));
-            }
+            return Err(Error::bad("Invalid model, effort or service tier."));
         }
         if self
             .context_limit
@@ -250,6 +254,16 @@ impl Settings {
         Ok(json!(self))
     }
 }
+
+/// An @ reference follows one account. A real model ID must start with a
+/// letter or digit, so no catalog entry can impersonate this preference.
+pub(super) fn default_account(choice: &str) -> Option<&'static runtime::Account> {
+    let provider = choice.strip_prefix('@')?;
+    [&codex::ACCOUNT, &claude::ACCOUNT]
+        .into_iter()
+        .find(|account| account.id == provider)
+}
+
 fn identifier(s: &str) -> bool {
     s.len() <= 160
         && s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
@@ -394,6 +408,19 @@ pub(super) struct Catalog {
     fallback_models: Fallbacks,
     fresh: bool,
 }
+
+impl Catalog {
+    fn selected(&self, choice: &str) -> Option<&Model> {
+        if let Some(account) = default_account(choice) {
+            self.models
+                .iter()
+                .find(|m| m.is_default && m.provider == account.id)
+        } else {
+            self.models.iter().find(|m| m.model == choice)
+        }
+    }
+}
+
 async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
     let entry=sqlx::query(concat!("SELECT models,quotas,model,chosen_model,chosen_effort,fallback_models,ready AND ", fresh_heartbeat!("heartbeat_at"), " AS fresh FROM mira_runtime_status WHERE id=1")).fetch_optional(conn).await?;
     let Some(row) = entry else {
@@ -455,9 +482,15 @@ pub(super) async fn validate(
             "Reconnect Mira before changing model settings.",
         ));
     }
-    let selected=settings.model.as_ref().or(data.default_model.as_ref()).and_then(|s|data.models.iter().find(|m|m.model==*s))
-        .or_else(||if settings.model.is_none() && data.default_model.is_none(){data.models.iter().find(|m|m.is_default)}else{None})
-        .ok_or_else(||Error::precondition("The selected model is unavailable. Choose another model in Chat settings."))?;
+    let selected = match settings.model.as_deref().or(data.default_model.as_deref()) {
+        Some(choice) => data.selected(choice),
+        None => data.models.iter().find(|m| m.is_default),
+    }
+    .ok_or_else(|| {
+        Error::precondition(
+            "The selected model is unavailable. Choose another model in Chat settings.",
+        )
+    })?;
     if settings
         .effort
         .as_ref()
@@ -571,9 +604,7 @@ pub(super) async fn call(
                     ));
                 }
                 let selected = data
-                    .models
-                    .iter()
-                    .find(|entry| entry.model == *model)
+                    .selected(model)
                     .ok_or_else(|| Error::bad("Choose an available model."))?;
                 if q.effort.as_ref().is_some_and(|effort| {
                     !selected

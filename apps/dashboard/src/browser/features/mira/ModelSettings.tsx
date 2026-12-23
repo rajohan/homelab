@@ -8,11 +8,13 @@ import {
     inheritedModel,
     keptChoice,
     keptShown,
-    modelOptions,
+    modelEntry,
+    modelName,
     speedOptions,
     thinkingName,
     thinkingOptions,
 } from "./modelChoices";
+import { ModelSelect } from "./ModelSelect";
 import type { WorkChoices } from "./useWorkChoices";
 
 /**
@@ -42,7 +44,7 @@ export function ModelSettings({
     const cleared = clearedModel(draft, agent, catalog);
     const open = draft.model ? cleared.inherited : kept;
     const automatic = models.find((model) => model.model === open.model);
-    const selected = models.find((model) => model.model === (draft.model ?? kept.model));
+    const selected = modelEntry(models, kept.model);
     // Thinking left open uses the inherited level with the inherited model, else the
     // model's own.
     const automaticPair =
@@ -57,7 +59,9 @@ export function ModelSettings({
               automaticPair.effortFrom
           )
         : undefined;
-    const unavailable = open.model ? `${open.model} (unavailable)` : "Unavailable";
+    const unavailable = open.model
+        ? `${modelName(models, open.model)} (unavailable)`
+        : "Unavailable";
     const inherited = keptChoice(
         automatic ? automatic.displayName || automatic.model : unavailable,
         open.modelFrom
@@ -75,18 +79,19 @@ export function ModelSettings({
                     </span>
                 }
             >
-                <Select
+                <ModelSelect
                     triggerRef={modelButton}
                     label={label}
                     value={draft.model ?? ""}
                     disabled={!fresh || disabled}
-                    options={modelOptions(models, draft.model, inherited)}
+                    models={models}
+                    inherit={inherited}
                     onChange={(model) => {
                         if (!model) {
                             setDraft(cleared.settings);
                             return;
                         }
-                        const next = models.find((entry) => entry.model === model);
+                        const next = modelEntry(models, model);
                         setDraft({
                             ...draft,
                             model,

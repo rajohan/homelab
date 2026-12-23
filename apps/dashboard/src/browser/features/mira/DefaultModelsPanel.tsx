@@ -6,7 +6,13 @@ import { useInspectorSelection } from "../../layout/useInspectorSelection";
 import { AgentPicture } from "./AgentPicture";
 import { AgentUsageButton } from "./AgentUsageButton";
 import { MiraDefaults } from "./MiraDefaults";
-import { ownThinking, thinkingName } from "./modelChoices";
+import {
+    inheritedModel,
+    modelEntry,
+    modelName,
+    ownThinking,
+    thinkingName,
+} from "./modelChoices";
 import type { WorkChoices } from "./useWorkChoices";
 
 /** Show the saved model and its fallback, keeping uncommitted values out of the rest of the team.
@@ -23,21 +29,21 @@ export function DefaultModelsPanel({ choices }: { readonly choices: WorkChoices 
         effort: catalog?.chosenEffort ?? null,
         fallbackModels: catalog?.fallbackModels ?? [],
     };
-    const preferred = saved.model ?? models.find((m) => m.isDefault)?.model;
-    const selected = models.find((m) => m.model === preferred);
-    const display = (id?: string | null) =>
-        models.find((m) => m.model === id)?.displayName || id || "None";
+    const active = inheritedModel({}, undefined, catalog);
+    const selected = modelEntry(models, active.model);
+    const preferred = modelEntry(models, saved.model)?.model ?? saved.model;
+    const display = (id?: string | null) => (id ? modelName(models, id) : "None");
     const facts = [
         {
             label: "Model",
             icon: Cpu,
-            value: preferred ? display(preferred) : "Provider default",
+            value: active.model ? display(active.model) : "Unavailable",
         },
         {
             label: "Thinking",
             icon: BrainCircuit,
-            value: saved.effort
-                ? thinkingName(saved.effort, selected)
+            value: active.effort
+                ? thinkingName(active.effort, selected)
                 : ownThinking(selected),
         },
         { label: "Fallback", icon: Waypoints, value: display(saved.fallbackModels[0]) },
@@ -105,10 +111,9 @@ export function DefaultModelsPanel({ choices }: { readonly choices: WorkChoices 
             </div>
             <div className="mt-3 space-y-3 empty:hidden">
                 <QueryStatus query={query} label="Loading models…" source="Models" />
-                {catalog?.defaultModel && catalog.defaultModel !== preferred && (
+                {preferred && active.model !== preferred && (
                     <p className="text-sm wrap-anywhere text-amber-300">
-                        {fresh ? "Active model" : "Last active model"} ·{" "}
-                        {display(catalog.defaultModel)}
+                        Saved model · {display(preferred)}
                     </p>
                 )}
             </div>

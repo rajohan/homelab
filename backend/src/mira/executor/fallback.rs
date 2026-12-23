@@ -108,9 +108,14 @@ async fn candidates(
     .await?;
     rows.into_iter()
         .map(|row| {
+            let model: String = row.try_get("model")?;
+            let name = match crate::mira::settings::default_account(&model) {
+                Some(account) => format!("{} default", account.name),
+                None => row.try_get("name")?,
+            };
             Ok(Candidate {
-                model: row.try_get("model")?,
-                name: row.try_get("name")?,
+                model,
+                name,
                 provider: row.try_get("provider")?,
                 connected: row.try_get("connected")?,
                 images: row.try_get("images")?,
@@ -188,8 +193,8 @@ pub(super) async fn choose(
     let Some((chosen, remaining)) = chosen else {
         return Ok(None);
     };
-    // The work's own model keeps what the work chose for it, as it always has.
-    let own = primary == Some(chosen.model.as_str());
+    // A provider can change its default after the settings were saved.
+    // Only send thinking levels and speeds supported by the actual model.
     let fallback = Fallback {
         remaining,
         configured: models.len() > 1,
@@ -202,8 +207,8 @@ pub(super) async fn choose(
         note(tx, run, &fallback.unavailable, &fallback.name).await?;
     }
     Ok(Some(Choice {
-        effort: effort.filter(|_| own || chosen.effort).map(str::to_owned),
-        tier: tier.filter(|_| own || chosen.tier).map(str::to_owned),
+        effort: effort.filter(|_| chosen.effort).map(str::to_owned),
+        tier: tier.filter(|_| chosen.tier).map(str::to_owned),
         model: chosen.model,
         provider: chosen.provider,
         images: chosen.images,

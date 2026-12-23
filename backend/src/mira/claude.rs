@@ -125,6 +125,7 @@ pub(super) struct Runtime {
 struct Model {
     id: String,
     name: String,
+    is_default: bool,
     /// The thinking levels it takes, in the order of `EFFORTS`.
     efforts: Vec<&'static str>,
 }
@@ -179,6 +180,7 @@ impl Runtime {
             .map(|id| Model {
                 name: id.clone(),
                 id,
+                is_default: false,
                 efforts: FALLBACK_EFFORTS.to_vec(),
             })
             .collect();
@@ -312,7 +314,7 @@ impl Runtime {
             .iter()
             .map(|model| {
                 super::settings::provider_model(&ACCOUNT, json!({
-                    "model": model.id, "isDefault": false, "displayName": model.name,
+                    "model": model.id, "isDefault": model.is_default, "displayName": model.name,
                     "description": "Claude, through the operator's Claude subscription.",
                     "defaultReasoningEffort": null,
                     "supportedReasoningEfforts": EFFORTS.iter()
@@ -1114,6 +1116,13 @@ fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
 fn models(rows: &Value, only: Option<&[String]>) -> Vec<Model> {
     let rows = rows.as_array().map(Vec::as_slice).unwrap_or_default();
     let default = |row: &&Value| row["value"] == "default";
+    // Keep the concrete row's name and capabilities when Claude resolves
+    // the default to a model it also lists by name.
+    let resolved = rows
+        .iter()
+        .filter(default)
+        .find(|row| row["disabled"] != true)
+        .and_then(|row| row["resolvedModel"].as_str());
     let own = rows.iter().filter(|row| !default(row));
     let mut models: Vec<Model> = vec![];
     for row in own.chain(rows.iter().filter(default)) {
@@ -1153,6 +1162,7 @@ fn models(rows: &Value, only: Option<&[String]>) -> Vec<Model> {
         models.push(Model {
             id: id.to_owned(),
             name: name.to_owned(),
+            is_default: resolved == Some(id),
             efforts,
         });
     }
