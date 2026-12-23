@@ -2,9 +2,13 @@
 
 Use **Knowledge** to find the current procedure, see what supports it and
 correct it once. Open **Library** for articles, **Memory** for personal
-preferences, **Graph** for linked pages and **Review** for conflicting,
-unverified or outdated information. **History** compares saved revisions.
-The full text of a retired plan is not an operating procedure.
+preferences and **Graph** for linked pages. **History** compares saved revisions.
+
+**Needs your review** on Overview counts unresolved decisions, conflicting
+evidence and competing release edits. Open **Review** and choose **Library
+checks** to inspect source gaps, stale pages, similar titles and missing
+connections. These checks need no routine approval. Some can remain open
+when the agent lacks access to the original source.
 
 ## Choose where a fact belongs
 
@@ -29,7 +33,8 @@ running system disagree, mark the page **Conflicting** and capture the
 unresolved difference. **Verified** needs a check date and a source. Age alone
 never makes a page stale. **Checked on** records the last check. Mark obsolete
 material **Stale** or archive it when its useful content lives elsewhere.
-Check live state again before operating a service.
+For example, a confirmed decision to keep two DNS resolvers establishes
+the intended configuration. Check both resolvers before restarting one.
 
 ## Capture decisions in chat
 
@@ -130,11 +135,20 @@ A writer without **Changes** can return evidence for the parent to save.
 Repository improvements, reminders and task-change assessments have no
 Knowledge access. A page never gives an agent permission to perform an action.
 
-Use `mira_knowledge_search` or `mira_knowledge_list`, then
-`mira_knowledge_read` with the version and returned `nextOffset` for long
-text. After work is verified, an authorized agent can use
-`mira_knowledge_contribute` to create a sourced page or revise an unverified
-one. Two agent runs submitting identical text and titles in the same area,
+Before project work, search for the affected service and decisions with
+`mira_knowledge_search`. Read relevant pages with `mira_knowledge_read`
+using the page ID and version. Continue long pages at `nextOffset`. Follow
+links and the twelve most recent visible backlinks for related findings.
+Check current settings or measurements before reporting the live state.
+Say which claims remain uncertain if those checks are unavailable.
+
+After verified work, an authorized agent can use `mira_knowledge_contribute`
+to record a sourced lesson or correct a technical page. For a focused correction
+send the exact unique passage in `replace` and its replacement in `content`.
+Use the same title, collection, area and version. This retains the rest of the
+page, its existing links and sources. The original passage must fit in 8,000
+UTF-16 units. Pages longer than 32,000 units require this form of agent edit.
+Two agent runs submitting identical text and titles in the same area,
 collection and review state combine new sources and links. Different content
 stays separate. Record a linked finding for protected pages, decisions and
 conflicts. Recheck current data before relying on it.
@@ -144,6 +158,7 @@ or successful job by ID, or a completed task by number, before submitting
 `reviewed: true`. The first source needs a specific finding, the record date
 in Oslo and its dashboard link. The backend checks that the same run read
 that exact record successfully and that the evidence is still available.
+Memory upkeep reports cannot serve as primary evidence for another correction.
 The receipt does not prove the agent's conclusion. The check lets agents
 maintain shared technical summaries, address stale pages and update earlier
 agent reviews. Use the same collection and area. Leave unchanged pages alone.
@@ -175,7 +190,9 @@ Recent memories can fill places when fewer than two preferences are marked.
 Knowledge adds up to three shared excerpts of 520 characters. Only pages
 verified by the operator and current release manuals with their packaged
 titles and text qualify for automatic context. A release conflict blocks
-automatic use. Explicit searches can also return **From chat** decisions,
+automatic use. If decisions fill all three places and a technical excerpt
+also ranks in the top six, the technical excerpt takes the third place.
+Explicit searches can also return **From chat** decisions,
 **Agent reviewed** pages, imports, other contributions and stale or
 conflicting material. A record of reading evidence cannot verify what an
 agent wrote about it. Review the exact revision before confirming it.
@@ -261,19 +278,30 @@ Automations. The memory automation can update its
 owner's records and save a report about its own changes. Disabling memory skips
 the scheduled run before it uses model quota.
 
-When sharing is allowed, daily upkeep also gets up to three shared technical
-page references. The selection advances by three positions per Oslo calendar
-day. Eligible sources are release manuals, operator edits and operator imports.
-The rotation skips decisions, archived pages and **Only me** pages. Agents
-and external contributors cannot enroll their own text for automatic reading.
-Archiving and reopening preserve authorship. This review uses
-the permitted tasks, reports and conversation history. An idle conversation
-review never receives the rotating list. A review can lead to an evidence-backed technical update
-or a linked finding. It cannot renew an operator verification or confirm a decision.
-Opening a page, embedding it and finding no contradiction do not verify it.
-Compare the actual setting or a fresh measurement to the article before
-recording a new verification date. Changes made outside the dashboard need
-a source the operator or an authorized agent can check.
+When sharing is enabled the daily job checks the catalogue for changes.
+It considers shared technical pages from releases, operator edits and imports,
+including pages maintained by agents. It skips personal memories, decisions,
+conflicts, archived or private pages and external API contributions.
+
+- Three references rotate each Oslo calendar day, including on busy days.
+- Up to 50 additional references point to new agent or imported articles,
+  revised or stale pages, newer linked pages and matching completed tasks or
+  reports from the last 30 days.
+  A record matches by its source link or by a title containing the page title
+  (at least four characters). A match is a lead for investigation.
+- The job receives IDs and versions. It opens relevant pages within the
+  existing time budget. A change stays pending until completed daily runs
+  have opened that exact version and the related record since the change.
+  Search results and failed runs do not count. Reading, indexing and age
+  never change a verification date.
+
+Finish personal Memory work before opening shared material. From its first
+shared lookup the daily job is limited to shared Knowledge, task and report
+reads and its summary report. A correction requires a successful read with
+the exact page ID and version and separate primary evidence. Where a protected
+page needs a correction, link the finding back to that page. Agents cannot
+renew operator verification, confirm a decision or infer permission to act.
+An idle conversation review never receives this work list.
 
 A memory automation can also use the **Conversation gone quiet** trigger. It runs
 when an operator conversation has had no new message for 15 minutes and holds at

@@ -29,6 +29,7 @@ import {
     type Kind,
     kinds,
     knowledge,
+    type Review,
     type View,
 } from "./library";
 
@@ -40,7 +41,9 @@ const options = [
 ] as const;
 const empty = {
     library: [BookOpen, "No pages yet"],
-    review: [CheckCheck, "Nothing needs review"],
+    review: [CheckCheck, "No pending decisions or conflicts"],
+    checks: [CheckCheck, "No library checks pending"],
+    archive: [Archive, "Archive is empty"],
     history: [History, "No previous versions"],
     memory: [Brain, "No saved memories yet"],
 } as const;
@@ -61,13 +64,19 @@ export function KnowledgeShelf({
     readonly view: Exclude<View, "overview" | "graph">;
     readonly entries: Entry[];
     readonly selected: string | undefined;
-    readonly review: Map<string, string>;
+    readonly review: Map<string, Review>;
     readonly filter: Filter;
     readonly onFilter: (value: Filter) => void;
     readonly onMemory: () => void;
 }) {
     const [text, setText] = useState("");
     const [area, setArea] = useState("");
+    const attention = [...review.values()].filter(
+        (item) => item.group === "operator"
+    ).length;
+    const [group, setGroup] = useState<Review["group"]>(
+        attention > 0 || review.size === 0 ? "operator" : "library"
+    );
     const [query, setQuery] = useState("");
     const [semantic, setSemantic] = useState(false);
     const search = text.trim();
@@ -90,7 +99,7 @@ export function KnowledgeShelf({
     const excerpt = new Map(hits.map((hit) => [hit.id, hit]));
     const positions = new Map(hits.map((hit, i) => [hit.id, i]));
     const candidates = entries.filter((page) => {
-        if (view === "review") return review.has(page.id);
+        if (view === "review") return review.get(page.id)?.group === group;
         if (view === "history") return page.hasHistory;
         if (memory) return !page.kind;
         return filter === "all" || archived || filter === page.kind;
@@ -109,9 +118,11 @@ export function KnowledgeShelf({
     if (search)
         rows.sort((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
     const waiting = search && !archived && (search !== query || result.isLoading);
-    const [Icon, title] = archived
-        ? ([Archive, "Archive is empty"] as const)
-        : empty[view];
+    const paired = library
+        ? "@max-[24rem]/knowledge:col-span-2"
+        : "@max-[28rem]/knowledge:col-span-2";
+    const section = view === "review" && group === "library" ? "checks" : view;
+    const [Icon, title] = empty[archived ? "archive" : section];
     return (
         <div className="@container/knowledge min-w-0">
             <div className="grid min-w-0 grid-cols-2 gap-2 border-b border-primary-700 px-4 py-3 sm:px-5 @min-[42rem]/knowledge:flex">
@@ -127,6 +138,7 @@ export function KnowledgeShelf({
                     {!archived && (
                         <Button
                             icon={Sparkles}
+                            size="field"
                             variant={semantic ? "primary" : "secondary"}
                             aria-pressed={semantic}
                             aria-label="Search by meaning"
@@ -140,11 +152,7 @@ export function KnowledgeShelf({
                         label="Collection"
                         icon={Layers3}
                         compact
-                        className={
-                            choices.length < 2
-                                ? "col-span-2"
-                                : "@max-[24rem]/knowledge:col-span-2"
-                        }
+                        className={choices.length < 2 ? "col-span-2" : paired}
                         value={filter}
                         options={options}
                         onChange={(next) => {
@@ -153,13 +161,30 @@ export function KnowledgeShelf({
                         }}
                     />
                 )}
+                {view === "review" && (
+                    <Select<Review["group"]>
+                        label="Review"
+                        compact
+                        className={choices.length < 2 ? "col-span-2" : paired}
+                        value={group}
+                        options={[
+                            { value: "operator", label: `Your review (${attention})` },
+                            {
+                                value: "library",
+                                label: `Library checks (${review.size - attention})`,
+                            },
+                        ]}
+                        onChange={(next) => {
+                            setGroup(next);
+                            setArea("");
+                        }}
+                    />
+                )}
                 {choices.length > 1 && (
                     <Select
                         label="Area"
                         compact
-                        className={
-                            library ? "@max-[24rem]/knowledge:col-span-2" : "col-span-2"
-                        }
+                        className={library || view === "review" ? paired : "col-span-2"}
                         value={selectedArea}
                         options={[
                             { value: "", label: "All areas" },
@@ -174,6 +199,7 @@ export function KnowledgeShelf({
                 {memory && (
                     <Button
                         variant="secondary"
+                        size="field"
                         icon={Trash2}
                         onClick={onMemory}
                         className="col-span-2"

@@ -2,7 +2,14 @@ import { Badge, Button, EmptyState, OpenArrow, SectionHeader } from "@homelab/ui
 import { ArrowRight, CircleCheck, Clock3, Network, ScanSearch } from "lucide-react";
 
 import { KnowledgeRow } from "./KnowledgeRow";
-import { categories, type Entry, type Kind, kinds, type View } from "./library";
+import {
+    categories,
+    type Entry,
+    type Kind,
+    kinds,
+    type Review,
+    type View,
+} from "./library";
 
 /** Browse topics first, then check the evidence behind changes that need attention.
  * @param props - Live catalogue, review reasons and actions for moving between views.
@@ -15,12 +22,12 @@ export function KnowledgeHome({
     open,
 }: {
     readonly entries: Entry[];
-    readonly review: Map<string, string>;
+    readonly review: Map<string, Review>;
     readonly selected: string | undefined;
     readonly open: (view: View, kind?: Kind) => void;
 }) {
     const pages = entries.filter((entry) => entry.kind);
-    const pending = entries.filter((entry) => review.has(entry.id));
+    const pending = entries.filter((entry) => review.get(entry.id)?.group === "operator");
     const changed = entries.filter(
         (page) => page.editor !== "release" || page.hasHistory
     );
@@ -89,7 +96,7 @@ export function KnowledgeHome({
                         items: recent,
                     },
                     {
-                        title: "Needs review",
+                        title: "Needs your review",
                         view: "review" as const,
                         icon: ScanSearch,
                         items: pending,
@@ -143,7 +150,7 @@ export function KnowledgeHome({
                                     compact
                                     title={
                                         view === "review"
-                                            ? "Nothing needs review"
+                                            ? "No pending decisions or conflicts"
                                             : "No changes yet"
                                     }
                                     icon={CircleCheck}

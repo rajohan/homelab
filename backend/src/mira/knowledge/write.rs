@@ -3,7 +3,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum Editor<'a> {
     Operator,
-    Contributor(Option<Uuid>),
+    Contributor(Option<Uuid>, Option<&'a str>),
     Import(&'a str),
 }
 
@@ -76,16 +76,53 @@ fn validate(page: &Save) -> Result<(), Error> {
     Ok(())
 }
 
+/// Apply a bounded edit to the locked revision. Rechecking the assembled text
+/// catches invalid data across both edges of the replacement.
+fn correct_passage(page: &mut Save, previous: &Article, old: &str) -> Result<(), Error> {
+    // Whitespace at the edges is part of the exact match and counts too.
+    if old.trim().is_empty() || old.encode_utf16().count() > 8000 {
+        return Err(Error::bad("Choose a passage of up to 8000 characters."));
+    }
+    let existing = &previous.content;
+    if page.title != previous.title || page.content == old {
+        return Err(Error::bad(
+            "Keep the current title and change only the passage.",
+        ));
+    }
+    let at = existing
+        .find(old)
+        .filter(|&i| existing.rfind(old) == Some(i))
+        .ok_or_else(|| {
+            Error::conflict("Read this version and replace one unique passage.")
+        })?;
+    let mut content = existing.clone();
+    content.replace_range(at..at + old.len(), &page.content);
+    page.content = content;
+    if let Some(before) = &previous.metadata {
+        for source in &before.sources {
+            if !page.metadata.sources.contains(source) {
+                page.metadata.sources.push(source.clone());
+            }
+        }
+        for &link in &before.links {
+            if !page.metadata.links.contains(&link) {
+                page.metadata.links.push(link);
+            }
+        }
+    }
+    validate(page)
+}
+
 pub(super) async fn save(
     tx: &mut Transaction<'_, Postgres>,
     owner: &str,
-    q: Save,
+    mut q: Save,
     actor: Editor<'_>,
 ) -> Result<Value, Error> {
     validate(&q)?;
     let reviewed = q.metadata.status == Status::Reviewed;
     if (reviewed || q.metadata.status == Status::Chat)
-        && !matches!(actor, Editor::Contributor(Some(_)))
+        && !matches!(actor, Editor::Contributor(Some(_), _))
     {
         return Err(Error::forbidden(
             "This source status requires the original run.",
@@ -96,8 +133,8 @@ pub(super) async fn save(
     let meta = &q.metadata;
     let (editor, run, origin) = match actor {
         Editor::Operator => ("operator", None, None),
-        Editor::Contributor(Some(run)) => ("agent", Some(run), None),
-        Editor::Contributor(None) => ("contributor", None, None),
+        Editor::Contributor(Some(run), _) => ("agent", Some(run), None),
+        Editor::Contributor(None, _) => ("contributor", None, None),
         Editor::Import(key) => ("import", None, Some(key)),
     };
     if !meta.links.is_empty() {
@@ -120,7 +157,7 @@ pub(super) async fn save(
     }
 
     let version = if let Some(current) = current {
-        if matches!(actor, Editor::Contributor(_)) {
+        if matches!(actor, Editor::Contributor(..)) {
             sqlx::query_scalar::<_,Uuid>(
                 "SELECT id FROM mira_memory WHERE id=$1 AND owner=$2 AND deleted_at IS NULL
                     AND knowledge->>'private'='false' FOR UPDATE",
@@ -133,7 +170,7 @@ pub(super) async fn save(
             .metadata
             .as_ref()
             .ok_or_else(|| Error::missing("Page unavailable."))?;
-        if matches!(actor, Editor::Contributor(_))
+        if matches!(actor, Editor::Contributor(..))
             && (before.private
                 || before.kind == Kind::Decision
                 || matches!(before.status, Status::Verified | Status::Conflicting)
@@ -145,13 +182,22 @@ pub(super) async fn save(
                             .origin
                             .as_deref()
                             .is_some_and(|s| s.starts_with("summary/"))))
-                || previous.content.encode_utf16().count() > 32000
                 || previous.reconcile.is_some())
         {
             return Err(Error::forbidden(
                 "This page is protected. Record new evidence on a linked page for review.",
             ));
         }
+        if let Editor::Contributor(_, passage) = actor {
+            if let Some(old) = passage {
+                correct_passage(&mut q, &previous, old)?;
+            } else if previous.content.encode_utf16().count() > 32000 {
+                return Err(Error::bad(
+                    "Use replace to correct a passage in a long page.",
+                ));
+            }
+        }
+        let meta = &q.metadata;
         if previous.reconcile != q.reconcile {
             return Err(Error::conflict(
                 "The release copy changed. Compare it before saving.",
@@ -164,7 +210,11 @@ pub(super) async fn save(
         }
         if previous.title == q.title
             && previous.content == q.content
-            && before == meta
+            && (before == meta
+                || (reviewed
+                    && before.status == Status::Reviewed
+                    && before.links == meta.links
+                    && before.sources == meta.sources))
             && q.reconcile.is_none()
         {
             // Roll back the speculative snapshot rather than keeping a phantom revision.
@@ -280,6 +330,11 @@ pub(in crate::mira) async fn contribute(
 ) -> Result<Value, Error> {
     let mut q: Contribution = serde_json::from_value(input)?;
     bounded(&q.content, 1, 32000)?;
+    if q.replace.is_some() && (!q.reviewed || q.current.is_none()) {
+        return Err(Error::bad(
+            "Passage edits require a reviewed correction to an existing page.",
+        ));
+    }
     if let Some(phrase) = &q.decision_text {
         if q.current.is_some()
             || q.kind != Kind::Decision
@@ -355,7 +410,16 @@ pub(in crate::mira) async fn contribute(
     {
         return Ok(json!(Record { id }));
     }
-    save(tx, owner, page, Editor::Contributor(run)).await
+    if let (Some(run), Some(current)) = (run, page.current) {
+        upkeep::check_edit(tx, owner, run, current, q.reviewed).await?;
+    }
+    save(
+        tx,
+        owner,
+        page,
+        Editor::Contributor(run, q.replace.as_deref()),
+    )
+    .await
 }
 
 fn source_key(key: &str) -> Result<String, Error> {

@@ -73,6 +73,8 @@ pub(crate) struct RunPrincipal {
     memory: bool,
     knowledge: bool,
     memory_upkeep: bool,
+    /// A daily run finishes personal upkeep before opening shared data.
+    reviewing_knowledge: bool,
     /// The run works on an assignment another run delegated, or continues from such an
     /// assignment's answer. It may read, give and wait for assignments of its own, and
     /// change only what `working` and `coding` allow.
@@ -150,6 +152,24 @@ impl RunPrincipal {
         self.reminder.then_some(self.id)
     }
     pub(crate) fn allows(&self, operation: &str) -> bool {
+        if self.reviewing_knowledge
+            && !matches!(
+                operation,
+                "mira_knowledge_read"
+                    | "mira_knowledge_search"
+                    | "mira_knowledge_list"
+                    | super::knowledge::CONTRIBUTE
+                    | "tasks.list"
+                    | "tasks.read"
+                    | "tasks.progress"
+                    | "tasks.references"
+                    | "mira_reports_list"
+                    | "mira_reports_read"
+                    | "mira_reports_create"
+            )
+        {
+            return false;
+        }
         if self.reminder {
             return operation == "calendar.get";
         }
@@ -417,6 +437,10 @@ impl RunPrincipal {
             ) END AS mail_event,
             EXISTS(SELECT 1 FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL
                 AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
+            (r.automation_kind='memory' AND NOT EXISTS(SELECT FROM mira_event_deliveries d WHERE d.run_id=r.id)
+                AND EXISTS(SELECT FROM mira_tool_receipts t WHERE t.run_id=r.id
+                    AND t.tool IN ('mira_knowledge_read','mira_knowledge_search','mira_knowledge_list')
+                    AND t.state IN ('running','succeeded'))) AS reviewing_knowledge,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
             EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
             (r.settings->>'useMemory' IS DISTINCT FROM 'false'
@@ -523,6 +547,7 @@ impl RunPrincipal {
                 && !row.get::<bool, _>("bounded"),
             reacts: manual && row.get::<bool, _>("conversing"),
             memory_upkeep: upkeep && memory,
+            reviewing_knowledge: upkeep && row.get("reviewing_knowledge"),
             dashboard: None,
             endpoint: None,
         })

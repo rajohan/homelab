@@ -124,28 +124,34 @@ export function indexLibrary(entries: Entry[]) {
 }
 export type Library = ReturnType<typeof indexLibrary>;
 
+export interface Review {
+    label: string;
+    group: "operator" | "library";
+}
+
 /** Flag evidence gaps without declaring a fact false because of its age.
  * @param page - Page to check.
  * @param index - Current pages and link targets.
  * @returns The most actionable reason for a review, if any.
  */
-export function reviewReason(page: Entry, index: Library) {
+export function reviewReason(page: Entry, index: Library): Review | undefined {
     if (!page.kind) return;
-    if (page.conflict) return "Release changed";
-    if (page.status === "conflicting") return "Conflicting evidence";
-    if (page.status === "stale") return "Check freshness";
-    if (page.links.some((link) => !index.byId.has(link))) return "Missing link";
-    if ((index.titles.get(index.key(page)) ?? 0) > 1) return "Similar title";
-    if (page.kind === "decision") {
-        if (page.status !== "verified" && page.status !== "chat")
-            return "Confirm decision";
-        return;
-    }
-    if (page.editor === "release") return;
-    if (page.sources === 0 && !page.origin) return "Missing source";
-    if (page.status === "unverified") return "Check sources";
+    if (page.conflict) return { group: "operator", label: "Release changed" };
+    if (page.status === "conflicting")
+        return { group: "operator", label: "Conflicting evidence" };
+    if (page.kind === "decision" && page.status !== "verified" && page.status !== "chat")
+        return { group: "operator", label: "Review decision" };
+    if (page.status === "stale") return { group: "library", label: "Check freshness" };
+    if (page.links.some((link) => !index.byId.has(link)))
+        return { group: "library", label: "Missing link" };
+    if ((index.titles.get(index.key(page)) ?? 0) > 1)
+        return { group: "library", label: "Similar title" };
+    if (page.kind === "decision" || page.editor === "release") return;
+    if (page.sources === 0 && !page.origin)
+        return { group: "library", label: "Missing source" };
+    if (page.status === "unverified") return { group: "library", label: "Check sources" };
     if (page.links.length === 0 && !index.from.get(page.id)?.length)
-        return "No connections";
+        return { group: "library", label: "No connections" };
     return;
 }
 

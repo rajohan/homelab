@@ -63,6 +63,8 @@ pub(super) async fn checked(
               WHEN 'mira_reports_read' THEN EXISTS (
                 SELECT FROM mira_reports p WHERE p.id=$5 AND p.owner=r.owner
                 AND p.run_id IS DISTINCT FROM r.id AND p.deleted_at IS NULL
+                AND NOT EXISTS (SELECT FROM mira_runs source WHERE source.id=p.run_id
+                                AND source.automation_kind='memory')
                 AND p.created_at<=t.created_at AND (p.created_at AT TIME ZONE 'Europe/Oslo')::date=$7)
               WHEN 'tasks_read' THEN EXISTS (
                 SELECT FROM mira_tasks a WHERE a.task_number=$6 AND a.owner=r.owner

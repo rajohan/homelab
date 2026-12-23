@@ -67,6 +67,13 @@ pub(in crate::mira) fn file(path: &str) -> Option<&'static Document> {
     DOCS.iter().find(|doc| doc.path == path)
 }
 
+/// Compare release pages before choosing work, including removed manuals.
+pub(super) fn revisions() -> BTreeMap<&'static str, &'static str> {
+    DOCS.iter()
+        .map(|doc| (doc.path, doc.digest.as_str()))
+        .collect()
+}
+
 impl Document {
     fn title(&self) -> &'static str {
         self.content

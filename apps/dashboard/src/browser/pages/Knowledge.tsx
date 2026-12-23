@@ -22,6 +22,7 @@ import {
     indexLibrary,
     type Kind,
     libraryQuery,
+    type Review,
     reviewReason,
     sections,
     type View,
@@ -50,6 +51,7 @@ export function Knowledge() {
     const navigate = useNavigate({ from: "/knowledge" });
     const [panel, show] = useInspectorSelection<Panel>();
     const [filter, setFilter] = useState<Filter>(archived ? "archive" : "all");
+    const [visits, setVisits] = useState<Partial<Record<View, number>>>({});
     const active = useQuery(libraryQuery());
     const archive = useQuery({
         ...libraryQuery(true),
@@ -63,7 +65,7 @@ export function Knowledge() {
         (manual
             ? entries.find((entry) => entry.origin === "docs/" + manual + ".md")?.id
             : undefined);
-    const review = new Map<string, string>();
+    const review = new Map<string, Review>();
     for (const entry of entries) {
         const reason = reviewReason(entry, index);
         if (reason) review.set(entry.id, reason);
@@ -90,6 +92,9 @@ export function Knowledge() {
     useLinkedDialogFocus(page, trigger);
     function open(view: View, kind?: Kind) {
         if (view === "library") setFilter(kind ?? "all");
+        // Section tabs preserve their filters. An explicit Overview shortcut
+        // must open the requested collection even after a different search.
+        setVisits((before) => ({ ...before, [view]: (before[view] ?? 0) + 1 }));
         globalThis.location.hash = view;
     }
     function close() {
@@ -125,6 +130,7 @@ export function Knowledge() {
                 )}
                 {(!hidden || archive.data) && (
                     <KnowledgeShelf
+                        key={visits[view]}
                         view={view}
                         entries={hidden ? (archive.data ?? []) : entries}
                         selected={page}

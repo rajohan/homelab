@@ -9,10 +9,12 @@ pub(super) mod documents;
 mod evidence;
 pub(super) mod publication;
 mod read;
+mod upkeep;
 mod write;
 
 pub(super) use documents::prepare;
-pub(super) use read::{Article, Entry, History, upkeep_pages};
+pub(super) use read::{Article, Entry, History};
+pub(super) use upkeep::upkeep_pages;
 pub(super) use write::contribute;
 
 const READ: &str = "mira:knowledge:read";
@@ -66,7 +68,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::new::<Read>(
         "mira_knowledge_read",
-        "Read up to 8000 characters of one shared page. Continue at nextOffset on the same version.",
+        "Read up to 8000 characters of a shared page. Follow relevant links and backlinks to check newer findings. Continue at nextOffset on the same version.",
         READ,
     ),
     Operation::new::<Contribution>(
@@ -211,8 +213,12 @@ struct Contribution {
     current: Option<Versioned>,
     #[schemars(length(min = 1, max = 160))]
     title: String,
+    /// Full text or, with replace, the new passage only.
     #[schemars(length(min = 1, max = 32000))]
     content: String,
+    /// For a reviewed correction, copy one exact, unique passage from the current version here. Keep the title, kind and area unchanged. Existing sources and links are retained. Required for pages over 32000 characters.
+    #[schemars(length(min = 1, max = 8000))]
+    replace: Option<String>,
     kind: Kind,
     #[schemars(length(min = 1, max = 64))]
     area: String,
