@@ -39,6 +39,10 @@ pub(super) struct Appointment {
     #[serde(default, skip_serializing_if = "Reminder::keep")]
     #[schemars(with = "Option<DateTime<Utc>>")]
     pub mira_reminder_at: Reminder,
+    /// Dashboard only. Omit to keep the wake preferences. An empty object restores inheritance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "crate::mira::reminders::WakeSettings")]
+    pub mira_reminder_settings: Option<crate::mira::reminders::WakeSettings>,
     /// Timed maintenance with independent service selections for each host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance: Option<super::maintenance::Scope>,
@@ -80,6 +84,14 @@ impl Reminder {
     pub fn resolve(&self, previous: Option<DateTime<Utc>>) -> Option<DateTime<Utc>> {
         match self {
             Self::Keep => previous,
+            // A dashboard round trip at millisecond precision must not rearm a wake.
+            Self::Set(Some(at))
+                if previous.is_some_and(|old| {
+                    old.timestamp_millis() == at.timestamp_millis()
+                }) =>
+            {
+                previous
+            }
             Self::Set(value) => *value,
         }
     }

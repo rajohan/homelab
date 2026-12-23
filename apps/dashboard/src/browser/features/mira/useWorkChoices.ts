@@ -7,9 +7,16 @@ import { useChatModels } from "./useChatModels";
  */
 export function useWorkChoices(enabled = true) {
     const agents = useAgents(enabled);
+    return { ...useModelChoices(enabled), agents };
+}
+
+/** Read just the model catalog for work that always runs as Mira.
+ * @param enabled - Read when the model controls are visible.
+ * @returns Model options, freshness and the underlying catalog query.
+ */
+export function useModelChoices(enabled = true) {
     const catalog = useChatModels(enabled);
     return {
-        agents,
         catalog,
         models: catalog.data?.models ?? [],
         fresh: catalog.isSuccess && catalog.data.fresh,
@@ -17,3 +24,5 @@ export function useWorkChoices(enabled = true) {
 }
 
 export type WorkChoices = ReturnType<typeof useWorkChoices>;
+export type ModelChoices = ReturnType<typeof useModelChoices> &
+    Partial<Pick<WorkChoices, "agents">>;

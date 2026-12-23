@@ -15,7 +15,7 @@ import {
     thinkingOptions,
 } from "./modelChoices";
 import { ModelSelect } from "./ModelSelect";
-import type { WorkChoices } from "./useWorkChoices";
+import type { ModelChoices } from "./useWorkChoices";
 
 /**
  * Share the model, thinking, speed and context limit choices between Chat and
@@ -28,16 +28,18 @@ export function ModelSettings({
     choices,
     disabled = false,
     label = "Chat model",
+    reminder = false,
 }: {
     readonly draft: MiraChatSettings;
     readonly setDraft: (settings: MiraChatSettings) => void;
-    readonly choices: WorkChoices;
+    readonly choices: ModelChoices;
     readonly disabled?: boolean;
     readonly label?: string;
+    readonly reminder?: boolean;
 }) {
     const modelButton = useRef<HTMLButtonElement>(null);
     const { agents, catalog: query, models, fresh } = choices;
-    const agent = agents.data?.find((entry) => entry.id === draft.agent);
+    const agent = agents?.data?.find((entry) => entry.id === draft.agent);
     const catalog = query.data;
     const kept = inheritedModel(draft, agent, catalog);
     // The model left open offers what clearing a chosen one leads to, not the chosen one.
@@ -134,7 +136,8 @@ export function ModelSettings({
                             />
                         </FormField>
                     )}
-                {selected &&
+                {!reminder &&
+                    selected &&
                     (selected.serviceTiers.length > 0 || !!draft.serviceTier) && (
                         <FormField label="Speed">
                             <Select
@@ -160,27 +163,29 @@ export function ModelSettings({
                         </FormField>
                     )}
             </div>
-            <FormField label="Compact context">
-                <Select
-                    label="Share of the context window filled before compaction"
-                    value={draft.contextLimit ? String(draft.contextLimit) : ""}
-                    disabled={disabled}
-                    options={[
-                        { value: "", label: "Provider default" },
-                        ...miraContextLimits.map((limit) => ({
-                            value: String(limit),
-                            label: `At ${limit}%`,
-                        })),
-                    ]}
-                    onChange={(value) => {
-                        const { contextLimit: _, ...rest } = draft;
-                        const limit = miraContextLimits.find(
-                            (entry) => String(entry) === value
-                        );
-                        setDraft(limit ? { ...rest, contextLimit: limit } : rest);
-                    }}
-                />
-            </FormField>
+            {!reminder && (
+                <FormField label="Compact context">
+                    <Select
+                        label="Share of the context window filled before compaction"
+                        value={draft.contextLimit ? String(draft.contextLimit) : ""}
+                        disabled={disabled}
+                        options={[
+                            { value: "", label: "Provider default" },
+                            ...miraContextLimits.map((limit) => ({
+                                value: String(limit),
+                                label: `At ${limit}%`,
+                            })),
+                        ]}
+                        onChange={(value) => {
+                            const { contextLimit: _, ...rest } = draft;
+                            const limit = miraContextLimits.find(
+                                (entry) => String(entry) === value
+                            );
+                            setDraft(limit ? { ...rest, contextLimit: limit } : rest);
+                        }}
+                    />
+                </FormField>
+            )}
         </>
     );
 }

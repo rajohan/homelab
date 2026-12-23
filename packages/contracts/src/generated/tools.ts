@@ -112,6 +112,22 @@ export type Nullable_Event = {
         ];
     } | null;
     miraReminderAt: string | null;
+    miraReminderQueued?: boolean | null;
+    /**
+     * A calendar wake can select execution preferences, never a persona or extra access.
+     */
+    miraReminderSettings?: {
+        effort: string | null;
+        /**
+         * The model work moves to when its own model cannot run it, as a list of one model or
+         * none. An empty list on a conversation, automation, task or agent uses the next one that
+         * applies.
+         *
+         * @maxItems 1
+         */
+        fallbackModels: string[];
+        model: string | null;
+    } | null;
     notes: string;
     operatorReminderAt: string | null;
     startsAt: string;
@@ -3137,6 +3153,21 @@ export interface Appointment {
      * Changing a Mira wake time requires the signed-in operator.
      */
     miraReminderAt?: string | null;
+    /**
+     * Dashboard only. Omit to keep the wake preferences. An empty object restores inheritance.
+     */
+    miraReminderSettings?: {
+        effort?: string | null;
+        /**
+         * The model work moves to when its own model cannot run it, as a list of one model or
+         * none. An empty list on a conversation, automation, task or agent uses the next one that
+         * applies.
+         *
+         * @maxItems 1
+         */
+        fallbackModels?: string[];
+        model?: string | null;
+    };
     notes: string;
     /**
      * Omit to keep the previous reminder, or set null to disable it.
@@ -3257,6 +3288,22 @@ export interface Page1 {
             ];
         } | null;
         miraReminderAt: string | null;
+        miraReminderQueued?: boolean | null;
+        /**
+         * A calendar wake can select execution preferences, never a persona or extra access.
+         */
+        miraReminderSettings?: {
+            effort: string | null;
+            /**
+             * The model work moves to when its own model cannot run it, as a list of one model or
+             * none. An empty list on a conversation, automation, task or agent uses the next one that
+             * applies.
+             *
+             * @maxItems 1
+             */
+            fallbackModels: string[];
+            model: string | null;
+        } | null;
         notes: string;
         operatorReminderAt: string | null;
         startsAt: string;
@@ -3330,6 +3377,21 @@ export interface Update {
      * Changing a Mira wake time requires the signed-in operator.
      */
     miraReminderAt?: string | null;
+    /**
+     * Dashboard only. Omit to keep the wake preferences. An empty object restores inheritance.
+     */
+    miraReminderSettings?: {
+        effort?: string | null;
+        /**
+         * The model work moves to when its own model cannot run it, as a list of one model or
+         * none. An empty list on a conversation, automation, task or agent uses the next one that
+         * applies.
+         *
+         * @maxItems 1
+         */
+        fallbackModels?: string[];
+        model?: string | null;
+    };
     notes: string;
     /**
      * Omit to keep the previous reminder, or set null to disable it.
@@ -11028,6 +11090,24 @@ export const calendarFields = {
         description: "Changing a Mira wake time requires the signed-in operator.",
         format: "date-time",
         type: ["string", "null"],
+    },
+    miraReminderSettings: {
+        additionalProperties: false,
+        description:
+            "Dashboard only. Omit to keep the wake preferences. An empty object restores inheritance.",
+        properties: {
+            effort: { type: ["string", "null"] },
+            fallbackModels: {
+                default: [],
+                description:
+                    "The model work moves to when its own model cannot run it, as a list of one model or\nnone. An empty list on a conversation, automation, task or agent uses the next one that\napplies.",
+                items: { type: "string" },
+                maxItems: 1,
+                type: "array",
+            },
+            model: { type: ["string", "null"] },
+        },
+        type: "object",
     },
     notes: { maxLength: 8000, type: "string", "x-maxUtf16Length": 8000 },
     operatorReminderAt: {

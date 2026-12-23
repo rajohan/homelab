@@ -1,7 +1,7 @@
 import { FormField, Select } from "@homelab/ui";
 
 import { keptChoice, modelOptions } from "./modelChoices";
-import type { WorkChoices } from "./useWorkChoices";
+import type { ModelChoices } from "./useWorkChoices";
 
 /**
  * Choose the model work moves to when its own model cannot run it. The same picker serves
@@ -20,7 +20,7 @@ export function FallbackModel({
 }: {
     readonly value: readonly string[];
     readonly onChange: (models: string[]) => void;
-    readonly choices: WorkChoices;
+    readonly choices: ModelChoices;
     readonly disabled?: boolean;
     /**
      * Whose choice this is: Mira's, which the others end with, an agent's, which uses
@@ -34,7 +34,7 @@ export function FallbackModel({
 }) {
     const { catalog, agents, models, fresh } = choices;
     const saved = catalog.data?.fallbackModels ?? [];
-    const profile = agents.data?.find((entry) => entry.id === agent);
+    const profile = agents?.data?.find((entry) => entry.id === agent);
     // The choice an empty one uses, in the order a run looks for one. Mira's uses none.
     let inherits: { from: string; models: readonly string[] } | undefined;
     if (conversation?.length)
