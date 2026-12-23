@@ -400,6 +400,10 @@ neither is inferred from firing incidents or backup task history.
   excludes it from **Firing** and **Needs attention**. An inactive evaluation
   shows **No heartbeat** under **Needs attention**. This describes the rule
   evaluation only. Healthchecks monitors delivery separately.
+  The infrastructure summary counts firing alerts in VictoriaMetrics excluding
+  `Watchdog`. If no other alerts fire, a fresh Homelab `Watchdog` sample
+  confirms zero. Without that evidence the count stays unknown. A missing
+  heartbeat never hides a positive count.
   Three-minute-old snapshots or missed evaluations become unknown, never normal.
   Unloaded/disabled rules cannot be inferred from this API. Raw expressions,
   annotations, labels and provider error messages are not stored or displayed.

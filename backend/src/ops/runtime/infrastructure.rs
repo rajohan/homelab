@@ -13,6 +13,20 @@ use serde_json::json;
 use sqlx::PgPool;
 use tokio::time::{Duration, Instant, timeout_at};
 
+fn firing_alerts_query() -> String {
+    // An empty sum alone cannot distinguish a quiet site from missing alert data.
+    // Only a fresh Homelab heartbeat can supply zero. Real alerts always win.
+    const WATCHDOG: &str = r#"ALERTS{alertstate="firing",alertname="Watchdog",component="monitoring",site="home"}"#;
+    let heartbeat = metrics::while_fresh(
+        &format!("({WATCHDOG} == 1)"),
+        "and",
+        &format!("time() - timestamp({WATCHDOG})"),
+    );
+    format!(
+        r#"sum(ALERTS{{alertstate="firing",alertname!="Watchdog"}}) or 0 * max({heartbeat})"#
+    )
+}
+
 pub(super) async fn collect(
     pool: &PgPool,
     claim: &Claim,
@@ -25,13 +39,11 @@ pub(super) async fn collect(
         )
         .await?;
     let previous = history::saved(pool).await?.unwrap_or_default();
+    let firing_query = firing_alerts_query();
     let (reachable, total, firing, inventory) = tokio::try_join!(
         metrics::aggregate(source, "sum(up == 1)"),
         metrics::aggregate(source, "count(up)"),
-        metrics::aggregate(
-            source,
-            r#"sum(ALERTS{alertstate="firing",alertname!="Watchdog"})"#
-        ),
+        metrics::aggregate(source, &firing_query),
         inventory::collect(source, &previous)
     )?;
     let captured = Utc::now();
