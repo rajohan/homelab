@@ -40,10 +40,12 @@ pub(super) struct StartedRun {
     pub conversation_id: Uuid,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Presets {
     pub created: usize,
+    pub flows: usize,
+    pub unavailable: Vec<String>,
 }
 
 pub(crate) fn schema(name: &str) -> Option<Value> {

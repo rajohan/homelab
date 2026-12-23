@@ -24,6 +24,7 @@ pub(in crate::mira) use continuations::request_continuation;
 pub(super) mod controls;
 pub(in crate::mira) mod events;
 mod list;
+pub(super) mod presets;
 mod preview;
 pub(super) use list::Schedules;
 pub(super) use preview::Forecast;
@@ -150,7 +151,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Empty>(
         "mira_automations_presets",
-        "Install default automations in an empty collection, initially paused.",
+        "Add missing paused schedules, starter flows and the email specialist once. Preserve existing choices.",
     ),
 ];
 /// Pollers can defer unclaimed work until their next tick while a control change is in progress.
@@ -442,7 +443,11 @@ pub(super) async fn call(
     match op {
         "mira_automations_preview" => preview::forecast(pool, owner, input).await,
         "mira_automations_list" => {
-            list::list(pool, owner, serde_json::from_value(input)?).await
+            let request = serde_json::from_value(input)?;
+            if !crate::is_external() {
+                agents::ensure(pool, owner).await?;
+            }
+            list::list(pool, owner, request).await
         }
         "mira_automations_create" => {
             save(pool, owner, serde_json::from_value(input)?, None).await
@@ -509,28 +514,9 @@ pub(super) async fn call(
         }
         "mira_automations_presets" => {
             let _: Empty = serde_json::from_value(input)?;
-            let mut tx = pool.begin().await?;
-            controls(&mut tx, owner).await?;
-            if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL)").bind(owner).fetch_one(&mut *tx).await?{return Ok(json!(output::Presets { created:0 }))}
-            let presets: Vec<Definition> =
-                serde_json::from_str(include_str!("presets.json"))?;
-            let now = Utc::now();
-            for d in &presets {
-                insert(
-                    &mut tx,
-                    owner,
-                    Uuid::now_v7(),
-                    d,
-                    d.schedule.next(now, now)?,
-                    defaults(),
-                    "Review the schedule and integrations before enabling.",
-                )
-                .await?;
-            }
-            crate::event(&mut tx, owner, "presets.installed", "mira").await?;
-            tx.commit().await?;
-            Ok(json!(output::Presets {
-                created: presets.len()
+            Ok(json!(match agents::ensure(pool, owner).await? {
+                Some(initial) => initial,
+                None => presets::add(pool, owner).await?,
             }))
         }
         _ => Err(Error::missing("Unknown Mira automation operation.")),

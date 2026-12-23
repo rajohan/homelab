@@ -119,9 +119,9 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
 ## Specialist profiles
 
 - **Settings → Agents and models** manages all profiles. **Manage agents** in
-  Chat opens the same section. The dashboard's first request for the operator's
-  agents adds Coder, Reviewer, Researcher, Monitor, QA, Planner, Designer,
-  Recovery and Writer once. It skips
+  Chat opens the same section. The dashboard's first request for agents, flows
+  or schedules adds Coder, Reviewer, Researcher, Monitor, QA, Planner, Designer,
+  Recovery, Writer and Correspondent once. It skips
   existing names regardless of case and stops at the 24-profile limit. The
   `system:agents` setup event in `mira_audit` must survive retention and restore.
   A deleted or renamed starter stays that way. Existing teams stay unchanged.
@@ -129,11 +129,15 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
   [the starter profile](../backend/src/mira/agents/starters.rs) and turn on
   **Code edits** for documentation work. Coder and Writer can edit the delegating
   run's open code workspace. Monitor, QA and Planner can create or update tasks
-  and appointments and create reports. Reviewer, Designer, Researcher and Recovery only read.
+  and appointments and create reports. Reviewer, Designer, Researcher, Recovery
+  and Correspondent only read when delegated a subtask.
   These are initial delegation settings. Setup never changes an existing
-  profile, pins a model or creates a schedule. When setup creates both
+  profile or pins a model. When setup creates both
   Coder and Reviewer, it also tries to add **Code review** and assign
-  that new flow to the new Coder. Existing teams keep their choices.
+  that new flow to the new Coder. A new installation also gets
+  [paused schedules and two shared flows](mira.md#starter-schedules).
+  **Correspondent** leads the incoming email schedule under that schedule's
+  permissions. The profile does not enable mailbox access or sending.
 - Use **Writer** for documentation, runbooks, examples and other writing.
   For example, create a flow in **Settings → Agents and models** with Coder
   (Work), Writer (Work), Reviewer (Review) and QA (Review). Ask Writer to check
@@ -515,6 +519,8 @@ Individual uploads show progress and can be cancelled or retried. A
 retry of the same upload reuses its file ID. Provider image-context
 limits apply separately.
 
-New automation forms and five of the six [presets](../backend/src/mira/automations/presets.json)
-default to 15 minutes. **Memory review** has a 10-minute budget. The editor
-allows up to 60 minutes. Review the saved budget on existing schedules before enabling them.
+New automation forms default to 15 minutes. The [presets](../backend/src/mira/automations/presets.json)
+allow 5 minutes for incoming email and task changes, 10 for memory review and
+the two investigations, and 15 for other jobs. All steps and the lead share
+that limit, including time spent waiting for a specialist. The editor allows
+up to 60 minutes. Review the saved budget before enabling a schedule.

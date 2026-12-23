@@ -41,6 +41,9 @@ pub(in crate::mira) struct Schedules {
     /// Whole collection before filters, only on the first page of a list without an ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     counts: Option<Counts>,
+    /// Existing operators can opt in once. No effect on live jobs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    defaults_available: Option<bool>,
 }
 
 const FROM: &str = " FROM mira_automations a
@@ -127,12 +130,18 @@ pub(super) async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value,
     } else {
         None
     };
+    let defaults_available = if counts.is_some() && !crate::is_external() {
+        Some(presets::available(&mut tx, owner).await?)
+    } else {
+        None
+    };
     let (rows, next_cursor) =
         page::fetch(&mut *tx, query, field, sort, req.cursor.as_ref(), 30).await?;
     tx.commit().await?;
     Ok(json!(Schedules {
         rows,
         next_cursor,
-        counts
+        counts,
+        defaults_available
     }))
 }

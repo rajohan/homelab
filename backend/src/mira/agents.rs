@@ -1,5 +1,5 @@
 mod starters;
-pub(super) use starters::ensure;
+pub(super) use starters::{ensure, extend_team};
 
 use super::*;
 use sqlx::PgConnection;
@@ -1393,6 +1393,7 @@ pub(super) enum Icon {
     Compass,
     Rocket,
     Brain,
+    Mail,
 }
 
 /// The stored name of a picture's colour or icon.

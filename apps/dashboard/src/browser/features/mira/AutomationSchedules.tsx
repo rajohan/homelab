@@ -9,23 +9,18 @@ import {
     Inspector,
     InventoryToolbar,
     listContinuation,
+    Notice,
     queryRefresh,
     QueryStatus,
     ScrollList,
     SortControl,
     sortedListQuery,
+    Toast,
+    type ToastMessage,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import {
-    CalendarClock,
-    CalendarPlus,
-    Clock,
-    Layers,
-    Pause,
-    Plus,
-    Zap,
-} from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { CalendarClock, Clock, Layers, Pause, Plus, Zap } from "lucide-react";
+import { useDeferredValue, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { InventoryFilters } from "../operations/InventoryFilters";
@@ -39,6 +34,7 @@ import { automationSchedule, type Investigation } from "./automationSchedule";
 import { ImprovementPermission } from "./ImprovementPermission";
 import { MiraDisableDialog } from "./MiraDisableDialog";
 import { workSummary } from "./modelChoices";
+import { ScheduleDefaults } from "./ScheduleDefaults";
 import { useAutomationActions } from "./useAutomationActions";
 import { useFlows } from "./useFlows";
 import { useWorkChoices } from "./useWorkChoices";
@@ -87,6 +83,22 @@ export function AutomationSchedules({
     const { selected, select, actions, confirm, setConfirm, remove } =
         useAutomationActions(onHistory);
     const presets = useOperation(() => api.mira.automations.presets.mutate());
+    const newButton = useRef<HTMLButtonElement>(null);
+    const [toast, setToast] = useState<ToastMessage>();
+    const offerDefaults = query.data?.pages[0]?.defaultsAvailable && !presets.isSuccess;
+    async function addDefaults() {
+        const { created, flows } = await presets.mutateAsync(undefined);
+        setToast({
+            id: Date.now(),
+            tone: "positive",
+            message: `Added ${created} paused ${created === 1 ? "schedule" : "schedules"} and ${flows} ${flows === 1 ? "flow" : "flows"}.`,
+        });
+        // The one-time action disappears, so the dialog loses its focus target.
+        requestAnimationFrame(() => {
+            if (document.activeElement === document.body)
+                newButton.current?.focus({ preventScroll: true });
+        });
+    }
     const counts = query.data?.pages[0]?.counts;
     const stale = query.isRefetchError;
     const order = {
@@ -176,10 +188,12 @@ export function AutomationSchedules({
                     )
                 }
                 order={browse && <SortControl label="schedules" {...order} />}
+                actions={offerDefaults && <ScheduleDefaults onAdd={addDefaults} />}
                 primary={
                     <Button
                         size="sm"
                         aria-label="New automation"
+                        ref={newButton}
                         title="New automation"
                         onClick={() => select({ edit: "new" })}
                         icon={Plus}
@@ -246,30 +260,21 @@ export function AutomationSchedules({
                 {query.isSuccess &&
                     index.size === 0 &&
                     (counts?.all === 0 && !term && view === "all" ? (
-                        <EmptyState
-                            icon={CalendarClock}
-                            title="No schedules yet"
-                            description="Add daily summaries, dashboard improvement, heartbeat and memory routines. All start paused."
-                            action={
-                                <Button
-                                    icon={CalendarPlus}
-                                    className="max-[20rem]:px-2"
-                                    variant="secondary"
-                                    busy={presets.isPending}
-                                    onClick={() => presets.mutate(undefined)}
-                                >
-                                    Add defaults
-                                </Button>
-                            }
-                        />
+                        <EmptyState icon={CalendarClock} title="No schedules yet" />
                     ) : (
                         <EmptyState
                             icon={CalendarClock}
                             message="No matching schedules."
                         />
                     ))}
-                {presets.error && <ErrorNotice error={presets.error} />}
+                {presets.data && presets.data.unavailable.length > 0 && (
+                    <Notice tone="warning">
+                        Skipped due to a missing specialist or a name conflict —{" "}
+                        {presets.data.unavailable.join(", ")}.
+                    </Notice>
+                )}
             </div>
+            <Toast toast={toast} onDismiss={() => setToast(undefined)} />
             <ScrollList
                 framed
                 className="rounded-none border-0 bg-transparent"
