@@ -55,7 +55,7 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 For an upgrade, inspect and back up both databases before pausing writes.
 The [schema manifest](../backend/sql/baseline/signatures.json) sets the
 required revisions. For this release the Dashboard transition is from
-revision 46 to 47. Auth stays at revision 1. New databases initialize
+revision 46 through 47 to 48. Auth stays at revision 1. New databases initialize
 directly at the current baseline.
 
 Finish device sign-ins, drain browser sessions, reconcile pending publications
@@ -63,8 +63,9 @@ and verify the [restore rehearsal](#restore-rehearsal) before proceeding.
 Stop if inspection fails. Never initialize over a database or relabel a schema.
 
 Run `inspect` as the application roles before starting services. Require
-Dashboard 47 and Auth 1. Check that an existing [calendar wake](../backend/sql/migrations/dashboard/0047-wake-settings.sql)
-still inherits Mira's settings. Verify the [editor profile](editor-sync.md),
+Dashboard 48 and Auth 1. Check that an existing [calendar wake](../backend/sql/migrations/dashboard/0047-wake-settings.sql)
+still inherits Mira's settings. Verify that [scheduled investigations](../backend/sql/migrations/dashboard/0048-scheduled-flows.sql)
+keep their selected flow revision, trigger filters and cooldown. Verify the [editor profile](editor-sync.md),
 [Knowledge and existing memory](../backend/sql/migrations/dashboard/0046-knowledge.sql),
 including IDs, grants, chunks and embeddings. Open the [library](knowledge.md)
 and compare a packaged manual with the checked-out release. Check the

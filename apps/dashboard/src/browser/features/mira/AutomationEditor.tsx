@@ -43,6 +43,7 @@ import { intervalUnit } from "../jobs/scheduleForm";
 import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
 import { AutomationConditions } from "./AutomationConditions";
+import { AutomationFlow } from "./AutomationFlow";
 import { AutomationPreview } from "./AutomationPreview";
 import {
     automationEvents,
@@ -106,6 +107,9 @@ export function AutomationEditor({
         automation?.settings ?? miraDefaultChatSettings
     );
     const choices = useWorkChoices();
+    const [flow, setFlow] = useState(automation?.flow ?? undefined);
+    const changedFlow =
+        flow?.id !== automation?.flow?.id || flow?.version !== automation?.flow?.version;
     const [report, setReport] = useState(false);
     const [code, setCode] = useState(automation?.kind === "improvement");
     const [fallbackModels, setFallbackModels] = useState<string[]>(
@@ -201,6 +205,7 @@ export function AutomationEditor({
         prompt !== (automation?.prompt ?? (preset ? investigatePrompt : "")) ||
         delivery !== (automation?.delivery ?? "changes") ||
         changedSettings ||
+        changedFlow ||
         windowEnabled !== !!automation?.maintenance ||
         (windowEnabled &&
             JSON.stringify(scope) !== JSON.stringify(automation?.maintenance)) ||
@@ -256,6 +261,7 @@ export function AutomationEditor({
             fallbackModels,
             delivery,
             schedule: selectedSchedule,
+            ...(flow && { flow }),
             ...(maintenance && { maintenance }),
             budgetSeconds: Number(budget),
             kind: runKind(),
@@ -478,10 +484,12 @@ export function AutomationEditor({
                                 </p>
                             ) : (
                                 <AutomationPreview
-                                    key={JSON.stringify(selectedSchedule)}
+                                    key={JSON.stringify([selectedSchedule, flow])}
                                     schedule={selectedSchedule}
+                                    flow={flow}
                                     saved={
                                         automation &&
+                                        !changedFlow &&
                                         JSON.stringify(selectedSchedule) ===
                                             JSON.stringify(automation.schedule)
                                             ? automation
@@ -589,6 +597,7 @@ export function AutomationEditor({
                     )}
                 </div>
             )}
+            <AutomationFlow pin={flow} onChange={setFlow} disabled={save.isPending} />
             <WorkSettings
                 choices={choices}
                 scope="Automation"

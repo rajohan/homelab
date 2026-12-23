@@ -410,12 +410,21 @@ reviews, finishes with a review.
 Select **Default flow** on the profile that begins the sequence.
 **Conversation flow** can follow that default, select a saved flow or
 disable automatic routing for this chat. An ordinary chat or task can
-start the selected flow automatically. A thread handoff, delegated
-assignment or scheduled run cannot recursively start a flow. Mira can
+start the selected flow automatically. A thread handoff or delegated
+assignment cannot recursively start a flow. Mira can
 list available routes, request a saved version or supply a temporary
 sequence for a delegation. She cannot edit the saved library. Required
 reviews retain the operator's instructions and order. The server applies
 these instructions without disclosing them in the route list.
+
+Under **Automations → Schedules**, choose **Lead agent only** or pin a
+**Specialist flow** on any timed or event schedule. This selection is
+independent of the lead's default chat flow. **Run now** uses the same
+steps as an automatic run. Work steps read within the schedule's scope,
+review steps have no tools and only the lead can publish the report.
+The whole sequence shares one time budget. After editing a flow, review
+and select its new revision on each affected schedule before it can run
+again. Remove all references before deleting a flow.
 
 A review considers the assignment, answer, recorded checks, previous
 findings and any captured edit plan and diff. The complete request must

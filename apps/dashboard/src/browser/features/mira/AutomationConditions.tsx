@@ -7,7 +7,6 @@ import {
     type Rule,
     severities,
 } from "./automationSchedule";
-import { InvestigationFlow } from "./InvestigationFlow";
 
 /** Set the observation scope and automatic investigation cadence shared by saved and draft triggers.
  * @param props - Event-specific fields, current limits and replacement callback.
@@ -102,15 +101,6 @@ export function AutomationConditions({
                     />
                 </FormField>
             </div>
-            <InvestigationFlow
-                pin={rule.flow}
-                onChange={(pin) => {
-                    const next = { ...rule };
-                    if (pin) next.flow = pin;
-                    else delete next.flow;
-                    onChange(next);
-                }}
-            />
         </div>
     );
 }

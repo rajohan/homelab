@@ -1,23 +1,25 @@
+import type { MiraAutomation } from "@homelab/contracts/mira";
 import { Fieldset, Notice, QueryStatus, Select } from "@homelab/ui";
 import { Workflow } from "lucide-react";
 
-import type { Rule } from "./automationSchedule";
 import { FlowPath } from "./FlowPath";
 import { useAgents } from "./useAgents";
 import { useFlows } from "./useFlows";
 
-type Pin = NonNullable<Rule["flow"]>;
+type Pin = NonNullable<MiraAutomation["flow"]>;
 const key = (pin: Pin) => pin.id + "@" + pin.version;
 
 /** Pin an operator-selected flow revision without turning the run into a manual assignment.
  * @param props - Saved flow reference or a change callback when shown in the editor.
- * @returns The read-only work and review order, with explicit reselection after edits. */
-export function InvestigationFlow({
+ * @returns The work and review order, with explicit reselection after edits. */
+export function AutomationFlow({
     pin,
     onChange,
+    disabled = false,
 }: {
-    readonly pin: Rule["flow"];
+    readonly pin: MiraAutomation["flow"];
     readonly onChange?: (pin: Pin | undefined) => void;
+    readonly disabled?: boolean;
 }) {
     const flows = useFlows();
     const agents = useAgents();
@@ -39,10 +41,10 @@ export function InvestigationFlow({
     return (
         <div className="space-y-2">
             {onChange ? (
-                <Fieldset legend="Investigation flow">
+                <Fieldset legend="Specialist flow">
                     <Select
-                        label="Investigation flow"
-                        disabled={!flows.isSuccess}
+                        label="Specialist flow"
+                        disabled={disabled || !flows.isSuccess || choices.length === 0}
                         value={selected}
                         options={[{ value: "", label: "Lead agent only" }, ...choices]}
                         onChange={(value) => {
@@ -57,16 +59,21 @@ export function InvestigationFlow({
                     />
                 </Fieldset>
             ) : (
-                connected && (
+                (connected || stale) && (
                     <div className="flex items-center gap-2 text-sm font-medium wrap-anywhere">
                         <Workflow
                             className="shrink-0 text-accent-300"
                             size={16}
                             aria-hidden="true"
                         />
-                        {connected.name}
+                        {connected?.name ?? "Previous flow revision"}
                     </div>
                 )
+            )}
+            {onChange && flows.isSuccess && choices.length === 0 && (
+                <p className="text-sm text-primary-400">
+                    Create a flow in Settings → Agents and models.
+                </p>
             )}
             {stale && onChange && (
                 <Notice tone="warning">

@@ -33,7 +33,7 @@ export function WorkSettings({
         <details className="group/work min-w-0 rounded-lg border border-primary-700 bg-surface-card">
             <summary className="flex cursor-pointer list-none items-start gap-2 rounded-lg bg-surface-heading p-3 text-sm font-medium wrap-anywhere text-primary-100 group-open/work:rounded-b-none hover:text-white focus-visible:outline-2 focus-visible:outline-accent-300 [&::-webkit-details-marker]:hidden">
                 <span className="min-w-0 flex-1">
-                    Agent and model
+                    {scope === "Automation" ? "Lead agent and model" : "Agent and model"}
                     <span className="mt-1 block text-xs font-normal text-primary-400">
                         {[
                             workSummary(settings, agents.data, catalog.data),

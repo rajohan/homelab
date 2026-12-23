@@ -3947,6 +3947,10 @@ export interface Definition {
     budgetSeconds: number;
     delivery?: "reports" | "changes" | "silent";
     fallbackModels?: Fallbacks1;
+    /**
+     * Run this saved revision before the lead finishes. Omit for the lead alone.
+     */
+    flow?: Versioned1 | null;
     kind: "brief" | "summary" | "improvement" | "memory" | "custom";
     /**
      * For timed custom work only. Open the window while the automation runs.
@@ -3998,6 +4002,10 @@ export interface Definition {
     settings?: Settings | null;
     title: string;
 }
+export interface Versioned1 {
+    id: string;
+    version: number;
+}
 export interface Scope1 {
     /**
      * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
@@ -4031,20 +4039,12 @@ export interface Target {
 export interface Conditions {
     cooldownMinutes: number;
     delayMinutes: number;
-    /**
-     * Pinned operator selection. A newer recipe requires an explicit re-selection.
-     */
-    flow?: Versioned1 | null;
     minimumSeverity?: ("info" | "warning" | "error") | null;
     /**
      * Exact host, source or resource name. Empty matches the whole permitted inventory.
      */
     target: string;
     thresholdPercent?: number | null;
-}
-export interface Versioned1 {
-    id: string;
-    version: number;
 }
 export interface Settings {
     /**
@@ -4133,6 +4133,10 @@ export interface Schedules {
          * @maxItems 1
          */
         fallbackModels: string[];
+        flow?: {
+            id: string;
+            version: number;
+        } | null;
         id: string;
         kind: "brief" | "summary" | "improvement" | "memory" | "custom";
         maintenance?: {
@@ -4207,13 +4211,6 @@ export interface Schedules {
                         conditions?: {
                             cooldownMinutes: number;
                             delayMinutes: number;
-                            /**
-                             * Pinned operator selection. A newer recipe requires an explicit re-selection.
-                             */
-                            flow?: {
-                                id: string;
-                                version: number;
-                            } | null;
                             minimumSeverity: "info" | "warning" | "error" | null;
                             /**
                              * Exact host, source or resource name. Empty matches the whole permitted inventory.
@@ -4283,6 +4280,7 @@ export interface Preview {
      * fixed while trying different simulated instants.
      */
     anchor?: string | null;
+    flow?: Versioned2 | null;
     sample?:
         | (
               | {
@@ -4356,6 +4354,10 @@ export interface Preview {
                 }
           );
 }
+export interface Versioned2 {
+    id: string;
+    version: number;
+}
 export interface Probe {
     /**
      * Simulate the condition clearing while waiting for the delay.
@@ -4365,17 +4367,9 @@ export interface Probe {
     target: string;
     usedPercent?: number | null;
 }
-export interface Versioned2 {
-    id: string;
-    version: number;
-}
 export interface Conditions1 {
     cooldownMinutes: number;
     delayMinutes: number;
-    /**
-     * Pinned operator selection. A newer recipe requires an explicit re-selection.
-     */
-    flow?: Versioned2 | null;
     minimumSeverity?: ("info" | "warning" | "error") | null;
     /**
      * Exact host, source or resource name. Empty matches the whole permitted inventory.
@@ -4405,6 +4399,10 @@ export interface Update1 {
     budgetSeconds: number;
     delivery?: "reports" | "changes" | "silent";
     fallbackModels?: Fallbacks3;
+    /**
+     * Run this saved revision before the lead finishes. Omit for the lead alone.
+     */
+    flow?: Versioned3 | null;
     id: string;
     kind: "brief" | "summary" | "improvement" | "memory" | "custom";
     /**
@@ -4459,6 +4457,10 @@ export interface Update1 {
     version: number;
     [k: string]: unknown;
 }
+export interface Versioned3 {
+    id: string;
+    version: number;
+}
 export interface Scope2 {
     /**
      * Exact incident names. Leave empty to keep investigations on. Use current noncritical rules only.
@@ -4492,20 +4494,12 @@ export interface Target1 {
 export interface Conditions2 {
     cooldownMinutes: number;
     delayMinutes: number;
-    /**
-     * Pinned operator selection. A newer recipe requires an explicit re-selection.
-     */
-    flow?: Versioned3 | null;
     minimumSeverity?: ("info" | "warning" | "error") | null;
     /**
      * Exact host, source or resource name. Empty matches the whole permitted inventory.
      */
     target: string;
     thresholdPercent?: number | null;
-}
-export interface Versioned3 {
-    id: string;
-    version: number;
 }
 export interface Settings1 {
     /**

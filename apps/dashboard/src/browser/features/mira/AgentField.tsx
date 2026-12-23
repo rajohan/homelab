@@ -41,7 +41,7 @@ export function AgentField({
         });
     if (options.length === 1) return null;
     return (
-        <FormField label="Agent">
+        <FormField label={scope === "Automation" ? "Lead agent" : "Agent"}>
             <Select
                 label={`${scope} agent`}
                 value={settings.agent ?? ""}

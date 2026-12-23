@@ -221,7 +221,7 @@ pub(super) async fn call(
                 .execute(&mut *tx)
                 .await?;
             let used=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_agents WHERE owner=$1 AND flow_id=$2)
-                OR EXISTS(SELECT FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND schedule#>>'{conditions,flow,id}'=$2::uuid::text)
+                OR EXISTS(SELECT FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND flow->>'id'=$2::uuid::text)
                 OR EXISTS(SELECT FROM mira_conversations WHERE owner=$1 AND deleted_at IS NULL AND settings->>'flow'=$2::uuid::text)
                 OR EXISTS(SELECT FROM mira_flow_runs WHERE owner=$1 AND flow_id=$2 AND state IN ('working','reviewing'))")
                 .bind(owner).bind(q.id).fetch_one(&mut *tx).await?;

@@ -377,9 +377,11 @@ CREATE TABLE public.mira_automations (
     settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null}'::jsonb NOT NULL,
     fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
     maintenance jsonb,
+    flow jsonb,
     CONSTRAINT mira_automations_budget CHECK (((budget_seconds >= 30) AND (budget_seconds <= 3600))),
     CONSTRAINT mira_automations_delivery CHECK ((delivery = ANY (ARRAY['reports'::text, 'changes'::text, 'silent'::text]))),
-    CONSTRAINT mira_automations_fallback_models CHECK (((jsonb_typeof(fallback_models) = 'array'::text) AND (jsonb_array_length(fallback_models) <= 3)))
+    CONSTRAINT mira_automations_fallback_models CHECK (((jsonb_typeof(fallback_models) = 'array'::text) AND (jsonb_array_length(fallback_models) <= 3))),
+    CONSTRAINT mira_automations_flow CHECK (((flow IS NULL) OR ((jsonb_typeof(flow) = 'object'::text) AND (flow ? 'id'::text) AND (flow ? 'version'::text))))
 );
 
 CREATE TABLE public.mira_browser_access (

@@ -9,6 +9,7 @@ use chrono::Duration;
 #[serde(deny_unknown_fields)]
 pub(super) struct Preview {
     schedule: MiraSchedule,
+    flow: Option<Versioned>,
     saved: Option<Versioned>,
     /// An unsaved interval has no database anchor. Keep its first preview
     /// fixed while trying different simulated instants.
@@ -141,6 +142,7 @@ pub(super) async fn forecast(
 ) -> Result<Value, Error> {
     let Preview {
         schedule,
+        flow,
         saved,
         anchor: proposed,
         sample,
@@ -153,7 +155,7 @@ pub(super) async fn forecast(
         ));
     }
     let mut blockers = vec![];
-    if let Some(pin)=schedule.flow() && !sqlx::query_scalar::<_,bool>(
+    if let Some(pin)=flow && !sqlx::query_scalar::<_,bool>(
         "SELECT EXISTS(SELECT FROM mira_flows WHERE owner=$1 AND id=$2 AND version=$3)")
         .bind(owner).bind(pin.id).bind(pin.version).fetch_one(pool).await?{
         blockers.push("The selected flow changed. Review and select it again.");
@@ -162,7 +164,7 @@ pub(super) async fn forecast(
         event.validate(conditions.as_ref())?;
     }
     if let Some(Versioned { id, version }) = saved {
-        let row=sqlx::query(concat!("SELECT a.schedule,a.next_run_at,
+        let row=sqlx::query(concat!("SELECT a.schedule,a.flow,a.next_run_at,
       a.kind='memory' AND a.settings->>'useMemory' IS NOT DISTINCT FROM 'false' AS memory_off,
       EXISTS(SELECT FROM mira_switches w WHERE w.owner=a.owner AND w.key='automation:'||a.id::text AND w.enabled) AS enabled,
       NOT EXISTS(SELECT FROM mira_switches w WHERE w.owner=a.owner AND w.key='autonomy' AND NOT w.enabled) AS autonomous,
@@ -175,7 +177,12 @@ pub(super) async fn forecast(
       WHERE a.owner=$1 AND a.id=$2 AND a.version=$3 AND a.deleted_at IS NULL"))
    .bind(owner).bind(id).bind(version).fetch_optional(pool).await?
    .ok_or_else(||Error::conflict("This automation changed. Refresh it before previewing."))?;
-        if row.get::<Value, _>("schedule") != json!(schedule) {
+        if row.get::<Value, _>("schedule") != json!(schedule)
+            || row
+                .try_get::<Option<Json<Versioned>>, _>("flow")?
+                .map(|p| p.0)
+                != flow
+        {
             return Err(Error::conflict(
                 "Preview the edited schedule before saving.",
             ));

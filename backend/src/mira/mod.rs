@@ -146,6 +146,9 @@ macro_rules! run_model_sources {
 macro_rules! live_parent {
     () => {
         "(NOT p.cancel_requested AND p.approval_revoked_at IS NULL
+         AND (p.automation_id IS NULL OR (p.state='running'
+             AND p.lease_expires_at>clock_timestamp()
+             AND p.started_at+make_interval(secs=>p.budget_seconds)>clock_timestamp()) IS TRUE)
          AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=p.task_id AND task.owner=p.owner
              AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=p.created_at)))"
     };
@@ -163,6 +166,20 @@ macro_rules! assigned_editor {
                  SELECT FROM mira_flow_runs f WHERE f.id=c.flow_run_id AND f.owner=c.owner
                  AND f.parent_run_id=c.parent_run_id AND f.state='working'
                  AND f.details->>'workId'=c.id::text AND (f.details->'editors') ? g.id::text)))"
+    };
+}
+
+// Scheduled steps refer to the original request. Never persist copies of
+// incoming messages or a private conversation excerpt in assignment chats.
+// Shared between the executor and the tool-free review request.
+macro_rules! assignment_prompt {
+    () => {
+        "CASE WHEN r.automation_id IS NOT NULL AND c.parent_run_id IS NOT NULL THEN
+          (SELECT message.content FROM mira_runs lead
+           JOIN mira_messages message ON message.id=lead.user_message_id AND message.conversation_id=lead.conversation_id
+           WHERE lead.id=c.parent_run_id AND lead.owner=r.owner AND lead.automation_id=r.automation_id
+               AND lead.automation_kind=r.automation_kind AND lead.state='running' AND NOT lead.cancel_requested)
+         ELSE m.content END"
     };
 }
 

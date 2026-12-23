@@ -24,16 +24,14 @@ struct Watch {
 }
 
 const KEY: &str = "mira.operational-watches";
-const ENABLED:&str="SELECT a.id,a.owner,a.schedule,
-    EXISTS(SELECT FROM mira_flows f WHERE f.owner=a.owner
-       AND f.id::text=a.schedule#>>'{conditions,flow,id}' AND f.version::text=a.schedule#>>'{conditions,flow,version}') AS flow_ready,
+const ENABLED:&str=concat!("SELECT a.id,a.owner,a.schedule,
     greatest(s.changed_at,g.changed_at) AS enabled_at
     FROM mira_automations a
     JOIN mira_switches s ON s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled
     LEFT JOIN mira_switches g ON g.owner=a.owner AND g.key='autonomy'
     WHERE a.deleted_at IS NULL AND a.kind='summary' AND a.schedule->>'kind'='event'
       AND a.schedule ? 'conditions' AND coalesce(g.enabled,true)
-    ORDER BY a.id";
+      AND ", current_flow!(), " ORDER BY a.id");
 
 pub(super) async fn poll(
     pool: &PgPool,
@@ -77,11 +75,12 @@ pub(super) async fn poll(
         }
         // A completed edit could have preceded the successful try-lock.
         let schedule: Value = row.get("schedule");
-        if !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_automations a
+        if !sqlx::query_scalar::<_,bool>(concat!("SELECT EXISTS(SELECT FROM mira_automations a
              JOIN mira_switches s ON s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled
              LEFT JOIN mira_switches g ON g.owner=a.owner AND g.key='autonomy'
              WHERE a.id=$1 AND a.schedule=$2 AND a.deleted_at IS NULL AND a.kind='summary'
-             AND coalesce(g.enabled,true) AND greatest(s.changed_at,g.changed_at)=$3)")
+             AND coalesce(g.enabled,true) AND greatest(s.changed_at,g.changed_at)=$3
+             AND ", current_flow!(), ")"))
             .bind(id).bind(&schedule).bind(since).fetch_one(&mut **tx).await?{continue}
         let MiraSchedule::Trigger(Trigger::Event {
             event,
@@ -96,9 +95,6 @@ pub(super) async fn poll(
         let Some(kind) = schedule["event"].as_str() else {
             continue;
         };
-        if rule.flow.is_some() && !row.get::<bool, _>("flow_ready") {
-            continue;
-        }
         let watch = watches.entry(id).or_default();
         if watch.enabled_at != Some(since) {
             *watch = Watch {

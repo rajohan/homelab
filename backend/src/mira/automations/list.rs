@@ -72,7 +72,7 @@ pub(super) async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value,
         .push(key)
         .push(
             r#" AS __key FROM (
-        SELECT a.id,a.title,a.prompt,a.kind,a.delivery,a.schedule,a.settings,
+        SELECT a.id,a.title,a.prompt,a.kind,a.delivery,a.schedule,a.flow,a.settings,
             CASE WHEN "#,
         )
         .push_bind(crate::calendar::can_read_automatic())
