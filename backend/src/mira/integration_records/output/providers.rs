@@ -74,6 +74,7 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         mail::inbox::organize::NAME | mail::inbox::organize::MANAGE => {
             serialized_schema::<mail::inbox::organize::Flags>()
         }
+        mail::inbox::COUNTS => serialized_schema::<mail::inbox::MailCounts>(),
         "mira_mail_list" => serialized_schema::<Inbox>(),
         mail::inbox::READ => serialized_schema::<MessageDetail>(),
         "mira_mail_attachment_import" => serialized_schema::<Imported>(),

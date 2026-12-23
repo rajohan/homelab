@@ -121,6 +121,14 @@ when the first recovery poll happens later.
 Pausing one mail automation stops only that automation; global automatic-work pause
 prevents automatic dispatch. Receipts and pause reasons remain available.
 
+The morning brief gives only its lead access to `mira_mail_counts`. The
+service returns the received and unread counts for the same 24-hour window
+and applies the inbox's normal eligibility rules. It keeps message fields
+and cursors out of model context and leaves read status unchanged. The
+service checks the run and mailbox before every page and after completion.
+An incomplete result, including more than five pages of up to 100 messages,
+leaves both counts unavailable.
+
 `mira_mail_list` and `mira_mail_read` use a fixed provider origin. They recheck
 account binding, the integration control and the current run lease before and
 after provider access. Metadata listing is bounded to 100 messages and a 31-day

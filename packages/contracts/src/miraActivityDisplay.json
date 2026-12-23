@@ -106,6 +106,7 @@
         "mira_github_pull_request": "Read pull request",
         "mira_github_file": "Read repository file",
         "mira_github_tree": "List repository files",
+        "mira_mail_counts": "Count received and unread mail",
         "mira_mail_list": "List inbox messages",
         "mira_mail_read": "Read email",
         "mira_mail_manage": "Organize email",
