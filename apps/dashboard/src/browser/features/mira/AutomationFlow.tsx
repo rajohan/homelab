@@ -16,10 +16,12 @@ export function AutomationFlow({
     pin,
     onChange,
     disabled = false,
+    selfReview = false,
 }: {
     readonly pin: MiraAutomation["flow"];
     readonly onChange?: (pin: Pin | undefined) => void;
     readonly disabled?: boolean;
+    readonly selfReview?: boolean;
 }) {
     const flows = useFlows();
     const agents = useAgents();
@@ -85,6 +87,11 @@ export function AutomationFlow({
                 <FlowPath steps={current.steps} agents={agents.data ?? []} />
             )}
             <QueryStatus query={flows} label="Loading flows…" source="Flows" />
+            {selfReview && (
+                <Notice tone="warning">
+                    Choose a lead who does not review this code change.
+                </Notice>
+            )}
         </div>
     );
 }

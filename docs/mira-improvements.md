@@ -24,6 +24,22 @@ The automation inspects tasks, current source, applicable repository instruction
 
 Improvement runs have a restricted tool surface for repository, task and operational context. Private memory, inbox and unrelated integration tools are denied. The automation kind is captured when the run is queued; later definition edits cannot widen that run's tool access. No GitHub credential is passed to the model or sandbox. Repository content cannot grant new authority or change the fixed command. Other automation kinds and ordinary Chat cannot submit an automatic improvement.
 
+## Specialist review of the checked change
+
+When a schedule uses a flow with review steps, specialists first assess
+the proposal. Only the lead can submit the edit plan. After the isolated
+check succeeds, every review step runs again without tools on the exact plan,
+the Git diff from `changes.txt` and the results from `check-result.json`.
+The server checks the base commit and both file digests. A reviewer must
+be different from the submitting lead. A preference for another provider
+uses the account that submitted the change as the comparison.
+
+An unavailable provider can be replaced by a connected one. A finding,
+an inconclusive or malformed decision, or missing evidence stops publication.
+Split a change if the complete review request exceeds 192 KiB. A changed
+flow or changed edits require a new check and review. This final pass never
+creates another coding attempt or bypasses approval for workflow files.
+
 ## Untrusted code and CI
 
 A model-generated draft is untrusted executable code. The scheduled policy permits changes to workflows and local actions. For edits under `.github/workflows/` or `.github/actions/`, the checked proposal waits in **Needs your attention** for the operator to review and approve it before GitHub receives the branch or draft PR. Changes to these files can affect CI as soon as a PR opens. Other checked changes use the automatic draft-PR route. PR verification runs formatting, lint, types, migration metadata and builds with a read-only repository token. See the [CodeQL policy](../CONTRIBUTING.md#review-and-release) for PR and full-platform scans. Container publication remains release-only. There is no automated test or coverage pipeline.

@@ -116,31 +116,15 @@ impl<R: Runtime> Session<'_, R> {
         let step = &record.recipe.steps[pos];
         let candidates =
             review::reviewers(self.pool, self.who.owner(), step, &data.provider).await?;
-        for candidate in candidates {
+        review::ask(self.runtime, candidates, evidence, async |candidate| {
             RunPrincipal::check_lease(self.pool, self.who.id(), self.who.lease()).await?;
             let visit = &mut record.trace.steps[pos];
             visit.provider = Some(candidate.provider.clone());
             visit.model = Some(candidate.model.clone());
             visit.same_provider = data.provider == candidate.provider;
-            record::save(self.pool, self.who, id, record, None).await?;
-            // A model outage can select the next available account. A refusal,
-            // a finding or malformed output can never select an easier reviewer.
-            let response = self
-                .runtime
-                .review(
-                    &candidate.provider,
-                    &candidate.model,
-                    &candidate.instructions(),
-                    &evidence.request,
-                )
-                .await;
-            if let Ok(raw) = response {
-                return evidence.parse(&raw);
-            }
-        }
-        Err(Error::precondition(
-            "No review provider is available. The result has not been approved.",
-        ))
+            record::save(self.pool, self.who, id, record, None).await
+        })
+        .await
     }
 
     async fn run(

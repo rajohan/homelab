@@ -1,10 +1,12 @@
 //! Resume an accepted improvement without inheriting a model lease or GitHub write authority.
 use super::{automatic::Submission, *};
+use crate::mira::runtime::Runtime;
 use crate::{
     attachments::{FileIdentity, Reservations},
     ops::{Publication, publish_notification},
 };
 use sqlx::Row;
+mod review;
 
 pub(in crate::mira) struct Attempt {
     id: Uuid,
@@ -259,6 +261,7 @@ impl Attempt {
         &self,
         pool: &PgPool,
         github: Option<&'static github::Provider>,
+        runtime: &impl Runtime,
     ) -> Result<(), Error> {
         let mut tx = self.lock(pool).await?;
         let authorized = github.is_some() && self.allowed(&mut tx).await?;
@@ -299,7 +302,10 @@ impl Attempt {
             .improvement_source(pool, self, &proposal.commit, (!checking).then_some(plan))
             .await?;
         if checking {
-            self.queue_publication(pool, &proposal).await
+            let approval = self
+                .review_checked(pool, runtime, &proposal, &bytes)
+                .await?;
+            self.queue_publication(pool, &proposal, approval).await
         } else {
             let mut reservations = Reservations::new(pool);
             let result = self
@@ -359,11 +365,15 @@ impl Attempt {
         &self,
         pool: &PgPool,
         q: &Submission,
+        approval: Option<review::Approval>,
     ) -> Result<(), Error> {
         let mut tx = self.guarded(pool).await?;
         if !self.successful_check(&mut tx, true).await? {
             tx.commit().await?;
             return Ok(());
+        }
+        if let Some(approval) = approval {
+            approval.record(&mut tx, self).await?;
         }
         let review = q.needs_workflow_review();
         let hash = integration_records::code::scheduled(
@@ -398,11 +408,12 @@ impl Attempt {
 pub(in crate::mira) async fn cycle(
     pool: &PgPool,
     github: Option<&'static github::Provider>,
+    runtime: &impl Runtime,
 ) -> Result<(), Error> {
     let Some(a) = Attempt::claim(pool).await? else {
         return Ok(());
     };
-    if let Err(e) = a.advance(pool, github).await {
+    if let Err(e) = a.advance(pool, github, runtime).await {
         if e.0 == axum::http::StatusCode::INTERNAL_SERVER_ERROR || a.state == "publishing"
         {
             return Err(e);

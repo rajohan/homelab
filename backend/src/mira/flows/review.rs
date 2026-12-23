@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::collections::{BTreeSet, VecDeque};
 
-pub(super) struct Reviewer {
+pub(in crate::mira) struct Reviewer {
     pub provider: String,
     pub model: String,
     instructions: String,
@@ -16,7 +16,7 @@ pub(super) struct Reviewer {
 /// Select one capable model per connected provider. A disconnected, stale
 /// or exhausted account is not an alternative. Honor the profile's model
 /// and ordered fallbacks within a provider before its defaults.
-pub(super) async fn reviewers(
+pub(in crate::mira) async fn reviewers(
     pool: &PgPool,
     owner: &str,
     step: &Step,
@@ -56,7 +56,7 @@ pub(super) async fn reviewers(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum ResultKind {
+pub(in crate::mira) enum ResultKind {
     Approved,
     Changes,
     Inconclusive,
@@ -71,7 +71,7 @@ struct Issue {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Verdict {
+pub(in crate::mira) struct Verdict {
     pub verdict: ResultKind,
     digest: String,
     pub note: String,
@@ -87,7 +87,7 @@ impl Verdict {
     }
 }
 
-pub(super) struct Evidence {
+pub(in crate::mira) struct Evidence {
     pub digest: String,
     pub work: String,
     pub request: String,
@@ -177,6 +177,33 @@ impl Evidence {
         }
         Ok(reply)
     }
+}
+
+/// Try another connected account only on unavailability. A refusal, a finding
+/// or a malformed verdict can never select an easier reviewer.
+pub(in crate::mira) async fn ask(
+    runtime: &impl crate::mira::runtime::Runtime,
+    candidates: Vec<Reviewer>,
+    evidence: &Evidence,
+    mut before: impl AsyncFnMut(&Reviewer) -> Result<(), Error>,
+) -> Result<Verdict, Error> {
+    for candidate in candidates {
+        before(&candidate).await?;
+        if let Ok(raw) = runtime
+            .review(
+                &candidate.provider,
+                &candidate.model,
+                &candidate.instructions(),
+                &evidence.request,
+            )
+            .await
+        {
+            return evidence.parse(&raw);
+        }
+    }
+    Err(Error::precondition(
+        "No review provider is available. The result has not been approved.",
+    ))
 }
 
 impl Reviewer {
