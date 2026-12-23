@@ -507,7 +507,7 @@ Suppressed and resolved incidents remain available in Alerts. The tool's
 observation time records the read. Use the timestamps of the individual
 sources to judge how recent their measurements are.
 
-The `pbs-verification` backup task tracks the scheduled weekly job.
+The `pbs-verification` backup task tracks the [daily PBS verification](monitoring-operations.md#backups).
 `lastSuccessfulSnapshotCheck` reports the latest successful single-copy
 verification requested through the dashboard, even outside the 30 recent
 jobs. Use `finishedAt` for the check and `snapshotCreatedAt` for the copy.

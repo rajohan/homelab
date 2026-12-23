@@ -61,8 +61,8 @@ groups:
       component: backup
     annotations:
       summary: 'Successful backup/verification overdue: {{ $labels.host }} / {{ $labels.task }}'
-      description: Daily backups allow 32 hours; the scheduled complete verification job allows 9 days. Check schedule, storage
-        and native task results.
+      description: The last successful daily backup or verification is over 32 hours old. Check the schedule, storage and
+        native task results.
   - alert: BackupHistoryNotEstablished
     expr: homelab_backup_last_success_timestamp_seconds{job="node"} == 0
     for: 30m
