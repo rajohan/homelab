@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-alpha.15](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.14...v2.0.0-alpha.15) (2026-12-23)
+
+
+### Bug Fixes
+
+* **mira:** default daily reports to Bokmål and check weather and mail in the morning ([#941](https://github.com/rajohan/homelab/issues/941)) ([e457e9d](https://github.com/rajohan/homelab/commit/e457e9da1708bd9448dffbb8b39c046bafc20424))
+* **ops:** confirm zero firing alerts with a fresh Watchdog ([#940](https://github.com/rajohan/homelab/issues/940)) ([9e0fcbd](https://github.com/rajohan/homelab/commit/9e0fcbdfa8c8ec0d4cb255c0513b3eeeb88d6fc5))
+
 ## [2.0.0-alpha.14](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.13...v2.0.0-alpha.14) (2026-12-23)
 
 
