@@ -51,7 +51,11 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
   Agents and models** holds the shared default model, a thinking level for it
   and a default fallback model. When a conversation, task or automation leaves
   both model and Thinking open, it uses the assigned specialist's selection if
-  present. Otherwise it inherits Mira's. Reminders inherit Mira's defaults.
+  present. Otherwise it inherits Mira's. Calendar reminders inherit Mira's
+  defaults unless the operator chooses a model, Thinking level or fallback
+  under **Wake Mira**. Each choice applies to that wake only. Turning off
+  the wake clears those choices. A wake already queued keeps its settings
+  until the operator reschedules it. Ordinary notifications need no model.
 - **Use Mira's model** follows the shared selection. **Use ChatGPT's default**
   and **Use Claude's default** follow the named account even if Mira changes
   provider. These choices appear only when the provider identifies a default.

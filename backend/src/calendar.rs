@@ -4,10 +4,12 @@ pub(crate) use maintenance::automatic;
 mod output;
 
 use crate::mcp::input_schema;
+use crate::mira::reminders::WakeSettings;
 use chrono::{DateTime, Duration, Utc};
 use input::{Appointment, Cursor, Range, Reference, Revision, Update, zone};
 use output::{Event, PAGE, Page, item};
 use serde_json::Value;
+use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
@@ -244,12 +246,39 @@ async fn save(
         proposed_by_mira,
     )
     .await?;
-    let (id, version, kind) = if let Some((id, old)) = previous {
-        let old_mira_at: Option<DateTime<Utc>> = old.try_get("mira_reminder_at")?;
-        let mira_at = event.mira_reminder_at.resolve(old_mira_at);
-        if crate::is_machine() && mira_at != old_mira_at {
+    let (old_mira_at, run, saved) = match &previous {
+        Some((_, row)) => (
+            row.try_get("mira_reminder_at")?,
+            row.try_get::<Option<Uuid>, _>("mira_reminder_run_id")?,
+            row.try_get::<Option<Json<WakeSettings>>, _>("mira_reminder_settings")?,
+        ),
+        None => (None, None, None),
+    };
+    let mira_at = event.mira_reminder_at.resolve(old_mira_at);
+    if crate::is_machine() && mira_at != old_mira_at {
+        return Err(Error::forbidden(WAKE_RESTRICTED));
+    }
+    let preferences = if let Some(settings) = event.mira_reminder_settings.as_ref() {
+        if crate::is_external() || proposed_by_mira {
             return Err(Error::forbidden(WAKE_RESTRICTED));
         }
+        if mira_at.is_none() {
+            return Err(Error::bad("Set a Mira reminder before choosing a model."));
+        }
+        let inherited = WakeSettings::default();
+        if saved.as_deref().unwrap_or(&inherited) != settings {
+            if run.is_some() && mira_at == old_mira_at {
+                return Err(Error::conflict(
+                    "This reminder has already been queued. Choose a new wake time to change its model.",
+                ));
+            }
+            settings.validate(tx, saved.as_deref()).await?;
+        }
+        (settings != &inherited).then_some(Json(settings))
+    } else {
+        saved.as_deref().filter(|_| mira_at.is_some()).map(Json)
+    };
+    let (id, version, kind) = if let Some((id, old)) = previous {
         let operator_at = event
             .operator_reminder_at
             .resolve(old.try_get("operator_reminder_at")?);
@@ -259,7 +288,6 @@ async fn save(
             .or(old.try_get::<Option<&str>, _>("time_zone")?);
         let deadline =
             event.wake_deadline(name.map(zone).transpose()?, operator_at, mira_at)?;
-        let run: Option<Uuid> = old.try_get("mira_reminder_run_id")?;
         // Extending an expired appointment can make a missed reminder eligible again.
         let checked_at: DateTime<Utc> = old.try_get("checked_at")?;
         if crate::is_machine()
@@ -279,7 +307,8 @@ async fn save(
             time_zone=$9, version=version+1, maintenance_source=NULL,
             operator_reminded_at=CASE WHEN operator_reminder_at=$10 THEN operator_reminded_at END,
             mira_reminder_run_id=CASE WHEN mira_reminder_at=$11 THEN mira_reminder_run_id END,
-            operator_reminder_at=$10, mira_reminder_at=$11, mira_reminder_until=$12, maintenance=$13
+            operator_reminder_at=$10, mira_reminder_at=$11, mira_reminder_until=$12, maintenance=$13,
+            mira_reminder_settings=$14
             WHERE owner=$1 AND id=$2 RETURNING version",
         )
         .bind(owner)
@@ -295,6 +324,7 @@ async fn save(
         .bind(mira_at)
         .bind(deadline)
         .bind(event.maintenance.as_ref().map(sqlx::types::Json))
+        .bind(preferences)
         .fetch_one(&mut **tx)
         .await?;
         (
@@ -304,10 +334,6 @@ async fn save(
         )
     } else {
         let operator_at = event.operator_reminder_at.resolve(None);
-        let mira_at = event.mira_reminder_at.resolve(None);
-        if crate::is_machine() && mira_at.is_some() {
-            return Err(Error::forbidden(WAKE_RESTRICTED));
-        }
         let deadline = event.wake_deadline(
             event.time_zone.as_deref().map(zone).transpose()?,
             operator_at,
@@ -317,8 +343,8 @@ async fn save(
         sqlx::query(
             "INSERT INTO mira_calendar_events
              (owner,title,notes,location,all_day,starts_at,ends_at,time_zone,created_by,
-              operator_reminder_at,mira_reminder_at,mira_reminder_until,id,maintenance)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$13,$9,$10,$11,$12,$14)",
+              operator_reminder_at,mira_reminder_at,mira_reminder_until,id,maintenance,mira_reminder_settings)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$13,$9,$10,$11,$12,$14,$15)",
         )
         .bind(owner)
         .bind(&event.title)
@@ -334,6 +360,7 @@ async fn save(
         .bind(id)
         .bind(if proposed_by_mira { "mira" } else { "operator" })
         .bind(event.maintenance.as_ref().map(sqlx::types::Json))
+        .bind(preferences)
         .execute(&mut **tx)
         .await?;
         (id, 1, "calendar.created".to_owned())
@@ -395,7 +422,7 @@ async fn lock_event(
     version: i32,
 ) -> Result<PgRow, Error> {
     let row = sqlx::query(
-        "SELECT created_by, time_zone, starts_at, ends_at, maintenance, operator_reminder_at, mira_reminder_at, mira_reminder_run_id, now() AS checked_at,
+        "SELECT created_by, time_zone, starts_at, ends_at, maintenance, operator_reminder_at, mira_reminder_at, mira_reminder_settings, mira_reminder_run_id, now() AS checked_at,
              (mira_reminder_at IS NOT NULL AND mira_reminder_until > now()) IS TRUE AS unexpired
          FROM mira_calendar_events WHERE owner=$1 AND id=$2 AND version=$3
           AND ($4 OR created_by<>'system') FOR UPDATE",

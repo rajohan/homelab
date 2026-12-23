@@ -517,8 +517,10 @@ CREATE TABLE public.mira_calendar_events (
     time_zone text,
     maintenance jsonb,
     maintenance_source text,
+    mira_reminder_settings jsonb,
     CONSTRAINT mira_calendar_creator CHECK ((created_by = ANY (ARRAY['operator'::text, 'mira'::text, 'system'::text]))),
-    CONSTRAINT mira_calendar_interval CHECK ((ends_at > starts_at))
+    CONSTRAINT mira_calendar_interval CHECK ((ends_at > starts_at)),
+    CONSTRAINT mira_calendar_wake_settings CHECK (((mira_reminder_settings IS NULL) OR ((mira_reminder_at IS NOT NULL) AND (jsonb_typeof(mira_reminder_settings) = 'object'::text))))
 );
 
 CREATE TABLE public.mira_channel_members (

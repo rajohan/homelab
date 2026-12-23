@@ -65,6 +65,10 @@ pub(super) struct Event {
     operator_reminder_at: Option<Timestamp>,
     mira_reminder_at: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    mira_reminder_settings: Option<crate::mira::reminders::WakeSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mira_reminder_queued: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     maintenance: Option<super::maintenance::Scope>,
     local_times: LocalTimes,
 }
@@ -124,6 +128,17 @@ pub(super) fn item(row: &PgRow, display_zone: Option<Tz>) -> Result<Event, Error
         version: row.try_get("version")?,
         operator_reminder_at: operator_at.map(utc),
         mira_reminder_at: mira_at.map(utc),
+        mira_reminder_settings: if crate::is_external() {
+            None
+        } else {
+            row.try_get::<Option<sqlx::types::Json<_>>, _>("mira_reminder_settings")?
+                .map(|settings| settings.0)
+        },
+        mira_reminder_queued: (!crate::is_external()
+            && row
+                .try_get::<Option<Uuid>, _>("mira_reminder_run_id")?
+                .is_some())
+        .then_some(true),
         maintenance: row
             .try_get::<Option<sqlx::types::Json<super::maintenance::Scope>>, _>(
                 "maintenance",

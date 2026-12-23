@@ -23,6 +23,7 @@ import { ClockArrowDown } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { useModelChoices } from "../mira/useWorkChoices";
 import { RecordEditor } from "../operations/RecordEditor";
 import { useOperation } from "../operations/useOperation";
 import { floatingDay } from "./calendarDays";
@@ -31,8 +32,10 @@ import { reminderInstant, reminderSelection } from "./calendarReminder";
 import { CalendarReminderField } from "./CalendarReminderField";
 import { MaintenanceFields } from "./MaintenanceFields";
 import { completeScope, coversScope, type MaintenanceDraft } from "./maintenanceScope";
+import { WakeModelFields, type WakeSettings } from "./WakeModelFields";
 
 const viewerTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const inheritedWake: WakeSettings = { model: null, effort: null, fallbackModels: [] };
 
 /** Create, edit or remove an appointment using the shared dashboard controls.
  * @param props - Selected day, optional existing revision, and close action.
@@ -94,6 +97,14 @@ export function CalendarEditor({
     );
     const operatorAt = reminderInstant(operator, localStart, draft.timeZone);
     const miraAt = reminderInstant(mira, localStart, draft.timeZone);
+    const savedWake = original?.miraReminderSettings ?? inheritedWake;
+    const [wake, setWake] = useState(savedWake);
+    const choices = useModelChoices(miraAt !== null);
+    const queued =
+        !!original?.miraReminderQueued &&
+        !!draft.miraReminderAt &&
+        Date.parse(draft.miraReminderAt) === miraAt;
+    const preferences = miraAt !== null && !queued ? wake : undefined;
     function reminderError(
         at: number | null,
         recipient: "operator" | "mira",
@@ -156,6 +167,7 @@ export function CalendarEditor({
         scope,
         operator,
         mira,
+        preferences,
     };
     const [initial] = useState(() => JSON.stringify(fields));
     // Deletion already asks for confirmation before leaving the calendar.
@@ -214,6 +226,7 @@ export function CalendarEditor({
                                 : new Date(operatorAt).toISOString(),
                         miraReminderAt:
                             miraAt === null ? null : new Date(miraAt).toISOString(),
+                        ...(preferences && { miraReminderSettings: preferences }),
                     });
                 }}
             >
@@ -343,6 +356,14 @@ export function CalendarEditor({
                             error={miraError ?? undefined}
                         />
                     </div>
+                    {miraAt !== null && (
+                        <WakeModelFields
+                            choices={choices}
+                            value={queued ? savedWake : wake}
+                            onChange={setWake}
+                            queued={queued}
+                        />
+                    )}
                 </Fieldset>
                 <FormField label="Location">
                     <Input
