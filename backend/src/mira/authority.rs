@@ -515,6 +515,7 @@ impl RunPrincipal {
             c.channel_id IS NOT NULL AS threaded
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
+            AND (r.automation_id IS NULL OR r.started_at+make_interval(secs=>r.budget_seconds)>clock_timestamp())
             AND (r.manual OR r.automation_id IS NOT NULL OR EXISTS(
                 SELECT 1 FROM mira_calendar_events wake WHERE wake.owner=r.owner
                     AND wake.mira_reminder_run_id=r.id AND wake.mira_reminder_until>clock_timestamp()))

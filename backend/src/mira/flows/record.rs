@@ -203,6 +203,7 @@ async fn ensure_live(tx: &mut Tx<'_>, who: &RunPrincipal) -> Result<(), Error> {
     if !leases::dispatch_allowed(tx,who.id()).await? ||
         !sqlx::query_scalar::<_,bool>("SELECT EXISTS (SELECT FROM mira_runs
             WHERE id=$1 AND lease_token=$2 AND state='running' AND approval_revoked_at IS NULL
+            AND (automation_id IS NULL OR started_at+make_interval(secs=>budget_seconds)>clock_timestamp())
             AND lease_expires_at>clock_timestamp())")
           .bind(who.id()).bind(who.lease()).fetch_one(&mut **tx).await? {
         return Err(Error::conflict("The flow is no longer active."));

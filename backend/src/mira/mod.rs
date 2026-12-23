@@ -146,6 +146,9 @@ macro_rules! run_model_sources {
 macro_rules! live_parent {
     () => {
         "(NOT p.cancel_requested AND p.approval_revoked_at IS NULL
+         AND (p.automation_id IS NULL OR (p.state='running'
+             AND p.lease_expires_at>clock_timestamp()
+             AND p.started_at+make_interval(secs=>p.budget_seconds)>clock_timestamp()) IS TRUE)
          AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=p.task_id AND task.owner=p.owner
              AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=p.created_at)))"
     };

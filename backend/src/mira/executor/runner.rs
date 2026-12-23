@@ -69,8 +69,9 @@ async fn execute(
     // tools does.
     let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(pool)).await?;
     let confirming = tokio::time::Instant::now();
+    let mut budget = None;
     let clock = match clock {
-        Some(clock) => clock.begin(EVERY, claim.begin(pool)).await?,
+        Some(clock) => clock.begin(EVERY, claim.begin(pool, &mut budget)).await?,
         None => None,
     };
     let outcome = if let Some(mut clock) = clock {
@@ -135,11 +136,9 @@ async fn execute(
         });
         tokio::pin!(turn);
         let deadline = async {
-            if claim.budget == 0 {
-                std::future::pending::<()>().await
-            } else {
-                tokio::time::sleep_until(confirming + Duration::from_secs(claim.budget))
-                    .await
+            match budget {
+                Some(remaining) => tokio::time::sleep_until(confirming + remaining).await,
+                None => std::future::pending::<()>().await,
             }
         };
         tokio::pin!(deadline);
