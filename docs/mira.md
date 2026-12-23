@@ -268,9 +268,16 @@ When a flow is selected, its specialists work in order before the lead replies.
 | Review Cloudflare ranges          | Coder         | Reconcile both Edge lists on a confirmed change.                                                                                                                |
 | Update approved documentation     | Writer        | Prepare the approved documentation edit.                                                                                                                        |
 
+Both daily reports use Norwegian Bokmål for the title, draft and final text.
+For the morning brief, Mira checks the local weather and counts messages
+received in the past 24 hours, including how many are unread. She uses the
+message list, ignores previews and leaves messages unopened and unchanged.
+The report flags incomplete checks instead of reporting zero.
+
 On an existing installation, **Automations → Schedules → Add defaults** adds
-missing items once. Existing jobs keep their leads, models, flows, permissions
-and pause state. Select a flow in each existing job where you want to use it.
+missing items once. Existing jobs keep their instructions, leads, models,
+flows, permissions and pause state. Select a flow in each existing job
+where you want to use it.
 Edit the shared steps under **Settings → Agents and models**. After an edit,
 select the new revision in each affected schedule before it can run again.
 Setup skips conflicting names and schedules that require a missing or customized
