@@ -268,11 +268,15 @@ When a flow is selected, its specialists work in order before the lead replies.
 | Review Cloudflare ranges          | Coder         | Reconcile both Edge lists on a confirmed change.                                                                                                                |
 | Update approved documentation     | Writer        | Prepare the approved documentation edit.                                                                                                                        |
 
-Both daily reports use Norwegian Bokmål for the title, draft and final text.
-For the morning brief, Mira checks the local weather and counts messages
-received in the past 24 hours, including how many are unread. She uses the
-message list, ignores previews and leaves messages unopened and unchanged.
-The report flags incomplete checks instead of reporting zero.
+Both daily report starters request Norwegian Bokmål for the title, draft and final text.
+For the morning brief, Mira checks the weather in Spydeberg and uses
+`mira_mail_counts` to get two numbers for the last 24 hours. They show how
+many eligible messages arrived and how many of those remain unread.
+The report flags incomplete checks. Mira and the specialists in this brief
+cannot list or open mail or use web search. Mira checks the draft and uses
+`mira_reports_create` to save one private report with its own title. If the
+lead completes the run without saving a report, the final response is saved
+under the schedule title.
 
 On an existing installation, **Automations → Schedules → Add defaults** adds
 missing items once. Existing jobs keep their instructions, leads, models,

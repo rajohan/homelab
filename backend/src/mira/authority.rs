@@ -1,3 +1,4 @@
+use super::integration_records::mail::inbox;
 use crate::{Error, access::Machine};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -69,6 +70,8 @@ pub(crate) struct RunPrincipal {
     mail_event: Option<String>,
     browser: bool,
     report: bool,
+    /// The brief and its specialist turns run without native web search or message content.
+    brief: bool,
     scheduled_flow: Option<ScheduledFlow>,
     optional_report: bool,
     improvement: bool,
@@ -155,7 +158,7 @@ impl RunPrincipal {
         !self.delegated || self.coding
     }
     pub(in crate::mira) fn web_search(&self) -> bool {
-        self.manual || self.report
+        self.manual || (self.report && !self.brief)
     }
     pub(crate) fn reminder_run(&self) -> Option<Uuid> {
         self.reminder.then_some(self.id)
@@ -275,23 +278,23 @@ impl RunPrincipal {
             {
                 self.manual && crate::mira::runtime::workspace::offered(self.id)
             }
-            super::integration_records::mail::inbox::organize::MANAGE => {
+            inbox::COUNTS => {
+                self.brief && !self.delegated && inbox::for_owner(&self.owner)
+            }
+            // The brief has no other mail tools, including delivery history.
+            op if self.brief && op.starts_with("mira_mail_") => false,
+            inbox::organize::MANAGE => {
                 (self.manual || self.mail_event.is_some())
                     && self.mail_management.is_some()
-                    && super::integration_records::mail::inbox::organize::for_owner(
-                        &self.owner,
-                    )
+                    && inbox::organize::for_owner(&self.owner)
             }
-            super::integration_records::mail::inbox::organize::PROPOSE => {
+            inbox::organize::PROPOSE => {
                 self.manual
                     && self.mail_management.is_none()
-                    && super::integration_records::mail::inbox::organize::for_owner(
-                        &self.owner,
-                    )
+                    && inbox::organize::for_owner(&self.owner)
             }
             op if super::integration_records::mail::chat::handles(op) => {
-                self.manual
-                    && super::integration_records::mail::inbox::for_owner(&self.owner)
+                self.manual && inbox::for_owner(&self.owner)
             }
             super::knowledge::CONTRIBUTE => {
                 self.knowledge && (self.manual || self.memory_upkeep)
@@ -303,10 +306,7 @@ impl RunPrincipal {
             op if super::integration_records::conversation::handles(op) => {
                 self.contextual
             }
-            op if super::integration_records::mail::inbox::handles(op) => {
-                self.contextual
-                    && super::integration_records::mail::inbox::for_owner(&self.owner)
-            }
+            op if inbox::handles(op) => self.contextual && inbox::for_owner(&self.owner),
             op if super::github::handles(op) => {
                 self.contextual && super::github::for_owner(&self.owner)
             }
@@ -525,7 +525,7 @@ impl RunPrincipal {
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.kind=r.automation_kind AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))"))
-            .bind(id).bind(lease).bind(super::integration_records::mail::inbox::organize::CONTROL)
+            .bind(id).bind(lease).bind(inbox::organize::CONTROL)
         .fetch_optional(db).await?.ok_or_else(||Error::forbidden("This Mira run no longer has an active lease or permission."))?;
         let owner: String = row.get("owner");
         let automated = row.get::<Option<Uuid>, _>("automation_id").is_some();
@@ -560,6 +560,7 @@ impl RunPrincipal {
             mail_management: row.get("mail_management"),
             mail_event: row.get("mail_event"),
             report,
+            brief: report && kind.as_deref() == Some("brief"),
             scheduled_flow: if automated
                 && !row.get::<bool, _>("delegated")
                 && row.get::<bool, _>("investigation")
@@ -632,8 +633,8 @@ fn delegated_change(op: &str) -> bool {
     matches!(
         op,
         super::operations::backup::BACKUP
-            | super::integration_records::mail::inbox::organize::PROPOSE
-            | super::integration_records::mail::inbox::organize::MANAGE
+            | inbox::organize::PROPOSE
+            | inbox::organize::MANAGE
             | "tasks.create"
             | "tasks.update"
             | "tasks.addProgress"
@@ -654,7 +655,7 @@ fn delegated_code(op: &str) -> bool {
 
 /// Parent authorization is checked separately. Only product reads can cross the delegation boundary.
 pub(in crate::mira) fn delegated_read(op: &str) -> bool {
-    if super::integration_records::mail::inbox::handles(op)
+    if inbox::handles(op)
         || super::github::handles(op)
         || super::integration_records::conversation::handles(op)
     {

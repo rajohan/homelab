@@ -1960,6 +1960,10 @@ export interface ToolContracts {
         input: Versioned;
         output: null;
     };
+    mira_mail_counts: {
+        input: Empty;
+        output: MailCounts;
+    };
     mira_mail_deliveries: {
         input: Before;
         output: Page10;
@@ -7423,6 +7427,10 @@ export interface Mailbox {
         unread: boolean;
     }[];
     nextCursor: string | null;
+}
+export interface MailCounts {
+    received: number;
+    unread: number;
 }
 export interface Page10 {
     nextCursor: string | null;

@@ -205,8 +205,10 @@ its own. Like Codex, a run takes at most 16,384 calls. Claude Code gives a call 
 minutes, longer than the ten minutes `mira_wait` waits and image generation's 5, so
 Mira's own limits end a call first. The reply is read from the relayed model stream. The tools are fitted to what Claude takes: every input is declared as one object, alternatives at the top of an input are merged into it with the valid field sets named in its description, and output shapes are left out because a call is answered with text.
 
-Chat runs and reports get Claude Code's own `WebSearch` tool, the same runs that get
-Codex's web search. The search runs at Anthropic and is covered by the subscription.
+Manual work and eligible summary reports get Claude Code's `WebSearch` tool
+under the same rule as Codex web search. The morning brief and its specialist
+steps run without either search tool. Claude searches run at Anthropic and
+are covered by the subscription.
 `WebFetch` stays off: it fetches from the Mira host, which would let a page's text
 steer requests at the private network.
 
@@ -355,7 +357,7 @@ filesystem/network restrictions and scoped service adapters.
 
 ## Effective runtime isolation
 
-Initialization must return the canonical dedicated `codexHome` before account inspection. Effective configuration must retain every disabled capability, web search disabled by default, file-only credentials, the OpenAI provider and no custom provider definitions or MCP servers. The run's authority enables live search for manual work and eligible brief and summary reports. Thread start and resume must also report `modelProvider: openai`.
+Initialization must return the canonical dedicated `codexHome` before account inspection. Effective configuration must retain every disabled capability, web search disabled by default, file-only credentials, the OpenAI provider and no custom provider definitions or MCP servers. The run's authority enables live search for manual work and eligible summary reports. Thread start and resume must also report `modelProvider: openai`.
 
 The root `package.json` and `bun.lock` select the Codex version. The Mira build starts that exact native executable in a temporary unauthenticated profile, extracts its bundled system skills and writes their SHA-256 fingerprints beside the packaged executable. No second version or hand-maintained hash list is committed. The native runtime refreshes its own generated cache during initialization; Mira checks its contents and effective catalog before creating a thread. Extra, missing, altered or linked entries still fail closed. Dependency PRs update the package and lockfile; the build regenerates the skill metadata automatically.
 
