@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-alpha.13](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.12...v2.0.0-alpha.13) (2026-12-23)
+
+
+### Features
+
+* **knowledge:** prioritize changed sources and separate operator decisions ([#931](https://github.com/rajohan/homelab/issues/931)) ([0bead7a](https://github.com/rajohan/homelab/commit/0bead7a7861e3e991ae3a76d64af46fdfd8421d0))
+
 ## [2.0.0-alpha.12](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.11...v2.0.0-alpha.12) (2026-12-22)
 
 
