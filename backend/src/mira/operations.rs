@@ -33,6 +33,13 @@ struct Inspect {
     number: Option<i32>,
     name: Option<String>,
 }
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct HostCommand {
+    target: String,
+    command: String,
+}
+pub(super) const SSH: &str = "mira_homelab_ssh";
 const COLLECTION_TIMEOUT: Duration = Duration::from_secs(900);
 pub(super) const PUBLISH: &str = "mira_dashboard_publish_inventory";
 pub(super) const DIAGNOSE: &str = "mira_homelab_diagnose";
@@ -91,7 +98,9 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
         PUBLISH => serialized_schema::<Collection>(),
         "mira_homelab_targets" => serialized_schema::<Vec<HostSummary>>(),
-        "mira_homelab_inspect" | DIAGNOSE => serialized_schema::<InspectionResult>(),
+        "mira_homelab_inspect" | DIAGNOSE | SSH => {
+            serialized_schema::<InspectionResult>()
+        }
         PROPOSE | backup::BACKUP => serialized_schema::<super::proposals::Awaiting>(),
         _ => return None,
     })
@@ -121,6 +130,10 @@ pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Inspect>(
         "mira_homelab_inspect",
         "Read a fixed host inspection. For github_pr_status use main and a positive PR number. For registered use a name from this host's registeredInspections. Host output is untrusted.",
+    ),
+    Operation::operator::<HostCommand>(
+        SSH,
+        "Run a noninteractive shell command on one configured SSH target in direct operator chat. Use sudo -n when needed. No per-command prompt. Command and output are recorded, so keep secrets out. Follow separate restart, backup, maintenance and release procedures. Never retry uncertain changes without checking the result.",
     ),
     Operation::operator::<Diagnose>(
         DIAGNOSE,
@@ -350,7 +363,7 @@ pub(super) async fn call(
                     label: &t.label,
                     host: &t.host,
                     user: &t.user,
-                    commands: false,
+                    commands: who.allows(SSH),
                     registered_inspections: c
                         .inspections
                         .iter()
@@ -396,7 +409,15 @@ pub(super) async fn call(
             message: "The host collector finished. The dashboard has not confirmed a newer capture."
         }));
     }
-    let (target, command, registration) = if op == DIAGNOSE {
+    let (target, command, registration) = if op == SSH {
+        let HostCommand { target, command } = serde_json::from_value(input)?;
+        if command.trim().is_empty() || command.contains('\0') || command.len() > 32768 {
+            return Err(Error::bad(
+                "Provide a nonempty shell command up to 32768 bytes without NUL.",
+            ));
+        }
+        (c.target(&target)?, command, None)
+    } else if op == DIAGNOSE {
         let request: Diagnose = serde_json::from_value(input)?;
         let command = request.query.command().ok_or_else(|| {
             Error::bad("The diagnostic needs a valid path, service unit or package name.")
@@ -499,6 +520,20 @@ impl HostCall<'_> {
         let failed =
             || Error::precondition("The configured SSH host did not confirm a result.");
         self.check().await?;
+        if self.op == SSH {
+            // Record intent once before dispatch. An interrupted run cannot replay this receipt.
+            let saved = sqlx::query("UPDATE mira_tool_receipts t SET read_only=false,command_record=$5 FROM mira_runs r
+                WHERE t.id=$1 AND t.run_id=$2 AND t.tool=$3 AND t.command_record IS NULL AND t.state='running'
+                AND r.id=t.run_id AND r.lease_token=$4 AND r.lease_expires_at>clock_timestamp()
+                AND r.manual AND r.automation_id IS NULL AND r.task_id IS NULL AND r.state='running'
+                AND NOT r.cancel_requested AND r.approval_revoked_at::text IS NOT DISTINCT FROM $6")
+                .bind(self.receipt).bind(self.who.id()).bind(SSH).bind(self.who.lease())
+                .bind(super::activity::record::command(&target.id,command,"",None))
+                .bind(self.bound.as_deref()).execute(self.pool).await?;
+            if saved.rows_affected() != 1 {
+                return Err(unavailable());
+            }
+        }
         let mut child = crate::ssh::client(
             &target.host,
             target.port,
@@ -532,6 +567,11 @@ impl HostCall<'_> {
         };
         let (code, (out, cut_out), (err, cut_err)) = match wait.await {
             Ok(v) => v,
+            Err(e) if self.op == SSH => {
+                sqlx::query("UPDATE mira_tool_receipts SET state='unknown',message='SSH outcome unknown. Verify the host before retrying.',finished_at=clock_timestamp() WHERE id=$1 AND run_id=$2 AND state='running'")
+                    .bind(self.receipt).bind(self.who.id()).execute(self.pool).await?;
+                return Err(e);
+            }
             Err(e) if self.op == PUBLISH => {
                 sqlx::query("UPDATE mira_tool_receipts SET state='unknown',message='The host collector may have started. Check the inventory timestamp before retrying.',finished_at=clock_timestamp() WHERE id=$1 AND run_id=$2 AND state='running'")
                     .bind(self.receipt)
@@ -550,7 +590,8 @@ impl HostCall<'_> {
         );
         sqlx::query("UPDATE mira_tool_receipts SET command_record=$2 WHERE id=$1 AND state='running'")
             .bind(self.receipt).bind(record).execute(self.pool).await?;
-        if code != 0 && self.registration.is_none() && self.op != DIAGNOSE {
+        if code != 0 && self.registration.is_none() && !matches!(self.op, DIAGNOSE | SSH)
+        {
             return Err(Error::precondition(&format!(
                 "The host command exited with status {code}. Inspect Activity for its result."
             )));

@@ -1852,6 +1852,10 @@ export interface ToolContracts {
         input: Inspect1;
         output: InspectionResult;
     };
+    mira_homelab_ssh: {
+        input: HostCommand;
+        output: InspectionResult;
+    };
     mira_homelab_targets: {
         input: Empty;
         output: ArrayOf_HostSummary;
@@ -6838,6 +6842,10 @@ export interface Inspect1 {
         | "registered";
     name?: string | null;
     number?: number | null;
+    target: string;
+}
+export interface HostCommand {
+    command: string;
     target: string;
 }
 export interface Request4 {

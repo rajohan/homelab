@@ -70,7 +70,6 @@ export function ChatTranscript({
     onReact,
     continuation,
     activity,
-    replyId,
     onReadAloud,
     readingId,
     to = "Mira",
@@ -87,7 +86,6 @@ export function ChatTranscript({
     /** The channel's name in a thread, whose agents all take part. */
     readonly channel?: string | undefined;
     /** One row with run details, activity, files and Git. */
-    readonly replyId?: string | undefined;
     readonly activity?: ReactNode;
     readonly messages: MiraMessage[];
     readonly agents: readonly MiraAgent[] | undefined;
@@ -205,9 +203,6 @@ export function ChatTranscript({
             message.attachmentIds.length > 0
     );
     const newest = shown.at(-1)?.id;
-    // Guidance can arrive after a reply. Keep the controls attached to
-    // the corresponding reply without counting them as an unread message.
-    const workAt = replyId && shown.some((m) => m.id === replyId) ? replyId : newest;
     const endInView = useEffectEvent((inView: boolean) => onEndInView?.(inView));
     const readerScroll = useEffectEvent(() => onReaderScroll?.());
     useEffect(() => {
@@ -303,7 +298,7 @@ export function ChatTranscript({
                                 : `Start a conversation with ${to}.`}
                         </p>
                     )}
-                    {shown.flatMap((message) => [
+                    {shown.map((message) => (
                         <div
                             key={message.id}
                             data-message-id={message.id}
@@ -339,17 +334,13 @@ export function ChatTranscript({
                             {message.id === newest && (
                                 <div ref={end} aria-hidden="true" />
                             )}
-                        </div>,
-                        message.id === workAt && activity ? (
-                            <div
-                                key="work"
-                                className="-mt-3 empty:hidden has-[.chat-work:empty]:hidden sm:-mt-4"
-                            >
-                                {activity}
-                            </div>
-                        ) : null,
-                    ])}
-                    {!workAt && activity}
+                        </div>
+                    ))}
+                    {activity && (
+                        <div className="-mt-3 empty:hidden has-[.chat-work:empty]:hidden sm:-mt-4">
+                            {activity}
+                        </div>
+                    )}
                 </div>
             </div>
             {showJump && (

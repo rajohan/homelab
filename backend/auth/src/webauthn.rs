@@ -64,7 +64,9 @@ impl Factor {
             verified: true,
             registration_policy: UserVerificationPolicy::Required,
         });
-        stored.transports = Some(self.transports.clone());
+        // A browser enrolling over USB may omit NFC for the same physical key.
+        // Let the client discover transports while retaining the credential allow-list.
+        stored.transports = None;
         stored.backup_eligible = self.backup_eligible;
         stored.backup_state = self.backup_state;
         Ok(Some(Passkey::from(stored)))
