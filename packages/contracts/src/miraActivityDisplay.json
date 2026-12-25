@@ -81,6 +81,7 @@
         "mira_live_assistance_finish": "Finish live assistance",
         "mira_homelab_targets": "List hosts",
         "mira_homelab_inspect": "Inspect host",
+        "mira_homelab_ssh": "Run SSH command",
         "mira_homelab_diagnose": "Run host diagnostic",
         "mira_homelab_command": "Run host command",
         "mira_homelab_resume": "Resume host command",
