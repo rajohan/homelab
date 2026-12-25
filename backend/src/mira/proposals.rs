@@ -35,6 +35,7 @@ pub(super) fn valid_hash(value: &str) -> bool {
 )]
 pub(super) enum Review {
     QueueRestart,
+    RunSsh,
     QueueBackup {
         action: String,
         group: String,
@@ -55,6 +56,15 @@ pub(super) enum Review {
 pub(super) fn review(tool: &str, payload: &Value, hash: &str) -> Option<Review> {
     let decision = match tool {
         "mira_request_user_input" => return None,
+        operations::SSH
+            if {
+                let mut sorted = payload.clone();
+                sorted.sort_all_objects();
+                turns::fingerprint(&sorted).is_ok_and(|h| h == hash)
+            } =>
+        {
+            Review::RunSsh
+        }
         operations::PROPOSE if operations::valid_restart(payload, hash) => {
             Review::QueueRestart
         }
@@ -328,7 +338,7 @@ pub(super) async fn decide(
     } else {
         if matches!(
             tool.as_str(),
-            operations::PROPOSE | organize::PROPOSE | backup::BACKUP
+            operations::PROPOSE | organize::PROPOSE | backup::BACKUP | operations::SSH
         ) && !receipt.try_get::<bool, _>("allowed")?
         {
             return Err(Error::conflict(
@@ -381,6 +391,17 @@ pub(super) async fn decide(
                     format!(
                         "The operator queued this {operation}. Worker receipt {job_id}."
                     ),
+                )
+            }
+            Some(Review::RunSsh) => {
+                let live:bool=sqlx::query_scalar("SELECT state='running' AND lease_expires_at>clock_timestamp() AND clock_timestamp()<to_timestamp($2) FROM mira_runs WHERE id=$1").bind(receipt.try_get::<Uuid,_>("run_id")?).bind(payload["expires"].as_f64().ok_or_else(changed)?).fetch_one(&mut *tx).await?;
+                if !live {
+                    return Err(Error::conflict("This SSH request expired."));
+                }
+                retained = Some(payload);
+                (
+                    DecisionResult::Approved,
+                    "Approved once for this running SSH request.".to_owned(),
                 )
             }
             Some(Review::OrganizeMail { .. }) => {

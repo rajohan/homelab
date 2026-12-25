@@ -850,6 +850,9 @@ export type ArrayOf_Pending = {
                     kind: "queue_restart";
                 }
               | {
+                    kind: "run_ssh";
+                }
+              | {
                     action: string;
                     basis: boolean;
                     createdAt: string;
@@ -1850,6 +1853,10 @@ export interface ToolContracts {
     };
     mira_homelab_inspect: {
         input: Inspect1;
+        output: InspectionResult;
+    };
+    mira_homelab_ssh: {
+        input: HostCommand;
         output: InspectionResult;
     };
     mira_homelab_targets: {
@@ -6838,6 +6845,10 @@ export interface Inspect1 {
         | "registered";
     name?: string | null;
     number?: number | null;
+    target: string;
+}
+export interface HostCommand {
+    command: string;
     target: string;
 }
 export interface Request4 {

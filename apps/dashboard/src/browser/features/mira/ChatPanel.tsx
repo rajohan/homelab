@@ -804,7 +804,6 @@ export function ChatPanel({
                                 }
                             },
                         }}
-                        replyId={run?.replyId}
                         activity={
                             <ChatWork
                                 id={id}
