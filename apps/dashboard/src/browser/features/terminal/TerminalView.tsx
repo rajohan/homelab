@@ -16,6 +16,7 @@ import {
     type TerminalReady,
 } from "./terminalConnection";
 import { TerminalController, type TerminalStatus } from "./terminalController";
+import { TerminalTools } from "./TerminalTools";
 
 export interface TerminalHandle {
     /** Give the shell input after the operator selected it. */
@@ -161,6 +162,9 @@ export function TerminalView({
                     </div>
                 )}
             </div>
+            {status.phase === "live" && (
+                <TerminalTools container={container} controller={controller} />
+            )}
             {status.phase !== "live" && status.phase !== "locked" && (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-primary-700 bg-primary-800 px-3 py-2">
                     <output className="min-w-0 text-sm wrap-anywhere text-primary-200">

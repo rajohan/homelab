@@ -213,6 +213,42 @@ export class TerminalController {
         this.#terminal.dispose();
     }
 
+    /**
+     * Scroll the local history without sending keys to the shell.
+     * @param lines - Signed number of lines to move.
+     */
+    scroll(lines: number) {
+        this.#terminal.scrollLines(lines);
+    }
+
+    /**
+     * Collect shell output for native text selection.
+     * @returns Selected text or the currently visible terminal rows.
+     */
+    copyText(): string {
+        if (!this.#link) return "";
+        if (this.#terminal.hasSelection()) return this.#terminal.getSelection();
+        const buffer = this.#terminal.buffer.active;
+        let text = "";
+        for (let row = 0; row < this.#terminal.rows; row++) {
+            const line = buffer.getLine(buffer.viewportY + row);
+            if (row && !line?.isWrapped) text += "\n";
+            text += line?.translateToString(true) ?? "";
+        }
+        return text.trimEnd();
+    }
+
+    /**
+     * Paste reviewed text through xterm without pressing Enter.
+     * @param value - A single line from the operator.
+     */
+    paste(value: string) {
+        if (!this.#link || !value || /[\r\n]/u.test(value)) return;
+        this.#used();
+        this.#terminal.paste(value);
+        this.#terminal.focus();
+    }
+
     #fitView() {
         if (this.#element.clientWidth === 0 || this.#element.clientHeight === 0) return;
         const size = this.#fit.proposeDimensions();

@@ -56,7 +56,7 @@ export interface MarkdownFieldProps {
     readonly maxLength: number;
     readonly required?: boolean;
     /** Text offered while the field is empty: shown in place of the placeholder,
-     * announced to screen readers, and taken with Tab. */
+     * announced to screen readers, and taken with Tab or Space. */
     readonly suggestion?: string | undefined;
 }
 
@@ -106,7 +106,7 @@ export function MarkdownFieldInput({
     // A suggestion that ends its own sentence gets no second full stop.
     const description =
         offered &&
-        `Suggested message: ${offered}${/[.!?…]$/u.test(offered) ? "" : "."} Press Tab to use it.`;
+        `Suggested message: ${offered}${/[.!?…]$/u.test(offered) ? "" : "."} Press Tab or Space to use it.`;
     // The suggestion takes the pointer only so that a long one scrolls. A press on its
     // text goes to the field, as on an ordinary placeholder; one on its scrollbar scrolls.
     const pressThrough = (box: HTMLSpanElement | null) => {
@@ -135,35 +135,58 @@ export function MarkdownFieldInput({
         };
     };
     const offer = useEffectEvent(() => offered);
-    useLayoutEffect(
-        () =>
-            editor.registerCommand(
-                KEY_TAB_COMMAND,
-                (event) => {
-                    const text = offer();
-                    const root = $getRoot();
-                    const only = root.getFirstChild();
-                    if (
-                        !text ||
-                        event.shiftKey ||
-                        event.altKey ||
-                        event.ctrlKey ||
-                        event.metaKey ||
-                        !editor.isEditable() ||
-                        editor.isComposing() ||
-                        root.getChildrenSize() > 1 ||
-                        (only && !($isParagraphNode(only) && only.isEmpty()))
-                    )
-                        return false;
-                    event.preventDefault();
-                    if (!only) root.append($createParagraphNode());
-                    root.selectEnd().insertText(text);
-                    return true;
-                },
-                COMMAND_PRIORITY_CRITICAL
-            ),
-        [editor]
-    );
+    useLayoutEffect(() => {
+        function accept(event: KeyboardEvent | InputEvent) {
+            const text = offer();
+            const root = $getRoot();
+            const only = root.getFirstChild();
+            if (
+                !text ||
+                !editor.isEditable() ||
+                editor.isComposing() ||
+                root.getChildrenSize() > 1 ||
+                (only && !($isParagraphNode(only) && only.isEmpty()))
+            )
+                return false;
+            event.preventDefault();
+            if (!only) root.append($createParagraphNode());
+            root.selectEnd().insertText(text);
+            return true;
+        }
+        const unregister = editor.registerCommand(
+            KEY_TAB_COMMAND,
+            (event) =>
+                !event.shiftKey &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                accept(event),
+            COMMAND_PRIORITY_CRITICAL
+        );
+        // Virtual keyboards may send beforeinput without a usable keydown.
+        function space(event: InputEvent) {
+            if (
+                event.inputType !== "insertText" ||
+                event.data !== " " ||
+                event.isComposing ||
+                !event.cancelable ||
+                event.defaultPrevented ||
+                !offer()
+            )
+                return;
+            editor.update(() => {
+                if (accept(event)) event.stopImmediatePropagation();
+            });
+        }
+        const detach = editor.registerRootListener((root, previous) => {
+            previous?.removeEventListener("beforeinput", space, true);
+            root?.addEventListener("beforeinput", space, true);
+        });
+        return () => {
+            unregister();
+            detach();
+        };
+    }, [editor]);
     const valid = useEffectEvent(
         () => value.length <= maxLength && (!required || Boolean(value.trim()))
     );

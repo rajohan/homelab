@@ -68,6 +68,7 @@ pub(crate) struct RunPrincipal {
     /// Granted for this mailbox only. Incoming mail runs are also bound to their event.
     mail_management: Option<i32>,
     mail_event: Option<String>,
+    direct_host: bool,
     browser: bool,
     report: bool,
     /// The brief and its specialist turns run without native web search or message content.
@@ -250,6 +251,9 @@ impl RunPrincipal {
             }
             super::operations::PROPOSE => {
                 self.manual && self.dashboard.as_ref().is_some_and(can_propose_restart)
+            }
+            super::operations::SSH => {
+                self.direct_host && super::operations::for_owner(&self.owner)
             }
             super::operations::DIAGNOSE => {
                 self.manual && super::operations::for_owner(&self.owner)
@@ -552,6 +556,11 @@ impl RunPrincipal {
             chat: row.get("conversation_id"),
             recall,
             history: recall && row.get("history"),
+            direct_host: manual
+                && row.get::<bool, _>("conversing")
+                && !row.get::<bool, _>("threaded")
+                && !row.get::<bool, _>("scheduled")
+                && !row.get::<bool, _>("delegated"),
             browser: manual && row.get::<Option<Uuid>, _>("task_id").is_none(),
             owner,
             id,
