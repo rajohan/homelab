@@ -122,7 +122,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<model::Input>(
             "mira_browser_input",
-            "Act once on a fresh observation: use a listed reference, or page coordinates in the picture, to click, type, press keys, drag or scroll. Observe again after input. A stale result means the operator changed the page after you observed it and nothing was done: observe again and decide anew.",
+            "Use the observationId from mira_browser_observe for one action. Copy ref exactly for click or type. Use click_at for coordinates. For key, use Return for Enter, Down for ArrowDown and ctrl for Control. Observe again after input. If stale, nothing ran. Recheck the page before deciding what to do next.",
         ),
         tool::<model::Download>(
             "mira_browser_download",

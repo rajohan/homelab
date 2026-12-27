@@ -350,7 +350,7 @@ export type Input = (
       }
     | {
           action: "click_at";
-          button?: string | null;
+          button?: ("left" | "middle" | "right") | null;
           count?: number | null;
           x: number;
           y: number;
@@ -380,8 +380,73 @@ export type Input = (
       }
     | {
           action: "key";
-          key: string;
-          modifiers?: string[] | null;
+          key:
+              | "a"
+              | "b"
+              | "c"
+              | "d"
+              | "e"
+              | "f"
+              | "g"
+              | "h"
+              | "i"
+              | "j"
+              | "k"
+              | "l"
+              | "m"
+              | "n"
+              | "o"
+              | "p"
+              | "q"
+              | "r"
+              | "s"
+              | "t"
+              | "u"
+              | "v"
+              | "w"
+              | "x"
+              | "y"
+              | "z"
+              | "0"
+              | "1"
+              | "2"
+              | "3"
+              | "4"
+              | "5"
+              | "6"
+              | "7"
+              | "8"
+              | "9"
+              | "BackSpace"
+              | "Tab"
+              | "Return"
+              | "Escape"
+              | "space"
+              | "Delete"
+              | "Home"
+              | "End"
+              | "Left"
+              | "Right"
+              | "Up"
+              | "Down"
+              | "Page_Up"
+              | "Page_Down"
+              | "F1"
+              | "F2"
+              | "F3"
+              | "F4"
+              | "F5"
+              | "F6"
+              | "F7"
+              | "F8"
+              | "F9"
+              | "F10"
+              | "F11"
+              | "F12";
+          /**
+           * @maxItems 4
+           */
+          modifiers?: ("ctrl" | "alt" | "shift" | "super")[] | null;
           [k: string]: unknown;
       }
     | {

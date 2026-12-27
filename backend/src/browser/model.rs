@@ -1,6 +1,7 @@
 //! Manual Codex runs use the same host queue as the dashboard. Each action belongs to one tool receipt.
 use super::*;
 use crate::mira::authority::RunPrincipal;
+use homelab_browser::wire::{Integer, Text, viewer};
 use serde::Serialize;
 use sqlx::{Postgres, Transaction};
 use tokio::time::{Duration, sleep, timeout};
@@ -74,36 +75,37 @@ enum Action {
         replace: bool,
     },
     ClickAt {
-        x: u16,
-        y: u16,
+        x: viewer::Coord,
+        y: viewer::Coord,
         #[serde(skip_serializing_if = "Option::is_none")]
-        button: Option<String>,
+        button: Option<viewer::Button>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        count: Option<u8>,
+        count: Option<Integer<1, 2>>,
     },
     Move {
-        x: u16,
-        y: u16,
+        x: viewer::Coord,
+        y: viewer::Coord,
     },
     Drag {
-        x: u16,
-        y: u16,
-        to_x: u16,
-        to_y: u16,
+        x: viewer::Coord,
+        y: viewer::Coord,
+        to_x: viewer::Coord,
+        to_y: viewer::Coord,
     },
     Scroll {
-        x: u16,
-        y: u16,
-        delta_x: i16,
-        delta_y: i16,
+        x: viewer::Coord,
+        y: viewer::Coord,
+        delta_x: viewer::Delta,
+        delta_y: viewer::Delta,
     },
     Key {
-        key: String,
+        key: viewer::Key,
         #[serde(skip_serializing_if = "Option::is_none")]
-        modifiers: Option<Vec<String>>,
+        #[schemars(length(max = 4))]
+        modifiers: Option<Vec<viewer::Modifier>>,
     },
     TypeText {
-        text: String,
+        text: Text<1, 4000, true>,
     },
 }
 impl Input {

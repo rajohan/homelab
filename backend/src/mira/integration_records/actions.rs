@@ -47,15 +47,15 @@ struct Fixed<T> {
 pub(in crate::mira) const OPS: &[Operation] = &[
     Operation::operator::<Fixed<Edits>>(
         "mira_code_edit",
-        "Check attached edits.json at its exact Homelab commit. Run the check on Main.",
+        "Check edits.json on Main. Use a new job UUID as id, version 0, the exact workspace commit, and editsId from mira_code_workspace_snapshot. Reuse the id on retry.",
     ),
     Operation::operator::<Fixed<Patch>>(
         "mira_code_check",
-        "Check the exact Homelab commit, optionally with an attached patch. Pass patchId:null for a clean checkout.",
+        "Check the exact Homelab commit, optionally with an attached patch. Pass patchId:null for a clean checkout. Start each new job with a stable UUID as id and version 0.",
     ),
     Operation::operator::<Fixed<Paths>>(
         "mira_code_read_sources",
-        "Inspect selected tracked files at an exact Homelab commit. Pass an empty paths list to inspect the tree.",
+        "Inspect selected tracked files at an exact Homelab commit. Pass an empty paths list to inspect the tree. Start each new job with a stable UUID as id and version 0.",
     ),
     Operation::operator::<Request<code::Proposal>>(
         "mira_github_create_pr",

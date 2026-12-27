@@ -91,12 +91,13 @@ impl Runtime {
         skills: &Skills<'_>,
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
+        // Keep the dashboard question card visible alongside provider-native tools.
         // Codex makes images itself, so the tool that asks it to is not offered here.
         let tools = tools::offered(claim, principal)
             .filter(|tool| tool.name != super::images::TOOL)
             .map(|tool| json!({
                 "type": "function", "name": tool.name, "description": tool.description,
-                "inputSchema": tool.input_schema, "deferLoading": true
+                "inputSchema": tool.input_schema, "deferLoading": tool.name != "mira_request_user_input"
             })).collect();
         let mut instructions = crate::mira::runtime::input::task(claim, principal)?;
         if let Some(catalog) = skills.catalog {
@@ -330,6 +331,14 @@ impl ActiveTurn<'_> {
                     }
                     "item/permissions/requestApproval" => {
                         json!({"id":id,"result":{"permissions":{},"scope":"turn"}})
+                    }
+                    "item/tool/requestUserInput"
+                        if finished.is_none()
+                            && p["threadId"] == thread
+                            && p["turnId"] == turn
+                            && principal.allows("mira_request_user_input") =>
+                    {
+                        json!({"id":id,"error":{"code":-32601,"message":"No question was sent. Use homelab.mira_request_user_input for the dashboard question card."}})
                     }
                     "item/tool/call"
                         if finished.is_none() && p["namespace"] == TOOL_NAMESPACE =>
