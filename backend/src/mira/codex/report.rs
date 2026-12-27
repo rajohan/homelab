@@ -256,7 +256,10 @@ impl ActiveTurn<'_> {
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
         let Self { thread, turn, .. } = self;
-        let start_part = reply.parts_len();
+        let mut messages = TurnMessages {
+            start: reply.parts_len(),
+            ..TurnMessages::default()
+        };
         let mut ledger = tools::Ledger::default();
         let mut provider_items = HashSet::new();
         let mut generated = HashSet::new();
@@ -267,7 +270,7 @@ impl ActiveTurn<'_> {
         let interactive = matches!(claim.kind.as_str(), "chat" | "task");
         let mut steering: Option<super::steering::Pending> = None;
         let mut finished = None;
-        loop {
+        let outcome = loop {
             let frame = if let Some(frame) = self.early.pop_front() {
                 frame
             } else if let Some(sent) = &steering {
@@ -282,6 +285,9 @@ impl ActiveTurn<'_> {
                     _ = edits.tick(), if interactive => {
                         progress.flush(pool, claim, turn).await?;
                         steering = super::steering::Pending::send(rpc, pool, claim, thread, turn, self.skills).await?;
+                        if steering.is_some() {
+                            messages.steers.insert(reply.steer_position(messages.start));
+                        }
                         continue;
                     }
                 }
@@ -290,7 +296,7 @@ impl ActiveTurn<'_> {
                 let sent = steering.take().ok_or_else(invalid)?;
                 sent.accept(rpc, pool, claim, turn, frame).await?;
                 if let Some(outcome) = finished {
-                    return Ok(outcome);
+                    break outcome;
                 }
                 continue;
             }
@@ -415,11 +421,11 @@ impl ActiveTurn<'_> {
                 .await?;
             } else if finished.is_none()
                 && let Some(outcome) =
-                    notification(reply, start_part, thread, turn, method, p)?
+                    notification(reply, &mut messages, thread, turn, method, p)?
             {
                 progress.flush(pool, claim, turn).await?;
                 if steering.is_none() {
-                    return Ok(outcome);
+                    break outcome;
                 }
                 // A completion notification can arrive before the reply to turn/steer.
                 finished = Some(outcome);
@@ -433,7 +439,9 @@ impl ActiveTurn<'_> {
                 }
                 checkpoint = Instant::now();
             }
-        }
+        };
+        // Only reached after every pending steer was acknowledged for this turn.
+        Ok(messages.settle(reply, outcome))
     }
 }
 /// Whether a failed turn's error says the model could not run it, rather than that the
@@ -465,9 +473,27 @@ fn unavailable(error: &Value) -> Option<Unavailable> {
         _ => None,
     }
 }
+#[derive(Default)]
+pub(super) struct TurnMessages {
+    start: usize,
+    steers: HashSet<usize>,
+    final_answer: Option<String>,
+}
+impl TurnMessages {
+    fn settle(self, reply: &mut Reply, outcome: Outcome) -> Outcome {
+        if matches!(outcome, Outcome::Unknown)
+            && !self.steers.is_empty()
+            && let Some(id) = self.final_answer
+            && reply.settle_steers(self.start, &self.steers, &id)
+        {
+            return Outcome::Completed;
+        }
+        outcome
+    }
+}
 pub(super) fn notification(
     reply: &mut Reply,
-    start_part: usize,
+    messages: &mut TurnMessages,
     thread: &str,
     turn: &str,
     method: &str,
@@ -478,7 +504,7 @@ pub(super) fn notification(
     }
     if method == "turn/completed" && p["turn"]["id"] == turn {
         return match p["turn"]["status"].as_str() {
-            Some("completed") if reply.verified_from(start_part) => {
+            Some("completed") if reply.verified_from(messages.start) => {
                 Ok(Some(Outcome::Completed))
             }
             Some("completed") => Ok(Some(Outcome::Unknown)),
@@ -506,6 +532,8 @@ pub(super) fn notification(
         reply.update(id, item["text"].as_str().ok_or_else(invalid)?, true)?;
         if item["phase"] == "commentary" {
             reply.mark_commentary(id);
+        } else if item["phase"] == "final_answer" {
+            messages.final_answer = Some(id.to_owned());
         }
     }
     Ok(None)

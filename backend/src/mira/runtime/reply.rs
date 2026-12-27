@@ -210,6 +210,41 @@ impl Reply {
     pub(in crate::mira) fn verified_from(&self, start: usize) -> bool {
         self.parts[start..].iter().all(|p| p.complete)
     }
+    /// A steer can cut off the current stream or its first still-buffered delta.
+    pub(in crate::mira) fn steer_position(&self, start: usize) -> usize {
+        self.parts.len()
+            - usize::from(self.parts[start..].last().is_some_and(|p| !p.complete))
+    }
+    /// Drop only abandoned fragments of this turn, and only with a confirmed
+    /// replacement. Validate the entire suffix before changing the transcript.
+    pub(in crate::mira) fn settle_steers(
+        &mut self,
+        start: usize,
+        positions: &std::collections::HashSet<usize>,
+        final_id: &str,
+    ) -> bool {
+        let Some(last) = self.parts[start..].last() else {
+            return false;
+        };
+        if !last.complete
+            || last.commentary
+            || last.provider_id != final_id
+            || last.fields(self.untitled).0.trim().is_empty()
+            || self
+                .parts
+                .iter()
+                .enumerate()
+                .skip(start)
+                .any(|(i, p)| !p.complete && !positions.contains(&i))
+        {
+            return false;
+        }
+        for p in self.parts.extract_if(start.., |p| !p.complete) {
+            self.characters -= p.text.encode_utf16().count();
+        }
+        self.dirty = true;
+        true
+    }
     /// The message the final answer suggests the operator send next, on one line.
     pub(in crate::mira) fn suggestion(&self) -> Option<String> {
         let last = self.parts.last().filter(|p| p.complete && !p.commentary)?;

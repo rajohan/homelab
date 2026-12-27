@@ -74,6 +74,7 @@ async fn turn(
     let mut called = false;
     let mut streamed = false;
     let mut reply = Reply::default();
+    let mut messages = report::TurnMessages::default();
     let mut stop_ack = None;
     let mut interrupted = false;
     let observe = async {
@@ -126,7 +127,7 @@ async fn turn(
                 streamed = true;
             }
             if let Some(outcome) =
-                report::notification(&mut reply, 0, thread, turn, method, p)?
+                report::notification(&mut reply, &mut messages, thread, turn, method, p)?
             {
                 match (outcome, step.expected) {
                     (Outcome::Stopped, WAIT) if called => {
