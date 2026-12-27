@@ -1815,6 +1815,10 @@ export interface ToolContracts {
         input: Unlink;
         output: Record1;
     };
+    mira_github_cli: {
+        input: Invocation;
+        output: InspectionResult;
+    };
     mira_github_create_pr: {
         input: Request3;
         output: Code1 | Code2;
@@ -6509,6 +6513,30 @@ export interface Unlink {
               kind: "task";
           };
 }
+export interface Invocation {
+    /**
+     * One argument per entry, excluding the leading gh. For api, put the endpoint first.
+     *
+     * @minItems 1
+     * @maxItems 128
+     */
+    args: [string, ...string[]];
+    /**
+     * OWNER/REPO on github.com. Required for repo-scoped commands without an explicit target.
+     */
+    repository?: string | null;
+    /**
+     * Optional text for --input - or --body-file -. Never include credentials.
+     */
+    stdin?: string | null;
+}
+export interface InspectionResult {
+    exitCode: number;
+    stderr: string;
+    stdout: string;
+    truncated: boolean;
+    trust: "untrusted_host_output";
+}
 export interface Request3 {
     body: string;
     checkId: string;
@@ -6825,13 +6853,6 @@ export interface Diagnose {
               package: string;
           };
     target: string;
-}
-export interface InspectionResult {
-    exitCode: number;
-    stderr: string;
-    stdout: string;
-    truncated: boolean;
-    trust: "untrusted_host_output";
 }
 export interface Inspect1 {
     inspect:

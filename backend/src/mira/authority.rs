@@ -252,6 +252,11 @@ impl RunPrincipal {
             super::operations::PROPOSE => {
                 self.manual && self.dashboard.as_ref().is_some_and(can_propose_restart)
             }
+            super::operations::GH => {
+                self.direct_host
+                    && super::operations::for_owner(&self.owner)
+                    && super::github::for_owner(&self.owner)
+            }
             super::operations::SSH => {
                 self.direct_host && super::operations::for_owner(&self.owner)
             }
