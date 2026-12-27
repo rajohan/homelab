@@ -623,7 +623,7 @@ export type Content2 =
           };
       };
 export type ArrayOf_HostSummary = {
-    commands: false;
+    commands: boolean;
     host: string;
     id: string;
     label: string;

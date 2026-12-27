@@ -59,7 +59,6 @@ struct HostSummary<'a> {
     label: &'a str,
     host: &'a str,
     user: &'a str,
-    #[schemars(extend("const" = false))]
     commands: bool,
     #[serde(rename = "registeredInspections")]
     registered_inspections: Vec<&'a str>,
