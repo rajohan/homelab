@@ -10,7 +10,7 @@ mod config;
 #[cfg(target_os = "linux")]
 mod host;
 #[cfg(target_os = "linux")]
-mod pty;
+pub(crate) mod pty;
 mod relay;
 mod wire;
 

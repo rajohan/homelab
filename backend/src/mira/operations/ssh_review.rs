@@ -117,6 +117,10 @@ impl HostCall<'_> {
         let mut evidence = json!({"target":t.id,"host":t.host,"port":t.port,"user":t.user,"command":command,"binding":turns::fingerprint(t)?,"permissionEpoch":self.bound,"receipt":self.receipt,"conversationVersion":version});
         let automatic = match self.op {
             SSH => diagnostics::eligible(command),
+            TERMINAL => {
+                evidence["tool"] = json!(TERMINAL);
+                terminal::reviewable(command)
+            }
             GH => {
                 evidence["githubVersion"] = json!(self.github_version);
                 evidence["tool"] = json!(GH);

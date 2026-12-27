@@ -83,6 +83,7 @@
         "mira_homelab_inspect": "Inspect host",
         "mira_github_cli": "Run GitHub CLI",
         "mira_homelab_ssh": "Run SSH command",
+        "mira_homelab_terminal": "Use SSH terminal",
         "mira_homelab_diagnose": "Run host diagnostic",
         "mira_homelab_command": "Run host command",
         "mira_homelab_resume": "Resume host command",

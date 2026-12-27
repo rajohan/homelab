@@ -56,7 +56,7 @@ pub(super) enum Review {
 pub(super) fn review(tool: &str, payload: &Value, hash: &str) -> Option<Review> {
     let decision = match tool {
         "mira_request_user_input" => return None,
-        operations::SSH | operations::GH
+        operations::SSH | operations::GH | operations::TERMINAL
             if {
                 let mut sorted = payload.clone();
                 sorted.sort_all_objects();
@@ -342,6 +342,7 @@ pub(super) async fn decide(
                 | organize::PROPOSE
                 | backup::BACKUP
                 | operations::SSH
+                | operations::TERMINAL
                 | operations::GH
         ) && !receipt.try_get::<bool, _>("allowed")?
         {

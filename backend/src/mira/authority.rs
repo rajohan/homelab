@@ -257,7 +257,7 @@ impl RunPrincipal {
                     && super::operations::for_owner(&self.owner)
                     && super::github::for_owner(&self.owner)
             }
-            super::operations::SSH => {
+            super::operations::SSH | super::operations::TERMINAL => {
                 self.direct_host && super::operations::for_owner(&self.owner)
             }
             super::operations::DIAGNOSE => {

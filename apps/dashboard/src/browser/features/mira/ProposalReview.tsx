@@ -30,6 +30,23 @@ const labels: Record<string, string> = {
     binding: "Connection fingerprint",
 };
 
+// Preserve JSON escapes and reveal nonprinting characters that could
+// otherwise obscure the actual command or keyboard input.
+function reviewCommand(value: unknown, structured: boolean): string {
+    let text = JSON.stringify(value) ?? "";
+    if (structured && typeof value === "string") {
+        try {
+            text = JSON.stringify(JSON.parse(value), null, 2);
+        } catch {
+            // Keep the exact quoted value if the payload is not structured.
+        }
+    }
+    return text.replaceAll(
+        /[\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2066-\u2069\uFEFF]/g,
+        (char) => `\\u${(char.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`
+    );
+}
+
 function displayValue(value: unknown): string {
     if (value === null || value === "") return "None";
     if (typeof value === "string") return value;
@@ -67,11 +84,15 @@ export function ProposalReview({
     const backup = decision?.kind === "queue_backup" ? decision : null;
     const ssh = decision?.kind === "run_ssh";
     const github = ssh && proposal.tool === "mira_github_cli";
+    const terminal = ssh && proposal.tool === "mira_homelab_terminal";
     const canApprove = ssh || decision?.kind === "queue_restart" || mail || backup;
     let description = "Ask for a new request in Chat.";
     if (github)
         description =
             "Allow this GitHub CLI request once as mira-2026? Check the target, arguments and any standard input. This request expires after two minutes.";
+    else if (terminal)
+        description =
+            "Allow this terminal action once? Check the host, original command and any input, including escaped keys. This request expires after two minutes.";
     else if (ssh)
         description =
             "Automatic review could not approve this SSH command. Allow it once during the current run? The request expires after two minutes.";
@@ -133,8 +154,8 @@ export function ProposalReview({
                                     </dt>
                                     <dd className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100">
                                         <bdi>
-                                            {ssh && !github && key === "command"
-                                                ? JSON.stringify(value)
+                                            {ssh && key === "command"
+                                                ? reviewCommand(value, github || terminal)
                                                 : displayValue(value)}
                                         </bdi>
                                     </dd>
