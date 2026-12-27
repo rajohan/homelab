@@ -5,6 +5,7 @@ use homelab_workspace::Plan;
 use sqlx::{PgConnection, Row};
 
 const REVIEW: &str = "Publication approval expired, access changed or the selected source is unavailable. Review this proposal again.";
+const CHECK_LABELS: &str = "Pull request created. Verify labels on the existing pull request before continuing. Do not republish.";
 const UNKNOWN: &str = "Publication was interrupted or could not be fully verified. Inspect GitHub; this attempt will not be sent again.";
 
 pub(super) enum Observed<'a> {
@@ -169,7 +170,7 @@ impl Attempt {
         let phase=sqlx::query_scalar::<_,Option<String>>("SELECT phase FROM mira_code_publications WHERE id=$1 AND owner=$2 AND attempt_token=$3 AND state IN ('publishing','needs_attention') FOR UPDATE")
             .bind(self.id).bind(&p.owner).bind(self.token).fetch_optional(&mut *tx).await?;
         if let Some(phase) = phase {
-            if ok && phase.as_deref() == Some("pull_request:confirmed") {
+            if ok && phase.as_deref() == Some("labels:confirmed") {
                 let message = if self.draft {
                     "Draft pull request created. GitHub checks and review are still required."
                 } else {
@@ -180,8 +181,8 @@ impl Attempt {
             } else if phase.is_none() {
                 reset(&mut tx, self.id).await?;
             } else {
-                sqlx::query("UPDATE mira_code_publications SET state='needs_attention',message=$2,version=version+1,updated_at=now() WHERE id=$1")
-                .bind(self.id).bind(UNKNOWN).execute(&mut *tx).await?;
+                sqlx::query("UPDATE mira_code_publications SET state='needs_attention',message=CASE WHEN number IS NULL THEN $2 ELSE $3 END,version=version+1,updated_at=now() WHERE id=$1")
+                .bind(self.id).bind(UNKNOWN).bind(CHECK_LABELS).execute(&mut *tx).await?;
             }
         }
         tx.commit().await?;
@@ -192,9 +193,9 @@ pub(in crate::mira) async fn reconcile(
     pool: &PgPool,
     p: Option<&Provider>,
 ) -> Result<(), Error> {
-    sqlx::query("UPDATE mira_code_publications SET state='needs_attention',message=$1,version=version+1,updated_at=now()
+    sqlx::query("UPDATE mira_code_publications SET state='needs_attention',message=CASE WHEN number IS NULL THEN $1 ELSE $2 END,version=version+1,updated_at=now()
         WHERE id IN(SELECT id FROM mira_code_publications WHERE state='publishing' AND started_at<clock_timestamp()-interval '3 minutes' ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED)")
-        .bind(UNKNOWN).execute(pool).await?;
+        .bind(UNKNOWN).bind(CHECK_LABELS).execute(pool).await?;
     let candidates=sqlx::query_as::<_,(Uuid,String)>("SELECT id,owner FROM mira_code_publications WHERE state='queued' ORDER BY id LIMIT 50").fetch_all(pool).await?;
     for (id, owner) in candidates {
         let mut tx = pool.begin().await?;

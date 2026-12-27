@@ -50,11 +50,13 @@ Publication takes a service-owned UUID, exact base commit, SHA-256 of the select
 
 The adapter checks current main, reads the complete bounded base tree, then creates a tree using `base_tree` so unchanged files remain present. A readback compares every resulting leaf entry, including untouched files, against the expected tree. It creates and verifies a single-parent commit, a new `mira/publication/<UUID>` branch and a pull request ready for review. Automatic improvement publications retain their explicit draft-PR policy. It never updates or deletes an existing ref, merges, deploys or claims that checks passed. Main advancing or a conflicting destination requires inspection and a fresh proposal.
 
-The built-in publisher creates the tree, commit, branch and PR. It does not
-apply or verify labels. For Homelab development, check the repository labels
-and similar PRs, then apply and verify area, type, priority and status through
-the managed Mira account on Main. Preserve any other labels. A confirmed PR
-URL alone does not verify this step.
+Before the first write the publisher checks the label catalog and 30 recent PRs.
+It selects area and type from the reviewed title and paths, using similar PRs
+to recognize additional areas. Priority defaults to medium and status to needs-review.
+After recording the PR number it adds these labels without replacing any others,
+then reads back the same PR and verifies the labels. If labeling fails, inspect
+that PR and use the managed Mira account to add missing labels. Never open a
+second PR to repair the first.
 
 ## Approval, pause and recovery
 
