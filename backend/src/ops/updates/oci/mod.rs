@@ -8,6 +8,10 @@ use client::{Reader, Response, digest};
 use reference::{Source, Tag, tag};
 use serde_json::{Value, json};
 
+// GHCR lists every tag, including per-commit builds. Keep the request budget
+// bounded and require the last page before choosing a version.
+const GHCR_PAGE_SIZE: usize = 1_000;
+
 async fn discover(
     reader: &mut Reader<'_>,
     installed: &str,
@@ -34,7 +38,7 @@ async fn discover(
                 .collect::<Result<Vec<_>, Error>>()?
         } else {
             match &r.body["tags"] {
-                Value::Array(v) if v.len() <= 100 => v
+                Value::Array(v) if v.len() <= GHCR_PAGE_SIZE => v
                     .iter()
                     .map(|row| row.as_str().ok_or_else(failed))
                     .collect::<Result<Vec<_>, Error>>()?,
