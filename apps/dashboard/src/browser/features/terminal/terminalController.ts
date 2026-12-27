@@ -13,6 +13,7 @@ import {
     type TerminalReady,
     type TerminalRequest,
 } from "./terminalConnection";
+import { terminalPasteIssue } from "./terminalPaste";
 import { terminalFont, terminalTheme } from "./terminalTheme";
 
 export type TerminalStatus =
@@ -243,7 +244,7 @@ export class TerminalController {
      * @param value - A single line from the operator.
      */
     paste(value: string) {
-        if (!this.#link || !value || /[\r\n]/u.test(value)) return;
+        if (!this.#link || !value || terminalPasteIssue(value)) return;
         this.#used();
         this.#terminal.paste(value);
         this.#terminal.focus();
