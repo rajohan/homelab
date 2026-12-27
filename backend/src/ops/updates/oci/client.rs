@@ -147,7 +147,8 @@ impl<'a> Reader<'a> {
                 self.source.repo
             ))
             .map_err(|_| failed())?;
-            url.query_pairs_mut().append_pair("n", "100");
+            url.query_pairs_mut()
+                .append_pair("n", &super::GHCR_PAGE_SIZE.to_string());
             if !selector.is_empty() {
                 url.query_pairs_mut().append_pair("last", selector);
             }
