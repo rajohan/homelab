@@ -38,13 +38,13 @@ struct Request {
     required_only: bool,
 }
 
-async fn refusal(
+async fn refusal<T>(
     pool: &PgPool,
     claim: &Claim,
     label: &str,
     reason: &str,
     deferred: bool,
-) -> Result<(), Error> {
+) -> Result<T, Error> {
     let mut tx = claim.transaction(pool).await?;
     let result = json!([{"label":label,"operation":"restart-not-started","installed":null,"health":"not-checked","rebootRequired":null,"warnings":[reason]}]);
     if deferred {
@@ -76,6 +76,11 @@ struct Run<'a> {
     request: Request,
 }
 
+pub(super) async fn agent_busy(db: &mut sqlx::PgConnection) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_runs WHERE state='running' AND lease_expires_at>clock_timestamp())")
+        .fetch_one(db).await?)
+}
+
 impl Run<'_> {
     async fn refuse(&self, message: &str) -> Result<(), Error> {
         refusal(self.pool, self.claim, &self.target.label, message, false).await
@@ -92,6 +97,17 @@ impl Run<'_> {
         .fetch_one(&mut *tx)
         .await?;
         if submit && row.1 {
+            if row.2 && self.request.unit.is_some() && agent_busy(&mut tx).await? {
+                tx.rollback().await?;
+                return refusal(
+                    self.pool,
+                    self.claim,
+                    &self.target.label,
+                    plans::MAIN_WAIT,
+                    true,
+                )
+                .await;
+            }
             let impact = Interruption::restart(
                 &self.target.label,
                 config::monitoring_host(self.connection),
@@ -127,11 +143,12 @@ impl Run<'_> {
                 .await;
         }
         let (expires, fresh, automatic) = self.confirmation(false).await?;
-        if automatic
-            && (!request.required_only
-                || request.unit.is_some()
-                || !self.target.idle_restart())
-        {
+        let reported = request.unit.as_deref();
+        let unattended = match reported {
+            Some(unit) => self.base.main_bus_follow_up(unit),
+            None => self.target.idle_restart(),
+        };
+        if automatic && (!request.required_only || !unattended) {
             return self
                 .refuse("This service needs an operator-confirmed restart.")
                 .await;
@@ -170,7 +187,9 @@ impl Run<'_> {
         self.claim
             .progress(
                 self.pool,
-                if automatic {
+                if automatic && reported.is_some() {
+                    "Checking Main's system bus clients, sessions, package locks and network."
+                } else if automatic {
                     "Asking the host to check that Node Exporter is idle before restarting."
                 } else if unit.is_none() {
                     "Requesting the confirmed host restart."
@@ -236,12 +255,23 @@ impl Run<'_> {
                         )
                         .await;
                     }
+                    if automatic && reported.is_some() && r["reason"] == "bus-client-busy"
+                    {
+                        return refusal(
+                            self.pool,
+                            self.claim,
+                            &self.target.label,
+                            plans::MAIN_WAIT,
+                            true,
+                        )
+                        .await;
+                    }
                     if automatic {
                         let message = match r["reason"].as_str() {
                             Some("service-in-use") => {
                                 "Node Exporter was in use. Check the service before confirming a restart."
                             }
-                            Some("usage-unknown") => {
+                            Some("usage-unknown") if reported.is_none() => {
                                 "The host could not verify that Node Exporter was idle. Review the restart manually."
                             }
                             _ => {

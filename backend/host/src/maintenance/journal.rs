@@ -93,7 +93,7 @@ pub async fn submit(intent: Intent) -> Result<Value> {
         None,
     )?;
     let mut r = json!({"id":intent.id,"requestHash":hash(&intent)?,"state":"accepted"});
-    if authority.system_bus() {
+    if authority.system_bus() || intent.idle_only == Some(true) && intent.unit.is_some() {
         r["busOperator"] = bus::login_uid()?.into();
     }
     store(&dir, &r, None)?;
@@ -130,19 +130,15 @@ pub async fn run(raw: &str) -> Result<()> {
     if r["state"] != "accepted" {
         return Ok(());
     }
+    let operator = r["busOperator"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok());
     let prepared = async {
         let node_lock = fs::File::open(root)?;
         node_lock.try_lock().map_err(|_| "controller_busy")?;
         let a = intent.resolve()?;
         intent.check_deadline()?;
-        let guests = a
-            .prepare(
-                &intent,
-                r["busOperator"]
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok()),
-            )
-            .await?;
+        let guests = a.prepare(&intent, operator).await?;
         let backup = if a.unit.as_deref() == Some(physical::SCHEDULER) {
             let Some(guard) = physical::backup_guard().await? else {
                 return Ok(None);
@@ -164,14 +160,29 @@ pub async fn run(raw: &str) -> Result<()> {
         Ok(Some(ready)) => ready,
         declined => {
             r["state"] = "refused".into();
-            if matches!(declined, Ok(None)) {
-                r["reason"] = "proxmox-backup".into();
+            match declined {
+                Ok(None) => r["reason"] = "proxmox-backup".into(),
+                Err(e)
+                    if intent.idle_only == Some(true)
+                        && intent.unit.as_deref() == Some("dbus.service")
+                        && matches!(
+                            e.to_string().as_str(),
+                            "clients"
+                                | "sessions"
+                                | "workloads"
+                                | "inhibitors"
+                                | "network"
+                        ) =>
+                {
+                    r["reason"] = "bus-client-busy".into();
+                }
+                _ => {}
             }
             return store(&dir, &r, Some(&bytes));
         }
     };
     if intent.idle_only == Some(true) {
-        if let Err(reason) = idle::check(&approved, &intent).await {
+        if let Err(reason) = idle::check(&approved, &intent, operator).await {
             r["state"] = "refused".into();
             r["reason"] = reason.into();
             return store(&dir, &r, Some(&bytes));

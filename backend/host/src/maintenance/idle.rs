@@ -1,20 +1,40 @@
-//! A short-lived admission check for the packaged Node Exporter unit.
+//! Last admission checks for explicitly supported unattended restarts.
 //! An absent listener, a different owner or an unreadable socket table is not idle.
-use super::{Approved, Intent, Location, SYSTEMCTL, Scope, fields, invocation};
+use super::{Approved, Intent, Location, SYSTEMCTL, Scope, bus, fields, invocation};
 
 pub(super) async fn check(
     approved: &Approved,
     intent: &Intent,
+    operator: Option<u32>,
 ) -> Result<(), &'static str> {
     if !matches!(intent.scope, Some(Scope::Local))
         || !matches!(approved.location, Location::Local)
         || !intent.required_only
-        || intent.unit.is_some()
-        || !homelab_versions::targets::monitored_exporter(
-            approved.unit.as_deref(),
-            &approved.recipe.health,
-        )
-        || !approved.recipe.worker_independent
+    {
+        return Err("usage-unknown");
+    }
+    if let Some(unit) = &intent.unit {
+        if !homelab_versions::targets::main_bus_unit(unit)
+            || approved.unit.as_ref() != Some(unit)
+            || intent.authority["id"] != "main-host"
+            || intent.authority["connection"] != "main-apt"
+            || intent.authority["systemBusProfile"] != "ubuntu-main"
+            || !matches!(bus::Profile::local(), Ok(bus::Profile::Main))
+        {
+            return Err("usage-unknown");
+        }
+        // The bus itself already passed the full inspection in Approved::prepare.
+        if !approved.system_bus() {
+            bus::check_client(unit, operator.ok_or("usage-unknown")?)
+                .await
+                .map_err(|_| "bus-client-busy")?;
+        }
+        return Ok(());
+    }
+    if !homelab_versions::targets::monitored_exporter(
+        approved.unit.as_deref(),
+        &approved.recipe.health,
+    ) || !approved.recipe.worker_independent
     {
         return Err("usage-unknown");
     }

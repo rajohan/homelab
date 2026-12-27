@@ -186,6 +186,34 @@ async fn services(boot: Uuid, units: &BTreeSet<String>) -> Vec<Service> {
     output
 }
 
+// Sample the bus once for all affected clients. A slow preflight must not hide
+// measured restart requirements or make unrelated units ineligible.
+async fn bus_status(rows: &mut [Service], deadline: Instant) {
+    let mut targets: Vec<_> = rows
+        .iter_mut()
+        .filter(|s| s.restartable && homelab_versions::targets::main_bus_unit(&s.unit))
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let profile = super::bus::registered_profile();
+    if !matches!(profile, Ok(super::bus::Profile::Main)) {
+        targets.retain(|s| s.bus_recovery.is_some());
+        if targets.is_empty() {
+            return;
+        }
+    }
+    let status = tokio::time::timeout_at(
+        deadline.min(Instant::now() + Duration::from_secs(12)),
+        super::bus::eligibility(profile),
+    )
+    .await
+    .unwrap_or("unavailable");
+    for service in targets {
+        service.bus_recovery = Some(status);
+    }
+}
+
 async fn kernel_owner() -> Option<bool> {
     let (status, kind) = command::capture_with_timeout(
         "/usr/bin/systemd-detect-virt",
@@ -324,46 +352,29 @@ pub async fn inspect(req: Request) -> Result<Value> {
     } else if req.full {
         let (source, rows) = match Path::new("/usr/sbin/needrestart").try_exists() {
             Ok(false) => ("not-installed", Vec::new()),
-            _ => {
-                match local.required(25).await {
-                    Ok(report) => {
-                        if report.kernel_pending && reboot != Some(true) {
-                            reboot = kernel_owner().await;
-                        }
-                        let mut rows = services(boot, &report.units).await;
-                        if let Some(scheduler) = rows
-                            .iter_mut()
-                            .find(|r| r.unit == super::physical::SCHEDULER)
-                        {
-                            scheduler.backup_active = tokio::time::timeout_at(
-                                inspection_deadline,
-                                super::physical::backup_active(),
-                            )
-                            .await
-                            .ok()
-                            .and_then(Result::ok);
-                        }
-                        if let Some(bus) =
-                            rows.iter_mut().find(|r| r.bus_recovery.is_some())
-                        {
-                            // Keep measured units even when this host's bus cannot qualify.
-                            bus.bus_recovery = Some(
-                                tokio::time::timeout_at(
-                                    inspection_deadline
-                                        .min(Instant::now() + Duration::from_secs(12)),
-                                    super::bus::eligibility(
-                                        super::bus::registered_profile(),
-                                    ),
-                                )
-                                .await
-                                .unwrap_or("unavailable"),
-                            );
-                        }
-                        ("measured", rows)
+            _ => match local.required(25).await {
+                Ok(report) => {
+                    if report.kernel_pending && reboot != Some(true) {
+                        reboot = kernel_owner().await;
                     }
-                    Err(_) => ("check-failed", Vec::new()),
+                    let mut rows = services(boot, &report.units).await;
+                    if let Some(scheduler) = rows
+                        .iter_mut()
+                        .find(|r| r.unit == super::physical::SCHEDULER)
+                    {
+                        scheduler.backup_active = tokio::time::timeout_at(
+                            inspection_deadline,
+                            super::physical::backup_active(),
+                        )
+                        .await
+                        .ok()
+                        .and_then(Result::ok);
+                    }
+                    bus_status(&mut rows, inspection_deadline).await;
+                    ("measured", rows)
                 }
-            }
+                Err(_) => ("check-failed", Vec::new()),
+            },
         };
         if let Some(name) = canonical.as_deref() {
             evidence = Some(source);

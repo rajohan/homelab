@@ -537,6 +537,11 @@ impl Approved {
                     return Err("system_bus_requires_recovery".into());
                 }
                 if request.unit.is_some() {
+                    if request.idle_only == Some(true)
+                        && request.unit.as_deref() != Some(canonical)
+                    {
+                        return Err("reported_service_changed".into());
+                    }
                     if request.scope.is_some()
                         && self.recipe.proxmox.is_some()
                         && network_unit(canonical)
@@ -671,6 +676,12 @@ impl Approved {
             bus::restored(&serde_json::from_value(guests.clone())?, confirmed).await?;
         } else if request.scope.is_none() && matches!(loc, Location::Local) {
             physical::recover(guests).await?;
+        }
+        if request.idle_only == Some(true)
+            && !self.system_bus()
+            && let Some(client) = &request.unit
+        {
+            bus::check_client(client, bus::login_uid()?).await?;
         }
         loc.check(&self.recipe.health).await?;
         if let Some(u) = unit

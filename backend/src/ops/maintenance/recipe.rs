@@ -108,6 +108,16 @@ impl Recipe {
             )
     }
 
+    pub(super) fn main_bus_follow_up(&self, unit: &str) -> bool {
+        self.kind == Kind::Host
+            && self.id == "main-host"
+            && self.connection == "main-apt"
+            && self.system_bus_profile.as_deref() == Some("ubuntu-main")
+            && self.restart_reported_services == Some(true)
+            && self.home_assistant != Some(true)
+            && homelab_versions::targets::main_bus_unit(unit)
+    }
+
     /// The worker's own restart uses the independent Proxmox drain and receipt.
     /// All other services without a usage signal need a separate decision.
     pub(super) fn follow_up(&self) -> Result<(), Error> {

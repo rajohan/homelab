@@ -154,11 +154,14 @@ pub(super) struct Host {
     id: String,
     pub label: String,
 }
+pub(super) const MAIN_WAIT: &str =
+    "Waiting for Main's system bus checks and active agent work to clear.";
 pub(super) const BACKUP_WAIT: &str =
     "Waiting for the active Proxmox backup to finish before restarting the scheduler.";
 pub(super) struct Entry {
     pub target: Recipe,
     pub backup_active: Option<bool>,
+    pub main_recovery: Option<Bus>,
     pub configuration: String,
     pub observation: Option<Observation>,
     pub measured_at: Option<i64>,
@@ -289,6 +292,9 @@ impl Group<'_> {
         Ok(Entry {
             target: r.clone(),
             backup_active,
+            main_recovery: found
+                .filter(|s| inspect.main_bus_follow_up(&s.unit) && s.restartable)
+                .and_then(|s| s.bus_recovery.clone()),
             measured_at: self
                 .sample
                 .filter(|_| fleet == Some(Evidence::Measured))

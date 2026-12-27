@@ -126,6 +126,7 @@ pub(super) fn active_step<'a>(
 ) -> Option<(String, &'a str)> {
     let message = match step["state"].as_str()? {
         "waiting" if step["reason"] == plans::BACKUP_WAIT => plans::BACKUP_WAIT,
+        "waiting" if step["reason"] == plans::MAIN_WAIT => plans::MAIN_WAIT,
         "waiting" if step["waitingSince"].as_i64().is_some_and(|t| t != 0) => {
             "Waiting for a fresh restart check."
         }
