@@ -21,6 +21,7 @@ const CAPACITY: usize = 24 * 1024;
 
 struct Buffer {
     bytes: VecDeque<u8>,
+    pending: [Vec<u8>; 2],
     truncated: bool,
     state: State,
     code: Option<i32>,
@@ -30,6 +31,37 @@ struct Buffer {
 enum Input {
     Terminal(Pty),
     Stream(Mutex<Option<ChildStdin>>),
+}
+
+impl Buffer {
+    // stdout and stderr can split different characters across reads. Keep
+    // incomplete suffixes separate until their own stream supplies the rest.
+    fn append(&mut self, stream: usize, bytes: &[u8], end: bool) {
+        let data = &mut self.pending[stream];
+        data.extend_from_slice(bytes);
+        let mut count = data.len();
+        if !end {
+            // At most three bytes of a UTF-8 character can be pending.
+            for i in (count.saturating_sub(3)..count).rev() {
+                if matches!(data[i], 0x80..=0xbf) {
+                    continue;
+                }
+                if str::from_utf8(&data[i..]).is_err_and(|e| e.error_len().is_none()) {
+                    count = i;
+                }
+                break;
+            }
+        }
+        let lost = (self.bytes.len() + count).saturating_sub(CAPACITY);
+        if lost != 0 {
+            self.bytes.drain(..lost);
+            while matches!(self.bytes.front(), Some(0x80..=0xbf)) {
+                self.bytes.pop_front();
+            }
+            self.truncated = true;
+        }
+        self.bytes.extend(data.drain(..count));
+    }
 }
 
 pub(super) struct Process {
@@ -59,6 +91,7 @@ impl Process {
                 input,
                 inner: Mutex::new(Buffer {
                     bytes: VecDeque::new(),
+                    pending: Default::default(),
                     truncated: false,
                     state: State::Running,
                     code: None,
@@ -74,25 +107,19 @@ impl Process {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn received(&self, bytes: &[u8]) {
-        let mut buf = self.buffer();
-        let lost = (buf.bytes.len() + bytes.len()).saturating_sub(CAPACITY);
-        if lost != 0 {
-            buf.bytes.drain(..lost);
-            buf.truncated = true;
-        }
-        buf.bytes.extend(bytes);
-        self.ready.notify_one();
-    }
-
-    async fn stream(&self, mut reader: impl AsyncRead + Unpin) -> io::Result<()> {
+    async fn stream(
+        &self,
+        stream: usize,
+        mut reader: impl AsyncRead + Unpin,
+    ) -> io::Result<()> {
         let mut chunk = [0; 8192];
         loop {
             let n = reader.read(&mut chunk).await?;
             if n == 0 {
                 return Ok(());
             }
-            self.received(&chunk[..n]);
+            self.buffer().append(stream, &chunk[..n], false);
+            self.ready.notify_one();
         }
     }
 
@@ -107,14 +134,15 @@ impl Process {
                     if n == 0 {
                         break;
                     }
-                    self.received(&chunk[..n]);
+                    self.buffer().append(0, &chunk[..n], false);
+                    self.ready.notify_one();
                     tokio::task::yield_now().await;
                 }
             }
             Input::Stream(_) => {
                 let out = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
                 let err = child.stderr.take().ok_or(io::ErrorKind::BrokenPipe)?;
-                tokio::try_join!(self.stream(out), self.stream(err))?;
+                tokio::try_join!(self.stream(0, out), self.stream(1, err))?;
             }
         }
         // SSH uses 255 for connection errors. Never report that as a
@@ -147,6 +175,9 @@ impl Process {
         }
         {
             let mut buf = self.buffer();
+            for stream in 0..buf.pending.len() {
+                buf.append(stream, &[], true);
+            }
             buf.state = state;
             buf.code = code;
         }
@@ -192,8 +223,11 @@ impl Process {
     // different prompt. Check again under the lock immediately before writing.
     fn writable(&self) -> Option<MutexGuard<'_, Buffer>> {
         let buf = self.buffer();
-        (!buf.stopping && buf.state == State::Running && buf.bytes.is_empty())
-            .then_some(buf)
+        (!buf.stopping
+            && buf.state == State::Running
+            && buf.bytes.is_empty()
+            && buf.pending.iter().all(Vec::is_empty))
+        .then_some(buf)
     }
     pub(super) fn at_prompt(&self) -> bool {
         self.writable().is_some()
