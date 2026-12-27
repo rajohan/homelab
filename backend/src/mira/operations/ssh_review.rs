@@ -11,7 +11,8 @@ impl HostCall<'_> {
         let mut evidence = json!({"task":task,"target":t.id,"host":t.host,"port":t.port,"user":t.user,"command":command,"binding":turns::fingerprint(t)?,"permissionEpoch":self.bound,"receipt":self.receipt});
         evidence.sort_all_objects();
         let request = evidence.to_string();
-        if !task.trim().is_empty()
+        if diagnostics::eligible(command)
+            && !task.trim().is_empty()
             && request.len() <= 48000
             && tokio::time::timeout(
                 Duration::from_secs(45),

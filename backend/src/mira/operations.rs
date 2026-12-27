@@ -1,5 +1,6 @@
 //! Host administration is bound to the owner and the destinations mounted in the Mira executor.
 pub(super) mod backup;
+mod diagnostics;
 mod registered;
 mod restart;
 mod ssh_review;
@@ -133,7 +134,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<HostCommand>(
         SSH,
-        "Run a noninteractive shell command on one configured SSH target in direct operator chat. Use sudo -n when needed. Independent automatic review precedes dispatch. Uncertain requests require an operator decision. Never retry a rejection. Command and output are recorded, so keep secrets out. Follow separate restart, backup, maintenance and release procedures. Never retry uncertain changes without checking the result.",
+        "Run a noninteractive shell command on one configured SSH target in direct operator chat. Prefer inspect and diagnose. Group up to 16 routine reads such as uptime, df -h, free -h, systemctl --failed --no-pager, docker ps or zpool status on separate lines for automatic review. Other shell commands require one operator decision for the exact script. Use sudo -n when needed. Never retry a rejection. Command and output are recorded, so keep secrets out. Follow separate restart, backup, maintenance and release procedures. Never retry uncertain changes without checking the result.",
     ),
     Operation::operator::<Diagnose>(
         DIAGNOSE,
