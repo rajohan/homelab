@@ -80,6 +80,10 @@ export function ProposalReview({
     const fields = Object.entries(proposal.input).filter(
         ([key]) =>
             key !== "permissionEpoch" &&
+            !(
+                ssh &&
+                ["binding", "conversationVersion", "receipt", "expires"].includes(key)
+            ) &&
             !(mail && ["controlVersion", "action"].includes(key))
     );
     return (
