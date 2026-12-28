@@ -13,7 +13,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -525,6 +528,17 @@ async fn login(
     )
 }
 
+/// The client of a request Traefik passed on, from its `X-Forwarded-For` list. Traefik
+/// appends the peer it accepted the request from. With one entry that peer is the client,
+/// because Traefik drops the list of a peer it does not trust. With more, the peer is a
+/// trusted proxy and the entry before it is the address that proxy saw. Anything further
+/// left is whatever the client itself sent, so a limit keyed by it could be evaded.
+fn client(forwarded: &str) -> Option<IpAddr> {
+    let mut entries = forwarded.rsplit(',').map(str::trim);
+    let last = entries.next()?;
+    entries.next().unwrap_or(last).parse().ok()
+}
+
 async fn mutation(
     State(a): State<Arc<Auth>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -551,15 +565,14 @@ async fn mutation(
     }
     let trusted = header("x-homelab-proxy-key")
         .is_some_and(|s| bool::from(s.as_bytes().ct_eq(a.config.proxy_key.as_bytes())));
-    let peer = peer.ip().to_string();
-    let remote = if trusted {
-        header("x-forwarded-for")
-            .and_then(|s| s.split(',').next())
-            .map(str::trim)
-            .unwrap_or(&peer)
-    } else {
-        &peer
-    };
+    // Only Traefik holds the proxy key, and only its list of forwarded addresses names
+    // a client. The first entry of that list is the client's own claim and is not used.
+    let remote = header("x-forwarded-for")
+        .filter(|_| trusted)
+        .and_then(client)
+        .unwrap_or_else(|| peer.ip())
+        .to_string();
+    let remote = remote.as_str();
     sessions::rate(&a.db, &format!("api:{remote}"), 180, 60).await?;
     if op == contracts::LOGIN {
         return login(
