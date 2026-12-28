@@ -192,7 +192,11 @@ export function useNativeBrowserSurface(
             () => void refresh()
         );
         const leave = () => release();
+        const visibility = () => {
+            if (!document.hidden) void refresh();
+        };
         window.addEventListener("pagehide", leave);
+        document.addEventListener("visibilitychange", visibility);
         void refresh();
         return () => {
             lifetime.abort();
@@ -201,6 +205,7 @@ export function useNativeBrowserSurface(
             takeSurface.current = null;
             allowForeground.current = null;
             window.removeEventListener("pagehide", leave);
+            document.removeEventListener("visibilitychange", visibility);
             position.current = null;
             renew.current = null;
             release();

@@ -1,12 +1,13 @@
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type {
     MiraBrowserAccessSummary,
+    MiraBrowserConsole,
     MiraBrowserFileRequest,
 } from "@homelab/contracts/miraBrowser";
 import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
 import { IdentityError } from "@homelab/ui/identity/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Globe, Monitor, MousePointer2, PanelRightClose, Server } from "lucide-react";
+import { Globe, MousePointer2, PanelRightClose } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { api, dashboardErrorStatus } from "../../api/client";
@@ -19,6 +20,7 @@ import { BrowserDeviceDownload } from "./BrowserDeviceDownload";
 import { BrowserDownloadAccess } from "./BrowserDownloadAccess";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
 import { BrowserFileDialog } from "./BrowserFileDialog";
+import { BrowserHostLabel } from "./BrowserHostLabel";
 import { BrowserLiveView } from "./BrowserLiveView";
 import { BrowserMenu } from "./BrowserMenu";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
@@ -37,12 +39,16 @@ import type { BrowserViewControls } from "./useBrowserViewControls";
  */
 export function BrowserWorkspace({
     access,
+    switchToPc,
     onClose,
     fitOnResize,
     focusOnOpen = true,
     addToChat,
 }: {
     readonly access: MiraBrowserAccessSummary;
+    readonly switchToPc: (
+        offer: NonNullable<MiraBrowserConsole["switchToPc"]>
+    ) => Promise<void>;
     readonly onClose: () => void;
     readonly focusOnOpen?: boolean;
     /** Hands a picture and its words to this chat's composer, where the chat has one. */
@@ -413,21 +419,15 @@ export function BrowserWorkspace({
     const sharedLabel = interactive
         ? "Mira is working. You can use the browser too."
         : "Mira has control";
-    const ownerLabel = human ? "Mira is paused. You have control." : sharedLabel;
+    const ownerLabel = human ? "Mira is paused." : sharedLabel;
     const controllerLabel = fresh ? ownerLabel : "Checking connection";
-    const HostIcon = windows ? Monitor : Server;
     const hostLabel = state?.placement && (
-        <span
-            title={
-                windows ? "Running on your paired Windows PC" : "Running on the server"
-            }
-            className="inline-flex shrink-0 items-center gap-1 px-1 text-xs font-medium text-primary-300"
-        >
-            <HostIcon size={14} aria-hidden="true" />
-            <span className="sr-only">Browser host: </span>
-            {windows ? "Windows PC" : "Server"} ·{" "}
-            {windows && interactive && direct ? "Direct" : "Stream"}
-        </span>
+        <BrowserHostLabel
+            windows={windows}
+            direct={windows && interactive && direct}
+            offer={control && !busy ? state.switchToPc : undefined}
+            onSwitch={switchToPc}
+        />
     );
     const windowControls = (
         <>
