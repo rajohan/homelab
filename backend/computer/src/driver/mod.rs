@@ -43,7 +43,7 @@ impl BoundedDriver {
         let native = Driver::create(
             &package_file("cua_driver_sdk.dll")?,
             &json!({
-                "claude_code_compatibility":false,"authorization":{
+                "authorization":{
                     "allowed_modes":["bounded"], "compatibility_mode":"bounded",
                     "compatibility_capability_manifest_path":path,"unrestricted_acknowledged":false,
                     "max_session_ttl_seconds":ttl,"max_idle_ttl_seconds":60

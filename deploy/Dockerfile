@@ -17,7 +17,15 @@ COPY package.json bun.lock bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY . .
 
-FROM ${RUST_IMAGE} AS rust-build
+# Rust can publish a toolchain before Docker publishes its versioned image.
+# Use the same Bookworm bootstrap for Linux releases and offline code checks.
+FROM ${RUST_IMAGE} AS rust-toolchain
+WORKDIR /opt/homelab
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install --no-self-update && \
+    rustup default "$(rustup show active-toolchain | cut -d ' ' -f 1)"
+
+FROM rust-toolchain AS rust-build
 WORKDIR /source
 COPY Cargo.toml Cargo.lock rust-toolchain.toml package.json .bun-version .bun-revision ./
 COPY packages/contracts/src/*.json packages/contracts/src/
@@ -55,12 +63,8 @@ FROM ui-builder AS identity-ui
 RUN homelab-xtask web auth /output
 
 # Code jobs execute approved repository checks in a separate disposable container.
-FROM ${RUST_IMAGE} AS native-code-check
-WORKDIR /opt/homelab
-COPY rust-toolchain.toml ./
-RUN rustup component add rustfmt clippy && \
-    rustup default "$(rustup show active-toolchain | cut -d ' ' -f 1)" && \
-    if getent passwd 1000 >/dev/null; then usermod --shell /bin/bash "$(id -nu 1000)"; \
+FROM rust-toolchain AS native-code-check
+RUN if getent passwd 1000 >/dev/null; then usermod --shell /bin/bash "$(id -nu 1000)"; \
     else useradd --uid 1000 --no-create-home --home-dir /tmp --shell /bin/bash homelab; fi && \
     test -x /bin/bash && test "$(getent passwd 1000 | cut -d: -f7)" = /bin/bash
 COPY --from=codex-runtime /output/rg /usr/local/bin/rg

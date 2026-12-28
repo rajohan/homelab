@@ -53,7 +53,6 @@ jobs:
                   {
                       echo "VERSION=$version"
                       echo "BUN_VERSION=$(cat .bun-version)"
-                      echo "RUST_IMAGE=rust:$(python3 -c 'import tomllib;print(tomllib.load(open("rust-toolchain.toml","rb"))["toolchain"]["channel"])')-bookworm"
                       echo "DASHBOARD_SCHEMA=$(schema dashboard)"
                       echo "AUTH_SCHEMA=$(schema identity)"
                       echo "PACKAGES_WEEK=$(date -u +%G-%V)"

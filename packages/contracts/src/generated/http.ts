@@ -24,6 +24,15 @@ export type Content =
           truncated: boolean;
       };
 export type Empty = { [key: string]: never };
+export type FactorKind = "totp" | "webauthn";
+export type Category =
+    | "failures"
+    | "sessions"
+    | "methods"
+    | "passwords"
+    | "recovery"
+    | "applications";
+export type FactorKind1 = "totp" | "webauthn";
 export type Clipboard =
     | {
           kind: "copy";
@@ -32,9 +41,15 @@ export type Clipboard =
           kind: "paste";
           text: string;
       }
+    /**
+     * Selects all of the focused field, or of the page.
+     */
     | {
           kind: "select";
       }
+    /**
+     * Reads an image the page shows, by its address.
+     */
     | {
           kind: "image";
           url: string;
@@ -44,6 +59,9 @@ export type ClipboardReply =
           ok: true;
           text: string;
       }
+    /**
+     * The bytes of the image, in base64.
+     */
     | {
           image: string;
           ok: true;
@@ -127,34 +145,32 @@ export type ChromeMessage =
       };
 export type DialogDecision = string;
 export type Nullable_Dialog =
-    | (
-          | {
-                active: boolean;
-                control: boolean;
-                detail: string;
-                foregroundLabel: string;
-                kind: "consent";
-                origin: string;
-                pickWindow: boolean;
-                selected: string;
-                status: string;
-                title: string;
-                windows: {
-                    disabled: boolean;
-                    label: string;
-                    value: string;
-                }[];
-            }
-          | {
-                detail: string;
-                kind: "offer" | "progress" | "notice" | "recovery";
-                offline?: boolean;
-                percent?: number | null;
-                revision: number;
-                session: number;
-                title: string;
-            }
-      )
+    | {
+          active: boolean;
+          control: boolean;
+          detail: string;
+          foregroundLabel: string;
+          kind: "consent";
+          origin: string;
+          pickWindow: boolean;
+          selected: string;
+          status: string;
+          title: string;
+          windows: {
+              disabled: boolean;
+              label: string;
+              value: string;
+          }[];
+      }
+    | {
+          detail: string;
+          kind: "offer" | "progress" | "notice" | "recovery";
+          offline?: boolean;
+          percent?: number | null;
+          revision: number;
+          session: number;
+          title: string;
+      }
     | null;
 export type DesktopRequest =
     | {
@@ -620,9 +636,7 @@ export type DesktopRequest =
           ticket: string;
           type: "mira-desktop";
       };
-export type VerificationInput =
-    | string
-    | [unknown, unknown, unknown, unknown, ...unknown[]];
+export type VerificationInput = string | [number, number, number, number, ...unknown[]];
 export type CancelVerification = string;
 export type ControlMessage =
     | {
@@ -639,11 +653,16 @@ export type ControlMessage =
           type: "terminated";
           [k: string]: unknown;
       };
-export type ChatNotice = {
-    type: "changed";
-    [k: string]: unknown;
-};
+export type ChatNotice =
+    /**
+     * The conversation changed since the last notice.
+     */
+    {
+        type: "changed";
+        [k: string]: unknown;
+    };
 export type Completion = Empty | Decision;
+export type Choice = "approve" | "deny";
 export type Reply1 =
     | {
           consent: Consent;
@@ -655,6 +674,9 @@ export type Reply1 =
  * A text message from the browser. Keyboard input travels in binary messages.
  */
 export type TerminalClientMessage =
+    /**
+     * Start a login shell on a configured target.
+     */
     | {
           /**
            * Counts the view's connection attempts. The terminal host refuses an attempt
@@ -670,6 +692,9 @@ export type TerminalClientMessage =
            */
           view: string;
       }
+    /**
+     * Resume a detached shell after the last output byte the browser received.
+     */
     | {
           /**
            * Counts the view's connection attempts. The terminal host refuses an attempt
@@ -693,11 +718,18 @@ export type TerminalClientMessage =
            */
           view: string;
       }
+    /**
+     * Change the terminal size.
+     */
     | {
           cols: number;
           rows: number;
           type: "resize";
       }
+    /**
+     * The operator used the terminal: a key, a paste or the pointer. Only this keeps
+     * the shell from locking. Output, resizes and connection upkeep never count.
+     */
     | {
           type: "activity";
       };
@@ -705,6 +737,10 @@ export type TerminalClientMessage =
  * A text message to the browser. Terminal output travels in binary messages.
  */
 export type TerminalServerMessage =
+    /**
+     * The shell is attached. Output continues from `offset`. `reset` means earlier
+     * output is no longer retained, so the browser clears its screen first.
+     */
     | {
           label: string;
           offset: number;
@@ -714,19 +750,47 @@ export type TerminalServerMessage =
           type: "ready";
           [k: string]: unknown;
       }
+    /**
+     * The SSH client exited. A missing code means it was stopped by a signal.
+     */
     | {
           code: number | null;
           type: "exit";
           [k: string]: unknown;
       }
+    /**
+     * This view ended. Only `replaced` and `switched` leave the shell running.
+     */
     | {
           reason:
+              /**
+               * Another view of the same sign-in took over the shell.
+               */
               | "replaced"
+              /**
+               * The same sign-in attached another shell. One shell per sign-in takes input.
+               */
               | "switched"
+              /**
+               * The dashboard sign-in ended, was revoked or could not be confirmed.
+               */
               | "signedOut"
+              /**
+               * The shell stayed disconnected longer than the reconnection window.
+               */
               | "expired"
+              /**
+               * The terminal host stopped.
+               */
               | "stopped"
+              /**
+               * The operator closed the shell's tab.
+               */
               | "ended"
+              /**
+               * The operator did not use the shell for a while. It keeps running and resumes
+               * after a recent security verification.
+               */
               | "locked";
           type: "closed";
           /**
@@ -736,6 +800,9 @@ export type TerminalServerMessage =
           view: string | null;
           [k: string]: unknown;
       }
+    /**
+     * The request failed. No shell is attached.
+     */
     | {
           code:
               | "STEP_UP_REQUIRED"
@@ -1279,7 +1346,7 @@ export interface ApplicationInfo {
 export interface FactorInfo {
     createdAt: string;
     id: string;
-    kind: "totp" | "webauthn";
+    kind: FactorKind;
     label: string;
     lastUsedAt: string | null;
 }
@@ -1311,16 +1378,7 @@ export interface Query {
     /**
      * Restrict the account history before applying the time or event cursor.
      */
-    category?:
-        | (
-              | "failures"
-              | "sessions"
-              | "methods"
-              | "passwords"
-              | "recovery"
-              | "applications"
-          )
-        | null;
+    category?: Category | null;
     cursor?: string;
     sort?: string;
     [k: string]: unknown;
@@ -1420,7 +1478,7 @@ export interface Session {
      * Sent back in `x-homelab-csrf` on changes. Only a cookie session has one.
      */
     csrfToken?: string;
-    methods: ("totp" | "webauthn")[];
+    methods: FactorKind1[];
     mfaRequired: boolean;
     recoveryAvailable?: boolean;
     sessionId?: string;
@@ -1459,9 +1517,15 @@ export interface TransportBrowserViewerClipboardInput {
               kind: "paste";
               text: string;
           }
+        /**
+         * Selects all of the focused field, or of the page.
+         */
         | {
               kind: "select";
           }
+        /**
+         * Reads an image the page shows, by its address.
+         */
         | {
               kind: "image";
               url: string;
@@ -2119,7 +2183,7 @@ export interface ChatWatched {
 }
 export interface Decision {
     accountId: string;
-    decision: "approve" | "deny";
+    decision: Choice;
     interactionId: string;
 }
 export interface Consent {

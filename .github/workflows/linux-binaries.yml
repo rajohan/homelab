@@ -33,12 +33,12 @@ jobs:
               env:
                   BUILD_KIND: ${{ inputs.arm-host && 'host' || 'all' }}
               run: |
-                  channel="$(python3 -c 'import tomllib;print(tomllib.load(open("rust-toolchain.toml","rb"))["toolchain"]["channel"])')"
+                  docker build --pull -f deploy/Dockerfile --target rust-toolchain -t homelab-rust:build .
                   mkdir -p "$HOME/.cargo/registry" /tmp/homelab-linux
                   docker run --rm --user "$(id -u):$(id -g)" \
-                      -e HOME=/tmp -e CARGO_HOME=/tmp -e RUSTUP_TOOLCHAIN="$channel" \
+                      -e HOME=/tmp -e CARGO_HOME=/tmp \
                       -v "$HOME/.cargo/registry:/tmp/registry" -v "$PWD:/source" \
-                      -v /tmp/homelab-linux:/output -w /source "rust:$channel-bookworm" \
+                      -v /tmp/homelab-linux:/output -w /source homelab-rust:build \
                       cargo run --release --locked -p homelab-xtask --no-default-features -- linux /output "$BUILD_KIND"
             - name: Verify databases with the release binary
               if: github.event_name == 'release' && !inputs.arm-host

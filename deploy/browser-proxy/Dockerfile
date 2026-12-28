@@ -1,7 +1,9 @@
 ARG RUST_IMAGE=rust:bookworm
 FROM ${RUST_IMAGE} AS build
 WORKDIR /source
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install --no-self-update
+COPY Cargo.toml Cargo.lock ./
 COPY backend/ backend/
 COPY xtask/ xtask/
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
