@@ -154,7 +154,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Request>(
         "mira_request_user_input",
-        "Ask the operator one to three questions that affect this work. Continue independent work while awaiting answers. Use the relevant approval flow for actions.",
+        "Show one to three questions in the dashboard with up to six selectable options each. Use this instead of asking for choices in a text reply. Continue independent work while awaiting answers. Use the relevant approval flow for actions.",
     ),
     Operation::operator::<Record>(
         "mira_proposals_list",

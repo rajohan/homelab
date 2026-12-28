@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use uuid::Uuid;
 
 pub type Coord = Integer<0, 8191>;
-type Delta = Integer<-2400, 2400>;
+pub type Delta = Integer<-2400, 2400>;
 /// Maximum UTF-16 code units in one operator text transfer, matching JS string length.
 pub const CLIPBOARD_UNITS: usize = 8192;
 pub type ClipboardText = Text<0, CLIPBOARD_UNITS, false>;
