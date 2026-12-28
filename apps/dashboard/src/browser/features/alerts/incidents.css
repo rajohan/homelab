@@ -75,6 +75,11 @@ a.incident-line:focus-visible {
 .security-counts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+/* Four tiles share a narrow row, where a label can take two lines. The numbers of a
+   row stay on one line. */
+.security-counts > button {
+    justify-content: space-between;
+}
 .incident-activity {
     display: grid;
     gap: 0.35rem;

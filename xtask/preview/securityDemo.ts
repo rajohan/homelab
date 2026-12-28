@@ -158,6 +158,11 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                 "setup",
                 "Not enabled or not running: crowdsec.service, homelab-security-guard.timer, homelab-security-sync.timer.",
             ],
+            detector: ["setup", "CrowdSec does not run yet."],
+            agents: [
+                "setup",
+                "The timers that start the agent and the guard do not run yet.",
+            ],
             signins: [
                 "host-files",
                 "The route that logs Auth's answer to each sign-in is not installed, so refused sign-ins are not detected.",
@@ -236,8 +241,19 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                     readAt: null,
                     sources: [],
                 },
+                // The new installation has read the log for three hours, in Observe and
+                // without a list, and made the three detections it lists.
                 traffic: again
-                    ? status.traffic
+                    ? {
+                          ...status.traffic,
+                          hours: status.traffic.hours.slice(-3).map((hour, index) => ({
+                              ...hour,
+                              rejected: 0,
+                              listed: 0,
+                              matched: 0,
+                              detections: index,
+                          })),
+                      }
                     : { ...status.traffic, readAt: null, lastEventAt: null, hours: [] },
                 detections: again ? status.detections.slice(0, 3) : [],
                 hits: [],
@@ -245,7 +261,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                 history: again
                     ? [
                           {
-                              at: at(-45),
+                              at: at(-170),
                               actor,
                               action: "setup",
                               target: "",
