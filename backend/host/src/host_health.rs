@@ -694,8 +694,8 @@ pub(super) async fn run_verb(options: &[String]) -> Result<()> {
     emit(&output, stdout)
 }
 
-/// One bounded, read-only catalog query. Only known application names become labels.
-async fn database_sizes(deadline: Instant) -> Result<Vec<String>> {
+/// A single read-only snapshot, shared by the collector and the direct diagnostic.
+async fn catalog_sizes(deadline: Instant) -> Result<BTreeMap<String, u64>> {
     let data = run(
         &[
             "runuser",
@@ -719,7 +719,32 @@ async fn database_sizes(deadline: Instant) -> Result<Vec<String>> {
         4,
     )
     .await?;
-    let sizes: BTreeMap<String, u64> = serde_json::from_str(&data)?;
+    Ok(serde_json::from_str(&data)?)
+}
+
+/// Include maintenance databases in the total without disclosing arbitrary catalog names.
+pub(super) async fn database_summary() -> Result<()> {
+    if crate::short_hostname()? != "db" || !crate::local::root() {
+        return Err("database_summary_refused".into());
+    }
+    let sizes = catalog_sizes(Instant::now() + Duration::from_secs(5)).await?;
+    let total = sizes
+        .values()
+        .try_fold(0_u64, |sum, &n| sum.checked_add(n))
+        .ok_or("invalid_database_sizes")?;
+    println!(
+        "{}",
+        serde_json::json!({
+            "nonTemplateDatabases": sizes.len(),
+            "totalBytes": total,
+        })
+    );
+    Ok(())
+}
+
+/// Only known application names become labels.
+async fn database_sizes(deadline: Instant) -> Result<Vec<String>> {
+    let sizes = catalog_sizes(deadline).await?;
     let mut lines = Vec::new();
     for (name, bytes) in sizes {
         if crate::database::APPS.contains(&name.as_str()) {

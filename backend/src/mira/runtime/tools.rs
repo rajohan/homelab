@@ -2,7 +2,7 @@
 //! for every provider; a runtime only translates the call and its result.
 use crate::{
     Error,
-    mira::{authority::RunPrincipal, executor::leases::Claim},
+    mira::{authority::RunPrincipal, executor::leases::Claim, operations},
 };
 use rmcp::model::Tool;
 use serde_json::{Value, json};
@@ -226,6 +226,12 @@ pub(in crate::mira) async fn call(
     if let Some(refused) = super::continuation::refused(operation) {
         return Err(refused);
     }
+    let normalized = if operation == operations::SSH {
+        operations::normalize_ssh(input)
+    } else {
+        None
+    };
+    let input = normalized.as_ref().unwrap_or(input);
     // A replacement lead can continue from confirmed task progress even when
     // the board column (and thus work.version) stayed unchanged.
     if claim.handoff.is_some()

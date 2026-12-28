@@ -237,6 +237,10 @@ async fn run() -> Result<()> {
             return host_health::run_database(options).await;
         }
         #[cfg(unix)]
+        [verb] if verb == "database-sizes" => {
+            return host_health::database_summary().await;
+        }
+        #[cfg(unix)]
         [verb, options @ ..] if verb == "host-health" => {
             return host_health::run_verb(options).await;
         }

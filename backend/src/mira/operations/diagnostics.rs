@@ -48,6 +48,39 @@ fn words(stage: &str) -> Option<Vec<&str>> {
     (1..=32).contains(&args.len()).then_some(args)
 }
 
+/// Build one elevated metadata read. No caller paths, sudo options, pipelines,
+/// journal entries or SQL reach a privileged program through this grammar.
+pub(super) fn controlled_read(host: &str, command: &str) -> Option<String> {
+    if !super::ssh_review::supported(host) || command.len() > 4096 {
+        return None;
+    }
+    let words = words(command)?;
+    let ["sudo" | "/usr/bin/sudo", "-n", rest @ ..] = words.as_slice() else {
+        return None;
+    };
+    let [program, args @ ..] = rest.strip_prefix(&["--"]).unwrap_or(rest) else {
+        return None;
+    };
+    let path = match (*program, args) {
+        ("id" | "/usr/bin/id", [] | ["-u" | "-un" | "-g"]) => "/usr/bin/id",
+        ("whoami" | "/usr/bin/whoami", []) => "/usr/bin/whoami",
+        ("systemctl" | "/usr/bin/systemctl", _) if system(args, false) => {
+            "/usr/bin/systemctl"
+        }
+        ("journalctl" | "/usr/bin/journalctl", ["--disk-usage"]) => "/usr/bin/journalctl",
+        ("/usr/local/libexec/homelab-host", ["database-sizes"]) if host == "db" => {
+            "/usr/local/libexec/homelab-host"
+        }
+        _ => return None,
+    };
+    let mut result = format!("/usr/bin/sudo -n -- {path}");
+    for arg in args {
+        result.push(' ');
+        result.push_str(arg);
+    }
+    Some(result)
+}
+
 fn count(value: &str) -> bool {
     value.bytes().all(|b| b.is_ascii_digit())
         && matches!(value.parse::<u16>(), Ok(1..=500))
@@ -112,7 +145,7 @@ fn read(args: &[&str]) -> bool {
         .command()
         .is_some(),
         ["docker", cmd @ ..] => containers(cmd),
-        ["systemctl", cmd @ ..] => system(cmd),
+        ["systemctl", cmd @ ..] => system(cmd, true),
         ["journalctl", cmd @ ..] => journal(cmd),
         _ => false,
     }
@@ -143,7 +176,7 @@ fn service(unit: &str) -> bool {
     unit.ends_with(".service") && token(unit, 255, b".@_-")
 }
 
-fn system(args: &[&str]) -> bool {
+fn system(args: &[&str], include_logs: bool) -> bool {
     let no_pager = args.contains(&"--no-pager");
     let args: Vec<_> = args
         .iter()
@@ -160,7 +193,7 @@ fn system(args: &[&str]) -> bool {
         ["is-active" | "is-failed", first, others @ ..] => {
             service(first) && others.iter().all(|s| service(s))
         }
-        ["status", unit] => no_pager && service(unit),
+        ["status", unit] => include_logs && no_pager && service(unit),
         ["show", unit, "-p" | "--property", properties] => {
             no_pager
                 && service(unit)

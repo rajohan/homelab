@@ -168,6 +168,16 @@ impl HostCall<'_> {
             evidence["githubVersion"] = json!(self.github_version);
         }
         let eligible = match route {
+            Route::Host
+                if self.op == SSH
+                    && self.who.direct_chat()
+                    && diagnostics::controlled_read(&t.id, command).as_deref()
+                        == Some(command)
+                    && !record::sensitive_command(command) =>
+            {
+                evidence["controlledRead"] = json!(true);
+                true
+            }
             Route::Host => candidate(self.op, command)?,
             Route::Isolated(source) => {
                 evidence["isolated"] = json!(true);
@@ -179,6 +189,10 @@ impl HostCall<'_> {
         };
         if eligible && intent.permits(&evidence, terminal).await {
             return Ok(intent.reviewed);
+        }
+        // A manual decision always shows the exact command, without reviewer hints.
+        if let Some(fields) = evidence.as_object_mut() {
+            fields.remove("controlledRead");
         }
         self.check().await?;
         intent
