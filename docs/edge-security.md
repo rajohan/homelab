@@ -91,8 +91,9 @@ client, the proxies Traefik trusts, the public IPv4 address the homelab uses, an
 each global IPv6 address of Edge. If the trusted proxies or the homelab's own addresses are not
 known, nobody is blocked. The public IPv4 address is read the way dynamic DNS reads it. The
 addresses are refreshed every ten minutes, and every minute while an address is blocked or a new
-detection could block one. A block on an address that has become protected is lifted at the next
-run. A reading without a global IPv6 address keeps the networks of the reading before it.
+detection could block one. If that reading fails, the detection is recorded and blocks nobody.
+A block on an address that has become protected is lifted at the next run. A reading without a
+global IPv6 address keeps the networks of the reading before it.
 
 The mode Traefik enforces is shown apart from the mode that was requested.
 
@@ -106,15 +107,17 @@ route file. It removes the route file and lifts every block when:
 - the agent (`homelab-security-sync.timer`) has not run for 90 seconds,
 - the dashboard has not read the status for five minutes,
 - the route file differs from the saved state, or a block outlived its expiry,
-- the clock on Edge was set back to before the trial or a block started,
+- the clock on Edge was set back by two minutes or more,
+- an activation ended before Traefik confirmed the route,
 - the saved state cannot be read,
 - the emergency stop is set.
 
 If the guard fails, `homelab-security-failsafe.service` removes the route file without the host
 tool. Traefik removes the file before every start, so blocking does not survive a restart or a
 crash of Traefik or Edge. The agent returns to Observe when Traefik has not confirmed the route
-for two minutes. Every return is recorded with its reason, and none of them turns blocking back
-on: an operator has to start a new trial.
+for two minutes. Every return is recorded with a reason, and none of them turns blocking back
+on: an operator has to start a new trial. When the guard acts while another run holds the lock,
+the record follows at the next run and names the missing route file as the reason.
 
 When a route file is gone or replaced but Traefik has not yet confirmed that it let go of it,
 the status keeps saying Block and the dashboard shows the console command. A new trial is
@@ -136,7 +139,9 @@ It sets the emergency stop and removes the route file using only the local disk.
 dashboard, Auth, Main, network, browser, SSH or CrowdSec, and it does not wait for a run that
 holds the lock. A change that is writing the route file at that moment finds the stop and
 removes the file again. The emergency stop keeps the feature in Observe, whatever was
-requested, until an operator starts a new trial in the dashboard and acknowledges it there.
+requested, until an operator starts a new trial in the dashboard and acknowledges it there. A
+trial lifts only the stop the operator was shown: a stop set while the trial starts stays and
+ends it.
 
 The command then asks Traefik on loopback about every route file it may still have loaded: the
 one on record, earlier ones it has not let go of, and the one the command just removed. It
@@ -146,9 +151,11 @@ prints one of three results and fails unless the first one applies:
 - **DID NOT ANSWER.** Traefik is not answering on loopback, so nothing could be measured. The
   route file is gone, and Traefik has nothing to block with when it starts. Run the command
   again once Traefik answers.
-- **STILL ANSWERS FROM THE BLOCK ROUTE.** A file in `/etc/homelab-edge/dynamic` does not parse
-  and Traefik keeps its previous routes. The command names the file. Repair or remove it, and
-  Traefik lets go within seconds. Do not restart Traefik before that.
+- **STILL ANSWERS FROM THE BLOCK ROUTE.** Traefik keeps its previous routes while it cannot
+  read a file in `/etc/homelab-edge/dynamic`. The command names each file there that does not
+  parse, and points to Traefik's journal when it finds none. Repair or remove the file, and
+  Traefik lets go within seconds. Do not restart Traefik before that. Run the command again to
+  see the result verified.
 
 If the stop cannot be recorded because `/var/lib/homelab-security` cannot be written, the
 command says so, removes the route file all the same and fails. Nothing writes the route file
@@ -260,13 +267,12 @@ To turn the feature off, return to Observe, remove the worker switch, and run
 
 ## Limits
 
-- Edge keeps the last 300 detections of the past day, 300 history entries, 72 hours of hourly
-  counts, 50 blocks and 50 exemptions under `/var/lib/homelab-security`. The dashboard stores
-  one snapshot.
+- Edge keeps the last 300 detections, 300 history entries, 72 hours of hourly counts, 50 blocks
+  and 50 exemptions under `/var/lib/homelab-security`. The dashboard stores one snapshot.
 - Every change waits until Traefik has confirmed it, which takes a few seconds.
 - One run reads the 300 newest alerts about single addresses from the past day.
-- Deadlines are times of day. A clock set back by less than a trial or a block has lasted
-  extends it by that much, and by no more than its own length plus a minute.
+- Deadlines are times of day. A clock set back by less than two minutes can extend a trial or
+  a block by that much.
 - Detection sees status codes, not requests. An attack that only produces successful responses
   or is rate limited (429) is not detected here.
 - A client behind a shared public address is blocked together with the others behind it for

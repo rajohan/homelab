@@ -14,8 +14,10 @@ pub(super) const ROUTER: &str = "homelab-security-block@file";
 pub(super) const MARK: &str = "x-homelab-security";
 pub(super) const BLOCKED: &str = "blocked";
 pub(super) const PROBE: &str = "x-homelab-security-probe";
-/// How the rule opens the probe value, which is how a route file is asked for its own.
+/// How the rule opens the probe value and a name, which is how a route file is asked
+/// for its own.
 const PROBED: &str = "Header(`X-Homelab-Security-Probe`, `";
+const NAMED: &str = "Host(`";
 /// The paths the private administration routes of the public apps own.
 const ADMINISTRATION: &str = r"(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$";
 
@@ -46,10 +48,18 @@ pub(super) fn nonce(text: &str) -> bool {
     text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// The probe value of a route file, to ask Traefik about a file that no record names.
-pub(super) fn probe(document: &str) -> Option<String> {
+/// The names a route file covers and its probe value, to ask Traefik about a file
+/// that no record names.
+pub(super) fn loaded(document: &str) -> Option<(Vec<String>, String)> {
     let value = document.split_once(PROBED)?.1.get(..32)?;
-    nonce(value).then(|| value.to_owned())
+    let names = document
+        .split(NAMED)
+        .skip(1)
+        .filter_map(|rest| rest.split_once('`'))
+        .map(|(name, _)| name.to_owned())
+        .filter(|name| host(name))
+        .collect::<Vec<_>>();
+    (nonce(value) && !names.is_empty()).then(|| (names, value.to_owned()))
 }
 
 /// A request is refused when it is for a selected name, is not an administration path,
@@ -60,7 +70,7 @@ pub(super) fn probe(document: &str) -> Option<String> {
 fn expression(hosts: &[String], blocked: &[IpAddr], nonce: &str) -> String {
     let names = hosts
         .iter()
-        .map(|name| format!("Host(`{name}`)"))
+        .map(|name| format!("{NAMED}{name}`)"))
         .collect::<Vec<_>>()
         .join(" || ");
     let mut clients = blocked

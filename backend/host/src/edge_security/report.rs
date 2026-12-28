@@ -69,7 +69,11 @@ pub(super) fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Value {
     // What Traefik can refuse right now. A route file without a record still refuses
     // until the guard removes it, and so does a removed file Traefik has not let go of.
     let actual = match (enforcing, state.mode) {
-        (false, _) if !state.lingering.is_empty() => Mode::Block,
+        // A file removed a moment ago, before the record followed it.
+        (false, mode) if state.enforcement.is_some() && mode != Mode::Observe => mode,
+        (false, _) if state.enforcement.is_some() || !state.lingering.is_empty() => {
+            Mode::Block
+        }
         (false, _) => Mode::Observe,
         (true, Mode::Observe) => Mode::Block,
         (true, mode) => mode,

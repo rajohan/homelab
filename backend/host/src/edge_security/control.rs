@@ -102,8 +102,9 @@ async fn activate(
         return Err("security_already_enforcing");
     }
     reviewed(state, request)?;
-    let stopped = site.stopped();
-    if stopped && !request.emergency_acknowledged {
+    // The stop the operator was shown. One set after this moment is another stop.
+    let shown = site.stop_set();
+    if shown.is_some() && !request.emergency_acknowledged {
         return Err("security_emergency_stop");
     }
     let mut hosts = request.hosts.clone();
@@ -125,20 +126,15 @@ async fn activate(
     }
     // Traefik must be serving, must have let go of every earlier route file, and must
     // not refuse anything yet.
-    let before = let_go(site, state, &[]).await?;
-    if !before.open || !before.answered {
+    settle(site, state, now).await;
+    let before = let_go(site, state).await?;
+    if !state.lingering.is_empty() || !before.open || !before.answered {
         return Err("security_edge_unreachable");
     }
     if !probe::administration(site, &random()?).await {
         return Err("security_administration_unverified");
     }
     let boot = site.boot()?;
-    // The operator turns blocking on again, which lifts the emergency stop. It is set
-    // again below if Traefik does not confirm the route, and a stop set from the
-    // console meanwhile ends the activation.
-    if stopped && fs::remove_file(site.data.join(EMERGENCY)).is_err() {
-        return Err("security_write_failed");
-    }
     let deadline = now + TRIAL;
     state.mode = Mode::Trial;
     state.revision += 1;
@@ -164,11 +160,21 @@ async fn activate(
         served: 0,
         actor: request.actor.clone(),
     });
-    let failed = if !publish(site, state, now).await {
-        Some((
-            "Traefik did not confirm the block route.",
-            "security_enforcement_unverified",
-        ))
+    // Only an activation Traefik confirmed lifts the emergency stop, and only the stop
+    // the operator was shown. One set since then stays and ends the activation.
+    let again = (
+        "The emergency stop was set during the activation.",
+        "security_emergency_stop",
+    );
+    let failed = if !publish(site, state, now, shown.as_deref()).await {
+        Some(if site.stop_set() == shown {
+            (
+                "Traefik did not confirm the block route.",
+                "security_enforcement_unverified",
+            )
+        } else {
+            again
+        })
     } else if !probe::administration(
         site,
         state
@@ -182,14 +188,18 @@ async fn activate(
             "The administration names did not answer from their own routes.",
             "security_administration_unverified",
         ))
+    } else if site.stop_set() != shown {
+        Some(again)
+    } else if shown.is_some() && fs::remove_file(site.data.join(EMERGENCY)).is_err() {
+        Some((
+            "The emergency stop could not be lifted.",
+            "security_write_failed",
+        ))
     } else {
         None
     };
     if let Some((reason, code)) = failed {
-        // Only an activation Traefik confirmed leaves the emergency stop lifted.
-        let stop = if stopped { site.stop() } else { Ok(()) };
         release(site, state, now, &request.actor, reason)?;
-        stop?;
         return Err(code);
     }
     state.note(
@@ -281,7 +291,7 @@ async fn observe(
         actor: request.actor.clone(),
     });
     // Every route file Traefik may still have loaded is on record now.
-    let lifted = let_go(site, state, &[]).await?;
+    let lifted = let_go(site, state).await?;
     if state.revision == before {
         state.note(
             now,
@@ -336,12 +346,12 @@ async fn unblock(
     // and the lift then counts only when Traefik has let go of every earlier file.
     let mut route = "No block route exists in Observe.";
     let effective = if state.enforcement.is_none() {
-        let clear = let_go(site, state, &[]).await?;
+        let clear = let_go(site, state).await?;
         if !clear.open || !clear.answered {
             route = "Traefik has not confirmed that it let go of an earlier block route.";
         }
         clear.open && clear.answered && !site.block.exists()
-    } else if publish(site, state, now).await
+    } else if publish(site, state, now, None).await
         && state.enforcement.as_ref().is_some_and(|terms| {
             !terms.published.contains(&client)
                 && fs::read_to_string(&site.block).ok().as_deref()
@@ -356,15 +366,15 @@ async fn unblock(
             "Traefik answered from the new route file, which does not name the address.";
         true
     } else {
-        release(
-            site,
-            state,
-            now,
-            &request.actor,
-            "Traefik did not confirm the route without the lifted block.",
-        )?;
-        route = "Traefik did not confirm the new route file, so Edge returned to Observe and lifted every block.";
-        let clear = let_go(site, state, &[]).await?;
+        let reason = if site.stopped() {
+            route = "The emergency stop is set, so Edge returned to Observe and lifted every block.";
+            "The emergency stop is set."
+        } else {
+            route = "Traefik did not confirm the new route file, so Edge returned to Observe and lifted every block.";
+            "Traefik did not confirm the route without the lifted block."
+        };
+        release(site, state, now, &request.actor, reason)?;
+        let clear = let_go(site, state).await?;
         clear.open && clear.answered && !site.block.exists()
     };
     let again = if exempt_until.is_some() {

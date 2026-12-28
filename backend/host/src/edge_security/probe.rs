@@ -92,14 +92,16 @@ pub(super) async fn enforcing(site: &Site, hosts: &[String], nonce: &str) -> boo
 }
 
 pub(super) struct Lifted {
-    /// No name on either address family is refused with any of the probe values.
+    /// No name on either address family is refused with the probe value.
     pub open: bool,
     /// Traefik answered at least once, so `open` is its answer and not its silence.
     pub answered: bool,
 }
 
-/// Whether Traefik has stopped refusing with these route files.
-pub(super) async fn lifted(site: &Site, hosts: &[String], nonces: &[String]) -> Lifted {
+/// Whether Traefik has stopped refusing with this route file. `hosts` are names the
+/// file covers: an answer from another route on one of them shows the file is not
+/// loaded, which an answer on any other name would not.
+pub(super) async fn lifted(site: &Site, hosts: &[String], nonce: &str) -> Lifted {
     let mut lifted = Lifted {
         open: false,
         answered: false,
@@ -108,10 +110,7 @@ pub(super) async fn lifted(site: &Site, hosts: &[String], nonces: &[String]) -> 
         if attempt > 0 {
             tokio::time::sleep(Duration::from_millis(750)).await;
         }
-        let mut answers = Vec::new();
-        for nonce in nonces {
-            answers.extend(all(site, hosts, nonce).await);
-        }
+        let answers = all(site, hosts, nonce).await;
         lifted.answered = answers.iter().any(|answer| *answer != Answer::Silent);
         lifted.open = answers.iter().all(|answer| *answer != Answer::Refused);
         if lifted.open {

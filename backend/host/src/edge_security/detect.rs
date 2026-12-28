@@ -105,11 +105,19 @@ pub(super) async fn read(
     let alerts = serde_json::from_str::<Option<Vec<Alert>>>(&text)
         .map_err(|_| FAILED)?
         .unwrap_or_default();
-    // CrowdSec numbers its alerts upwards. A newest alert below the cursor means its
-    // database was replaced, and the numbers no longer say what is new. What was made
-    // after the last reading is; everything else was handled before or is history.
+    // CrowdSec numbers its alerts upwards. An alert made after the last reading with
+    // a number below the cursor means the numbers started over, as they do when
+    // CrowdSec's database is replaced. Then the time says what is new: what was made
+    // after the last reading is, and everything else was handled before or is history.
+    // CrowdSec keeps whole seconds, so the second of the last reading counts as after.
+    let recent = |alert: &Alert| {
+        made(alert)
+            .zip(last)
+            .is_some_and(|(made, last)| made + TimeDelta::seconds(1) > last)
+    };
     let newest = alerts.iter().map(|alert| alert.id).max();
-    let restarted = newest.is_some_and(|newest| newest < cursor);
+    let restarted =
+        newest.is_some_and(|newest| newest < cursor) && alerts.iter().any(recent);
     let mut reading = Reading {
         seen: Vec::new(),
         ignored: 0,
@@ -117,19 +125,16 @@ pub(super) async fn read(
         restarted,
     };
     for alert in alerts {
-        if !restarted && alert.id <= cursor {
+        if if restarted {
+            !recent(&alert)
+        } else {
+            alert.id <= cursor
+        } {
             continue;
         }
         reading.newest = reading.newest.max(alert.id);
         match detection(alert) {
-            // CrowdSec keeps whole seconds, so an alert from the second of the last
-            // reading counts as made after it.
-            Some(seen)
-                if restarted
-                    && last
-                        .is_none_or(|last| seen.at + TimeDelta::seconds(1) <= last) => {}
             Some(seen) => reading.seen.push(seen),
-            None if restarted => {}
             None => reading.ignored += 1,
         }
     }
@@ -137,7 +142,14 @@ pub(super) async fn read(
     Ok(reading)
 }
 
+/// When CrowdSec made the alert.
+fn made(alert: &Alert) -> Option<DateTime<Utc>> {
+    let made = DateTime::parse_from_rfc3339(alert.created_at.as_deref()?);
+    Some(made.ok()?.to_utc())
+}
+
 fn detection(alert: Alert) -> Option<Seen> {
+    let at = made(&alert)?;
     let scenario = alert.scenario?;
     let source = alert.source?;
     if alert.kind.as_deref() != Some("crowdsec")
@@ -157,9 +169,7 @@ fn detection(alert: Alert) -> Option<Seen> {
         .unwrap_or_default();
     Some(Seen {
         alert: alert.id,
-        at: DateTime::parse_from_rfc3339(&alert.created_at?)
-            .ok()?
-            .to_utc(),
+        at,
         scenario,
         client: source.value?,
         events: alert.events_count.unwrap_or_default(),

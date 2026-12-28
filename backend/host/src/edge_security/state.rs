@@ -1,6 +1,7 @@
-//! What Edge remembers between runs. Every list is bounded, and nothing here can refuse
-//! a request: only the route file does that, and the guard removes it whenever this
-//! file and the route file disagree.
+//! What Edge remembers between runs. Every list has a fixed length, except the route
+//! files Traefik has not let go of, of which a new trial waits for none to be left.
+//! Nothing here can refuse a request: only the route file does that, and the guard
+//! removes it whenever this file and the route file disagree.
 use super::{Checked, Site, address::Shield};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -393,14 +394,25 @@ impl Site {
         Some(DateTime::parse_from_rfc3339(text.trim()).ok()?.to_utc())
     }
 
+    /// The emergency stop, if it is set: what its marker holds. Each stop holds the
+    /// moment it was set, so a stop set again is told apart from the one before it.
+    pub(super) fn stop_set(&self) -> Option<String> {
+        let marker = self.data.join(super::EMERGENCY);
+        marker
+            .exists()
+            .then(|| fs::read_to_string(marker).unwrap_or_default())
+    }
+
     pub(super) fn stopped(&self) -> bool {
-        self.data.join(super::EMERGENCY).exists()
+        self.stop_set().is_some()
     }
 
     /// Set the emergency stop.
     pub(super) fn stop(&self) -> Checked<()> {
         fs::create_dir_all(&self.data)
-            .and_then(|()| fs::write(self.data.join(super::EMERGENCY), b""))
+            .and_then(|()| {
+                fs::write(self.data.join(super::EMERGENCY), Utc::now().to_rfc3339())
+            })
             .map_err(|_| "security_write_failed")
     }
 }
