@@ -127,7 +127,7 @@ fn policy(op: &str) -> Policy {
         "mira_computer_input" => Policy::ScreenInput,
         "mira_computer_wait" => Policy::ScreenWait,
         "mira_browser_tabs" => Policy::Tabs,
-        operations::PUBLISH => Policy::Remote,
+        operations::PUBLISH | operations::SSH => Policy::Remote,
         "mira_request_user_input"
         | operations::PROPOSE
         | operations::backup::BACKUP

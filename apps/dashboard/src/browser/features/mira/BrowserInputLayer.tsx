@@ -104,6 +104,7 @@ export function BrowserInputLayer({
                 closed: () => {
                     if (!active) return;
                     stream.current = null;
+                    cancelTouch();
                     setState("disconnected");
                     waiting = true;
                     if (!document.hidden) {
@@ -145,10 +146,17 @@ export function BrowserInputLayer({
             y: number;
             scrolling: boolean;
         } | null = null;
+        let hold: ReturnType<typeof setTimeout> | undefined;
+        let suppressMenuUntil = 0;
+        const cancelTouch = () => {
+            clearTimeout(hold);
+            touch = null;
+        };
         const swipe = (event: PointerEvent) => {
             if (touch?.id !== event.pointerId) return false;
-            const far = Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > 6;
+            const far = Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > 12;
             if (!touch.scrolling && !far) return true;
+            clearTimeout(hold);
             if (touch.x !== event.clientX || touch.y !== event.clientY)
                 input.input({
                     type: "wheel",
@@ -161,7 +169,10 @@ export function BrowserInputLayer({
             return true;
         };
         const move = (event: PointerEvent) => {
-            if (swipe(event)) return;
+            if (event.pointerType === "touch") {
+                swipe(event);
+                return;
+            }
             // One position a frame is all the page can show.
             moved = event;
             frame ||= requestAnimationFrame(flush);
@@ -171,15 +182,12 @@ export function BrowserInputLayer({
         const press = (event: PointerEvent) => {
             if (event.button < 0 || event.button > 4) return;
             event.preventDefault();
-            // An input method composes in the hidden field. A touch stays on the
-            // surface, where focusing the field would raise the on-screen keyboard.
-            (event.pointerType === "mouse" ? field : element).focus({
-                preventScroll: true,
-            });
-            // The secondary button reaches the page as one click, with its menu.
-            if (event.button === 2) return;
-            element.setPointerCapture(event.pointerId);
             if (event.pointerType === "touch") {
+                cancelTouch();
+                if (!event.isPrimary || event.button !== 0) return;
+                // Blurring the keyboard can resize the picture under the finger.
+                // Keep the original point and leave the keyboard open across fields.
+                element.setPointerCapture(event.pointerId);
                 touch = {
                     id: event.pointerId,
                     at: place(event),
@@ -187,8 +195,20 @@ export function BrowserInputLayer({
                     y: event.clientY,
                     scrolling: false,
                 };
+                hold = setTimeout(() => {
+                    if (!touch || touch.scrolling) return;
+                    const { at } = touch;
+                    cancelTouch();
+                    suppressMenuUntil = performance.now() + 1500;
+                    openMenu(event.clientX, event.clientY, at);
+                }, 500);
                 return;
             }
+            (event.pointerType === "mouse" ? field : element).focus({
+                preventScroll: true,
+            });
+            if (event.button === 2) return;
+            element.setPointerCapture(event.pointerId);
             flush();
             const repeated =
                 pressed.button === event.button &&
@@ -217,14 +237,17 @@ export function BrowserInputLayer({
                 // A short swipe can reach pointerup with no intermediate move.
                 if (event.type === "pointerup") swipe(event);
                 const tapped = !touch.scrolling && event.type === "pointerup";
-                touch = null;
+                const { at } = touch;
+                cancelTouch();
                 if (!tapped) return;
+                if (document.activeElement !== field)
+                    element.focus({ preventScroll: true });
                 // A finger that did not move is one press of the main button.
                 for (const phase of ["down", "up"] as const)
                     input.input({
                         type: "pointer",
                         phase,
-                        ...place(event),
+                        ...at,
                         button: 0,
                         buttons: phase === "down" ? 1 : 0,
                         count: 1,
@@ -232,6 +255,7 @@ export function BrowserInputLayer({
                     });
                 return;
             }
+            if (event.pointerType === "touch") return;
             if (event.button > 4 || event.button === 2) return;
             flush();
             input.input({
@@ -357,27 +381,37 @@ export function BrowserInputLayer({
         };
         const menu = (event: MouseEvent) => {
             event.preventDefault();
+            if (touch || ("pointerType" in event && event.pointerType === "touch"))
+                return;
+            if (performance.now() < suppressMenuUntil && (event.clientX || event.clientY))
+                return;
             const box = element.getBoundingClientRect();
-            if (!box.width || !box.height) return;
-            // The menu key names no position: the middle of the page stands in.
             const keyed = !event.clientX && !event.clientY;
             const x = keyed ? box.left + box.width / 2 : event.clientX;
             const y = keyed ? box.top + box.height / 2 : event.clientY;
+            if (box.width && box.height)
+                openMenu(x, y, keyed ? { x: 0.5, y: 0.5 } : place(event));
+        };
+        function openMenu(x: number, y: number, at: { x: number; y: number }) {
             const id = Math.floor(Math.random() * 2 ** 48) + 1;
             flush();
             input.input({
                 type: "context",
                 id,
-                x: Math.min(Math.max((x - box.left) / box.width, 0), 1),
-                y: Math.min(Math.max((y - box.top) / box.height, 0), 1),
+                ...at,
             });
             setAsked({
                 id,
                 x,
                 y,
-                restoreFocus: () => element.focus({ preventScroll: true }),
+                restoreFocus: () => element?.focus({ preventScroll: true }),
             });
+        }
+        const lost = (event: PointerEvent) => {
+            if (event.pointerId === touch?.id) cancelTouch();
         };
+        element.addEventListener("lostpointercapture", lost);
+        document.addEventListener("visibilitychange", cancelTouch);
         element.addEventListener("pointermove", move);
         element.addEventListener("pointerdown", press);
         element.addEventListener("pointerup", lift);
@@ -396,6 +430,9 @@ export function BrowserInputLayer({
         document.addEventListener("visibilitychange", reconnect);
         return () => {
             active = false;
+            cancelTouch();
+            element.removeEventListener("lostpointercapture", lost);
+            document.removeEventListener("visibilitychange", cancelTouch);
             clearTimeout(retry);
             cancelAnimationFrame(frame);
             stream.current = null;
@@ -431,8 +468,11 @@ export function BrowserInputLayer({
                     aria-label="Control remote Chromium"
                     ref={target}
                     tabIndex={0}
-                    className="absolute inset-0 size-full touch-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
-                    style={{ cursor: status?.cursor ?? "default" }}
+                    className="absolute inset-0 size-full touch-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300"
+                    style={{
+                        WebkitTouchCallout: "none",
+                        cursor: status?.cursor ?? "default",
+                    }}
                 />
                 <textarea
                     ref={keyboard}

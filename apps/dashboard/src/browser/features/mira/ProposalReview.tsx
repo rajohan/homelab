@@ -65,9 +65,13 @@ export function ProposalReview({
     };
     const mail = decision?.kind === "organize_mail" ? decision : null;
     const backup = decision?.kind === "queue_backup" ? decision : null;
-    const canApprove = decision?.kind === "queue_restart" || mail || backup;
+    const ssh = decision?.kind === "run_ssh";
+    const canApprove = ssh || decision?.kind === "queue_restart" || mail || backup;
     let description = "Ask for a new request in Chat.";
-    if (backup) description = backup.action;
+    if (ssh)
+        description =
+            "Automatic review could not approve this SSH command. Allow it once during the current run? The request expires after two minutes.";
+    else if (backup) description = backup.action;
     else if (mail) description = mail.action;
     else if (canApprove)
         description =
@@ -113,7 +117,11 @@ export function ProposalReview({
                                         {labels[key] ?? key}
                                     </dt>
                                     <dd className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100">
-                                        <bdi>{displayValue(value)}</bdi>
+                                        <bdi>
+                                            {ssh && key === "command"
+                                                ? JSON.stringify(value)
+                                                : displayValue(value)}
+                                        </bdi>
                                     </dd>
                                 </div>
                             ))}
@@ -139,7 +147,9 @@ export function ProposalReview({
                             disabled={decide.isPending}
                             onClick={() => void submit(true).catch(() => {})}
                         >
-                            {backup?.action ?? mail?.action ?? "Queue restart"}
+                            {backup?.action ??
+                                mail?.action ??
+                                (ssh ? "Allow once" : "Queue restart")}
                         </Button>
                     )}
                 </ActionGroup>
