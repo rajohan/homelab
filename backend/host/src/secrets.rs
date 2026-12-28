@@ -44,7 +44,7 @@ pub(crate) async fn run(args: &[String]) {
 }
 
 /// The file's text, if only root can have written it (`private`: or read it).
-fn owned_file(path: &Path, private: bool) -> Outcome<String> {
+pub(crate) fn owned_file(path: &Path, private: bool) -> Outcome<String> {
     let unsafe_metadata = |info: &fs::Metadata| {
         !info.file_type().is_file()
             || info.uid() != 0
@@ -98,6 +98,9 @@ fn manifest() -> Outcome<Manifest> {
     }
     let host = crate::short_hostname()?;
     let mut allowed = vec![format!("hosts_{host}")];
+    if host == "mesh" {
+        allowed.push("apps_mesh".to_owned());
+    }
     if matches!(host.as_str(), "main" | "pbs" | "adguard" | "mesh" | "nas") {
         allowed.push("hosts_logging".to_owned());
     }
@@ -217,13 +220,10 @@ pub(crate) async fn selected(
     Ok(values)
 }
 
-/// The selected values, in memory only. Doppler encrypts the cache itself.
-async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<BTreeMap<String, String>> {
+fn reader() -> Outcome<String> {
     if !local::root() {
         return Err(Fault("Root required"));
     }
-    directory(RUN, 0o755)?;
-    directory(STATE, 0o700)?;
     let token = owned_file(&Path::new(CONFIG).join("doppler.token"), true)?;
     let token = token.trim();
     let format = regex::Regex::new(r"\Adp\.st\.(?:[a-z0-9_-]+\.)?[A-Za-z0-9]{40,44}\z")
@@ -231,6 +231,48 @@ async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<BTreeMap<String, String
     if !format.is_match(token) {
         return Err(Fault("Invalid reader token"));
     }
+    Ok(token.to_owned())
+}
+
+/// Fetch only for enrollment or recovery. A missing login token must not prevent
+/// log delivery or Sentinel's emergency notifications from starting. Never use
+/// the shared logging config or leave a second long-lived fallback file behind.
+#[cfg(target_os = "linux")]
+pub(crate) async fn meshnet_token(home: &Path) -> Outcome<String> {
+    const KEY: &str = "HOMELAB_MESHNET_LOGIN_TOKEN";
+    let config = match crate::short_hostname()?.as_str() {
+        "mesh" => "apps_mesh",
+        "sentinel" => "hosts_sentinel",
+        _ => return Err(WRONG_SOURCE),
+    };
+    let token = reader()?;
+    if !token.starts_with(&format!("dp.st.{config}.")) {
+        return Err(WRONG_SOURCE);
+    }
+    let temporary = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(home)?;
+    let home = temporary.path();
+    let mut values = selected(
+        config,
+        &[KEY.to_owned()],
+        &token,
+        &home.join("login.encrypted.json"),
+        home.to_str().ok_or(Fault("OSError"))?,
+        false,
+    )
+    .await?;
+    values
+        .remove(KEY)
+        .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or(Fault("Invalid Meshnet login credential"))
+}
+
+/// The selected values, in memory only. Doppler encrypts the cache itself.
+async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<BTreeMap<String, String>> {
+    let token = reader()?;
+    directory(RUN, 0o755)?;
+    directory(STATE, 0o700)?;
     let cache = Path::new(STATE).join("doppler.encrypted.json");
     if cache.exists() {
         owned_file(&cache, true)?;
@@ -240,7 +282,18 @@ async fn fetch(cfg: &Manifest, offline: bool) -> Outcome<BTreeMap<String, String
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(RUN)?;
     let home = temporary.path().to_str().ok_or(Fault("OSError"))?;
-    let values = selected(&cfg.config, &cfg.keys, token, &cache, home, offline).await?;
+    // A release can place the manifest before the operator switches the reader.
+    // The shared source is valid only for the single log password on Mesh.
+    let config = if cfg.host == "mesh"
+        && cfg.config == "apps_mesh"
+        && cfg.keys == ["HOMELAB_LOG_INGEST_PASSWORD"]
+        && token.starts_with("dp.st.hosts_logging.")
+    {
+        "hosts_logging"
+    } else {
+        &cfg.config
+    };
+    let values = selected(config, &cfg.keys, &token, &cache, home, offline).await?;
     if cfg.keys.iter().any(|key| {
         values
             .get(key)

@@ -280,6 +280,11 @@ expanded data, working copies, indexes and temporary files.
   repeating bootstrap leaves guarded files alone. After reboot, verify SSH,
   Node Exporter, NordVPN and Alloy locally. Test routing from a client only
   when the network change is authorized.
+- **Mesh and Sentinel.** Both hosts stage the
+  [Meshnet recovery timer](monitoring-operations.md#meshnet-access) for
+  operator enrollment. A new host leaves it disabled. On a restored copy
+  disable it before connecting the host and verify the approved device and
+  peer permissions before enabling it.
 - **Nextcloud.** Check the database, file contents, maintenance state and
   background services as described below. Qualify the NAS and pooler paths
   before allowing writes.

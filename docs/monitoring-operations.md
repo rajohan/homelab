@@ -47,17 +47,54 @@ responds and `nordvpnd.service` is active. Separate alerts cover outages of
 the exporter and the service. A working tunnel can report an unknown link
 state. The interface alone cannot confirm that a client can route traffic.
 
-Check `nordvpn account` privately, then `nordvpn settings` and
-`ip link show nordlynx` on the affected gateway. If the interface exists,
-check the exporter's network metrics. If signed out, use the existing Nord
-account and verify the device before restoring Meshnet. Keep login links,
-tokens and peer details out of chat and logs. The alert never signs in,
-changes routing or restarts a service.
+`MeshnetRecoveryFailed` warns when recovery keeps failing with the interface
+present. Check `systemctl status homelab-meshnet-recovery.service` and
+`ip link show nordlynx`. Verify the account, device and client permissions
+privately with `nordvpn account`, `nordvpn settings` and
+`nordvpn meshnet peer list`. Keep login links, tokens and peer details
+out of chat and logs. Test private DNS and the dashboard from an authorized
+client on mobile data. Keep the other gateway available throughout.
 
-Check the approved client's routing and local network permissions with
-`nordvpn meshnet peer list`. Verify private DNS and a dashboard visit from
-that client on mobile data through the affected gateway. Keep the other
-gateway available throughout.
+**Enroll one gateway at a time.** The release installs the service and timer
+on Mesh and Sentinel. Activation requires operator approval. Use a distinct
+Nord access token per device in `HOMELAB_MESHNET_LOGIN_TOKEN` in Doppler
+project `rajohan`. Sentinel uses `hosts_sentinel`. Mesh uses `apps_mesh`
+with just that secret and `HOMELAB_LOG_INGEST_PASSWORD` referencing
+`${rajohan.prd.HOMELAB_LOG_INGEST_PASSWORD}`. Never put a gateway credential
+in `hosts_logging`. The shared reader on Mesh can supply only the log password.
+
+1. Install the matching host tool and manifest first. Keep a private return
+   copy of the current reader and encrypted cache. Set the config's read-only
+   service token in `/etc/homelab-secrets/doppler.token` (root, 0600).
+   Run `systemctl reload homelab-secrets.service`, then
+   `/usr/local/libexec/homelab-host secrets offline-check`. Check Alloy
+   delivery. If these checks fail, restore the reader and cache and reload.
+2. Confirm the intended Nord account and active device, including who may
+   route to the LAN. Use NordLynx with firewall and routing on, auto-connect,
+   kill switch and post-quantum VPN off. Resolve the client's consent
+   question yourself. Check that the local DNS forwarding unit is active
+   and, on Sentinel, that `homelab-mesh-forward.service` is active.
+3. As root run `/usr/local/libexec/homelab-host meshnet enroll`, then
+   `/usr/local/libexec/homelab-host meshnet check`. The private enrollment
+   file `/etc/homelab-secrets/meshnet.json` stores fingerprints of this
+   machine, account, gateway, grants and token. A match confirms the pinned
+   values. Only a real sign-in tests whether Nord accepts the token.
+4. Run `systemctl enable --now homelab-meshnet-recovery.timer`. The timer
+   checks at two minutes after boot and 90 seconds after each run. With a
+   missing interface, recovery requires two explicit signed-out readings
+   from both account and peer commands and a disabled Meshnet switch.
+   It fetches the credential on demand, checks the enrollment, then uses
+   the NordVPN terminal prompt. It checks the account and peer grants
+   after login and tries to turn off an unverified connection, even if
+   the login command timed out. Only a confirmed login can turn Meshnet on.
+   A failed sign-in has a 30-minute retry delay.
+
+**Pause or rotate.** Stop the timer before any deliberate logout, credential
+rotation, device replacement or permission change. Run
+`systemctl disable --now homelab-meshnet-recovery.timer` and confirm the
+service has finished before proceeding. A disabled Meshnet switch on a
+signed-in account stays off. Verify approved changes before enrolling again.
+The alerts operate independently of the timer.
 
 ### Maintenance windows
 

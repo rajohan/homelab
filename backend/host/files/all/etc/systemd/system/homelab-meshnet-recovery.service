@@ -1,0 +1,26 @@
+[Unit]
+Description=Restore an enrolled Meshnet gateway after confirmed sign-out
+After=network-online.target nordvpnd.service meshnet-dns.service homelab-mesh-forward.service
+Requisite=nordvpnd.service meshnet-dns.service
+ConditionPathExists=/etc/homelab-secrets/meshnet.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/homelab-host meshnet recover
+TimeoutStartSec=4min
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictSUIDSGID=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LimitCORE=0
+StateDirectory=homelab-meshnet
+StateDirectoryMode=0700
+RuntimeDirectory=homelab-meshnet
+RuntimeDirectoryMode=0700

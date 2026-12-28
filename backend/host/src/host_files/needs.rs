@@ -289,6 +289,7 @@ pub(super) const DIVERSIONS: &[Diversion] = &[Diversion {
 /// Not a full inventory either.
 pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/bin/doppler", ALL),
+    ("/usr/bin/nordvpn", &["mesh", "sentinel"]),
     ("/usr/bin/systemd-run", ALL),
     ("/usr/sbin/needrestart", ALL),
     ("/usr/bin/ss", ALL),
