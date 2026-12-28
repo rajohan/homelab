@@ -348,6 +348,11 @@ use their own controls.
   and skips archived or deleted conversations. With no usable ID, Chat opens
   the newest conversation in history or a blank chat if history is empty.
   Direct links and explicit new chats take precedence.
+- Drag the divider beside Chat history to resize it. With the divider focused,
+  use the arrow keys, Shift for larger steps, or Home and End for the limits.
+  Double-click or press Enter to reset. The device remembers the history and
+  workspace widths separately. On narrow screens or with a workspace open,
+  open history from the chat header.
 - For an operator chat still named `New conversation`, the answering agent
   can include a short title in the operator's language once the topic is clear.
   The title travels with the answer, without a second model request. Only a

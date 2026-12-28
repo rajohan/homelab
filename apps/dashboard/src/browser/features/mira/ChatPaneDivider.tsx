@@ -1,34 +1,44 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-const storageKey = "mira.chatPanePercent";
-const defaultWidth = 40;
-
-function savedWidth() {
+function savedWidth(storageKey: string) {
     try {
         const value = Number(localStorage.getItem(storageKey));
         if (Number.isFinite(value) && value > 0 && value < 100) return value;
     } catch {
         /* The split still works without browser storage. */
     }
-    return defaultWidth;
+    return null;
 }
 
-/** Resize the adjacent chat and browser panes with the pointer or keyboard.
+/** Resize the visible chat split, remembering each divider separately.
+ * @param props - The pane on the left, its element ID and an optional workspace resize hook.
  * @returns A focusable divider on layouts with two visible panes.
  */
 export function ChatPaneDivider({
     controls,
+    pane = "chat",
     onResize,
 }: {
     readonly controls: string;
+    readonly pane?: "history" | "chat";
     readonly onResize?: (finished: boolean) => void;
 }) {
+    const history = pane === "history";
+    const storageKey = history ? "mira.chatHistoryPercent" : "mira.chatPanePercent";
+    const property = history ? "--history-share" : "--chat-share";
+    const label = history ? "Chat history" : "Chat";
     const handle = useRef<HTMLDivElement>(null);
-    const [width, setWidth] = useState(savedWidth);
-    const [limits, setLimits] = useState({ min: 0, max: 100 });
-    const drag = useRef<{ id: number; offset: number; start: number } | null>(null);
+    const [width, setWidth] = useState(() => savedWidth(storageKey));
+    const [limits, setLimits] = useState({
+        min: 0,
+        max: 100,
+        initial: history ? 24 : 40,
+    });
+    const drag = useRef<{ id: number; offset: number; start: number | null } | null>(
+        null
+    );
     const bounded = (value: number) => Math.max(limits.min, Math.min(limits.max, value));
-    const actual = bounded(width);
+    const actual = bounded(width ?? limits.initial);
     const onDrag = useEffectEvent(() => onResize?.(false));
     useLayoutEffect(() => {
         const bar = handle.current,
@@ -43,33 +53,47 @@ export function ChatPaneDivider({
                     ""
                 )
             );
-            setLimits({
-                min: Math.ceil((18 * rem * 100) / w),
-                max: Math.floor(((w - 20 * rem - bar.offsetWidth) * 100) / w),
-            });
+            const unit = (rem * 100) / w;
+            const remaining = 100 - (bar.offsetWidth * 100) / w;
+            setLimits(
+                history
+                    ? {
+                          min: 16 * unit,
+                          max: Math.min(50, remaining - 30 * unit),
+                          initial: Math.min(24, 20 * unit),
+                      }
+                    : {
+                          min: Math.ceil(18 * unit),
+                          max: Math.floor(remaining - 20 * unit),
+                          initial: 40,
+                      }
+            );
         });
         observe.observe(parent);
         observe.observe(bar);
         return () => observe.disconnect();
-    }, []);
+    }, [history]);
     useLayoutEffect(() => {
         const parent = handle.current?.parentElement;
-        parent?.style.setProperty("--chat-share", actual + "%");
+        if (width !== null) parent?.style.setProperty(property, actual + "%");
         if (drag.current) onDrag();
         return () => {
-            parent?.style.removeProperty("--chat-share");
+            parent?.style.removeProperty(property);
         };
-    }, [actual]);
-    function commit(value: number) {
-        const next = bounded(value);
-        setWidth(next);
+    }, [actual, property, width]);
+    function finish(value: number | null) {
+        setWidth(value);
+        // Measure the sibling after React has applied the final flex basis.
+        if (onResize) requestAnimationFrame(() => onResize(true));
+    }
+    function commit(value: number | null) {
+        finish(value);
         try {
-            localStorage.setItem(storageKey, String(next));
+            if (value === null) localStorage.removeItem(storageKey);
+            else localStorage.setItem(storageKey, String(value));
         } catch {
             /* Optional preference. */
         }
-        // Measure the sibling after React has applied the final flex basis.
-        if (onResize) requestAnimationFrame(() => onResize(true));
     }
     return (
         <div
@@ -77,22 +101,22 @@ export function ChatPaneDivider({
             // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- A focusable window splitter is an adjustable ARIA separator.
             role="separator"
             tabIndex={0}
-            aria-label="Chat width"
+            aria-label={label + " width"}
             aria-orientation="vertical"
             aria-controls={controls}
             aria-valuenow={actual}
             aria-valuemin={limits.min}
             aria-valuemax={limits.max}
-            aria-valuetext={actual + "% chat width"}
-            title="Resize chat · Double-click to reset"
-            className="chat-split:flex relative z-10 m-0 hidden h-auto w-px shrink-0 cursor-col-resize touch-none items-center justify-center self-stretch border-0 bg-primary-700 outline-none select-none hover:bg-accent-400 focus-visible:bg-accent-400"
+            aria-valuetext={Math.round(actual) + "% " + label.toLowerCase() + " width"}
+            title={"Resize " + label.toLowerCase() + " · Double-click to reset"}
+            className={`chat-split:flex relative z-10 m-0 hidden h-auto w-px shrink-0 cursor-col-resize touch-none items-center justify-center self-stretch border-0 bg-primary-700 outline-none select-none hover:bg-accent-400 focus-visible:bg-accent-400 ${history ? "group-has-[[data-chat-side-pane]]/workspace:hidden" : ""}`}
             onPointerDown={(event) => {
                 if (event.button !== 0 || !event.isPrimary) return;
                 const bar = event.currentTarget;
                 drag.current = {
                     id: event.pointerId,
                     offset: event.clientX - bar.getBoundingClientRect().left,
-                    start: actual,
+                    start: width,
                 };
                 bar.setPointerCapture(event.pointerId);
                 bar.focus({ preventScroll: true });
@@ -108,6 +132,7 @@ export function ChatPaneDivider({
                             (100 *
                                 (event.clientX -
                                     parent.getBoundingClientRect().left -
+                                    parent.clientLeft -
                                     gesture.offset)) /
                                 parent.clientWidth
                         )
@@ -116,43 +141,45 @@ export function ChatPaneDivider({
             }}
             onPointerUp={(event) => {
                 if (drag.current?.id !== event.pointerId) return;
-                const changed = drag.current.start !== actual;
+                const changed = drag.current.start !== width;
                 drag.current = null;
                 if (changed) commit(actual);
-                else onResize?.(true);
+                else finish(width);
             }}
             onLostPointerCapture={() => {
-                if (drag.current) commit(drag.current.start);
-                drag.current = null;
+                if (drag.current) {
+                    finish(drag.current.start);
+                    drag.current = null;
+                }
             }}
-            onDoubleClick={() => commit(defaultWidth)}
+            onDoubleClick={() => commit(null)}
             onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    commit(null);
+                    return;
+                }
                 const step = event.shiftKey ? 10 : 2;
                 const next = {
                     ArrowLeft: actual - step,
                     ArrowRight: actual + step,
                     Home: limits.min,
                     End: limits.max,
-                    Enter: defaultWidth,
                 }[event.key];
                 if (next === undefined) return;
                 event.preventDefault();
                 setWidth(bounded(next));
             }}
             onKeyUp={(event) => {
-                if (
-                    ["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(
-                        event.key
-                    )
-                )
+                if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
                     commit(actual);
             }}
         >
-            {/* Keep the drag target on the chat side of the native page. */}
+            {/* Keep the grip over chat, clear of the history scrollbar and native browser. */}
             <span
                 aria-hidden="true"
                 data-browser-cutout=""
-                className="absolute inset-y-0 right-0 w-3"
+                className={`absolute inset-y-0 w-3 ${history ? "left-0" : "right-0"}`}
             />
         </div>
     );

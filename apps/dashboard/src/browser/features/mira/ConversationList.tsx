@@ -23,7 +23,7 @@ import {
     Trash2,
     Undo2,
 } from "lucide-react";
-import { Activity, type Ref, useEffect, useRef, useState } from "react";
+import { Activity, type Ref, useEffect, useId, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { NavigationDrawer } from "../../layout/NavigationDrawer";
@@ -32,6 +32,7 @@ import { MIRA } from "./agentAppearance";
 import { AgentFaces } from "./AgentFaces";
 import { AgentPicture } from "./AgentPicture";
 import { ChannelForm } from "./ChannelForm";
+import { ChatPaneDivider } from "./ChatPaneDivider";
 import {
     type Destination,
     groupOf,
@@ -83,6 +84,7 @@ export function ConversationList({
     readonly drawer: boolean;
     readonly selected?: string | undefined;
 }) {
+    const historyId = useId();
     const onSelect = drawer ? onCollapse : undefined;
     const navigate = useNavigate();
     const [search, setSearch] = useState("");
@@ -618,9 +620,15 @@ export function ConversationList({
                     </NavigationDrawer>
                 </Activity>
             ) : (
-                <aside className="chat-split:flex hidden w-[clamp(16rem,24%,20rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
-                    {history}
-                </aside>
+                <>
+                    <aside
+                        id={historyId}
+                        className="chat-split:flex hidden w-(--history-share,clamp(16rem,24%,20rem)) shrink-0 group-has-[[data-chat-side-pane]]/workspace:hidden"
+                    >
+                        {history}
+                    </aside>
+                    <ChatPaneDivider controls={historyId} pane="history" />
+                </>
             )}
             {channel && (
                 <ChannelForm
