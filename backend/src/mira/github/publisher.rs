@@ -4,6 +4,15 @@ use homelab_workspace::Plan;
 use outbox::{Attempt, Observed};
 use std::collections::BTreeMap;
 
+mod labels;
+enum Step {
+    Tree,
+    Commit,
+    Branch,
+    PullRequest,
+    Labels(i32),
+}
+
 #[derive(PartialEq)]
 struct Object {
     kind: String,
@@ -181,15 +190,15 @@ impl Reader<'_> {
     async fn post<T: DeserializeOwned>(
         &self,
         attempt: &Attempt,
-        phase: &str,
+        step: Step,
         body: Value,
     ) -> Result<T, Error> {
-        let suffix = match phase {
-            "tree" => "/git/trees",
-            "commit" => "/git/commits",
-            "branch" => "/git/refs",
-            "pull_request" => "/pulls",
-            _ => return Err(invalid()),
+        let (phase, suffix) = match step {
+            Step::Tree => ("tree", "/git/trees".to_owned()),
+            Step::Commit => ("commit", "/git/commits".to_owned()),
+            Step::Branch => ("branch", "/git/refs".to_owned()),
+            Step::PullRequest => ("pull_request", "/pulls".to_owned()),
+            Step::Labels(number) => ("labels", format!("/issues/{number}/labels")),
         };
         self.verify().await?;
         attempt.sending(self.pool, self.provider, phase).await?;
@@ -218,11 +227,13 @@ impl Reader<'_> {
             ));
         }
         let prepared = self.prepare(&q.commit, plan, 16 << 20).await?;
+        self.verify().await?;
+        let selection = self.publication_labels(&q.title, &prepared.changes).await?;
         self.require_main(&q.commit).await?;
         let tree: git::TreeId = self
             .post(
                 a,
-                "tree",
+                Step::Tree,
                 json!({"base_tree":prepared.parent,"tree":prepared.changes}),
             )
             .await?;
@@ -238,7 +249,7 @@ impl Reader<'_> {
             date: a.authored,
         };
         let actor = json!({"name":author.name,"email":author.email,"date":author.date});
-        let commit:CreatedCommit=self.post(a,"commit",json!({"message":q.title,"tree":tree.sha,"parents":[q.commit],"author":actor,"committer":actor})).await?;
+        let commit:CreatedCommit=self.post(a,Step::Commit,json!({"message":q.title,"tree":tree.sha,"parents":[q.commit],"author":actor,"committer":actor})).await?;
         if !commit_id(&commit.sha)
             || !commit.matches(&commit.sha, &tree.sha, &q.commit, &q.title, &author)
         {
@@ -258,7 +269,7 @@ impl Reader<'_> {
         }
         let name = format!("refs/heads/{branch}");
         let reference: git::Ref = self
-            .post(a, "branch", json!({"ref":name,"sha":commit.sha}))
+            .post(a, Step::Branch, json!({"ref":name,"sha":commit.sha}))
             .await?;
         if reference.name != name
             || reference.object.kind != "commit"
@@ -273,10 +284,34 @@ impl Reader<'_> {
             return Err(invalid());
         }
         let body = format!("{}\n\n<!-- homelab:mira:publication:{} -->", q.body, a.id);
-        let pull:pulls::PullRecord=self.post(a,"pull_request",json!({"title":q.title,"body":body,"head":branch,"base":"main","draft":a.draft,"maintainer_can_modify":false})).await?;
+        let pull:pulls::PullRecord=self.post(a,Step::PullRequest,json!({"title":q.title,"body":body,"head":branch,"base":"main","draft":a.draft,"maintainer_can_modify":false})).await?;
         let number =
             pull.created(&branch, &commit.sha, &q.commit, &q.title, &body, a.draft)?;
+        // Record the PR before the independent label write so even an
+        // interrupted attempt can be repaired on this PR without republishing.
         a.confirmed(self.pool, p, "pull_request", Observed::Pull(number))
-            .await
+            .await?;
+        let applied: Vec<labels::Label> = self
+            .post(a, Step::Labels(number), json!({"labels":selection}))
+            .await?;
+        if !labels::contains(&applied, &selection) {
+            return Err(invalid());
+        }
+        let saved: labels::LabeledPull = self
+            .repository(&format!("/pulls/{number}"), 4 << 20)
+            .await?;
+        if saved.record.created(
+            &branch,
+            &commit.sha,
+            &q.commit,
+            &q.title,
+            &body,
+            a.draft,
+        )? != number
+            || !labels::contains(&saved.labels, &selection)
+        {
+            return Err(invalid());
+        }
+        a.confirmed(self.pool, p, "labels", Observed::None).await
     }
 }
