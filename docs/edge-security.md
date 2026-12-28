@@ -148,9 +148,9 @@ one on record, earlier ones it has not let go of, and the one the command just r
 prints one of three results and fails unless the first one applies:
 
 - **verified.** No selected name answers from a block route.
-- **DID NOT ANSWER.** Traefik is not answering on loopback, so nothing could be measured. The
-  route file is gone, and Traefik has nothing to block with when it starts. Run the command
-  again once Traefik answers.
+- **DID NOT ANSWER.** Traefik did not answer every question on loopback, so what it enforces
+  could not be measured. The route file is gone, and Traefik has nothing to block with when it
+  starts. Run the command again once Traefik answers.
 - **STILL ANSWERS FROM THE BLOCK ROUTE.** Traefik keeps its previous routes while it cannot
   read a file in `/etc/homelab-edge/dynamic`. The command names each file there that does not
   parse, and points to Traefik's journal when it finds none. Repair or remove the file, and
