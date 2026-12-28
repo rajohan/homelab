@@ -90,6 +90,11 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
                     event.preventDefault();
             }}
         >
+            {request.findings && (
+                <p className="mb-2 text-sm wrap-anywhere whitespace-pre-line text-primary-300">
+                    {request.findings}
+                </p>
+            )}
             {questions.length > 1 && (
                 <p className="mb-1 text-xs text-primary-400" aria-live="polite">
                     Question {index + 1} of {questions.length}

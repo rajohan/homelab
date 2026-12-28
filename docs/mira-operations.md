@@ -4,6 +4,12 @@ Manual chat and manually started tasks can inspect provisioned hosts, publish fr
 
 ## Authority and execution
 
+For application database sizes, use `ops_infrastructure_capacity` with
+`group: "databases"`. Report the capture time and count only the databases with
+a current reading. This inventory omits PostgreSQL maintenance databases.
+For the SSH login identity, use the identity inspection or `id -u`. Running
+that command with sudo checks the elevated identity instead.
+
 `mira_homelab_targets` lists the configured SSH targets for the account. `mira_homelab_inspect` supports identity, health, services, disk, containers and managed GitHub identity. On Main, `inspect: "github_pr_status"` and a positive PR number return the reviewed head, check runs and review decision.
 
 In manual chat, describe the problem, for example “What is using the space under /srv on Main?” Mira can select the host and run `mira_homelab_diagnose` for filesystem capacity, directory usage, service state, recent service logs or a package version. The query accepts the path, unit or package found during the investigation. Activity records the command, output and exit status.

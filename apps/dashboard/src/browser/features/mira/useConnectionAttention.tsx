@@ -35,9 +35,19 @@ export function useConnectionAttention(auth: ChatgptConnectionState): AttentionI
                 actions: [],
             };
         const own = account.provider === auth.data?.account.provider;
+        // A transient provider check needs no action and another provider may
+        // still be serving the conversation. Keep answerable cards in front.
+        const passive = own
+            ? auth.data?.online &&
+              auth.data.account.state === "error" &&
+              !auth.active &&
+              !auth.start.isPending
+            : account.state === "error";
         const base = {
             id: `connection:${account.provider}`,
-            priority: ATTENTION_PRIORITY.signIn,
+            priority: passive
+                ? ATTENTION_PRIORITY.reconnecting
+                : ATTENTION_PRIORITY.signIn,
             title: `${account.name} · ${view.label}`,
             line: view.description,
             picture: <AttentionIcon icon={KeyRound} tone="warning" />,

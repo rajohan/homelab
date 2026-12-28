@@ -85,6 +85,11 @@ fn options_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema
 struct Request {
     #[schemars(length(min = 1, max = 3))]
     questions: Vec<Question>,
+    /// Short operator-visible facts needed after the answer, including values, units
+    /// and exit status. Summarize outcomes, never include credentials or transcripts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 768))]
+    findings: Option<String>,
 }
 // The MCP proposal list stores every tool's input as an object. For questions
 // that object is the request normalized by ask(). Historical rows can omit options.
@@ -104,6 +109,16 @@ pub(crate) fn proposal_questions_transport() -> Value {
 impl Request {
     fn normalize(input: Value) -> Result<Self, Error> {
         let mut q: Self = serde_json::from_value(input)?;
+        if let Some(findings) = &mut q.findings {
+            *findings = bounded(findings, 1, 768)?.to_owned();
+            if activity::record::private(findings)
+                || activity::record::clean(findings) != *findings
+            {
+                return Err(Error::bad(
+                    "Summarize only non-sensitive facts in plain text.",
+                ));
+            }
+        }
         if !(1..=3).contains(&q.questions.len()) {
             return Err(Error::bad("Provide one to three questions."));
         }
@@ -154,7 +169,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Request>(
         "mira_request_user_input",
-        "Show one to three questions in the dashboard with up to six selectable options each. Use this instead of asking for choices in a text reply. Continue independent work while awaiting answers. Use the relevant approval flow for actions.",
+        "Show one to three questions in the dashboard with up to six options each. After host, terminal, capacity or GitHub CLI checks include findings with concise operator-visible results to keep across turns. Never paste command logs or credentials. Continue independent work while awaiting answers. Use the relevant approval flow for actions.",
     ),
     Operation::operator::<Record>(
         "mira_proposals_list",
@@ -172,6 +187,17 @@ pub(super) async fn ask(pool: &PgPool, input: Value) -> Result<Value, Error> {
         .try_with(|id| *id)
         .map_err(|_| Error::forbidden("An active tool call is required."))?;
     let q = Request::normalize(input)?;
+    // A card can outlive the provider thread. Keep the answer self-contained
+    // without copying raw SSH, GitHub or terminal output into another model.
+    if principal.direct_chat() && q.findings.is_none()
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT FROM mira_tool_receipts WHERE run_id=$1
+             AND state='succeeded' AND tool IN ('mira_homelab_ssh','mira_homelab_terminal',
+             'mira_homelab_inspect','mira_homelab_diagnose','mira_github_cli','ops_infrastructure_capacity'))"
+        ).bind(principal.id()).fetch_one(pool).await?
+    {
+        return Err(Error::bad("No question was sent. Include findings with the brief results of completed checks, or say what could not be verified. Do not repeat the checks."));
+    }
     let mut tx = pool.begin().await?;
     proposals::lock_owner(&mut tx, principal.owner()).await?;
     let total:i64=sqlx::query_scalar("SELECT count(*) FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id WHERE r.owner=$1 AND r.conversation_id=$2 AND t.state='awaiting_approval' AND t.created_at>now()-interval '24 hours'").bind(principal.owner()).bind(principal.chat()).fetch_one(&mut *tx).await?;
@@ -375,7 +401,7 @@ pub(super) async fn answer(
     let name: String = row.try_get("asker")?;
     let mut text = format!("Answers to {name}'s questions:\n\n");
     let mut parts = Vec::new();
-    for item in &request.questions {
+    for (index, item) in request.questions.iter().enumerate() {
         let answer = q
             .answers
             .get(&item.id)
@@ -389,6 +415,15 @@ pub(super) async fn answer(
                 part["agent"] = json!(agent);
             }
             parts.push(part);
+            // Keep the note inside the first assistant span. In particular, it
+            // never becomes the operator's answer in the action reviewer.
+            if index == 0
+                && role == "assistant"
+                && let Some(findings) = &request.findings
+            {
+                text.push_str(findings);
+                text.push_str("\n\n");
+            }
             text.push_str(body);
             text.push_str("\n\n");
         }
