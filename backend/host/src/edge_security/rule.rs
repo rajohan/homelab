@@ -48,8 +48,8 @@ pub(super) fn nonce(text: &str) -> bool {
     text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// The names a route file covers and its probe value, to ask Traefik about a file
-/// that no record names.
+/// The names a route file covers, as far as they can be read, and its probe value,
+/// to ask Traefik about a file that no record names.
 pub(super) fn loaded(document: &str) -> Option<(Vec<String>, String)> {
     let value = document.split_once(PROBED)?.1.get(..32)?;
     let names = document
@@ -59,7 +59,7 @@ pub(super) fn loaded(document: &str) -> Option<(Vec<String>, String)> {
         .map(|(name, _)| name.to_owned())
         .filter(|name| host(name))
         .collect::<Vec<_>>();
-    (nonce(value) && !names.is_empty()).then(|| (names, value.to_owned()))
+    nonce(value).then(|| (names, value.to_owned()))
 }
 
 /// A request is refused when it is for a selected name, is not an administration path,

@@ -38,13 +38,23 @@ fn remove(site: &Site) -> Checked<bool> {
     once()
 }
 
+/// The names and the probe value of the route file as it is on disk. A file that
+/// names nothing readable is asked about on every name that can be selected.
+fn on_disk(site: &Site) -> Option<(Vec<String>, String)> {
+    let (names, nonce) = rule::loaded(&fs::read_to_string(&site.block).ok()?)?;
+    let names = if names.is_empty() {
+        site.hosts.clone()
+    } else {
+        names
+    };
+    Some((names, nonce))
+}
+
 /// Remove the route file, and put on record that Traefik may still have it loaded. The
 /// file is asked for its own names and probe value, so this holds for a file no record
 /// names.
 fn withdraw(site: &Site, state: &mut State, now: DateTime<Utc>) -> Checked<bool> {
-    let loaded = fs::read_to_string(&site.block)
-        .ok()
-        .and_then(|text| rule::loaded(&text));
+    let loaded = on_disk(site);
     let removed = remove(site)?;
     if let Some((hosts, nonce)) = loaded {
         state.linger(&hosts, &nonce, now);
@@ -233,6 +243,15 @@ fn apply(
 ) -> bool {
     let mut changed = false;
     for seen in seen {
+        // One alert is one detection, however often it is read. Alert numbers that
+        // started over can bring one back, and its time tells it from a new alert.
+        if state
+            .detections
+            .iter()
+            .any(|row| row.alert == seen.alert && row.at == seen.at)
+        {
+            continue;
+        }
         let (outcome, shield, client) = judge(site, state, shields, &seen, now);
         if let (Outcome::Blocked, Some(client), Some(terms)) =
             (outcome, client, &state.enforcement)
@@ -577,9 +596,7 @@ pub(super) async fn off(site: &Site) -> Checked<()> {
     // it. The file goes whether or not the stop could be recorded.
     let marked = site.stop();
     // The names and the probe value of the file about to go, which no record may name.
-    let loaded = fs::read_to_string(&site.block)
-        .ok()
-        .and_then(|text| rule::loaded(&text));
+    let loaded = on_disk(site);
     let removed = remove(site)?;
     println!(
         "{}",

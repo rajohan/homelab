@@ -412,11 +412,15 @@ impl Site {
     /// that moved, which is put back, or a new file, which stays.
     pub(super) fn lift(&self, shown: &str) -> Checked<bool> {
         let aside = self.data.join(format!("{}.lifted", super::EMERGENCY));
+        // Whatever an earlier lift left behind stops nothing and must not be in the way.
+        let clear = || {
+            let _ = fs::remove_file(&aside).or_else(|_| fs::remove_dir_all(&aside));
+        };
+        clear();
         fs::rename(self.data.join(super::EMERGENCY), &aside)
             .map_err(|_| "security_write_failed")?;
         let same = fs::read_to_string(&aside).is_ok_and(|held| held == shown);
-        // Left behind, the copy is replaced by the next one and stops nothing.
-        let _ = fs::remove_file(&aside);
+        clear();
         if same {
             Ok(true)
         } else {
