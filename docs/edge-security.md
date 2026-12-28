@@ -49,10 +49,11 @@ shown as zero.
 | Repeated refused requests           | Responses with status 401, 403 | 20 faster than one every 20 seconds        |
 | Repeated requests for missing pages | Responses with status 404      | 40 faster than one every 10 seconds        |
 
-Each detection is a leaky bucket for one client and one name. A single refusal, a few a minute,
-a cancelled request (status 499) and playback never fill a bucket. After an alert the same
-client and name are silent for five minutes, so one burst is one alert. A request the block
-route refused is not counted again. The files are under
+Each detection is a leaky bucket for one client and one name. A name counts as Traefik routes
+it: in lower case and without one trailing dot, so `App.Example.Test.` is `app.example.test`. A
+single refusal, a few a minute, a cancelled request (status 499) and playback never fill a
+bucket. After an alert the same client and name are silent for five minutes, so one burst is one
+alert. A request the block route refused is not counted again. The files are under
 `backend/host/files/edge/etc/crowdsec`.
 
 CrowdSec's profile produces no decision for any alert, and simulation is on. The host tool reads

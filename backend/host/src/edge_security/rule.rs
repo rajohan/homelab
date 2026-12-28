@@ -35,13 +35,14 @@ pub(super) fn host(name: &str) -> bool {
         })
 }
 
-/// A logged `Host` value as the name it is for.
+/// A logged `Host` value as the name Traefik routes it by: without a port, without the
+/// one trailing dot Traefik accepts on a name, and in lower case.
 pub(super) fn name(logged: &str) -> String {
     let name = match logged.rsplit_once(':') {
         Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => logged,
     };
-    name.to_ascii_lowercase()
+    name.strip_suffix('.').unwrap_or(name).to_ascii_lowercase()
 }
 
 pub(super) fn nonce(text: &str) -> bool {
