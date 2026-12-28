@@ -31,6 +31,10 @@ enum Action {
         command: String,
         #[serde(default)]
         tty: bool,
+        /// Use a disposable analysis shell with standard streams. Its input
+        /// stays in that same environment for the lifetime of this session.
+        #[serde(default)]
+        isolated: bool,
         cols: Option<u16>,
         rows: Option<u16>,
     },
@@ -68,6 +72,7 @@ enum State {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(rename = "MiraTerminalReply")]
 pub(super) struct Reply {
+    isolated: bool,
     target: String,
     session_id: Uuid,
     tty: bool,
@@ -95,6 +100,7 @@ impl Request {
             Action::Open {
                 command,
                 tty,
+                isolated,
                 cols,
                 rows,
             } => {
@@ -104,6 +110,11 @@ impl Request {
                 {
                     return Err(Error::bad(
                         "Provide an explicit command up to 8192 bytes without NUL.",
+                    ));
+                }
+                if *tty && *isolated {
+                    return Err(Error::bad(
+                        "Use standard streams for isolated analysis.",
                     ));
                 }
                 if !tty && (cols.is_some() || rows.is_some()) {
@@ -136,14 +147,31 @@ impl Request {
     }
 }
 
-// Only the initial invocation of a fixed diagnostic may run automatically.
-// Even a seemingly harmless reply can launch a command in a live shell.
-pub(super) fn reviewable(action: &str) -> bool {
-    serde_json::from_str::<Value>(action).is_ok_and(|v| {
-        v["action"] == "open"
-            && v.get("input").is_none()
-            && v["command"].as_str().is_some_and(diagnostics::eligible)
-    })
+// Only a single non-TTY data filter can receive routine input. In any
+// other process even a short reply can authorize a new operation.
+pub(super) fn reviewable(action: &Value) -> bool {
+    let stream = |key: &str| {
+        action["tty"] == false && action[key].as_str().is_some_and(diagnostics::stream)
+    };
+    match action["action"].as_str() {
+        Some("open") => {
+            action.get("input").is_none()
+                && (stream("command")
+                    || action["command"]
+                        .as_str()
+                        .is_some_and(diagnostics::eligible))
+        }
+        Some("write") => {
+            action["isolated"] != true
+                && stream("startedWith")
+                && action["input"].as_str().is_some_and(|input| {
+                    !input
+                        .chars()
+                        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+                })
+        }
+        _ => false,
+    }
 }
 
 pub(super) async fn call(host: &HostCall<'_>, request: Request) -> Result<Value, Error> {

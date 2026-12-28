@@ -1,6 +1,6 @@
 //! Private Unix listener shared with the Mira controller. Each operator run that opens the
 //! checkout gets a workspace of its own, up to `WORKSPACES` at once, and the agents it
-//! delegates to work in it. Bootstraps and code checks take one network slot in turn.
+//! delegates to work in it. Bootstrap, public commands and code checks share the one network slot.
 mod access;
 mod seat;
 mod session;
@@ -52,6 +52,7 @@ struct Channel {
 enum Action {
     Prepare,
     Snapshot(String),
+    Network(homelab_workspace::broker::Network),
     /// One Mira checkout tool call.
     Tool,
     Close,

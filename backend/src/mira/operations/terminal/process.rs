@@ -275,6 +275,23 @@ impl Process {
         Ok(sent)
     }
 
+    pub(super) async fn prime(&self, frame: &str) -> io::Result<()> {
+        use tokio::io::AsyncWriteExt;
+        let Input::Stream(pipe) = &self.input else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let mut input = pipe
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .ok_or(io::ErrorKind::BrokenPipe)?;
+        timeout(Duration::from_secs(8), input.write_all(frame.as_bytes()))
+            .await
+            .map_err(|_| io::ErrorKind::TimedOut)??;
+        *pipe.lock().unwrap_or_else(PoisonError::into_inner) = Some(input);
+        Ok(())
+    }
+
     pub(super) async fn send(&self, input: &str, finish: bool) -> io::Result<bool> {
         timeout(Duration::from_secs(2), self.write(input.as_bytes(), finish))
             .await

@@ -92,6 +92,7 @@
         "mira_request_user_input": "Ask a question",
         "mira_code_workspace_open": "Open workspace on Main",
         "mira_checkout_exec": "Run command on Main",
+        "mira_checkout_network": "Run command with public internet access",
         "mira_checkout_read": "Read file on Main",
         "mira_checkout_write": "Write file on Main",
         "mira_checkout_edit": "Edit file on Main",

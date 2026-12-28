@@ -91,6 +91,9 @@ The browser uses SimpleWebAuthn to talk to the authenticator. Homelab Auth uses
 challenge, credential ownership, user presence and required user verification. Each challenge
 belongs to one user and session. The database retains counters and the advertised transports.
 Both security-key buttons suggest an external key and support USB and NFC.
+When a key reports both transports, Auth passes both hints to the browser.
+For missing, unknown or one-sided USB/NFC hints, the browser discovers the
+connection so a dual-mode key can work on a phone and a computer.
 
 To replace an unusable key, verify with a recovery code or another enrolled
 method. Use **Settings → Security keys → Add** and verify the replacement

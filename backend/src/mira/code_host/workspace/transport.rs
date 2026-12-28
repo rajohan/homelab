@@ -55,6 +55,14 @@ impl IntoResponse for Refusal {
 struct Capture {
     commit: String,
 }
+async fn network(
+    State(queue): State<Queue>,
+    headers: HeaderMap,
+    Json(call): Json<homelab_workspace::broker::Network>,
+) -> ResultReply {
+    request(queue, headers, Action::Network(call)).await
+}
+
 async fn snapshot(
     State(queue): State<Queue>,
     headers: HeaderMap,
@@ -187,6 +195,10 @@ impl Broker {
                 post(|State(q): State<Queue>, h: HeaderMap| request(q, h, Action::Close)),
             )
             .route("/snapshot", post(snapshot))
+            .route(
+                "/network",
+                post(network).layer(DefaultBodyLimit::max(65536)),
+            )
             .route(
                 "/tool",
                 post(tool).layer(DefaultBodyLimit::max(

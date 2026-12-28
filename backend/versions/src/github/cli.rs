@@ -119,16 +119,49 @@ impl Invocation {
             | ("ruleset", "view" | "check")
             | ("search", "code" | "commits" | "issues" | "prs" | "repos")
             | ("status" | "version" | "--version" | "help", _) => true,
-            ("pr" | "issue","edit") => {
-                self.repository.is_some() && tail.len() >= 4
-                    && tail[1].parse::<u64>().is_ok_and(|n|n>0)
-                    && tail[2..].chunks(2).all(|pair| {
-                        matches!(pair,[flag,value] if flag=="--add-label" && !value.starts_with('-'))
-                    })
+            ("pr" | "issue", "edit" | "comment") => {
+                self.repository.is_some() && discussion(tail, self.stdin.as_deref())
             }
-            _ => false
+            _ => false,
         }
     }
+}
+
+// A post must have one explicit repository, one issue/PR number and literal
+// text. Keep file paths, last-comment edits, merge settings, base changes,
+// removals and all other switches out of automatic review.
+fn discussion(args: &[String], input: Option<&str>) -> bool {
+    let [verb, number, fields @ ..] = args else {
+        return false;
+    };
+    if fields.is_empty()
+        || !number
+            .parse::<u32>()
+            .is_ok_and(|n| n > 0 && n.to_string() == *number)
+    {
+        return false;
+    }
+    let edit = verb == "edit";
+    let (mut title, mut body, mut stdin) = (false, false, false);
+    for pair in fields.chunks(2) {
+        let [flag, value] = pair else { return false };
+        let literal = !value.trim().is_empty() && !value.starts_with('-');
+        match flag.as_str() {
+            "--add-label" if edit && literal => (),
+            "--title" if edit && !title && literal => title = true,
+            "--body" if !body && literal => body = true,
+            "--body-file"
+                if !body
+                    && value == "-"
+                    && input.is_some_and(|s| !s.trim().is_empty()) =>
+            {
+                body = true;
+                stdin = true;
+            }
+            _ => return false,
+        }
+    }
+    stdin == input.is_some()
 }
 
 // Parse gh api once with explicit flag/value pairs. Never accept switches that

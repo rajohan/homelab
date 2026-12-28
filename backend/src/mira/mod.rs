@@ -253,6 +253,7 @@ pub(crate) mod reminders;
 mod reports;
 mod runs;
 pub(crate) use runs::agent_name as run_agent_name;
+mod review;
 mod runtime;
 mod settings;
 pub(crate) use settings::{Fallbacks, Settings as WorkSettings};

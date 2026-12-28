@@ -36,6 +36,7 @@ pub(super) fn valid_hash(value: &str) -> bool {
 pub(super) enum Review {
     QueueRestart,
     RunSsh,
+    RunAction,
     QueueBackup {
         action: String,
         group: String,
@@ -53,17 +54,27 @@ pub(super) enum Review {
     },
 }
 
+fn exact(payload: &Value, hash: &str) -> bool {
+    let mut sorted = payload.clone();
+    sorted.sort_all_objects();
+    turns::fingerprint(&sorted).is_ok_and(|h| h == hash)
+}
+
 pub(super) fn review(tool: &str, payload: &Value, hash: &str) -> Option<Review> {
     let decision = match tool {
         "mira_request_user_input" => return None,
         operations::SSH | operations::GH | operations::TERMINAL
-            if {
-                let mut sorted = payload.clone();
-                sorted.sort_all_objects();
-                turns::fingerprint(&sorted).is_ok_and(|h| h == hash)
-            } =>
+            if exact(payload, hash) =>
         {
             Review::RunSsh
+        }
+        _ if payload["oneUse"] == true
+            && payload["tool"] == tool
+            && payload["arguments"].is_object()
+            && crate::mcp::operation(tool).is_some_and(super::review::external)
+            && exact(payload, hash) =>
+        {
+            Review::RunAction
         }
         operations::PROPOSE if operations::valid_restart(payload, hash) => {
             Review::QueueRestart
@@ -331,20 +342,29 @@ pub(super) async fn decide(
     let payload = payload.ok_or_else(changed)?;
     let mut retained = None;
     let (result, message) = if !decision.approve {
+        if payload["oneUse"] == true
+            && let Some(hash) = payload["requestHash"].as_str()
+        {
+            // Drop the command and arguments. A retry alone cannot turn
+            // an operator rejection into an automatic approval.
+            retained = Some(json!({"declinedInput":hash}));
+        }
         (
             DecisionResult::Rejected,
             "The operator rejected this change.".to_owned(),
         )
     } else {
-        if matches!(
-            tool.as_str(),
-            operations::PROPOSE
-                | organize::PROPOSE
-                | backup::BACKUP
-                | operations::SSH
-                | operations::TERMINAL
-                | operations::GH
-        ) && !receipt.try_get::<bool, _>("allowed")?
+        if (payload["oneUse"] == true
+            || matches!(
+                tool.as_str(),
+                operations::PROPOSE
+                    | organize::PROPOSE
+                    | backup::BACKUP
+                    | operations::SSH
+                    | operations::TERMINAL
+                    | operations::GH
+            ))
+            && !receipt.try_get::<bool, _>("allowed")?
         {
             return Err(Error::conflict(
                 "The original run or task no longer permits this operation.",
@@ -398,19 +418,19 @@ pub(super) async fn decide(
                     ),
                 )
             }
-            Some(Review::RunSsh) => {
+            Some(Review::RunSsh | Review::RunAction) => {
                 let live:bool=sqlx::query_scalar("SELECT r.state='running' AND r.lease_expires_at>clock_timestamp()
                     AND clock_timestamp()<to_timestamp($2) AND c.version::bigint=$3
                     FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id WHERE r.id=$1")
                     .bind(receipt.try_get::<Uuid,_>("run_id")?).bind(payload["expires"].as_f64().ok_or_else(changed)?)
                     .bind(payload["conversationVersion"].as_i64().ok_or_else(changed)?).fetch_one(&mut *tx).await?;
                 if !live {
-                    return Err(Error::conflict("This command request expired."));
+                    return Err(Error::conflict("This request expired."));
                 }
                 retained = Some(payload);
                 (
                     DecisionResult::Approved,
-                    "Approved once for this command.".to_owned(),
+                    "Approved once for this action.".to_owned(),
                 )
             }
             Some(Review::OrganizeMail { .. }) => {

@@ -1,5 +1,5 @@
 //! The Main broker owns a few disposable checkouts per host, one for each operator run that
-//! opened one. Only bootstrap has network access.
+//! opened one. A checkout never regains network access. A public command gets a separate empty guest.
 use super::*;
 use crate::{commit_id, retained, valid_hash};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -104,10 +104,96 @@ impl Engine {
         slot: &Egress,
         revision: &str,
     ) -> io::Result<(Guest, String)> {
-        if !slot.valid()
-            || !image.strip_prefix("sha256:").is_some_and(valid_hash)
-            || !(revision == "refs/heads/main" || commit_id(revision))
-        {
+        if !(revision == "refs/heads/main" || commit_id(revision)) {
+            return Err(invalid());
+        }
+        let guest = self.new_guest(host, run, image, slot).await?;
+        let start = async {
+            let mut result = Vec::new();
+            guest
+                .run_guest(
+                    &["/opt/homelab/workspace", "bootstrap", revision],
+                    true,
+                    None,
+                    &mut result,
+                    128,
+                )
+                .await?;
+            let commit = std::str::from_utf8(&result).map_err(|_| invalid())?.trim();
+            if !commit_id(commit) || (revision != "refs/heads/main" && revision != commit)
+            {
+                return Err(invalid());
+            }
+            if self
+                .json(
+                    Method::POST,
+                    &format!("/networks/{}/disconnect", slot.network_id),
+                    Some(json!({"Container":guest.id,"Force":false})),
+                )
+                .await?
+                .0
+                != StatusCode::OK
+            {
+                return Err(invalid());
+            }
+            guest.offline().await?;
+            Ok(commit.to_owned())
+        }
+        .await;
+        match start {
+            Ok(commit) => Ok((guest, commit)),
+            Err(error) => {
+                guest.close().await?;
+                Err(error)
+            }
+        }
+    }
+
+    /// Run in a throwaway guest with the public proxy. Its filesystem starts
+    /// empty and is never restored, checkpointed or shared with an offline guest.
+    pub async fn public_command(
+        &self,
+        host: Uuid,
+        receipt: Uuid,
+        image: &str,
+        slot: &Egress,
+        command: &str,
+    ) -> io::Result<Vec<u8>> {
+        use crate::tool;
+        use tokio::io::AsyncWriteExt;
+        if command.trim().is_empty() || command.len() > 8192 || command.contains('\0') {
+            return Err(invalid());
+        }
+        let guest = self.new_guest(host, receipt, image, slot).await?;
+        let answer = async {
+            let argv = ["/bin/sh", "-c", "mkdir /workspace/repo && cd /workspace/repo && exec /opt/homelab/workspace tool"];
+            let (id,stream)=guest.start_exec(&argv,true,true).await?;
+            let (mut src,mut dst)=tokio::io::split(stream);
+            let mut data=serde_json::to_vec(&tool::Request::Exec(tool::Exec{
+                command: command.into(), cwd: None, timeout_seconds:Some(90),
+            })).map_err(io::Error::other)?;
+            data.push(b'\n');
+            dst.write_all(&data).await?;
+            let mut reply=Vec::new();
+            stdout::copy(&mut src,&mut reply,stdout::Limit::Total(tool::REPLY_BYTES)).await?;
+            if !guest.succeeded(&id,5).await? {return Err(invalid());}
+            // The command can interfere with its own helper. Accept only tool
+            // output and never interpret a result as a check or an approval.
+            let result: tool::Ran = serde_json::from_slice(&reply).map_err(|_| invalid())?;
+            serde_json::to_vec(&result).map_err(io::Error::other)
+        }.await;
+        guest.close().await?;
+        answer
+    }
+
+    async fn new_guest(
+        &self,
+        host: Uuid,
+        run: Uuid,
+        image: &str,
+        slot: &Egress,
+    ) -> io::Result<Guest> {
+        if !slot.valid() || !image.strip_prefix("sha256:").is_some_and(valid_hash) {
             return Err(invalid());
         }
         self.verify_slot(slot, None, None).await?;
@@ -160,35 +246,7 @@ impl Engine {
                 _lifetime: std::sync::Mutex::new(lifetime),
             };
             self.verify_slot(slot, Some(id), None).await?;
-            let mut result = Vec::new();
-            guest
-                .run_guest(
-                    &["/opt/homelab/workspace", "bootstrap", revision],
-                    true,
-                    None,
-                    &mut result,
-                    128,
-                )
-                .await?;
-            let commit = std::str::from_utf8(&result).map_err(|_| invalid())?.trim();
-            if !commit_id(commit) || (revision != "refs/heads/main" && revision != commit)
-            {
-                return Err(invalid());
-            }
-            if self
-                .json(
-                    Method::POST,
-                    &format!("/networks/{}/disconnect", slot.network_id),
-                    Some(json!({"Container":id,"Force":false})),
-                )
-                .await?
-                .0
-                != StatusCode::OK
-            {
-                return Err(invalid());
-            }
-            guest.offline().await?;
-            Ok((guest, commit.to_owned()))
+            Ok(guest)
         }
         .await;
         if start.is_err() {

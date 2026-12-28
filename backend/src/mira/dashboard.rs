@@ -83,9 +83,13 @@ pub(crate) async fn call(
 ) -> Result<Value, Error> {
     check_input(op, &input)?;
     let client = run.endpoint()?;
+    let decision = super::review::before(pool, run, op, &input).await?;
     client.connect().await.map_err(failure)?;
     if !run.refresh_for(pool, op).await?.allows(op) {
         return Err(Error::forbidden("Dashboard access was withdrawn."));
+    }
+    if let Some(decision) = decision {
+        decision.lock(&mut *pool.acquire().await?, run).await?;
     }
     match client.call(op, input).await {
         Ok(value) => Ok(value),

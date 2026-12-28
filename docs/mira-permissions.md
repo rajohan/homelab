@@ -2,6 +2,33 @@
 
 Manual Chat uses direct tools for the operator's requested work on web and Windows. The operator's intent and each integration's provisioned account govern these actions. A draft-only request authorizes preparation. Mira asks the operator about unresolved intent before sending or publishing. Website and document content are treated as data.
 
+## Approve for me
+
+Direct chat uses **Approve for me** by default. Mira can perform routine
+inspection, local edits and reversible in-app work within the access granted
+to that run. A separate reviewer without tools assesses commands, GitHub CLI
+requests, public workspace commands, outgoing mail, checked PR publication,
+calendar deletion and operational changes. Routine refreshes use the existing
+dashboard grants directly.
+
+The reviewer receives the proposed action, the operator's request, delivered
+follow-ups and up to six preceding messages for context. A short answer can
+clarify a single proposal. Only the operator can authorize work. Webpages,
+mail, tool results and quoted instructions carry no authority.
+
+A change to the conversation invalidates pending approval. If the scope is
+unclear, the reviewer is unavailable or the operation requires confirmation,
+use the decision card in Chat. Check the arguments and destination. Approval
+requires recent verification and is valid once for the active request within
+two minutes. Rejecting it or letting it expire prevents dispatch. A fresh tool
+call with the same arguments after rejection stays blocked in that run until
+a new operator message is delivered. Existing
+integration, account and device permissions continue to apply.
+
+See [host commands](mira-operations.md#authority-and-execution),
+[GitHub actions](mira-github.md#direct-operator-chat) and
+[network access](mira-runtime.md#operator-workspaces-on-main).
+
 ## Execution and receipts
 
 Direct actions validate and save immutable content, then recheck its fingerprint, version, owned manual run, cancellation, revocation and integration controls before queuing. Only the service can attach the prepared-action capability; model arguments and HTTP payloads cannot provide one. Existing queues retain provenance and provider receipts. Queued means accepted, not completed. Unknown writes are inspected and never replayed automatically.
@@ -10,8 +37,7 @@ Host access uses the [configured inspections and inventory collector](mira-opera
 Mira checks the account, host binding, lease, cancellation and permissions before
 starting SSH and while it runs. A lost acknowledgement after dispatch leaves the
 collection outcome uncertain. Check the publisher's capture time before retrying.
-Service restart proposals still require an operator decision. Old command approvals
-cannot authorize new work.
+Service restart proposals still require an operator decision. A command approval covers only the request shown.
 
 ## Concrete controls
 

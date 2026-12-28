@@ -66,7 +66,7 @@ impl Registration {
         self.recipe.command()
     }
 }
-fn token(s: &str, limit: usize, extra: &[u8]) -> bool {
+pub(super) fn token(s: &str, limit: usize, extra: &[u8]) -> bool {
     s.len() <= limit
         && s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
         && s.bytes()

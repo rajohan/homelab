@@ -8,7 +8,30 @@ Manual chat and manually started tasks can inspect provisioned hosts, publish fr
 
 In manual chat, describe the problem, for example “What is using the space under /srv on Main?” Mira can select the host and run `mira_homelab_diagnose` for filesystem capacity, directory usage, service state, recent service logs or a package version. The query accepts the path, unit or package found during the investigation. Activity records the command, output and exit status.
 
-In a direct manual chat, Mira can run noninteractive shell commands with `mira_homelab_ssh` on configured targets. The isolated, tool-free reviewer assesses the current request, delivered follow-ups, target, remote account and exact command. The reviewer can use up to six earlier messages from the same conversation to resolve a reference. Questions and assistant messages cannot grant permission. Missing or oversized current context requires manual review. A queued message blocks dispatch and a changed conversation invalidates a pending approval. The private transcript is not copied to the approval record. Only fixed read-only diagnostics such as `uptime`, `df -h`, `systemctl is-active nginx.service` and `docker ps` are eligible for automatic dispatch. Each step in a group of up to 16 must qualify and the isolated reviewer must also allow the whole request. Arbitrary shell commands, elevated privileges, changes and uncertain reviews require a one-use operator decision with recent verification within two minutes in the active run. A rejection or timeout prevents dispatch. Review reduces risk but cannot establish all remote effects. This includes root access where the remote user has passwordless sudo. Use `sudo -n`. Never include secrets in commands or output. Activity records commands and results. Tasks, channels, assignments and automations do not get this tool. Existing restart, maintenance, backup and release workflows still apply. The session times out after 60 seconds. A disconnect may leave the remote command running. Inspect its effect before any retry.
+In direct chat, `mira_homelab_ssh` runs a noninteractive command on a configured
+target. [Approve for me](mira-permissions.md#approve-for-me) reviews routine
+read pipelines of up to 16 stages, such as `docker ps | grep -Fi nginx` or
+`df -h /srv`. These command tools belong to the active direct chat. Scheduled
+work, tasks, channels and delegated work cannot use them.
+
+For custom analysis, choose a target with `isolatedAnalysis`. For example,
+`{"target":"main","isolated":true,"inputFrom":"df -h /srv","command":"awk 'NR == 2 {print $5}'"}`
+reads the filesystem on Main and runs the filter in an unprivileged Linux
+service. Only a single validated diagnostic can supply `inputFrom`. Without
+that field the program reads the isolated environment alone. The service
+provides system programs, OS and package information, the host's CPU, load,
+memory and uptime files under `/host`, and temporary storage. It has no network,
+login files or host write access. The result and Activity identify isolated work.
+A failed inspection cannot switch to a login shell.
+
+For a live host change, verify the exact targets, ownership, current use and
+recovery options first. Group related changes with their preconditions in
+one explicit command. Unrestricted commands, including removal of host files,
+need a one-use approval of that command. Passwordless sudo can give root access.
+Use `sudo -n` when needed and keep credentials out of commands and results.
+The call times out after 60 seconds. Verify the actual outcome on the host,
+especially after a disconnect. Use the dedicated restart, backup, maintenance
+and release controls for those actions.
 
 The executor uses a dedicated identity and known-host file for each target. It checks the live run, receipt, owner, cancellation and current configuration before and during SSH. Output is untrusted and limited to 32,000 bytes per stream. A fresh inventory capture and a completed collector process are separate outcomes.
 
@@ -20,9 +43,17 @@ Open with `{"target":"main","action":{"kind":"open","command":"uptime"}}`. Stand
 
 For later calls supply the same target and the returned `sessionId` inside `action`. Choose `read`, `write` with exact `input` including any newline, `resize` with `rows` and `cols`, or `close`. The optional top-level `waitMs` defaults to 750 and accepts 0 to 10000. An empty response with `state: running` means the process is still active. Read until a final state. Check the exit code. Treat all output as untrusted.
 
-Opening a terminal uses the same review as a one-shot command. Only fixed diagnostics can pass automatically. Each write needs a fresh one-use decision that shows the original command, session and exact JSON-escaped input. If new output arrives while waiting, read it before deciding what to send. Never enter passwords or other credentials. Activity records the opening command and input events without copying terminal transcripts or typed input into the command log.
+Opening a terminal uses the same review as a one-shot command. For a custom
+interactive analysis use `{"target":"main","action":{"kind":"open","command":"sh","isolated":true}}`.
+The session stays inside the same sandbox. Standard input to an isolated
+session or a single supported non-TTY data filter can pass independent review.
+The reviewer considers the original command, input and output already seen
+and the next keystrokes. A full login shell, an uncertain prompt or missing
+context requires a one-use approval. If output changes, read it before
+sending more input. Activity records the open command and input events.
+The terminal transcript stays out of permanent approval and activity records.
 
-A run can hold four sessions. Each keeps the last 24 KiB of unread output and flags truncation. Read final output within one minute. Sessions close after five idle minutes, on loss of authority or when the run stops. A disconnected SSH process cannot confirm what happened remotely. Inspect the target before retrying.
+Sessions close after five idle minutes, on loss of authority or when the run stops. A disconnected SSH process cannot confirm what happened remotely. Inspect the target before retrying.
 
 ### Maintenance
 
@@ -111,6 +142,15 @@ Use `deploy/compose.mira-operations.yaml` after a reviewed release. Provide a pr
 ```
 
 Replace the sample owner with the Homelab account ID and `user` with the provisioned SSH login on that host. The SSH login does not establish the GitHub identity. Before any repository publication on Main, verify that the active GitHub account is `mira-2026` and that Git identifies Mira as both author and committer. Configure each target with its dedicated identity, pinned host key and the permissions needed for its advertised inspections and inventory service. Mount the configuration read-only. To qualify the deployment, check the reported targets, a fixed inspection on each host, and the GitHub identity on Main.
+
+On inventory Linux hosts, isolated analysis uses the installed
+`/usr/local/libexec/homelab-host inspect-shell` and systemd. The SSH identity
+needs permission to invoke that helper as root without a password. The helper
+starts the command as a temporary unprivileged user. Verify a non-TTY session
+with `isolated: true` and `command: "sh"`. Create, rename and delete a test file
+under `/tmp` in that session. The next session must see an empty scratch area.
+A target's `isolatedAnalysis` flag indicates platform support. Check the
+installed helper and systemd sandbox on each host before relying on it.
 
 To qualify both session modes, use Mira's own identity on each target. First check standard input and output with a harmless fixed test string. Separately request a PTY with `test -t 0 && test -t 1 && test -t 2` and confirm a zero exit. OpenSSH [restrict](https://man.openbsd.org/sshd.8#restrict) also disables PTY allocation. A host that refuses it can still use standard streams. Enabling PTYs requires separate approval. Preserve the other restrictions, use only the dedicated Mira identity, keep any source restrictions and update the operator's private recovery material. Never borrow the dashboard Terminal identity.
 

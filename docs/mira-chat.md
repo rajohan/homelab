@@ -317,6 +317,11 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
 
 ## Questions and channel membership
 
+For a decision that blocks work, `mira_request_user_input` shows one to three
+questions together. Each question accepts a written answer and up to six suggested
+choices. An answer clarifies the request. Actions that need a separate confirmation
+use their own controls.
+
 - Questions a turn asks with `mira_request_user_input` wait in the attention slot under
   the name of the agent that asked, or Mira, and their answers go back to it. The
   answer opens with that name, and its questions are shown under the agent's name and
@@ -449,6 +454,11 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
   with `mira_conversations_count`.
 
 ## Live updates
+
+A follow-up sent while Codex is answering can interrupt the text in progress.
+Chat keeps that text separate from the final reply. A confirmed final answer
+on the same turn can complete the run once the follow-ups are acknowledged.
+An interrupted fragment on its own cannot establish success.
 
 - An open chat follows its conversation over a WebSocket at
   `/api/mira/chat/changes`, under the same sign-in and origin checks as the

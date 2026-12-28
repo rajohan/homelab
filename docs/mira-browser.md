@@ -162,6 +162,10 @@ The release workflow builds Main once and publishes it as `dashboard`. The logic
 
 ## Shared page controls
 
+In a streamed view, tap to click, swipe to scroll, or hold for half a second to
+open the menu at the original touch point. Moving a finger to scroll cancels
+the hold. Switching between fields keeps the on-screen keyboard available.
+
 The server's headless Chromium and the WebView2 of the Windows app speak the same DevTools protocol. What is done to a page and read out of one is therefore written once, in `backend/browser/src/page.rs`, and each host supplies the connection plus what only it can know: where Mira's pointer is drawn and which page waits in a dialog. The module holds what Mira is shown of a tab (picture, outline and element references), when that has gone stale, when a tab is hidden from her, her actions with their key table, the handling of closed drop-downs and copying the selection out of the focused document. A host implements three small interfaces for it: the connection, the scene (pointer and dialogs) and the workspace (tabs, pictures and who changed a tab last). Both hosts use it for all of these, so Mira is shown the same kind of observation and has the same actions in the Windows browser as on the server. The Windows browser keeps its own code only for what belongs to its window: drawing the tabs, the operator's native mouse and keyboard, and the file controls. It keeps Mira's tab drawn at the size of the tab on show without showing it, so she can work in one tab while the operator uses another. Keys and presses given directly in the window on the PC are counted inside each document, out of the page's reach, so an observation Mira holds of that tab goes stale exactly as for input through the dashboard. If the app has to fall back to window-based views because composition is unavailable, Mira works in the tab on show.
 
 ## Using the browser together

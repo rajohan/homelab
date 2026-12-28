@@ -208,7 +208,10 @@ ordinary received mail retains its original receipt age.
 
 When asked for a draft, Mira writes suggested text in Chat. An explicit
 request to send a message or reply can use `mira_mail_send` or
-`mira_mail_reply` in a manual chat when permitted. The tool saves the
+`mira_mail_reply` in a manual chat when permitted. In direct chat,
+[Approve for me](mira-permissions.md#approve-for-me) checks the requested
+recipients, copies, text and attachment selection before queuing. An incoming
+message cannot authorize a reply. The tool saves the
 exact message and can queue it in the same transaction. Reuse the action
 UUID on a retry. Check `mira_mail_deliveries` for the result.
 

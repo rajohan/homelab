@@ -96,7 +96,8 @@ pub(super) fn validate(
         }
         _ => false,
     };
-    let sandbox = r["approvalPolicy"] == "untrusted"
+    let sandbox = r["approvalPolicy"] == "on-request"
+        && r["approvalsReviewer"] == "auto_review"
         && r["sandbox"]["type"] == "readOnly"
         && r["sandbox"].get("networkAccess").is_none_or(|v| v == false)
         && same_path(&r["cwd"], workspace);
@@ -118,7 +119,7 @@ pub(super) fn turn(workspace: &Path, thread: &str, input: Value) -> Value {
     let mut params = json!({
         "threadId":thread,
         "environments":[{"environmentId":"local","cwd":workspace,"runtimeWorkspaceRoots":[workspace]}],
-        "approvalPolicy":"untrusted",
+        "approvalPolicy":"on-request","approvalsReviewer":"auto_review",
         "sandboxPolicy":{"type":"readOnly","networkAccess":false},
     });
     params["input"] = input;
@@ -138,7 +139,7 @@ pub(super) async fn ephemeral(
             "thread/start",
             json!({
                 "model":model,"cwd":workspace,"sandbox":"read-only",
-                "approvalPolicy":"untrusted","developerInstructions":instructions,
+                "approvalPolicy":"on-request","approvalsReviewer":"auto_review","developerInstructions":instructions,
                 "config":{"web_search":"disabled","features.image_generation":images},
                 "dynamicTools":[],"allowProviderModelFallback":false,"ephemeral":true,
             }),
@@ -172,7 +173,7 @@ impl<'a> Spec<'a> {
         let images =
             principal.manual_activity() && claim.kind == "chat" && !principal.delegated();
         let mut params = json!({
-            "model":claim.model, "cwd":workspace, "sandbox":"read-only", "approvalPolicy":"untrusted",
+            "model":claim.model, "cwd":workspace, "sandbox":"read-only", "approvalPolicy":"on-request","approvalsReviewer":"auto_review",
             "developerInstructions":format!("{}\n{}", POLICY.trim_end(),task),
             "config":{"web_search":if principal.web_search() {"live"} else {"disabled"},
                 "features.image_generation":images && super::generated::configured()}

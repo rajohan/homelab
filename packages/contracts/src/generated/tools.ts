@@ -691,6 +691,7 @@ export type ArrayOf_HostSummary = {
     commands: boolean;
     host: string;
     id: string;
+    isolatedAnalysis: boolean;
     label: string;
     registeredInspections: string[];
     user: string;
@@ -916,6 +917,9 @@ export type ArrayOf_Pending = {
                 }
               | {
                     kind: "run_ssh";
+                }
+              | {
+                    kind: "run_action";
                 }
               | {
                     action: string;
@@ -1642,6 +1646,10 @@ export interface ToolContracts {
     };
     mira_checkout_exec: {
         input: Exec;
+        output: Ran;
+    };
+    mira_checkout_network: {
+        input: Network;
         output: Ran;
     };
     mira_checkout_read: {
@@ -4920,6 +4928,12 @@ export interface Ran {
     truncated: boolean;
     [k: string]: unknown;
 }
+export interface Network {
+    /**
+     * Bash command for the empty guest. Never include private data.
+     */
+    command: string;
+}
 /**
  * Read a text file in the checkout, its lines numbered from 1.
  */
@@ -6601,6 +6615,10 @@ export interface Invocation {
 }
 export interface InspectionResult {
     exitCode: number;
+    /**
+     * True only in the read-only inspection environment, never the login shell.
+     */
+    isolated: boolean;
     stderr: string;
     stdout: string;
     truncated: boolean;
@@ -6939,6 +6957,16 @@ export interface Inspect1 {
 }
 export interface HostCommand {
     command: string;
+    /**
+     * With isolated=true, pipe stdout of one simple read-only diagnostic on
+     * the target into the isolated command. Example: df -h /srv
+     */
+    inputFrom?: string | null;
+    /**
+     * Run a custom analysis in a disposable, unprivileged Linux environment.
+     * It has system tools, /host metrics and scratch space, no host write access or network.
+     */
+    isolated?: boolean;
     target: string;
 }
 export interface MiraTerminalRequest {
@@ -6946,6 +6974,11 @@ export interface MiraTerminalRequest {
         | {
               cols?: number | null;
               command: string;
+              /**
+               * Use a disposable analysis shell with standard streams. Its input
+               * stays in that same environment for the lifetime of this session.
+               */
+              isolated?: boolean;
               kind: "open";
               rows?: number | null;
               tty?: boolean;
@@ -6981,6 +7014,7 @@ export interface MiraTerminalRequest {
 }
 export interface MiraTerminalReply {
     exitCode: number | null;
+    isolated: boolean;
     output: string;
     sessionId: string;
     state: "running" | "exited" | "disconnected" | "closed";
