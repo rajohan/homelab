@@ -223,24 +223,7 @@ export class TerminalController {
     }
 
     /**
-     * Collect shell output for native text selection.
-     * @returns Selected text or the currently visible terminal rows.
-     */
-    copyText(): string {
-        if (!this.#link) return "";
-        if (this.#terminal.hasSelection()) return this.#terminal.getSelection();
-        const buffer = this.#terminal.buffer.active;
-        let text = "";
-        for (let row = 0; row < this.#terminal.rows; row++) {
-            const line = buffer.getLine(buffer.viewportY + row);
-            if (row && !line?.isWrapped) text += "\n";
-            text += line?.translateToString(true) ?? "";
-        }
-        return text.trimEnd();
-    }
-
-    /**
-     * Paste reviewed text through xterm without pressing Enter.
+     * Paste a validated clipboard line through xterm without pressing Enter.
      * @param value - A single line from the operator.
      */
     paste(value: string) {

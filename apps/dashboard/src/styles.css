@@ -10,6 +10,19 @@
 @import "./browser/features/infrastructure/infrastructure.css";
 @source "./browser";
 
+/* Let touch selection start on the text beneath the finger. Keep xterm's
+   original pointer handling when a mouse is the only input device. */
+@media (any-pointer: coarse) {
+    [data-terminal-live] .xterm-screen .xterm-rows {
+        pointer-events: auto;
+        -webkit-touch-callout: default;
+        -webkit-user-select: text;
+        user-select: text;
+        caret-color: transparent;
+        outline: none;
+    }
+}
+
 @theme {
     --spacing-shell-header: 3.5rem;
     --spacing-chat-header: 4rem;
