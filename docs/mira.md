@@ -103,6 +103,10 @@ reference pages, context choices, recall, privacy and document review.
 
 ## Delegation and scheduling
 
+- [Collaboration](mira-chat.md#collaboration) adds a partner to a run and its
+  work steps. Choose it alongside the model. Specialist assignments and saved
+  flows retain their own permission boundaries and review gates.
+
 - In a chat run Mira can delegate with `mira_agents_delegate`: an assignment for a
   named agent, or for a helper on a model and thinking level she chooses, by default
   her own. The same tool works for Codex and Claude. The assignment runs as an

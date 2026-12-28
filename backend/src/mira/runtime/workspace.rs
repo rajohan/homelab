@@ -533,6 +533,12 @@ pub(in crate::mira) async fn call(
         }
         "mira_checkout_exec" => tool::Request::Exec(serde_json::from_value(input)?),
         "mira_checkout_read" => tool::Request::Read(serde_json::from_value(input)?),
+        "mira_checkout_write" if p.partner().is_some() => {
+            tool::Request::AssignedWrite(serde_json::from_value(input)?)
+        }
+        "mira_checkout_edit" if p.partner().is_some() => {
+            tool::Request::AssignedEdit(serde_json::from_value(input)?)
+        }
         "mira_checkout_write" => tool::Request::Write(serde_json::from_value(input)?),
         "mira_checkout_edit" => tool::Request::Edit(serde_json::from_value(input)?),
         "mira_checkout_search" => tool::Request::Search(serde_json::from_value(input)?),

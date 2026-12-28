@@ -91,6 +91,7 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_agents_read" => serialized_schema::<agents::Profile>(),
         "mira_agents_assignments" => serialized_schema::<agents::AssignmentPage>(),
         "mira_agents_delegate" => serialized_schema::<agents::Delegated>(),
+        "mira_collaborate" => serialized_schema::<executor::collaboration::Update>(),
         "mira_wait" => serialized_schema::<agents::Waited>(),
         "mira_agents_pass" => serialized_schema::<agents::Passed>(),
         "mira_message_react" | "mira_conversations_react" => {

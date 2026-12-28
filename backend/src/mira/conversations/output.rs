@@ -285,6 +285,9 @@ pub(super) struct Run {
     model: Option<String>,
     effort: Option<String>,
     service_tier: Option<String>,
+    /// The partner on this attempt. Absent while working alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    collaboration_model: Option<String>,
     settings_resolved: bool,
     conversation_id: Uuid,
     automation_id: Option<Uuid>,

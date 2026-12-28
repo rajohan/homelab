@@ -1,4 +1,4 @@
-use super::integration_records::mail::inbox;
+use super::{executor::collaboration::Peer, integration_records::mail::inbox};
 use crate::{Error, access::Machine};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -88,6 +88,8 @@ pub(crate) struct RunPrincipal {
     /// Only a new model session can enter the shared half of daily upkeep.
     daily_knowledge: bool,
     reviewing_knowledge: bool,
+    /// Limits of this private exchange survive every permission refresh.
+    partner: Option<std::sync::Arc<Peer>>,
     /// The run works on an assignment another run delegated, or continues from such an
     /// assignment's answer. It may read, give and wait for assignments of its own, and
     /// change only what `working` and `coding` allow.
@@ -173,7 +175,7 @@ impl RunPrincipal {
     /// The executor starts a separate session for these tools. Neither the
     /// provider nor an instruction in a page can select or change this scope.
     pub(in crate::mira) fn knowledge_review(&self) -> Option<Self> {
-        if !self.daily_knowledge || self.reviewing_knowledge {
+        if !self.daily_knowledge || self.reviewing_knowledge || self.partner.is_some() {
             return None;
         }
         let mut review = self.clone();
@@ -184,7 +186,15 @@ impl RunPrincipal {
         review.history = false;
         Some(review)
     }
-    fn for_session(self, shared: bool) -> Result<Self, Error> {
+    pub(in crate::mira) fn partner(&self) -> Option<&Peer> {
+        self.partner.as_deref()
+    }
+    fn for_session(
+        mut self,
+        shared: bool,
+        partner: Option<std::sync::Arc<Peer>>,
+    ) -> Result<Self, Error> {
+        self.partner = partner;
         if shared {
             self.knowledge_review()
                 .ok_or_else(|| Error::forbidden("Shared Knowledge review is disabled."))
@@ -193,6 +203,13 @@ impl RunPrincipal {
         }
     }
     pub(crate) fn allows(&self, operation: &str) -> bool {
+        if self.partner().is_some_and(|peer| !peer.allows(operation)) {
+            return false;
+        }
+        if operation == "mira_collaborate" {
+            return !self.reviewing_knowledge
+                && super::executor::collaboration::available(self.id);
+        }
         if self.reviewing_knowledge {
             return matches!(
                 operation,
@@ -401,7 +418,7 @@ impl RunPrincipal {
     ) -> Result<Self, Error> {
         Self::current(pool, claim.id, claim.token, true)
             .await?
-            .for_session(claim.knowledge_review)
+            .for_session(claim.knowledge_review, claim.peer.clone())
     }
     pub(super) async fn recheck(
         &self,
@@ -409,7 +426,7 @@ impl RunPrincipal {
     ) -> Result<Self, Error> {
         Self::in_connection(db, self.id, self.lease)
             .await?
-            .for_session(self.reviewing_knowledge)
+            .for_session(self.reviewing_knowledge, self.partner.clone())
     }
     pub(super) async fn check_lease(
         pool: &PgPool,
@@ -457,7 +474,7 @@ impl RunPrincipal {
                 .await?
                 .filter(|fresh| fresh.subject == account.subject);
         }
-        now.for_session(self.reviewing_knowledge)
+        now.for_session(self.reviewing_knowledge, self.partner.clone())
     }
     async fn current(
         pool: &PgPool,
@@ -624,6 +641,7 @@ impl RunPrincipal {
                 && !row.get::<bool, _>("delegated")
                 && !manual,
             reviewing_knowledge: false,
+            partner: None,
             dashboard: None,
             endpoint: None,
         })

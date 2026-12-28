@@ -472,11 +472,12 @@ impl Runtime {
         principal: &RunPrincipal,
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
-        // Another provider's stored thread for this conversation will not hold this turn,
-        // and finishing a run marks whatever thread is stored as current. The thread is
-        // retired here, so that provider starts a new one from the dashboard's record and
-        // its cleanup deletes the old one.
-        sqlx::query(
+        if claim.peer.is_none() {
+            // Another provider's stored thread for this conversation will not hold this turn,
+            // and finishing a run marks whatever thread is stored as current. The thread is
+            // retired here, so that provider starts a new one from the dashboard's record and
+            // its cleanup deletes the old one.
+            sqlx::query(
             "UPDATE mira_conversations SET
                 provider_retired_threads=CASE WHEN provider_thread IS NOT NULL
                     AND NOT provider_retired_threads ? provider_thread
@@ -490,6 +491,7 @@ impl Runtime {
         .bind(&claim.owner)
         .execute(pool)
         .await?;
+        }
         let interactive = matches!(claim.kind.as_str(), "chat" | "task");
         let mut offered: Vec<_> = tools::offered(claim, principal)
             .cloned()
@@ -503,7 +505,7 @@ impl Runtime {
             ));
         }
         // The same runs that get Codex's web search get Claude Code's.
-        let search = principal.web_search();
+        let search = claim.peer.is_none() && principal.web_search();
         let allowed = allowed(&offered, search);
         let images = offered
             .iter()
@@ -521,7 +523,11 @@ impl Runtime {
         })
         .await?;
         // Claude Code's own skills are off, so Mira gives the model the installed ones.
-        let packages = skills::permitted(pool, principal).await?;
+        let packages = if claim.peer.is_some() {
+            Vec::new()
+        } else {
+            skills::permitted(pool, principal).await?
+        };
         let mut prepared = input::prepare(
             pool,
             &self.home,

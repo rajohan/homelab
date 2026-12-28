@@ -201,6 +201,9 @@ impl Usage {
         counter: Counter<'_>,
         compact_at: Option<u64>,
     ) -> Result<(), Error> {
+        if claim.peer.is_some() {
+            return Ok(());
+        }
         let mut value = json!({"contextTokens":self.total,"contextWindow":window,
             "provider":claim.provider,"model":claim.model,"reportedAt":Utc::now().to_rfc3339(),
             "compactAt":compact_at});

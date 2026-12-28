@@ -47,7 +47,7 @@ import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { canSendMessage } from "./messageSend";
-import { shownChoice } from "./modelChoices";
+import { modelName, shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
@@ -276,6 +276,15 @@ export function ChatWelcome({
                                 key={lead}
                                 model={model}
                                 modelId={shown.model ?? null}
+                                partner={
+                                    shown.collaborationModel &&
+                                    shown.collaborationModel !== shown.model
+                                        ? modelName(
+                                              catalog.data?.models,
+                                              shown.collaborationModel
+                                          )
+                                        : undefined
+                                }
                                 settings={shown}
                                 active={false}
                                 resolved={false}

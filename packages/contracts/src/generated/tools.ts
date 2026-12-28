@@ -199,6 +199,7 @@ export type Nullable_Event = {
      * A calendar wake can select execution preferences, never a persona or extra access.
      */
     miraReminderSettings?: {
+        collaborationModel?: string | null;
         effort: string | null;
         /**
          * The model work moves to when its own model cannot run it, as a list of one model or
@@ -861,6 +862,19 @@ export type ArrayOf_Channel = {
  */
 export type Fallbacks3 = string[];
 export type ChangeAction = "switch" | "logout";
+export type Update2 =
+    | {
+          state: "working";
+      }
+    | {
+          model: string;
+          reply: string;
+          state: "completed";
+      }
+    | {
+          instruction: string;
+          state: "unavailable";
+      };
 export type Input4 =
     | {
           action: "click";
@@ -2342,6 +2356,10 @@ export interface ToolContracts {
         input: Capture;
         output: Snapshot;
     };
+    mira_collaborate: {
+        input: Exchange;
+        output: Update2;
+    };
     mira_computer_input: {
         input: Input4;
         output: Effect;
@@ -2719,7 +2737,7 @@ export interface ToolContracts {
         output: Found1;
     };
     mira_memory_update: {
-        input: Update2;
+        input: Update3;
         output: Record1;
     };
     mira_message_react: {
@@ -3243,7 +3261,7 @@ export interface ToolContracts {
         output: ArrayOf_Number;
     };
     tasks_update: {
-        input: Update3;
+        input: Update4;
         output: Saved;
     };
 }
@@ -3788,6 +3806,7 @@ export interface Appointment {
      * Dashboard only. Omit to keep the wake preferences. An empty object restores inheritance.
      */
     miraReminderSettings?: {
+        collaborationModel?: string | null;
         effort?: string | null;
         /**
          * The model work moves to when its own model cannot run it, as a list of one model or
@@ -3924,6 +3943,7 @@ export interface Page1 {
          * A calendar wake can select execution preferences, never a persona or extra access.
          */
         miraReminderSettings?: {
+            collaborationModel?: string | null;
             effort: string | null;
             /**
              * The model work moves to when its own model cannot run it, as a list of one model or
@@ -4012,6 +4032,7 @@ export interface Update {
      * Dashboard only. Omit to keep the wake preferences. An empty object restores inheritance.
      */
     miraReminderSettings?: {
+        collaborationModel?: string | null;
         effort?: string | null;
         /**
          * The model work moves to when its own model cannot run it, as a list of one model or
@@ -4601,6 +4622,10 @@ export interface Settings {
      */
     agent?: string | null;
     /**
+     * A second named model for this work. Omit for ordinary single-model execution.
+     */
+    collaborationModel?: string | null;
+    /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
      */
@@ -4800,6 +4825,10 @@ export interface Schedules {
              */
             agent?: string;
             /**
+             * A second named model for this work. Omit for ordinary single-model execution.
+             */
+            collaborationModel?: string | null;
+            /**
              * The share of the model's context window, in percent, at which the conversation is
              * compacted. Leave out for the default: each provider compacts at its own threshold.
              */
@@ -4951,6 +4980,10 @@ export interface Settings1 {
      * The specialist agent this conversation runs as. Leave out for Mira herself.
      */
     agent?: string | null;
+    /**
+     * A second named model for this work. Omit for ordinary single-model execution.
+     */
+    collaborationModel?: string | null;
     /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -5111,6 +5144,10 @@ export interface Settings2 {
      * The specialist agent this conversation runs as. Leave out for Mira herself.
      */
     agent?: string | null;
+    /**
+     * A second named model for this work. Omit for ordinary single-model execution.
+     */
+    collaborationModel?: string | null;
     /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -5877,6 +5914,20 @@ export interface Snapshot {
     editsId: string;
     paths: string[];
 }
+export interface Exchange {
+    /**
+     * Investigate in parallel. Only one pending request at a time.
+     */
+    background?: boolean;
+    /**
+     * Exact relative paths in the lead's open checkout. No background edits.
+     */
+    editFiles?: string[];
+    /**
+     * A specific assignment or follow-up. Omit to collect a background reply.
+     */
+    message?: string | null;
+}
 export interface Effect {
     effect: "confirmed" | "partial" | "unverified" | "refused";
 }
@@ -6192,6 +6243,10 @@ export interface Transcript {
              */
             agent?: string;
             /**
+             * A second named model for this work. Omit for ordinary single-model execution.
+             */
+            collaborationModel?: string | null;
+            /**
              * The share of the model's context window, in percent, at which the conversation is
              * compacted. Leave out for the default: each provider compacts at its own threshold.
              */
@@ -6385,6 +6440,10 @@ export interface Transcript {
         agent: string | null;
         automationId: string | null;
         cancelRequested: boolean;
+        /**
+         * The partner on this attempt. Absent while working alone.
+         */
+        collaborationModel?: string | null;
         conversationId: string;
         createdAt: string;
         effort: string | null;
@@ -8194,7 +8253,7 @@ export interface Found1 {
         updatedAt: string;
     }[];
 }
-export interface Update2 {
+export interface Update3 {
     content: string;
     /**
      * Whether to prioritize it as a standing preference. Omit to keep the current choice.
@@ -8660,6 +8719,10 @@ export interface Settings3 {
      */
     agent?: string | null;
     /**
+     * A second named model for this work. Omit for ordinary single-model execution.
+     */
+    collaborationModel?: string | null;
+    /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
      */
@@ -8759,6 +8822,10 @@ export interface Settings4 {
      * The specialist agent this conversation runs as. Leave out for Mira herself.
      */
     agent?: string | null;
+    /**
+     * A second named model for this work. Omit for ordinary single-model execution.
+     */
+    collaborationModel?: string | null;
     /**
      * The share of the model's context window, in percent, at which the conversation is
      * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -11511,6 +11578,10 @@ export interface Edit2 {
          */
         agent?: string | null;
         /**
+         * A second named model for this work. Omit for ordinary single-model execution.
+         */
+        collaborationModel?: string | null;
+        /**
          * The share of the model's context window, in percent, at which the conversation is
          * compacted. Leave out for the default: each provider compacts at its own threshold.
          */
@@ -11664,7 +11735,7 @@ export interface References {
      */
     numbers: [number, ...number[]];
 }
-export interface Update3 {
+export interface Update4 {
     assignee: "operator" | "mira";
     autoStart?: boolean;
     completionCriteria: string;
@@ -11693,6 +11764,10 @@ export interface Update3 {
          * The specialist agent this conversation runs as. Leave out for Mira herself.
          */
         agent?: string | null;
+        /**
+         * A second named model for this work. Omit for ordinary single-model execution.
+         */
+        collaborationModel?: string | null;
         /**
          * The share of the model's context window, in percent, at which the conversation is
          * compacted. Leave out for the default: each provider compacts at its own threshold.
@@ -11760,6 +11835,11 @@ export const taskFields = {
                 description:
                     "The specialist agent this conversation runs as. Leave out for Mira herself.",
                 format: "uuid",
+                type: ["string", "null"],
+            },
+            collaborationModel: {
+                description:
+                    "A second named model for this work. Omit for ordinary single-model execution.",
                 type: ["string", "null"],
             },
             contextLimit: {
@@ -11887,6 +11967,7 @@ export const calendarFields = {
         description:
             "Dashboard only. Omit to keep the wake preferences. An empty object restores inheritance.",
         properties: {
+            collaborationModel: { type: ["string", "null"] },
             effort: { type: ["string", "null"] },
             fallbackModels: {
                 default: [],

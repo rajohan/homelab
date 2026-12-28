@@ -38,6 +38,10 @@ pub(in crate::mira) struct Claim {
     pub kind: String,
     /// Set only on the fresh, isolated second invocation of daily upkeep.
     pub knowledge_review: bool,
+    /// A private partner call borrows the lease and checkout, never the public turn.
+    pub peer: Option<std::sync::Arc<super::collaboration::Peer>>,
+    /// Evidence for a new lead after a provider interruption in the same lease.
+    pub handoff: Option<String>,
     pub(super) maintenance: bool,
     /// The models the work falls back to when its model cannot run it.
     pub(super) fallback: fallback::Fallback,
@@ -395,6 +399,8 @@ pub(super) async fn claim(
         maintenance: r.get("planned"),
         kind,
         knowledge_review: false,
+        peer: None,
+        handoff: None,
         prompt: prompt.unwrap_or_default(),
         context,
         files,
@@ -521,6 +527,12 @@ impl Claim {
         pool: &PgPool,
         turn: &str,
     ) -> Result<(), Error> {
+        if self.peer.is_some() {
+            return crate::mira::authority::RunPrincipal::check_lease(
+                pool, self.id, self.token,
+            )
+            .await;
+        }
         let changed=sqlx::query("UPDATE mira_runs SET provider_turn=$3 WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp()")
             .bind(self.id).bind(self.token).bind(turn).execute(pool).await?;
         if changed.rows_affected() == 0 {
@@ -535,7 +547,7 @@ impl Claim {
         parts: &Value,
     ) -> Result<(), Error> {
         // Only the combined final answer may replace the personal checkpoint.
-        if self.knowledge_review {
+        if self.knowledge_review || self.peer.is_some() {
             return Ok(());
         }
         let changed=sqlx::query("UPDATE mira_messages SET content=$3,parts=$4 WHERE id=$5 AND EXISTS(SELECT 1 FROM mira_runs WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp())")

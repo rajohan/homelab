@@ -96,9 +96,17 @@ async fn execute(
                         &principal,
                         &claim,
                         async |mut attempt: Claim| {
+                            let mut session = super::collaboration::Session::default();
                             loop {
-                                let result =
-                                    runtime.report(pool, &attempt, &mut reply).await;
+                                let result = session
+                                    .run(
+                                        pool,
+                                        runtime,
+                                        &attempt,
+                                        &mut reply,
+                                        budget.map(|time| confirming + time),
+                                    )
+                                    .await;
                                 let Some(reason) = reply.unavailable.take() else {
                                     if attempt.kind == "memory"
                                         && matches!(result, Ok(Outcome::Completed))
@@ -112,11 +120,29 @@ async fn execute(
                                     }
                                     return result;
                                 };
-                                if reply.parts_len() > 0 {
+                                let paired =
+                                    attempt.settings["collaborationModel"].is_string();
+                                if !paired && reply.parts_len() > 0 {
                                     return result;
                                 }
-                                match fallback::next(pool, &mut attempt, reason).await? {
-                                    fallback::Next::Continue => {}
+                                match fallback::next(
+                                    pool,
+                                    &mut attempt,
+                                    reason,
+                                    &session.unavailable,
+                                )
+                                .await?
+                                {
+                                    fallback::Next::Continue => {
+                                        if paired {
+                                            attempt.handoff = Some(
+                                                session
+                                                    .handoff(pool, &attempt, &reply)
+                                                    .await?,
+                                            );
+                                            reply = Reply::new(attempt.needs_title());
+                                        }
+                                    }
                                     fallback::Next::Exhausted(message) => {
                                         return Ok(Outcome::Unavailable(message));
                                     }

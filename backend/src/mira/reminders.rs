@@ -9,14 +9,17 @@ use sqlx::types::Json;
 pub(crate) struct WakeSettings {
     model: Option<String>,
     effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    collaboration_model: Option<String>,
     #[serde(default)]
     fallback_models: Fallbacks,
 }
 
 impl WakeSettings {
     fn conversation(&self) -> Value {
-        json!({"model":self.model,"effort":self.effort,"serviceTier":null,
-               "fallbackModels":self.fallback_models})
+        let mut settings = json!(self);
+        settings["serviceTier"] = Value::Null;
+        settings
     }
 
     pub(crate) async fn validate(
@@ -26,7 +29,12 @@ impl WakeSettings {
     ) -> Result<(), Error> {
         // A saved model may no longer be offered. Still allow an unrelated
         // edit, clearing a preference or choosing a working fallback.
-        if !old.is_some_and(|s| s.model == self.model && s.effort == self.effort) {
+        if !old.is_some_and(|s| {
+            s.model == self.model
+                && s.effort == self.effort
+                && (self.collaboration_model.is_none()
+                    || s.collaboration_model == self.collaboration_model)
+        }) {
             let settings = serde_json::from_value(self.conversation())?;
             settings::validate(db, &settings, false).await?;
         }
@@ -81,7 +89,7 @@ macro_rules! due_wakes {
           AND NOT EXISTS(SELECT FROM mira_switches x WHERE x.owner=e.owner AND x.key='autonomy' AND NOT x.enabled)
           AND ",connected_model!(
             "COALESCE(e.mira_reminder_settings->>'model',s.model)",
-            "COALESCE(NULLIF(e.mira_reminder_settings->'fallbackModels','[]'::jsonb),s.fallback_models)"
+            with_partner!("COALESCE(NULLIF(e.mira_reminder_settings->'fallbackModels','[]'::jsonb),s.fallback_models)", "e.mira_reminder_settings")
         ))
     };
 }
