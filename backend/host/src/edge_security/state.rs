@@ -407,6 +407,23 @@ impl Site {
         self.stop_set().is_some()
     }
 
+    /// Lift the emergency stop an operator was shown, and no other. The marker is
+    /// moved aside before it is read: a stop set at that moment is either the file
+    /// that moved, which is put back, or a new file, which stays.
+    pub(super) fn lift(&self, shown: &str) -> Checked<bool> {
+        let aside = self.data.join(format!("{}.lifted", super::EMERGENCY));
+        fs::rename(self.data.join(super::EMERGENCY), &aside)
+            .map_err(|_| "security_write_failed")?;
+        let same = fs::read_to_string(&aside).is_ok_and(|held| held == shown);
+        // Left behind, the copy is replaced by the next one and stops nothing.
+        let _ = fs::remove_file(&aside);
+        if same {
+            Ok(true)
+        } else {
+            self.stop().map(|()| false)
+        }
+    }
+
     /// Set the emergency stop.
     pub(super) fn stop(&self) -> Checked<()> {
         fs::create_dir_all(&self.data)

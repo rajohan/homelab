@@ -3,7 +3,7 @@
 //! Every change is measured in Traefik before it is reported, and a change that cannot
 //! be measured ends in Observe.
 use super::{
-    AGENT_QUIET, Checked, EMERGENCY, Site, TRIAL, address,
+    AGENT_QUIET, Checked, Site, TRIAL, address,
     detect::SCENARIOS,
     engine::{let_go, publish, release, settle},
     probe, random, report, rule,
@@ -190,13 +190,12 @@ async fn activate(
         ))
     } else if site.stop_set() != shown {
         Some(again)
-    } else if shown.is_some() && fs::remove_file(site.data.join(EMERGENCY)).is_err() {
-        Some((
-            "The emergency stop could not be lifted.",
-            "security_write_failed",
-        ))
     } else {
-        None
+        match shown.as_deref().map(|shown| site.lift(shown)) {
+            None | Some(Ok(true)) => None,
+            Some(Ok(false)) => Some(again),
+            Some(Err(code)) => Some(("The emergency stop could not be lifted.", code)),
+        }
     };
     if let Some((reason, code)) = failed {
         release(site, state, now, &request.actor, reason)?;
