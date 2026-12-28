@@ -31,6 +31,7 @@ export function NotificationItem({
     let destination: string | null = notification.destination;
     if (notification.restartBatchId) destination = "restart details";
     else if (notification.agentRunId) destination = "agent run";
+    else if (notification.reportId) destination = "report";
     else if (notification.jobRunId) destination = "job details";
     const display = describeNotification(notification);
     let source = notification.source;

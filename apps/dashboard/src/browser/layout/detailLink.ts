@@ -13,6 +13,7 @@ export type Detail =
               | "check"
               | "job"
               | "agent"
+              | "report"
               | "restart"
               | "incident"
               | "backup"
@@ -58,6 +59,12 @@ export function detailLocation(detail: Detail) {
                 to: "/jobs",
                 search: { run: detail.id },
                 hash: "history",
+            });
+        }
+        case "report": {
+            return linkOptions({
+                to: "/reports/$reportId",
+                params: { reportId: detail.id },
             });
         }
         case "agent": {

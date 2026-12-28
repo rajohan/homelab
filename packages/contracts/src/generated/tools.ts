@@ -10048,6 +10048,7 @@ export interface Inbox1 {
         jobRunId?: string;
         message: string;
         readAt: string | null;
+        reportId?: string;
         restartBatchId?: string;
         severity: "error" | "info" | "success" | "warning";
         source: string;

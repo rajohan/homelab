@@ -36,6 +36,11 @@ Retries do not emit premature failures. Successful automatic jobs and read-only 
 Failed agent runs and those requiring review link to the agent run in Jobs. Only
 the built-in agent publisher's warning with a run UUID has that target. A link
 does not confer access to the run or its conversation.
+In Notifications and Recent activity, a private report notice opens the report in the
+current workspace. Its link also opens the report directly in a new tab. If a run delivered
+several reports, the link selects the newest one at publication. An automatic code change
+has its own notice and report. Archiving keeps the link working. A deleted report opens
+its removal notice. When no matching report is available, the link opens Reports.
 Application host availability publishes on transitions, not on every poll. Other integrations
 can call the same producer without coupling themselves to React or a delivery provider.
 
