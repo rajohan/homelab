@@ -11,7 +11,7 @@ Compose definition at 06:45, the application, Home Assistant Alloy and browser
 proxy Dockerfiles at 07:00, 07:10 and 07:15 respectively, and the PVE exporter's
 Python requirements at 07:20. See the [schedule and groups](../.github/dependabot.yml).
 
-The source updater tracks official Bun and Rust releases. The Bun build uses `.bun-version` and `.bun-revision`. The Rust toolchain selected in `rust-toolchain.toml` supplies Cargo, rustfmt and Clippy. Each release pulls the official Rust base image for that toolchain. The build and code-check images receive a newer rustup when that base includes one. A separate Bun installation on a host is maintained from that host's Software inventory.
+The source updater tracks official Bun and Rust releases. The Bun build uses `.bun-version` and `.bun-revision`. The Rust toolchain selected in `rust-toolchain.toml` supplies Cargo, rustfmt and Clippy. The Linux release and code-check images share a build stage that runs `rustup toolchain install` from the pinned file on the official `rust:bookworm` base. The stage sets that compiler as the default for commands outside the checkout. Releases can use an official Rust toolchain as soon as rustup provides it for both target architectures. A separate Bun installation on a host is maintained from that host's Software inventory.
 
 The same stable Bun build installs dependencies, formats, lints and builds the frontend. Keep `.bun-version`, `.bun-revision`, `packageManager` and `engines.bun` in sync. Both frontend policies live in `bunfig.toml`. Rust uses rustfmt and Clippy.
 
