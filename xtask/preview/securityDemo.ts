@@ -10,8 +10,13 @@ export const securityStates = [
     "Observe",
     "Trial",
     "Blocking",
+    "Coming back",
+    "Needs a new trial",
+    "Setup open",
+    "Set up again",
     "Out of date",
-    "Not set up",
+    "No answer",
+    "Not available",
 ] as const;
 export type SecurityState = (typeof securityStates)[number];
 
@@ -42,6 +47,29 @@ function resolve(value: unknown, now: number): unknown {
     return value;
 }
 
+const measured: NonNullable<SecurityChange["measured"]> = {
+    trialUntil: null,
+    untried: null,
+    open: null,
+    answered: null,
+    client: null,
+    lifted: null,
+    list: null,
+    exempt: null,
+    exemptUntil: null,
+    effective: null,
+    checks: null,
+    removed: null,
+    installed: null,
+    complete: null,
+    registered: null,
+    reached: null,
+    enrolled: null,
+    restarted: null,
+    restored: null,
+    skipped: null,
+};
+
 /** Build what the dashboard would be given in one state, from documentation addresses only.
  * @param state - The mode or data condition to show.
  * @returns A complete overview as the security operation returns it.
@@ -49,16 +77,19 @@ function resolve(value: unknown, now: number): unknown {
 export function securityDemo(state: SecurityState): SecurityOverview {
     const now = Date.now();
     const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
-    if (state === "Not set up")
-        return {
-            configured: false,
-            controls: false,
-            busy: false,
-            capturedAt: null,
-            stale: false,
-            status: null,
-            change: null,
-        };
+    const empty: SecurityOverview = {
+        configured: false,
+        controls: false,
+        busy: false,
+        capturedAt: null,
+        stale: false,
+        answered: null,
+        status: null,
+        change: null,
+        kept: null,
+    };
+    if (state === "Not available") return empty;
+    if (state === "No answer") return { ...empty, configured: true, answered: false };
     const base = resolve(seed, now) as { status: SecurityStatus; change: SecurityChange };
     const age = state === "Out of date" ? -12 : 0;
     const status: SecurityStatus = {
@@ -71,14 +102,33 @@ export function securityDemo(state: SecurityState): SecurityOverview {
             detectorAt: at(age),
         },
     };
+    const [media = "", , app = ""] = status.eligibleHosts;
+    const [signins = "", denied = "", missing = ""] = status.scenarios.map(
+        (row) => row.name
+    );
+    const lists = ["community"];
     const overview: SecurityOverview = {
+        ...empty,
         configured: true,
         controls: true,
-        busy: false,
         capturedAt: at(age),
         stale: age !== 0,
+        answered: age === 0,
         status,
         change: base.change,
+        kept: {
+            installation: status.installation,
+            keptAt: at(0),
+            exemptions: status.exemptions.map((row) => ({
+                client: row.client,
+                until: row.until ?? null,
+                reason: row.reason,
+            })),
+            hosts: [media],
+            scenarios: [signins, denied, missing],
+            lists: [],
+            banMinutes: 15,
+        },
     };
     if (state === "Observe") return overview;
     // Edge did not read the log for four hours, which is not four hours without requests.
@@ -95,18 +145,176 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                 },
             },
         };
+    // A new Edge with this release's files and nothing else: no program, no unit
+    // running, no registration, nothing detected and nothing kept from before.
+    if (state === "Setup open" || state === "Set up again") {
+        const again = state === "Set up again";
+        const open: Readonly<Record<string, readonly [string, string]>> = {
+            programs: [
+                "setup",
+                "CrowdSec and its command line tool are not both installed.",
+            ],
+            services: [
+                "setup",
+                "Not enabled or not running: crowdsec.service, homelab-security-guard.timer, homelab-security-sync.timer.",
+            ],
+            signins: [
+                "host-files",
+                "The route that logs Auth's answer to each sign-in is not installed, so refused sign-ins are not detected.",
+            ],
+        };
+        return {
+            ...overview,
+            change: null,
+            kept: again
+                ? {
+                      ...overview.kept,
+                      installation: "an-earlier-installation",
+                      keptAt: at(-4300),
+                      exemptions: [
+                          {
+                              client: "2001:db8:44::7",
+                              until: null,
+                              reason: "A relative's connection that the community list names.",
+                          },
+                          {
+                              client: "203.0.113.61",
+                              until: at(550),
+                              reason: "A family member's connection at a hotel.",
+                          },
+                      ],
+                      hosts: [media, app],
+                      scenarios: [signins, denied, missing],
+                      lists,
+                      banMinutes: 30,
+                  }
+                : null,
+            status: {
+                ...status,
+                revision: 0,
+                requested: null,
+                setup: again
+                    ? status.setup
+                    : {
+                          complete: false,
+                          steps: status.setup.steps.map((step) => {
+                              const [action, detail] = open[step.key] ?? [];
+                              return action
+                                  ? {
+                                        ...step,
+                                        done: false,
+                                        action,
+                                        detail: detail ?? null,
+                                    }
+                                  : step;
+                          }),
+                      },
+                health: {
+                    ...status.health,
+                    missing: again
+                        ? []
+                        : [
+                              "The guard that returns Edge to Observe has not run in the last minute. Blocking stays unavailable until it runs.",
+                              "Edge has not read CrowdSec's detections in the last 90 seconds. Blocking stays unavailable until it does.",
+                          ],
+                },
+                coverage: again
+                    ? status.coverage
+                    : status.coverage.map((row) => ({
+                          ...row,
+                          available: false,
+                          lastAt: null,
+                      })),
+                central: {
+                    ...status.central,
+                    registered: false,
+                    connected: false,
+                    checkedAt: null,
+                    reached: null,
+                    reachedAt: null,
+                    enrolled: false,
+                    readAt: null,
+                    sources: [],
+                },
+                traffic: again
+                    ? status.traffic
+                    : { ...status.traffic, readAt: null, lastEventAt: null, hours: [] },
+                detections: again ? status.detections.slice(0, 3) : [],
+                hits: [],
+                exemptions: [],
+                history: again
+                    ? [
+                          {
+                              at: at(-45),
+                              actor,
+                              action: "setup",
+                              target: "",
+                              reason: "Edge was replaced.",
+                              outcome: "Installed crowdsec and cscli. Detection runs.",
+                          },
+                      ]
+                    : [],
+            },
+        };
+    }
     const trial = state === "Trial";
+    const blocking = state === "Blocking";
     const since = trial ? -2 : -34;
-    const [media = "", , app = ""] = status.eligibleHosts;
-    const [flood = "", denied = "", missing = ""] = status.scenarios.map(
-        (row) => row.name
-    );
+    const terms = {
+        hosts: [media, app],
+        scenarios: [signins, denied, missing],
+        lists: trial ? [] : lists,
+        banMinutes: 15,
+    };
+    const policy = { ...terms, confirmedAt: at(-30), actor };
+    // Confirmed Block that an ordinary restart interrupted, and one that ended for a
+    // reason Edge does not recover from by itself.
+    if (!trial && !blocking) {
+        const resumes = state === "Coming back";
+        const reason = resumes
+            ? "Edge restarted."
+            : "The clock on Edge was set back. The checks did not pass in time for blocking to come back by itself.";
+        return {
+            ...overview,
+            status: {
+                ...status,
+                revision: status.revision + 3,
+                requested: { mode: "block", at: at(since), actor },
+                returned: { at: at(-3), reason, resumes, confirmed: true },
+                divergence: {
+                    since: at(-3),
+                    reason,
+                    resumes,
+                    waiting: resumes
+                        ? [
+                              "Edge has not read Traefik's access log in the last 90 seconds. Blocking stays unavailable until it does.",
+                          ]
+                        : [],
+                    action: resumes ? "wait" : "activate",
+                },
+                policy: resumes ? policy : null,
+                history: [
+                    {
+                        at: at(-3),
+                        actor: "edge:guard",
+                        action: "return-to-observe",
+                        target: "",
+                        reason,
+                        outcome: resumes
+                            ? "The block route was removed. The confirmed terms come back when every check passes; 1 blocks that have not run out are kept."
+                            : "The block route was removed and 2 blocks were lifted.",
+                    },
+                    ...status.history,
+                ],
+            },
+        };
+    }
     const blocks = [
         {
             client: "203.0.113.140",
             alert: 42,
-            scenario: flood,
-            host: media,
+            scenario: signins,
+            host: "auth.example.test",
             since: at(trial ? -1 : -6),
             until: at(trial ? 14 : 9),
             rejected: trial ? 12 : 37,
@@ -126,33 +334,30 @@ export function securityDemo(state: SecurityState): SecurityOverview {
               ]),
     ];
     const refused = blocks.reduce((sum, block) => sum + block.rejected, 0);
+    const listed = trial ? 0 : 19;
     const hours = status.traffic.hours.map((hour, index, all) =>
         index === all.length - 1
             ? {
                   ...hour,
                   rejected: hour.rejected + refused,
+                  listed,
+                  matched: trial ? hour.matched : 0,
                   detections: hour.detections + blocks.length + (trial ? 0 : 1),
               }
             : hour
     );
     return {
         ...overview,
+        kept: overview.kept && { ...overview.kept, ...terms },
         change: {
             id: "00000000-0000-7000-8000-000000000002",
             action: trial ? "activate" : "confirm",
             at: at(trial ? since : -30),
             refused: null,
             measured: {
+                ...measured,
                 trialUntil: trial ? at(3) : null,
-                served: trial ? null : 214,
-                open: null,
-                answered: null,
-                client: null,
-                lifted: null,
-                exemptUntil: null,
-                effective: null,
-                checks: null,
-                removed: null,
+                untried: trial ? null : [app],
             },
         },
         status: {
@@ -161,16 +366,49 @@ export function securityDemo(state: SecurityState): SecurityOverview {
             actual: trial ? "trial" : "block",
             requested: { mode: "block", at: at(since), actor },
             terms: {
-                hosts: [media, app],
-                scenarios: [flood, denied, missing],
-                banMinutes: 15,
+                ...terms,
                 since: at(since),
                 deadline: trial ? at(3) : null,
                 verifiedAt: at(0),
-                served: trial ? 37 : 1240,
+                tried: [
+                    {
+                        host: media,
+                        answered: trial ? 9 : 1180,
+                        redirected: trial ? 2 : 31,
+                        inside: trial ? 4 : 260,
+                        lastOutsideAt: at(0),
+                    },
+                    {
+                        host: app,
+                        answered: trial ? 0 : 57,
+                        redirected: 0,
+                        inside: trial ? 3 : 12,
+                        lastOutsideAt: trial ? null : at(-4),
+                    },
+                ],
                 actor,
             },
+            policy: trial ? null : policy,
+            central: {
+                ...status.central,
+                enforced: trial ? 0 : 14_829,
+                publishedAt: trial ? null : at(-4),
+                sources: status.central.sources.map((row) => ({
+                    ...row,
+                    confirmed: !trial && lists.includes(row.key),
+                })),
+            },
             blocks,
+            hits: status.hits.map((row, index) =>
+                !trial && row.source === "community"
+                    ? {
+                          ...row,
+                          lastAt: at(-3 - index),
+                          requests: 19,
+                          refused: 19 - index * 8,
+                      }
+                    : row
+            ),
             traffic: { ...status.traffic, hours },
             detections: [
                 ...(trial
@@ -192,7 +430,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                     at: block.since,
                     scenario: block.scenario,
                     client: block.client,
-                    events: block.alert === 42 ? 143 : 26,
+                    events: block.alert === 42 ? 14 : 26,
                     host: block.host,
                     outcome: "blocked" as const,
                     shield: null,
@@ -220,9 +458,13 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                               actor,
                               action: "confirm",
                               target: media + ", " + app,
-                              reason: "The dashboard and both apps answered from outside.",
+                              reason: "The dashboard and the media app answered on mobile data.",
                               outcome:
-                                  "Block is confirmed. Traefik served 214 requests on the selected names during the trial.",
+                                  "Block is confirmed. Asked for from outside during the trial: " +
+                                  media +
+                                  ". Not asked for from outside: " +
+                                  app +
+                                  ".",
                           },
                       ]),
                 {
@@ -230,7 +472,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                     actor,
                     action: "activate",
                     target: media + ", " + app,
-                    reason: "A sign-in flood against the media app.",
+                    reason: "Repeated refused sign-ins against the media app.",
                     outcome: "Block is on trial for 5 minutes. Blocks last 15 minutes.",
                 },
                 ...status.history,

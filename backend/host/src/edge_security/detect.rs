@@ -2,19 +2,22 @@
 //! manual, imported or leftover decision cannot reach the route file. Only an alert that
 //! one of Edge's own detections raised for one client counts.
 use super::{Checked, Site, rule};
-use crate::command;
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
 use std::time::Duration;
 
-/// The detections Edge ships for the fields its access log keeps, with their names for
-/// an operator. A status alone says little, so each one needs a burst from one client on
-/// one name; a cancelled request, playback and a single refusal never count.
+/// Sign-ins that Auth refused. It is the one detection that is not about a public name.
+const SIGNINS: &str = "homelab/auth-refused-signins";
+
+/// The detections Edge ships, with their names for an operator. Two read the fields
+/// Traefik's access log keeps, where a status alone says little: each needs a burst from
+/// one client on one name, and a redirect, a cancelled request, playback and a single
+/// refusal never count. One reads the sign-ins Auth itself refused.
 pub(super) const SCENARIOS: [(&str, &str, &str); 3] = [
     (
-        "homelab/edge-signin-flood",
-        "Repeated sign-in redirects",
-        "One client was sent to sign-in more than 100 times faster than one request a second.",
+        SIGNINS,
+        "Repeated refused sign-ins",
+        "Auth refused more than 12 sign-ins from one client faster than one in 30 seconds.",
     ),
     (
         "homelab/edge-denied-burst",
@@ -27,6 +30,12 @@ pub(super) const SCENARIOS: [(&str, &str, &str); 3] = [
         "One client asked for missing pages more than 40 times faster than one request in 10 seconds.",
     ),
 ];
+
+/// Whether a detection is about a client and not about one public name. Its client is
+/// kept from the names an operator selected. Auth itself is never blocked.
+pub(super) fn anywhere(scenario: &str) -> bool {
+    scenario == SIGNINS
+}
 
 #[derive(Deserialize)]
 struct Alert {
@@ -85,21 +94,16 @@ pub(super) async fn read(
     last: Option<DateTime<Utc>>,
 ) -> Checked<Reading> {
     const FAILED: &str = "security_detection_unavailable";
-    let (program, fixed) = site.cscli.split_first().ok_or(FAILED)?;
-    let arguments = fixed.iter().map(String::as_str).chain([
-        "alerts", "list", "--output", "json", "--since", "24h", "--limit", "300",
-        "--scope", "ip",
-    ]);
-    #[cfg_attr(target_os = "linux", expect(unused_mut))]
-    let mut cscli =
-        command::prepared(program, arguments, false, None).map_err(|_| FAILED)?;
-    #[cfg(not(target_os = "linux"))]
-    site.workstation(&mut cscli);
-    let (status, text, _) =
-        command::capture_command(cscli, None, Duration::from_secs(20))
-            .await
-            .map_err(|_| FAILED)?;
-    if !status.success() {
+    let (done, text) = site
+        .cscli(
+            &[
+                "alerts", "list", "--output", "json", "--since", "24h", "--limit", "300",
+                "--scope", "ip",
+            ],
+            Duration::from_secs(20),
+        )
+        .await?;
+    if !done {
         return Err(FAILED);
     }
     let alerts = serde_json::from_str::<Option<Vec<Alert>>>(&text)
@@ -158,7 +162,8 @@ fn detection(alert: Alert) -> Option<Seen> {
     {
         return None;
     }
-    // Every event of one alert is for one name: the detections group by client and name.
+    // Every event of one alert is for one name: the detections group by client and
+    // name, and a refused sign-in is always for Auth's.
     let host = alert
         .events
         .iter()

@@ -11,6 +11,12 @@ import { useState } from "react";
 import { ClientDialog } from "./ClientDialog";
 import type { SecurityRow } from "./securityRows";
 
+const labels = {
+    unblock: "Lift block…",
+    exempt: "Exempt…",
+    unexempt: "Remove exemption…",
+} as const;
+
 /** Show one record exactly as Edge reported it, with the single change an operator can make to it.
  * @param props - The selected row, whether changes are possible right now, and the close action.
  * @returns The shared detail panel with the address, source, rule and effect.
@@ -45,9 +51,7 @@ export function SecurityDetail({
                             disabled={!controls}
                             onClick={() => setConfirming(true)}
                         >
-                            {row.action === "unblock"
-                                ? "Lift block…"
-                                : "Remove exemption…"}
+                            {labels[row.action]}
                         </Button>
                     )
                 }

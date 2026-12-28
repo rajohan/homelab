@@ -162,7 +162,10 @@ pub(super) fn rollout(item: &mut Value) {
     }
 }
 
-pub(super) async fn latest(provider: &str, installed: &str) -> Result<String, Error> {
+pub(in crate::ops) async fn latest(
+    provider: &str,
+    installed: &str,
+) -> Result<String, Error> {
     if provider == "pve-exporter" {
         return homelab_versions::exporter::available().ok_or_else(failed);
     }

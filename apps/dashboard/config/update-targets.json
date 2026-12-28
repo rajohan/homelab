@@ -1696,20 +1696,11 @@
                     "service": "crowdsec.service"
                 },
                 "health": [
-                    "/usr/bin/curl",
-                    "--fail",
-                    "--silent",
-                    "--show-error",
-                    "--max-time",
-                    "10",
-                    "--retry",
-                    "5",
-                    "--retry-all-errors",
-                    "--retry-delay",
-                    "2",
-                    "--output",
-                    "/dev/null",
-                    "http://127.0.0.1:8743/health"
+                    "/usr/local/bin/cscli",
+                    "--config",
+                    "/etc/crowdsec/config.yaml",
+                    "lapi",
+                    "status"
                 ]
             }
         },
@@ -1727,7 +1718,13 @@
                     "component": "cscli",
                     "binary": "/usr/local/bin/cscli"
                 },
-                "health": ["/usr/local/bin/cscli", "version"]
+                "health": [
+                    "/usr/local/bin/cscli",
+                    "--config",
+                    "/etc/crowdsec/config.yaml",
+                    "lapi",
+                    "status"
+                ]
             }
         },
         {

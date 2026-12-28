@@ -1,8 +1,8 @@
 # The client is the last entry of ClientHost. Behind Cloudflare that field is the whole
 # X-Forwarded-For list, whose last entry is the address that reached Cloudflare; from any
 # other peer Traefik drops the header first, so the field is the peer itself. A line
-# without one address names nobody and is dropped. So is a request the block route
-# refused, which would otherwise count again as a refusal.
+# without one address names nobody and is dropped. So is a request one of the two block
+# routes refused, which would otherwise count again as a refusal.
 # Traefik routes a name in any case and with one trailing dot to the same app, so the
 # name is kept in lower case without that dot: one client and app is one bucket.
 onsuccess: next_stage
@@ -15,6 +15,7 @@ filter: >-
   && evt.Unmarshaled.edge.DownstreamStatus != nil
   && evt.Unmarshaled.edge.RequestHost != nil
   && evt.Unmarshaled.edge.RouterName != 'homelab-security-block@file'
+  && evt.Unmarshaled.edge.RouterName != 'homelab-security-list@file'
   && IsIP(TrimSpace(Split(evt.Unmarshaled.edge.ClientHost, ',')[-1]))
 statics:
   - meta: log_type
@@ -25,5 +26,8 @@ statics:
     expression: "TrimSpace(Split(evt.Unmarshaled.edge.ClientHost, ',')[-1])"
   - meta: http_status
     expression: "string(int(evt.Unmarshaled.edge.DownstreamStatus))"
+  # The route tells Auth's answer to a sign-in from a request to a public app.
+  - meta: router
+    expression: "evt.Unmarshaled.edge.RouterName == nil ? '' : string(evt.Unmarshaled.edge.RouterName)"
   - meta: target_fqdn
     expression: "Lower(trimSuffix(string(evt.Unmarshaled.edge.RequestHost), '.'))"

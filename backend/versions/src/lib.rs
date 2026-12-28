@@ -483,7 +483,7 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
             "The emergency stop is set on Edge. Blocking stays off until an operator confirms it again and acknowledges the stop."
         }
         ("edge-security-control", "security_scope_invalid") => {
-            "Blocking needs at least one of the listed public names and no other name."
+            "Blocking needs at least one of the listed public names and no other name, and only lists the status shows."
         }
         ("edge-security-control", "security_duration_invalid") => {
             "The duration is outside the allowed range."
@@ -519,10 +519,40 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
             "The trial ended before it was confirmed. Edge returns to Observe."
         }
         ("edge-security-control", "security_traffic_unverified") => {
-            "Traefik has not served a request on the selected names during the trial. Open one of the apps, then confirm again before the trial ends."
+            "No request from outside the homelab was answered on a selected name during the trial. Open one of the apps from outside, for example on mobile data, then confirm again before the trial ends."
         }
         ("edge-security-control", "security_client_invalid") => {
             "The address is not one IPv4 or IPv6 address."
+        }
+        ("edge-security-control", "security_exemption_required") => {
+            "An external list names this address, and a list names it again at every reading. Lift the block with an exemption."
+        }
+        ("edge-security-control", "security_lists_unavailable") => {
+            "Edge could not read the lists CrowdSec holds. Nothing changed. Try again when the list status shows a recent reading."
+        }
+        ("edge-security-control", "security_traefik_unknown") => {
+            "Edge could not tell which start of Traefik is running, so it cannot tell a restart from a changed route file. Blocking stays unavailable until it can."
+        }
+        ("edge-security-control", "security_host_files_missing") => {
+            "Edge does not have this release's files for the security feature yet. Apply the host files for Edge, then run the setup again."
+        }
+        ("edge-security-control", "security_setup_version_missing") => {
+            "CrowdSec is not installed on Edge, and its newest release could not be read from GitHub. Nothing changed. Run the setup again."
+        }
+        ("edge-security-control", "security_install_failed") => {
+            "Edge could not download or verify CrowdSec. Nothing was started. Check Edge's access to GitHub, then run the setup again."
+        }
+        ("edge-security-control", "security_setup_failed") => {
+            "The setup did not finish: CrowdSec or the two timers did not start. The checklist shows what is still open. Running the setup again is safe."
+        }
+        ("edge-security-control", "security_setup_incomplete") => {
+            "CrowdSec does not answer on Edge. Finish the setup first."
+        }
+        ("edge-security-control", "security_detector_unhealthy") => {
+            "CrowdSec did not answer after it was started again. Edge keeps detecting nothing until it does; the checklist shows the state. Nothing is blocked for this feature meanwhile."
+        }
+        ("edge-security-control", "security_central_unreachable") => {
+            "CrowdSec could not register with its Central API. Nothing was kept and CrowdSec still reaches loopback only. Check that Edge can reach api.crowdsec.net over HTTPS."
         }
         ("edge-security-control", "security_exemptions_full") => {
             "Edge already holds 50 exemptions that have not run out. Remove one, or lift the block without an exemption."

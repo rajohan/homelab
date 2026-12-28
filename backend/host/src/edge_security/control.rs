@@ -3,17 +3,20 @@
 //! Every change is measured in Traefik before it is reported, and a change that cannot
 //! be measured ends in Observe.
 use super::{
-    AGENT_QUIET, Checked, Site, TRIAL, address,
+    AGENT_QUIET, Checked, Site, TRIAL,
+    address::{self, Shields},
+    central,
     detect::SCENARIOS,
-    engine::{let_go, publish, release, settle},
-    probe, random, report, rule,
-    state::{self, Enforcement, Exemption, Mode, Requested, State},
+    engine::{let_go, publish, release, review, settle},
+    lists::Lists,
+    probe, random, report, rule, setup,
+    state::{self, Enforcement, Exemption, Mode, Policy, Requested, State},
     traffic,
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{fs, time::Duration};
+use std::{fs, net::IpAddr, time::Duration};
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +30,23 @@ enum Action {
     /// Lift the block on one address, with an optional exemption.
     Unblock,
     Unexempt,
+    /// Install CrowdSec and start the feature's units. Safe to repeat.
+    Setup,
+    /// Register CrowdSec with its Central API, which sends it the free community list.
+    Connect,
+    /// Remove that registration from Edge, and every address it brought.
+    Disconnect,
+    /// Take over the exemptions another installation of Edge held.
+    Restore,
+}
+
+/// An exemption as the dashboard kept it from an earlier installation.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Kept {
+    client: String,
+    until: Option<DateTime<Utc>>,
+    reason: String,
 }
 
 #[derive(Deserialize)]
@@ -40,12 +60,31 @@ pub(crate) struct Request {
     revision: Option<u64>,
     #[serde(default)]
     hosts: Vec<String>,
+    /// The external lists to refuse, as the status names them.
+    #[serde(default)]
+    lists: Vec<String>,
     ban_minutes: Option<i64>,
+    /// The selected names the operator was shown as not asked for from outside.
+    #[serde(default)]
+    untried: Vec<String>,
     /// The operator saw that the emergency stop is set and turns blocking on anyway.
     #[serde(default)]
     emergency_acknowledged: bool,
     client: Option<String>,
     exempt_minutes: Option<i64>,
+    /// Exempt the address until an operator removes the exemption.
+    #[serde(default)]
+    exempt_lasting: bool,
+    /// The CrowdSec release to install, as the Updates page lists it.
+    version: Option<String>,
+    #[serde(default)]
+    exemptions: Vec<Kept>,
+}
+
+/// What a change is judged against besides the saved state.
+struct Around<'a> {
+    lists: &'a Lists,
+    shields: Option<&'a Shields>,
 }
 
 fn plain(text: &str, limit: usize) -> bool {
@@ -95,6 +134,7 @@ fn reviewed(state: &State, request: &Request) -> Checked<()> {
 async fn activate(
     site: &Site,
     state: &mut State,
+    around: &Around<'_>,
     request: &Request,
     now: DateTime<Utc>,
 ) -> Checked<Value> {
@@ -117,6 +157,16 @@ async fn activate(
     {
         return Err("security_scope_invalid");
     }
+    // A list is selected by the name Edge read from CrowdSec, and by nothing else.
+    let mut sources = request.lists.clone();
+    sources.sort_unstable();
+    sources.dedup();
+    if !sources
+        .iter()
+        .all(|key| around.lists.sources.iter().any(|source| source.key == *key))
+    {
+        return Err("security_scope_invalid");
+    }
     let ban = request
         .ban_minutes
         .filter(|minutes| (5..=60).contains(minutes))
@@ -135,10 +185,14 @@ async fn activate(
         return Err("security_administration_unverified");
     }
     let boot = site.boot()?;
+    let traefik = site.traefik().await?;
     let deadline = now + TRIAL;
     state.mode = Mode::Trial;
     state.revision += 1;
     state.returned = None;
+    // A new trial replaces whatever was confirmed before it.
+    state.policy = None;
+    state.blocks.clear();
     state.requested = Some(Requested {
         mode: Mode::Block,
         at: now,
@@ -150,14 +204,22 @@ async fn activate(
             .iter()
             .map(|(name, ..)| (*name).to_owned())
             .collect(),
+        lists: sources.clone(),
         ban_seconds: ban * 60,
         since: now,
         deadline: Some(deadline),
         boot,
         nonce: String::new(),
+        digest: String::new(),
         published: Vec::new(),
+        listed: 0,
+        listed_digest: String::new(),
+        listed_until: None,
+        listed_at: None,
+        shielded: String::new(),
+        traefik,
         verified_at: None,
-        served: 0,
+        tried: Default::default(),
         actor: request.actor.clone(),
     });
     // Only an activation Traefik confirmed lifts the emergency stop, and only the stop
@@ -166,7 +228,16 @@ async fn activate(
         "The emergency stop was set during the activation.",
         "security_emergency_stop",
     );
-    let failed = if !publish(site, state, now, shown.as_deref()).await {
+    let published = publish(
+        site,
+        state,
+        around.lists,
+        around.shields,
+        now,
+        shown.as_deref(),
+    )
+    .await;
+    let failed = if !published {
         Some(if site.stop_set() == shown {
             (
                 "Traefik did not confirm the block route.",
@@ -200,8 +271,16 @@ async fn activate(
         &hosts.join(", "),
         &request.reason,
         &format!(
-            "Block is on trial for {} minutes. Blocks last {ban} minutes.",
-            TRIAL.num_minutes()
+            "Block is on trial for {} minutes. Blocks last {ban} minutes. {}",
+            TRIAL.num_minutes(),
+            match (sources.as_slice(), state.enforcement.as_ref()) {
+                ([], _) | (_, None) => "No external list is enforced.".to_owned(),
+                (sources, Some(terms)) => format!(
+                    "{} addresses of {} are refused.",
+                    terms.listed,
+                    sources.join(", ")
+                ),
+            }
         ),
     );
     Ok(json!({"trialUntil": deadline}))
@@ -219,6 +298,7 @@ async fn administered(site: &Site, state: &State) -> bool {
 async fn confirm(
     site: &Site,
     state: &mut State,
+    around: &Around<'_>,
     request: &Request,
     now: DateTime<Utc>,
 ) -> Checked<Value> {
@@ -227,15 +307,21 @@ async fn confirm(
     }
     reviewed(state, request)?;
     // Count what Traefik served up to this moment.
-    let _ = traffic::read(site, state, now);
+    let known = traffic::Known {
+        lists: around.lists,
+        index: &around.lists.index(now),
+        shields: around.shields,
+    };
+    let _ = traffic::read(site, state, &known, now);
     let Some(terms) = &state.enforcement else {
         return Err("security_not_in_trial");
     };
     if terms.deadline.is_none_or(|deadline| deadline <= now) {
         return Err("security_trial_expired");
     }
-    let (hosts, nonce, served) = (terms.hosts.clone(), terms.nonce.clone(), terms.served);
-    if !probe::enforcing(site, &hosts, &nonce).await {
+    let (hosts, nonce, listed) =
+        (terms.hosts.clone(), terms.nonce.clone(), terms.listed > 0);
+    if !probe::enforcing(site, &hosts, &nonce, listed).await {
         release(
             site,
             state,
@@ -255,11 +341,37 @@ async fn confirm(
         )?;
         return Err("security_administration_unverified");
     }
-    // Real requests must have come through the selected names while blocking was on.
-    // The trial stays, so the operator can open one of the apps and confirm again.
-    if served == 0 {
+    let Some(terms) = &state.enforcement else {
+        return Err("security_not_in_trial");
+    };
+    // A request must have come from outside the homelab through a selected name while
+    // blocking was on. A request from the homelab itself does not come the way a
+    // visitor's does. The trial stays, so the operator can open one of the apps from
+    // outside and confirm again.
+    let outside = |name: &String| {
+        terms
+            .tried
+            .get(name)
+            .is_some_and(|tried| tried.answered + tried.redirected > 0)
+    };
+    let (tried, untried): (Vec<_>, Vec<_>) = hosts.iter().cloned().partition(outside);
+    if tried.is_empty() {
         return Err("security_traffic_unverified");
     }
+    // The operator confirms knowing which names nobody asked for. A name they were
+    // shown as tried, and that Edge has no request for, is not what they confirmed.
+    if !untried.iter().all(|name| request.untried.contains(name)) {
+        return Err("security_state_changed");
+    }
+    let evidence = terms.tried.clone();
+    state.policy = Some(Policy {
+        hosts: terms.hosts.clone(),
+        scenarios: terms.scenarios.clone(),
+        lists: terms.lists.clone(),
+        ban_seconds: terms.ban_seconds,
+        confirmed_at: now,
+        actor: request.actor.clone(),
+    });
     state.mode = Mode::Block;
     state.revision += 1;
     if let Some(terms) = &mut state.enforcement {
@@ -272,9 +384,17 @@ async fn confirm(
         "confirm",
         &hosts.join(", "),
         &request.reason,
-        &format!("Block is confirmed. Traefik served {served} requests on the selected names during the trial."),
+        &format!(
+            "Block is confirmed. Asked for from outside during the trial: {}. {}",
+            tried.join(", "),
+            if untried.is_empty() {
+                "Every selected name was.".to_owned()
+            } else {
+                format!("Not asked for from outside: {}.", untried.join(", "))
+            }
+        ),
     );
-    Ok(json!({"served": served}))
+    Ok(json!({"tried": evidence, "untried": untried}))
 }
 
 async fn observe(
@@ -305,9 +425,33 @@ async fn observe(
     Ok(json!({"open": lifted.open, "answered": lifted.answered}))
 }
 
+/// Whether the route file on disk is the one on record and names this address nowhere.
+fn absent(
+    site: &Site,
+    state: &State,
+    around: &Around<'_>,
+    client: IpAddr,
+    now: DateTime<Utc>,
+) -> bool {
+    let Some(terms) = &state.enforcement else {
+        return false;
+    };
+    let listed = around.shields.is_some_and(|shields| {
+        around
+            .lists
+            .wanted(&terms.lists, shields, state, now)
+            .addresses
+            .contains(&client)
+    });
+    !terms.published.contains(&client)
+        && !listed
+        && fs::read(&site.block).is_ok_and(|data| rule::digest(&data) == terms.digest)
+}
+
 async fn unblock(
     site: &Site,
     state: &mut State,
+    around: &Around<'_>,
     request: &Request,
     now: DateTime<Utc>,
 ) -> Checked<Value> {
@@ -317,13 +461,33 @@ async fn unblock(
         .and_then(address::single)
         .ok_or("security_client_invalid")?;
     let minutes = request.exempt_minutes.unwrap_or(0);
-    if minutes != 0 && !(5..=1440).contains(&minutes) {
+    if minutes != 0 && (request.exempt_lasting || !(5..=1440).contains(&minutes)) {
         return Err("security_duration_invalid");
     }
-    if minutes > 0 {
+    let exempting = request.exempt_lasting || minutes > 0;
+    // The lists that name the address, among the ones Edge refuses.
+    let naming = around
+        .lists
+        .index(now)
+        .get(&client)
+        .and_then(|at| around.lists.sources.get(usize::from(*at)))
+        .map(|source| source.key.clone())
+        .filter(|key| {
+            state
+                .enforcement
+                .as_ref()
+                .is_some_and(|terms| terms.lists.contains(key))
+        });
+    // A list names the address again at every reading, so only an exemption lifts it.
+    if naming.is_some() && !exempting {
+        return Err("security_exemption_required");
+    }
+    if exempting {
         // An exemption that ran out makes room. One still in force is never dropped
         // for another, so a full list refuses before anything is changed.
-        state.exemptions.retain(|row| row.until > now);
+        state
+            .exemptions
+            .retain(|row| row.until.is_none_or(|until| until > now));
         let others = state.exemptions.iter().filter(|row| row.client != client);
         if others.count() >= state::EXEMPTIONS {
             return Err("security_exemptions_full");
@@ -337,12 +501,12 @@ async fn unblock(
         .collect::<Vec<_>>();
     state.blocks.retain(|block| block.client != client);
     let exempt_until = (minutes > 0).then(|| now + TimeDelta::minutes(minutes));
-    if let Some(until) = exempt_until {
+    if exempting {
         state.exemptions.retain(|row| row.client != client);
         state.exemptions.push(Exemption {
             client,
             at: now,
-            until,
+            until: exempt_until,
             actor: request.actor.clone(),
             reason: request.reason.clone(),
         });
@@ -357,16 +521,8 @@ async fn unblock(
             route = "Traefik has not confirmed that it let go of an earlier block route.";
         }
         clear.open && clear.answered && !site.block.exists()
-    } else if publish(site, state, now, None).await
-        && state.enforcement.as_ref().is_some_and(|terms| {
-            !terms.published.contains(&client)
-                && fs::read_to_string(&site.block).ok().as_deref()
-                    == Some(&rule::document(
-                        &terms.hosts,
-                        &terms.published,
-                        &terms.nonce,
-                    ))
-        })
+    } else if publish(site, state, around.lists, around.shields, now, None).await
+        && absent(site, state, around, client, now)
     {
         route =
             "Traefik answered from the new route file, which does not name the address.";
@@ -383,21 +539,26 @@ async fn unblock(
         let clear = let_go(site, state).await?;
         clear.open && clear.answered && !site.block.exists()
     };
-    let again = if exempt_until.is_some() {
+    let again = if exempting {
         "A new detection of this address is recorded but does not block while its exemption lasts."
     } else {
         "A new detection of this address blocks it again."
     };
+    let other = match &naming {
+        Some(key) => format!(
+            "The list {key} names this address. Its exemption keeps it out of the list route at every reading."
+        ),
+        None => "No other block and no enforced list names this address.".to_owned(),
+    };
     let checks = json!([
         {"check": "Route file", "ok": effective, "detail": route},
-        {"check": "Other rules", "ok": true,
-         "detail": "No other block names this address. Each address has at most one."},
+        {"check": "Other rules", "ok": true, "detail": other},
         {"check": "Network ranges", "ok": true,
-         "detail": "The route names single addresses only. No range can cover this one."},
+         "detail": "Both routes name single addresses only. A range on a list is never enforced, so no range can cover this address."},
         {"check": "Cache", "ok": effective,
          "detail": "Traefik keeps no list of its own. The probe value of the new file shows which file it uses."},
         {"check": "Reimport", "ok": true,
-         "detail": format!("The detection behind the block is never applied again. CrowdSec decisions are not read. {again}")},
+         "detail": format!("The detection behind a block is never applied again. The lists are read again every few minutes, and an exempt address is left out each time. {again}")},
     ]);
     state.note(
         now,
@@ -405,7 +566,7 @@ async fn unblock(
         "unblock",
         &client.to_string(),
         &request.reason,
-        match (lifted.is_empty(), effective) {
+        match (lifted.is_empty() && naming.is_none(), effective) {
             (false, true) => {
                 "The block was lifted and the effect was confirmed in Traefik."
             }
@@ -416,6 +577,8 @@ async fn unblock(
     Ok(json!({
         "client": client,
         "lifted": lifted,
+        "list": naming,
+        "exempt": exempting,
         "exemptUntil": exempt_until,
         "effective": effective,
         "checks": checks,
@@ -446,6 +609,50 @@ fn unexempt(state: &mut State, request: &Request, now: DateTime<Utc>) -> Checked
     Ok(json!({"client": client, "removed": removed}))
 }
 
+/// Take over the exemptions the dashboard kept from an earlier installation of Edge.
+/// Only an exemption comes back: no block, no mode and no terms. One that ran out, one
+/// for an address that is already exempt and one beyond the limit are left out.
+fn restore(state: &mut State, request: &Request, now: DateTime<Utc>) -> Checked<Value> {
+    if request.exemptions.len() > state::EXEMPTIONS {
+        return Err("security_request_invalid");
+    }
+    state
+        .exemptions
+        .retain(|row| row.until.is_none_or(|until| until > now));
+    let (mut restored, mut skipped) = (0, 0);
+    for kept in &request.exemptions {
+        let client = address::single(&kept.client)
+            .filter(|_| plain(&kept.reason, 500))
+            .ok_or("security_request_invalid")?;
+        if kept.until.is_some_and(|until| until <= now)
+            || state.exemptions.iter().any(|row| row.client == client)
+            || state.exemptions.len() >= state::EXEMPTIONS
+        {
+            skipped += 1;
+            continue;
+        }
+        state.exemptions.push(Exemption {
+            client,
+            at: now,
+            until: kept.until,
+            actor: request.actor.clone(),
+            reason: kept.reason.clone(),
+        });
+        restored += 1;
+    }
+    state.note(
+        now,
+        &request.actor,
+        "restore",
+        "",
+        &request.reason,
+        &format!(
+            "{restored} exemptions from the earlier installation are in force. {skipped} had run out or were already here. Edge stays in the mode it was in."
+        ),
+    );
+    Ok(json!({"restored": restored, "skipped": skipped}))
+}
+
 pub(super) async fn run(site: &Site, request: Request) -> Checked<Value> {
     if !plain(&request.actor, 200) || !plain(&request.reason, 500) {
         return Err("security_request_invalid");
@@ -454,12 +661,45 @@ pub(super) async fn run(site: &Site, request: Request) -> Checked<Value> {
     let now = Utc::now();
     site.beat("contact", now)?;
     let mut state = site.load()?;
+    review(site, &mut state, now).await?;
+    let mut lists = site.lists();
+    lists.expire(now);
+    let shields = site.shields(&state.own, now).ok();
+    let around = Around {
+        lists: &lists,
+        shields: shields.as_ref(),
+    };
     let outcome = match request.action {
-        Action::Activate => activate(site, &mut state, &request, now).await,
-        Action::Confirm => confirm(site, &mut state, &request, now).await,
+        Action::Activate => activate(site, &mut state, &around, &request, now).await,
+        Action::Confirm => confirm(site, &mut state, &around, &request, now).await,
         Action::Observe => observe(site, &mut state, &request, now).await,
-        Action::Unblock => unblock(site, &mut state, &request, now).await,
+        Action::Unblock => unblock(site, &mut state, &around, &request, now).await,
         Action::Unexempt => unexempt(&mut state, &request, now),
+        Action::Restore => restore(&mut state, &request, now),
+        Action::Setup => {
+            setup::run(
+                site,
+                &mut state,
+                (&request.actor, &request.reason),
+                request.version.as_deref(),
+                now,
+            )
+            .await
+        }
+        Action::Connect => {
+            central::connect(site, &mut state, &request.actor, &request.reason, now).await
+        }
+        Action::Disconnect => {
+            central::disconnect(
+                site,
+                &mut state,
+                around.shields,
+                &request.actor,
+                &request.reason,
+                now,
+            )
+            .await
+        }
     };
     // A refused change can still have ended in Observe, which must be on record.
     site.save(&state)?;
@@ -467,6 +707,6 @@ pub(super) async fn run(site: &Site, request: Request) -> Checked<Value> {
     site.save(&state)?;
     Ok(json!({
         "outcome": outcome?,
-        "status": report::build(site, &state, Utc::now()),
+        "status": report::build(site, &state, Utc::now()).await,
     }))
 }

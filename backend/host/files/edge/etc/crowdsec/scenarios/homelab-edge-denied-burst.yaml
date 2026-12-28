@@ -1,11 +1,11 @@
 # One bucket for each client and name. The bucket leaks at a steady rate, so only a
 # burst fills it: a single response of this kind, or a few a minute, never does. After
 # an alert the same client and name stay silent for five minutes, so one burst is one
-# alert.
+# alert. A sign-in Auth refused has its own detection and is not counted here as well.
 type: leaky
 name: homelab/edge-denied-burst
 description: "One client is refused again and again on one name"
-filter: "evt.Meta.log_type == 'homelab_edge_access' && evt.Meta.http_status in ['401', '403']"
+filter: "evt.Meta.log_type == 'homelab_edge_access' && evt.Meta.router != 'homelab-auth-signin@file' && evt.Meta.http_status in ['401', '403']"
 groupby: "evt.Meta.source_ip + '|' + evt.Meta.target_fqdn"
 capacity: 20
 leakspeed: 20s

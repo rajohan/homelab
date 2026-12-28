@@ -1,5 +1,5 @@
 [Unit]
-Description=Read CrowdSec detections on Edge every 20 seconds
+Description=Read CrowdSec detections and lists on Edge every 20 seconds
 
 [Timer]
 OnBootSec=45s

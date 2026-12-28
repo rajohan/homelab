@@ -1,19 +1,27 @@
-//! The one Traefik route that can refuse a request for this feature.
+//! The one Traefik route file that can refuse a request for this feature.
 //!
-//! Traefik watches its dynamic directory, so the route exists exactly as long as the
+//! Traefik watches its dynamic directory, so the routes exist exactly as long as the
 //! file does: without the file nothing here can refuse anything, whatever CrowdSec or
-//! the saved state say. The route answers only the selected public names and never an
-//! administration path, and it refuses everything it answers, so an address it does not
-//! name falls through to the app's own routes and their unchanged source limits and
-//! sign-in.
-use serde_json::json;
-use std::net::IpAddr;
+//! the saved state say. The file holds one route for the addresses Edge blocked itself
+//! and, when the operator confirmed external lists, a second one for the addresses on
+//! them. Both answer only the selected public names and never an administration path,
+//! and they refuse everything they answer, so an address they do not name falls through
+//! to the app's own routes and their unchanged source limits and sign-in.
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// As Traefik names the route in its access log.
+/// As Traefik names the routes in its access log.
 pub(super) const ROUTER: &str = "homelab-security-block@file";
+pub(super) const LIST_ROUTER: &str = "homelab-security-list@file";
+/// The route that logs Auth's answer to each sign-in. It is a host file, not part of
+/// the block route, and nothing is ever refused on it.
+pub(super) const SIGNIN_ROUTER: &str = "homelab-auth-signin@file";
 pub(super) const MARK: &str = "x-homelab-security";
 pub(super) const BLOCKED: &str = "blocked";
+pub(super) const LISTED: &str = "listed";
 pub(super) const PROBE: &str = "x-homelab-security-probe";
+pub(super) const LIST_PROBE: &str = "x-homelab-security-list-probe";
 /// How the rule opens the probe value and a name, which is how a route file is asked
 /// for its own.
 const PROBED: &str = "Header(`X-Homelab-Security-Probe`, `";
@@ -97,32 +105,139 @@ fn expression(hosts: &[String], blocked: &[IpAddr], nonce: &str) -> String {
     )
 }
 
+/// A prefix tree of `ClientIP` matchers over sorted, distinct addresses of one family,
+/// which share their first `depth` bits. A request follows one branch of it, sixteen
+/// comparisons a level, where a flat list would compare it with every address.
+fn tree(out: &mut String, items: &[u128], width: u32, mut depth: u32) {
+    let text = |bits: u128| match width {
+        32 => Ipv4Addr::from(bits as u32).to_string(),
+        _ => Ipv6Addr::from(bits).to_string(),
+    };
+    let [first, .., last] = items else {
+        out.push_str(&format!("ClientIP(`{}`)", text(items[0])));
+        return;
+    };
+    // Distinct addresses differ somewhere, so this ends before the last bits.
+    while first >> (width - depth - 4) == last >> (width - depth - 4) {
+        depth += 4;
+    }
+    let shift = width - depth - 4;
+    if depth > 0 {
+        let network = first >> (width - depth) << (width - depth);
+        out.push_str(&format!("(ClientIP(`{}/{depth}`) && (", text(network)));
+    }
+    let mut rest = items;
+    while let Some(head) = rest.first() {
+        let branch = head >> shift;
+        let (same, others) =
+            rest.split_at(rest.partition_point(|item| item >> shift == branch));
+        if rest.len() < items.len() {
+            out.push_str(" || ");
+        }
+        tree(out, same, width, depth + 4);
+        rest = others;
+    }
+    if depth > 0 {
+        out.push_str("))");
+    }
+}
+
+/// The addresses of an external list are matched like a blocked one: as the connecting
+/// peer, through the tree, and as the last entry of `X-Forwarded-For`, through one
+/// pattern that names them all. Its own probe value shows that Traefik loaded this
+/// route too, which the probe of the block route cannot show.
+fn listing(hosts: &[String], listed: &[IpAddr], nonce: &str) -> String {
+    let names = hosts
+        .iter()
+        .map(|name| format!("{NAMED}{name}`)"))
+        .collect::<Vec<_>>()
+        .join(" || ");
+    let mut clients = String::new();
+    let (mut four, mut six) = (Vec::new(), Vec::new());
+    for ip in listed {
+        match ip {
+            IpAddr::V4(ip) => four.push(u128::from(u32::from(*ip))),
+            IpAddr::V6(ip) => six.push(u128::from(*ip)),
+        }
+    }
+    for (family, width) in [(&mut four, 32), (&mut six, 128)] {
+        family.sort_unstable();
+        family.dedup();
+        if !family.is_empty() {
+            tree(&mut clients, family, width, 0);
+            clients.push_str(" || ");
+        }
+    }
+    let mut forwarded = listed
+        .iter()
+        .map(|ip| ip.to_string().replace('.', r"\."))
+        .collect::<Vec<_>>();
+    forwarded.sort_unstable();
+    forwarded.dedup();
+    format!(
+        "({names}) && !PathRegexp(`{ADMINISTRATION}`) && ({clients}HeaderRegexp(`X-Forwarded-For`, `(?i)(?:^|,)\\s*(?:{})\\s*$`) || ((ClientIP(`127.0.0.1`) || ClientIP(`::1`)) && Header(`X-Homelab-Security-List-Probe`, `{nonce}`)))",
+        forwarded.join("|")
+    )
+}
+
+fn router(rule: String, priority: u32, mark: &str) -> Value {
+    json!({
+        "entryPoints": ["websecure"],
+        "rule": rule,
+        "priority": priority,
+        "service": "homelab-security-none",
+        "middlewares": [mark, "homelab-security-reject"],
+        "tls": {},
+        "observability": {"accessLogs": true, "metrics": true},
+    })
+}
+
+fn mark(value: &str) -> Value {
+    json!({"headers": {"customResponseHeaders": {"X-Homelab-Security": value}}})
+}
+
 /// The whole file. JSON is YAML, and a serializer cannot produce a file Traefik fails
-/// to read, which would keep the previous routes of every file in the directory.
-pub(super) fn document(hosts: &[String], blocked: &[IpAddr], nonce: &str) -> String {
+/// to read, which would keep the previous routes of every file in the directory. The
+/// list route exists only while it names an address, and it answers after the block
+/// route, so a refusal is counted for the block when an address is on both.
+pub(super) fn document(
+    hosts: &[String],
+    blocked: &[IpAddr],
+    listed: &[IpAddr],
+    nonce: &str,
+) -> String {
+    let mut routers = Map::new();
+    let mut middlewares = Map::new();
+    routers.insert(
+        "homelab-security-block".into(),
+        router(
+            expression(hosts, blocked, nonce),
+            100_000,
+            "homelab-security-mark",
+        ),
+    );
+    middlewares.insert("homelab-security-mark".into(), mark(BLOCKED));
+    if !listed.is_empty() {
+        routers.insert(
+            "homelab-security-list".into(),
+            router(
+                listing(hosts, listed, nonce),
+                99_999,
+                "homelab-security-mark-list",
+            ),
+        );
+        middlewares.insert("homelab-security-mark-list".into(), mark(LISTED));
+    }
+    // Nothing connects from this documentation address, so every request a route
+    // matches is refused.
+    middlewares.insert(
+        "homelab-security-reject".into(),
+        json!({"ipAllowList": {"sourceRange": ["192.0.2.255/32"], "rejectStatusCode": 403}}),
+    );
     let document = json!({
         "http": {
-            "routers": {
-                "homelab-security-block": {
-                    "entryPoints": ["websecure"],
-                    "rule": expression(hosts, blocked, nonce),
-                    "priority": 100_000,
-                    "service": "homelab-security-none",
-                    "middlewares": ["homelab-security-mark", "homelab-security-reject"],
-                    "tls": {},
-                    "observability": {"accessLogs": true, "metrics": true},
-                },
-            },
-            "middlewares": {
-                "homelab-security-mark": {
-                    "headers": {"customResponseHeaders": {"X-Homelab-Security": BLOCKED}},
-                },
-                // Nothing connects from this documentation address, so every request
-                // the route matches is refused.
-                "homelab-security-reject": {
-                    "ipAllowList": {"sourceRange": ["192.0.2.255/32"], "rejectStatusCode": 403},
-                },
-            },
+            "routers": routers,
+            "middlewares": middlewares,
             // Traefik leaves a route to one of its internal services out of the access
             // log, and the refusals are counted from that log. The middleware above
             // answers first, so nothing is ever sent to this closed loopback port.
@@ -134,4 +249,18 @@ pub(super) fn document(hosts: &[String], blocked: &[IpAddr], nonce: &str) -> Str
         },
     });
     format!("{document:#}\n")
+}
+
+/// The fingerprint a record keeps of a route file or of a list of addresses.
+pub(super) fn digest(data: &[u8]) -> String {
+    hex::encode(Sha256::digest(data))
+}
+
+pub(super) fn digest_of(addresses: &[IpAddr]) -> String {
+    let mut hash = Sha256::new();
+    for ip in addresses {
+        hash.update(ip.to_string().as_bytes());
+        hash.update(b"\n");
+    }
+    hex::encode(hash.finalize())
 }

@@ -1,14 +1,31 @@
-//! Counts from Traefik's access log: how much was served, how much the block route
-//! refused, and for which client. The log keeps no path, query or header, and nothing
-//! here adds one. Only the lines written since the last run are read.
-use super::{Checked, Site, address, rule, state::State};
+//! Counts from Traefik's access log: how much was served, how much the two routes
+//! refused, for which client, and during a trial which names were asked for from
+//! outside the homelab. The log keeps no path, query or header, and nothing here adds
+//! one. Only the lines written since the last run are read.
+use super::{
+    Checked, Site,
+    address::{self, Shield, Shields},
+    lists::Lists,
+    rule,
+    state::State,
+};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     fs::File,
     io::{Read, Seek, SeekFrom},
+    net::IpAddr,
 };
+
+/// What a request is judged against: the lists as they are now, and the addresses that
+/// are never blocked. Without the second nobody can be told from the homelab itself.
+pub(super) struct Known<'a> {
+    pub lists: &'a Lists,
+    pub index: &'a HashMap<IpAddr, u16>,
+    pub shields: Option<&'a Shields>,
+}
 
 /// One run reads at most this much. More than that between two runs is skipped and
 /// shown as a gap, so a flood cannot hold the run or its lock.
@@ -47,7 +64,12 @@ fn head(file: &mut File) -> Checked<Option<String>> {
         .map(|end| hex::encode(Sha256::digest(&first[..end]))))
 }
 
-pub(super) fn read(site: &Site, state: &mut State, now: DateTime<Utc>) -> Checked<()> {
+pub(super) fn read(
+    site: &Site,
+    state: &mut State,
+    known: &Known,
+    now: DateTime<Utc>,
+) -> Checked<()> {
     const FAILED: &str = "security_log_unreadable";
     let mut file = File::open(&site.access_log).map_err(|_| FAILED)?;
     let length = file.metadata().map_err(|_| FAILED)?.len();
@@ -110,13 +132,27 @@ pub(super) fn read(site: &Site, state: &mut State, now: DateTime<Utc>) -> Checke
         if client.is_some_and(|client| client.is_loopback()) {
             continue;
         }
+        let listing = line.router.as_deref() == Some(rule::LIST_ROUTER);
+        let host = line.host.as_deref().map(rule::name).unwrap_or_default();
+        // Which list names this client, unless the client is one that is never blocked.
+        let source = client.and_then(|client| {
+            let at = usize::from(*known.index.get(&client)?);
+            let spared = known
+                .shields
+                .is_none_or(|shields| shields.of(client).is_some())
+                || state.exempt(client, now);
+            let source = known.lists.sources.get(at).filter(|_| !spared)?;
+            Some(source.key.clone())
+        });
+        let matched =
+            !refused && !listing && source.is_some() && site.hosts.contains(&host);
         let hour = state.traffic.hour(at);
         hour.requests += 1;
-        if client.is_none() {
-            hour.unattributed += 1;
-        }
+        hour.unattributed += u64::from(client.is_none());
+        hour.rejected += u64::from(refused);
+        hour.listed += u64::from(listing);
+        hour.matched += u64::from(matched);
         if refused {
-            hour.rejected += 1;
             if let Some(block) = state
                 .blocks
                 .iter_mut()
@@ -124,14 +160,40 @@ pub(super) fn read(site: &Site, state: &mut State, now: DateTime<Utc>) -> Checke
             {
                 block.rejected += 1;
             }
-        } else if let Some(terms) = &mut state.enforcement
+        } else if let Some(client) = client.filter(|_| listing || matched) {
+            // The list that named an address when it was refused may be gone since.
+            state.hit(
+                client,
+                source.as_deref().unwrap_or("list"),
+                &host,
+                at,
+                listing,
+            );
+        }
+        // During the trial every selected name keeps its own count, by where the
+        // request came from. A client that cannot be placed is no evidence.
+        if !refused
+            && !listing
+            && let Some(terms) = &mut state.enforcement
+            && terms.deadline.is_some()
             && at >= terms.since
-            && line.status.is_some_and(|status| status < 400)
-            && line
-                .host
-                .is_some_and(|host| terms.hosts.contains(&rule::name(&host)))
+            && terms.hosts.contains(&host)
+            && let Some(status) = line.status.filter(|status| *status < 400)
+            && let (Some(client), Some(shields)) = (client, known.shields)
         {
-            terms.served += 1;
+            let tried = terms.tried.entry(host).or_default();
+            match shields.of(client) {
+                None => {
+                    if status < 300 || status == 304 {
+                        tried.answered += 1;
+                    } else {
+                        tried.redirected += 1;
+                    }
+                    tried.last_outside_at = tried.last_outside_at.max(Some(at));
+                }
+                Some(Shield::Unroutable) => {}
+                Some(_) => tried.inside += 1,
+            }
         }
         if let Some(router) = &line.router {
             state.traffic.route(router, at);

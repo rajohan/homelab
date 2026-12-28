@@ -1,0 +1,47 @@
+groups:
+  - name: homelab-edge-security
+    rules:
+      - alert: EdgeSecurityBlockNotEnforced
+        expr: homelab_edge_security_block_wanted{host="edge"} == 1 and on (host) homelab_edge_security_blocking{host="edge"} == 0
+        for: 10m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: edge-security
+        annotations:
+          summary: "Edge is in Observe although Block was confirmed"
+          description: "Open Incidents, Security. The page names why Edge left Block and whether it turns blocking back on by itself once its checks pass or an operator has to confirm Block again. Nothing is refused for this feature until then; every other protection is unchanged."
+      - alert: EdgeSecurityAgentStale
+        expr: time() - homelab_edge_security_agent_last_run_seconds{host="edge"} > 600
+        for: 10m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: edge-security
+        annotations:
+          summary: "The Edge security agent has not run for ten minutes"
+          description: "Check homelab-security-sync.timer and homelab-security-sync.service on Edge. The guard returns Edge to Observe when the agent is quiet, so nothing is blocked for this feature meanwhile."
+      - alert: EdgeSecurityDetectorUnavailable
+        expr: homelab_edge_security_detector_ok{host="edge"} == 0
+        for: 15m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: edge-security
+        annotations:
+          summary: "Edge cannot read CrowdSec's detections"
+          description: "Check crowdsec.service on Edge. Without detections nobody new is blocked. Blocks that exist run out as usual, and a new trial is refused until CrowdSec answers again."
+      - alert: EdgeSecurityListsUnavailable
+        expr: homelab_edge_security_central_registered{host="edge"} == 1 and on (host) (homelab_edge_security_lists_ok{host="edge"} == 0 or homelab_edge_security_central_connected{host="edge"} == 0)
+        for: 1h
+        labels:
+          site: home
+          monitor: monitor
+          severity: info
+          component: edge-security
+        annotations:
+          summary: "Edge does not receive CrowdSec's lists"
+          description: "CrowdSec is registered with its Central API but runs without the connection, or its lists cannot be read. Listed addresses leave the block route as they run out. Open Incidents, Security, for the state of the connection; Edge tries again by itself."

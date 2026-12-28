@@ -33,7 +33,11 @@ export function SecurityLine({
             </span>
             <span className="incident-when">
                 <span>{row.whenLabel}</span>
-                {row.when ? <Timestamp value={row.when} /> : "Not reported"}
+                {row.when ? (
+                    <Timestamp value={row.when} />
+                ) : (
+                    (row.whenText ?? "Not reported")
+                )}
             </span>
             <span className="incident-elapsed">{row.measure}</span>
             <span className="incident-state">

@@ -80,6 +80,18 @@ pub(super) struct Shields {
 }
 
 impl Shields {
+    /// A fingerprint of the two lists that can change: the trusted proxies and the
+    /// homelab's own addresses.
+    pub(super) fn digest(&self) -> String {
+        let mut text = String::new();
+        for (kind, nets) in [("proxy", &self.proxies), ("own", &self.own)] {
+            for net in nets {
+                text.push_str(&format!("{kind} {:x}/{}\n", net.bits, net.prefix));
+            }
+        }
+        super::rule::digest(text.as_bytes())
+    }
+
     pub(super) fn of(&self, ip: IpAddr) -> Option<Shield> {
         let within = |nets: &[&str]| {
             nets.iter()

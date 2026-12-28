@@ -1,0 +1,19 @@
+# One bucket for each client. Traefik logs Auth's answer to each sign-in on a route of
+# its own, and Auth answers 401 only when it refuses the username and password. A
+# mistyped password is one event: only a client that keeps failing faster than the
+# bucket leaks fills it. A redirect is never counted, and neither is an answer Auth
+# gives for another reason. Auth's own limits on sign-in attempts stay as they are and
+# act first. After an alert the same client stays silent for five minutes, so one burst
+# is one alert.
+type: leaky
+name: homelab/auth-refused-signins
+description: "Auth refuses sign-ins from one client again and again"
+filter: "evt.Meta.log_type == 'homelab_edge_access' && evt.Meta.router == 'homelab-auth-signin@file' && evt.Meta.http_status == '401'"
+groupby: "evt.Meta.source_ip"
+capacity: 12
+leakspeed: 30s
+blackhole: 5m
+cache_size: 5
+labels:
+  remediation: true
+  service: auth

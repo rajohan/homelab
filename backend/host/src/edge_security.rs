@@ -3,18 +3,24 @@
 //!
 //! It refuses through one generated Traefik route file. Observe means the file does not
 //! exist, so no record of any kind can refuse a request in Observe. Block writes the
-//! file for selected public names and single addresses with an expiry. A guard that
-//! depends on nothing else removes the file when a trial is not confirmed, Edge
+//! file for selected public names: single addresses Edge blocked itself, with an expiry,
+//! and the addresses of the external lists the operator confirmed. A guard that depends
+//! on nothing else removes the file when a trial is not confirmed, Edge or Traefik
 //! restarts, the agent or the dashboard goes quiet, or the file and the saved state
-//! disagree. `edge-security off` removes it from the console without CrowdSec, the
-//! dashboard, Auth, Main or the network.
+//! disagree. After an ordinary restart the agent brings confirmed blocking back once
+//! every check passes again. `edge-security off` removes the file from the console
+//! without CrowdSec, the dashboard, Auth, Main or the network, and nothing brings
+//! blocking back after it but an operator.
 mod address;
+mod central;
 mod control;
 mod detect;
 mod engine;
+mod lists;
 mod probe;
 mod report;
 mod rule;
+mod setup;
 mod state;
 mod traffic;
 
@@ -40,6 +46,12 @@ const AGENT_QUIET: TimeDelta = TimeDelta::seconds(90);
 /// And when the dashboard has not asked for the status for this long.
 const CONTACT_QUIET: TimeDelta = TimeDelta::minutes(5);
 const ADDRESSES_FRESH: TimeDelta = TimeDelta::minutes(30);
+/// A restart of Edge takes a few minutes. An Edge that was silent for longer than this
+/// did not just restart: it was switched off, or its disk was restored from a backup,
+/// and then confirmed blocking does not come back by itself.
+const AWAY: TimeDelta = TimeDelta::minutes(15);
+/// How long the agent keeps trying to bring confirmed blocking back.
+const RESUME: TimeDelta = TimeDelta::minutes(30);
 
 /// Where the feature lives on Edge.
 struct Site {
@@ -51,6 +63,20 @@ struct Site {
     access_log: PathBuf,
     /// The CrowdSec command with its fixed arguments.
     cscli: Vec<String>,
+    /// Edge's registration with CrowdSec's Central API, when it has one.
+    registration: PathBuf,
+    /// The credentials this run of CrowdSec got: that registration, or nothing.
+    central: PathBuf,
+    /// What CrowdSec learned about its connection when it last started.
+    status: PathBuf,
+    /// CrowdSec's Console options, which say what it shares.
+    console: PathBuf,
+    /// Where the Central API accepts connections, as `host:port`.
+    api: String,
+    /// The route file that makes Traefik log Auth's answer to each sign-in.
+    signin_routes: PathBuf,
+    /// Where the node exporter reads this feature's numbers.
+    metrics: PathBuf,
     port: u16,
     /// The public names a block may cover.
     hosts: Vec<String>,
@@ -81,6 +107,11 @@ mod edge {
         "submaker.rajohan.no",
     ];
     const ADMIN: [&str; 2] = ["auth.rajohan.no", "dashboard.home.rajohan.no"];
+    pub(super) const CSCLI: &str = "/usr/local/bin/cscli";
+    pub(super) const CONFIG: &str = "/etc/crowdsec/config.yaml";
+    pub(super) const STORED: &str = "/var/lib/crowdsec/central-registration.yaml";
+    pub(super) const LIVE: &str = "/var/lib/crowdsec/online_api_credentials.yaml";
+    pub(super) const STATUS: &str = "/var/lib/crowdsec/central-status.json";
 
     impl Site {
         pub(super) fn open() -> Checked<Self> {
@@ -94,13 +125,15 @@ mod edge {
                 proxies: "/etc/homelab-edge/traefik.yml".into(),
                 data: "/var/lib/homelab-security".into(),
                 access_log: "/var/log/traefik-edge/access.log".into(),
-                cscli: [
-                    "/usr/local/bin/cscli",
-                    "--config",
-                    "/etc/crowdsec/config.yaml",
-                ]
-                .map(str::to_owned)
-                .to_vec(),
+                cscli: [CSCLI, "--config", CONFIG].map(str::to_owned).to_vec(),
+                registration: STORED.into(),
+                central: LIVE.into(),
+                status: STATUS.into(),
+                console: "/etc/crowdsec/console.yaml".into(),
+                api: "api.crowdsec.net:443".into(),
+                signin_routes: "/etc/homelab-edge/dynamic/private-apps.yml".into(),
+                metrics: "/var/lib/node_exporter/textfile_collector/edge-security.prom"
+                    .into(),
                 port: 443,
                 hosts: HOSTS.map(str::to_owned).to_vec(),
                 admin: ADMIN.map(str::to_owned).to_vec(),
@@ -111,6 +144,26 @@ mod edge {
             std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
                 .map(|id| id.trim().to_owned())
                 .map_err(|_| "security_boot_unknown")
+        }
+
+        /// Names the Traefik process that runs now. systemd gives every start of a
+        /// unit a new one.
+        pub(super) async fn traefik(&self) -> Checked<String> {
+            const UNKNOWN: &str = "security_traefik_unknown";
+            let (status, text) = command::capture_with_timeout(
+                "/usr/bin/systemctl",
+                ["show", "--property=InvocationID", "--value", super::TRAEFIK],
+                false,
+                Duration::from_secs(5),
+            )
+            .await
+            .map_err(|_| UNKNOWN)?;
+            let run = text.trim();
+            if status.success() && run.len() == 32 {
+                Ok(run.to_owned())
+            } else {
+                Err(UNKNOWN)
+            }
         }
 
         /// The address the homelab reaches the internet from, and Edge's own global
@@ -170,11 +223,20 @@ struct Lab {
     data: PathBuf,
     access_log: PathBuf,
     cscli: Vec<String>,
+    registration: PathBuf,
+    central: PathBuf,
+    status: PathBuf,
+    console: PathBuf,
+    api: String,
+    signin_routes: PathBuf,
+    metrics: PathBuf,
     port: u16,
     hosts: Vec<String>,
     admin: Vec<String>,
     /// Holds the stand-in for the kernel's boot ID.
     boot: PathBuf,
+    /// Holds the stand-in for the name systemd gives a start of Traefik.
+    traefik: PathBuf,
     /// The certificate the workstation's Traefik serves.
     certificate: PathBuf,
     own_ipv4: Option<std::net::Ipv4Addr>,
@@ -194,6 +256,13 @@ impl Site {
             data: lab.data.clone(),
             access_log: lab.access_log.clone(),
             cscli: lab.cscli.clone(),
+            registration: lab.registration.clone(),
+            central: lab.central.clone(),
+            status: lab.status.clone(),
+            console: lab.console.clone(),
+            api: lab.api.clone(),
+            signin_routes: lab.signin_routes.clone(),
+            metrics: lab.metrics.clone(),
             port: lab.port,
             hosts: lab.hosts.clone(),
             admin: lab.admin.clone(),
@@ -205,6 +274,12 @@ impl Site {
         fs::read_to_string(&self.lab.boot)
             .map(|id| id.trim().to_owned())
             .map_err(|_| "security_boot_unknown")
+    }
+
+    async fn traefik(&self) -> Checked<String> {
+        fs::read_to_string(&self.lab.traefik)
+            .map(|run| run.trim().to_owned())
+            .map_err(|_| "security_traefik_unknown")
     }
 
     async fn own(&self) -> Checked<state::Own> {
@@ -320,6 +395,74 @@ impl Site {
     }
 }
 
+/// The Traefik unit on Edge.
+#[cfg(target_os = "linux")]
+const TRAEFIK: &str = "traefik-edge.service";
+
+impl Site {
+    /// Whether Traefik is told to log Auth's answer to each sign-in. Without that route
+    /// a refused sign-in leaves no trace to detect.
+    fn signins(&self) -> bool {
+        let name = rule::SIGNIN_ROUTER.trim_end_matches("@file");
+        fs::read_to_string(&self.signin_routes)
+            .is_ok_and(|routes| routes.contains(&format!("{name}:")))
+    }
+
+    /// Publish the few numbers an alert rule needs: whether Edge blocks, whether an
+    /// operator wants it to, and when the agent last ran. A number that cannot be
+    /// written is missing from the metrics, which the rule for a silent agent reports.
+    fn measure(&self, state: &state::State, lists: &lists::Lists, now: DateTime<Utc>) {
+        let flag = |on: bool| u8::from(on);
+        // What an operator confirmed and has not taken back. A trial nobody confirmed
+        // is over, and nothing about it is left to want.
+        let wanted = state
+            .requested
+            .as_ref()
+            .is_some_and(|asked| asked.mode != state::Mode::Observe)
+            && (state.policy.is_some()
+                || state.returned.as_ref().is_some_and(|row| row.confirmed));
+        let registered = self.registered();
+        let numbers = [
+            ("agent_last_run_seconds", now.timestamp()),
+            ("block_wanted", flag(wanted).into()),
+            ("blocking", flag(state.mode != state::Mode::Observe).into()),
+            ("emergency_stop", flag(self.stopped()).into()),
+            (
+                "detector_ok",
+                flag(
+                    state
+                        .detector
+                        .read_at
+                        .is_some_and(|at| now - at <= AGENT_QUIET),
+                )
+                .into(),
+            ),
+            ("central_registered", flag(registered).into()),
+            ("central_connected", flag(self.connected()).into()),
+            (
+                "lists_ok",
+                flag(
+                    !registered
+                        || lists.read_at.is_some_and(|at| now - at <= lists::EVERY * 3),
+                )
+                .into(),
+            ),
+            (
+                "listed_addresses",
+                state
+                    .enforcement
+                    .as_ref()
+                    .map_or(0, |terms| terms.listed as i64),
+            ),
+        ];
+        let text = numbers
+            .iter()
+            .map(|(name, value)| format!("homelab_edge_security_{name} {value}\n"))
+            .collect::<String>();
+        let _ = state::replace(&self.metrics, text.as_bytes(), false);
+    }
+}
+
 fn random() -> Checked<String> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| "security_random_unavailable")?;
@@ -332,7 +475,7 @@ pub(crate) async fn status() -> crate::Result<serde_json::Value> {
     let now = Utc::now();
     fs::create_dir_all(&site.data)?;
     site.beat("contact", now)?;
-    Ok(report::build(&site, &site.load()?, now))
+    Ok(report::build(&site, &site.load()?, now).await)
 }
 
 pub(crate) async fn control(
@@ -344,11 +487,17 @@ pub(crate) async fn control(
 
 /// The verbs Edge runs itself: its timers, and an operator at the console.
 pub(crate) async fn local(action: &str) -> crate::Result<()> {
+    // The step before CrowdSec's start runs as CrowdSec's own account, which has no
+    // part in the rest of the feature.
+    if action == "detector" {
+        return Ok(central::prepare().await?);
+    }
     let site = Site::open()?;
     match action {
         "sync" => engine::sync(&site).await?,
         "guard" => engine::guard(&site).await?,
         "off" => engine::off(&site).await?,
+        "enroll" => central::enroll(&site).await?,
         _ => return Err("Unknown host operation".into()),
     }
     Ok(())

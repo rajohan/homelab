@@ -1,5 +1,5 @@
 [Unit]
-Description=Read CrowdSec detections and keep the Edge block route in step with them
+Description=Read CrowdSec detections and lists and keep the Edge block route in step with them
 After=traefik-edge.service crowdsec.service
 
 [Service]
@@ -15,7 +15,9 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/etc/homelab-edge/dynamic
+# The route file, and the numbers the node exporter publishes for the alert rules. A
+# host without the node exporter's directory yet runs the agent all the same.
+ReadWritePaths=/etc/homelab-edge/dynamic -/var/lib/node_exporter/textfile_collector
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

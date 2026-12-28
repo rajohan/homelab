@@ -9,7 +9,9 @@ use super::{
     registry::{self, Definition},
     responses::{
         self,
-        security::{Action, Change, Measured, Mode, Overview, Status},
+        security::{
+            Action, Change, Kept, KeptExemption, Measured, Mode, Overview, Status,
+        },
     },
     runtime::{Completion, Registry, backups::control::connection, claims::Claim},
     updates::config::{self, Target},
@@ -25,6 +27,8 @@ use uuid::Uuid;
 pub(super) const STATUS: &str = "security.status";
 pub(super) const CONTROL: &str = "security.control";
 const SNAPSHOT: &str = "security.edge";
+/// The operator's choices, kept in the dashboard's database so that they outlive Edge.
+const KEPT: &str = "security.kept";
 /// Both jobs hold this, so a read never runs across a change.
 const LEASE: &str = "snapshot:security";
 const UNAVAILABLE: &str =
@@ -37,15 +41,10 @@ const UNCONFIRMED: &str =
 const UNREADABLE: &str =
     "Edge answered with a security status this dashboard version cannot read.";
 
-fn enabled() -> bool {
-    std::env::var("HOMELAB_DASHBOARD_EDGE_SECURITY").as_deref() == Ok("true")
-}
-
-/// The worker's existing pinned connection to Edge.
+/// The worker's existing pinned connection to Edge. A worker that has one reads the
+/// feature's status: what Edge still lacks comes back as a checklist, not as a setting
+/// somebody has to remember.
 fn edge() -> Result<Option<Target>, Error> {
-    if !enabled() {
-        return Ok(None);
-    }
     Ok(connection(&config::load()?.targets, "edge").cloned())
 }
 
@@ -72,12 +71,14 @@ pub(super) fn register(entries: &mut Registry) -> Result<(), Error> {
     Definition {
         key: CONTROL.into(),
         label: "Change Edge security".into(),
-        description: "One operator-confirmed change of mode, block or exemption on Edge."
-            .into(),
+        description:
+            "One operator-confirmed change on Edge: mode, block, exemption, setup or the connection to CrowdSec's Central API."
+                .into(),
         resource_class: "network".into(),
         capability: "security:manage".into(),
         resource_keys: vec![LEASE.into()],
-        timeout_ms: 180_000,
+        // The setup downloads two programs and waits for CrowdSec to start.
+        timeout_ms: 600_000,
         attempt_limit: 1,
         retry_safe: false,
         interval_seconds: None,
@@ -96,14 +97,27 @@ struct Request {
     revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hosts: Vec<String>,
+    /// The external lists to refuse, as the status names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lists: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ban_minutes: Option<i64>,
+    /// The selected names the operator was shown as not asked for from outside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    untried: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     emergency_acknowledged: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exempt_minutes: Option<i64>,
+    /// Exempt the address until an operator removes the exemption.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    exempt_lasting: bool,
+    /// With restore: take over the exemptions of the earlier installation. Without
+    /// it the earlier installation's choices are only put aside.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    exemptions: bool,
 }
 
 impl Request {
@@ -124,43 +138,62 @@ impl Request {
                 .hosts
                 .iter()
                 .all(|name| !name.is_empty() && name.len() <= 253);
+        let names = |list: &[String], limit: usize| {
+            list.len() <= limit
+                && list
+                    .iter()
+                    .all(|name| !name.is_empty() && name.len() <= 253)
+        };
         let unscoped = self.hosts.is_empty()
+            && self.lists.is_empty()
             && self.ban_minutes.is_none()
             && !self.emergency_acknowledged;
+        let unaddressed = self.client.is_none()
+            && self.exempt_minutes.is_none()
+            && !self.exempt_lasting;
+        // The actions that are not about the mode or one address take a reason only.
+        let bare =
+            unscoped && unaddressed && self.revision.is_none() && self.untried.is_none();
         let valid = plain
+            && (self.exemptions <= (self.action == Action::Restore))
             && match self.action {
                 Action::Activate => {
                     scope
+                        && names(&self.lists, 16)
                         && self.revision.is_some()
                         && self.ban_minutes.is_some_and(|n| (5..=60).contains(&n))
-                        && self.client.is_none()
-                        && self.exempt_minutes.is_none()
+                        && unaddressed
+                        && self.untried.is_none()
                 }
                 Action::Confirm => {
                     unscoped
                         && self.revision.is_some()
-                        && self.client.is_none()
-                        && self.exempt_minutes.is_none()
+                        && unaddressed
+                        && self.untried.as_ref().is_some_and(|list| names(list, 16))
                 }
-                Action::Observe => {
-                    unscoped
-                        && self.revision.is_none()
-                        && self.client.is_none()
-                        && self.exempt_minutes.is_none()
-                }
+                Action::Observe
+                | Action::Setup
+                | Action::Connect
+                | Action::Disconnect
+                | Action::Restore => bare,
                 Action::Unblock => {
                     unscoped
                         && self.revision.is_none()
+                        && self.untried.is_none()
                         && self.address().is_some()
                         && self
                             .exempt_minutes
                             .is_none_or(|n| n == 0 || (5..=1440).contains(&n))
+                        && !(self.exempt_lasting
+                            && self.exempt_minutes.is_some_and(|n| n > 0))
                 }
                 Action::Unexempt => {
                     unscoped
                         && self.revision.is_none()
+                        && self.untried.is_none()
                         && self.address().is_some()
                         && self.exempt_minutes.is_none()
+                        && !self.exempt_lasting
                 }
             };
         if valid {
@@ -178,7 +211,26 @@ impl Request {
             Action::Observe => "Return Edge to Observe".into(),
             Action::Unblock => format!("Lift the block on {client}"),
             Action::Unexempt => format!("Remove the exemption for {client}"),
+            Action::Setup => "Set up security detection on Edge".into(),
+            Action::Connect => "Connect CrowdSec on Edge to its Central API".into(),
+            Action::Disconnect => {
+                "Disconnect CrowdSec on Edge from its Central API".into()
+            }
+            Action::Restore if self.exemptions => {
+                "Restore the exemptions of the earlier Edge".into()
+            }
+            Action::Restore => "Start without the earlier Edge's exemptions".into(),
         }
+    }
+
+    /// How long Edge gets. The setup downloads two programs, and a change of the
+    /// connection starts CrowdSec again and waits for it.
+    fn budget(&self) -> Duration {
+        Duration::from_secs(match self.action {
+            Action::Setup => 480,
+            Action::Connect | Action::Disconnect => 300,
+            _ => 120,
+        })
     }
 
     fn progress(&self) -> &'static str {
@@ -192,6 +244,16 @@ impl Request {
             }
             Action::Unblock => "Lifting the block and checking the effect in Traefik.",
             Action::Unexempt => "Removing the exemption on Edge.",
+            Action::Setup => {
+                "Installing what is missing on Edge and starting detection. Edge stays in Observe."
+            }
+            Action::Connect => {
+                "Connecting CrowdSec to its Central API and starting it again."
+            }
+            Action::Disconnect => {
+                "Removing the registration and every listed address from Edge."
+            }
+            Action::Restore => "Handing the earlier installation's exemptions to Edge.",
         }
     }
 }
@@ -203,14 +265,18 @@ pub(super) fn schema(op: &str) -> Value {
         "ops_security_control" => {
             let change = object(
                 json!({
-                    "action":{"enum":["activate","confirm","unblock","unexempt"],"description":"activate starts a five-minute trial of blocking, confirm keeps it, unblock lifts the block on one address, unexempt removes an exemption."},
+                    "action":{"enum":["activate","confirm","unblock","unexempt","setup","connect","disconnect","restore"],"description":"activate starts a five-minute trial of blocking, confirm keeps it, unblock lifts the block on one address, unexempt removes an exemption. setup installs and starts detection on Edge and can be repeated. connect registers CrowdSec with its Central API or signs in anew, disconnect removes the registration with every listed address. restore decides what happens to the exemptions an earlier installation of Edge held."},
                     "reason":reason,
                     "revision":{"type":"integer","minimum":0,"description":"The revision of the reviewed status. Needed to activate and to confirm."},
                     "hosts":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":253},"description":"The public names blocking applies to. Needed to activate."},
+                    "lists":{"type":"array","maxItems":16,"items":{"type":"string","minLength":1,"maxLength":253},"description":"With activate: the external lists whose addresses are refused, by the keys the status gives them. None by default."},
                     "banMinutes":{"type":"integer","minimum":5,"maximum":60,"description":"How long one address stays blocked. Needed to activate."},
+                    "untried":{"type":"array","maxItems":16,"items":{"type":"string","minLength":1,"maxLength":253},"description":"Needed to confirm: the selected names the reviewed status shows as not asked for from outside the homelab. Edge refuses the confirmation when it has no outside request for a name that is not listed here."},
                     "emergencyAcknowledged":{"type":"boolean","description":"The operator saw that the emergency stop is set on Edge and activates anyway."},
                     "client":{"type":"string","maxLength":45,"description":"One IPv4 or IPv6 address. Needed to unblock and to unexempt."},
-                    "exemptMinutes":{"type":"integer","minimum":0,"maximum":1440,"description":"With unblock: keep new detections of the address from blocking for this long. 0 or 5 to 1440."}
+                    "exemptMinutes":{"type":"integer","minimum":0,"maximum":1440,"description":"With unblock: keep new detections of the address from blocking for this long. 0 or 5 to 1440."},
+                    "exemptLasting":{"type":"boolean","description":"With unblock: exempt the address until an operator removes the exemption. A list names an address again at every reading, so an address on an enforced list needs an exemption to be lifted."},
+                    "exemptions":{"type":"boolean","description":"With restore: true takes over the exemptions of the earlier installation that have not run out, false puts them aside. Neither turns blocking on."}
                 }),
                 &["action", "reason"],
             );
@@ -251,7 +317,7 @@ pub(super) async fn overview(pool: &PgPool, input: Value) -> Result<Value, Error
     .bind(SNAPSHOT)
     .fetch_optional(&mut *db)
     .await?;
-    let (status, change, captured_at, stale) = match stored {
+    let (status, change, captured_at, stale): (Option<Status>, _, _, _) = match stored {
         Some((mut value, at, stale)) => (
             serde_json::from_value(value["status"].take()).ok(),
             serde_json::from_value(value["change"].take()).ok(),
@@ -260,14 +326,24 @@ pub(super) async fn overview(pool: &PgPool, input: Value) -> Result<Value, Error
         ),
         None => (None, None, None, true),
     };
+    let answered = sqlx::query_scalar(
+        "SELECT state='succeeded' FROM job_runs WHERE action=$1
+         AND state NOT IN('queued','running') ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(STATUS)
+    .fetch_optional(&mut *db)
+    .await?;
+    let kept = kept(&mut db).await?;
     Ok(json!(Overview {
         configured,
         controls,
         busy,
         captured_at,
         stale,
+        answered,
         status,
         change,
+        kept,
     }))
 }
 
@@ -310,10 +386,14 @@ pub(super) async fn observe(
         reason,
         revision: None,
         hosts: Vec::new(),
+        lists: Vec::new(),
         ban_minutes: None,
+        untried: None,
         emergency_acknowledged: false,
         client: None,
         exempt_minutes: None,
+        exempt_lasting: false,
+        exemptions: false,
     };
     enqueue(pool, actor, request_id, change).await
 }
@@ -413,6 +493,86 @@ async fn read(edge: &Target) -> Result<Status, Error> {
     )
 }
 
+async fn kept(db: &mut PgConnection) -> Result<Option<Kept>, Error> {
+    let stored: Option<Value> =
+        sqlx::query_scalar("SELECT value FROM operation_snapshots WHERE key=$1")
+            .bind(KEPT)
+            .fetch_optional(db)
+            .await?;
+    Ok(stored.and_then(|value| serde_json::from_value(value).ok()))
+}
+
+/// The operator's choices on Edge, as of this status: who is exempt and the terms last
+/// confirmed. They are kept here because Edge's own state goes when Edge is replaced.
+/// The exemptions of an earlier installation stay until an operator decides about them
+/// (`adopt`), or until the last of them has run out. Its terms are carried over either
+/// way: they only fill in the next activation, which an operator confirms.
+async fn remember(
+    db: &mut PgConnection,
+    status: &Status,
+    adopt: bool,
+) -> Result<(), Error> {
+    // Edge names its installation at the first run of its agent.
+    if status.installation.is_empty() {
+        return Ok(());
+    }
+    let earlier = kept(db).await?;
+    let now = Utc::now();
+    if let Some(earlier) = &earlier
+        && earlier.installation != status.installation
+        && !adopt
+        && earlier
+            .exemptions
+            .iter()
+            .any(|row| row.until.is_none_or(|until| until > now))
+    {
+        return Ok(());
+    }
+    let terms = match (&status.policy, earlier) {
+        (Some(policy), _) => (
+            policy.hosts.clone(),
+            policy.scenarios.clone(),
+            policy.lists.clone(),
+            Some(policy.ban_minutes),
+        ),
+        // Without confirmed terms the last ones stay as what the operator chose.
+        (None, Some(earlier)) => (
+            earlier.hosts,
+            earlier.scenarios,
+            earlier.lists,
+            earlier.ban_minutes,
+        ),
+        (None, None) => Default::default(),
+    };
+    let record = Kept {
+        installation: status.installation.clone(),
+        kept_at: now,
+        exemptions: status
+            .exemptions
+            .iter()
+            .map(|row| KeptExemption {
+                client: row.client.clone(),
+                until: row.until,
+                reason: row.reason.clone(),
+            })
+            .collect(),
+        hosts: terms.0,
+        scenarios: terms.1,
+        lists: terms.2,
+        ban_minutes: terms.3,
+    };
+    sqlx::query(
+        "INSERT INTO operation_snapshots(key,value,captured_at) VALUES($1,$2,now())
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value,captured_at=excluded.captured_at
+         WHERE operation_snapshots.value-'keptAt' IS DISTINCT FROM excluded.value-'keptAt'",
+    )
+    .bind(KEPT)
+    .bind(json!(record))
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Keep the newest status and, beside it, the last operator change with Edge's answer.
 async fn store(
     pool: &PgPool,
@@ -434,6 +594,10 @@ async fn store(
     .bind(value)
     .execute(&mut *tx)
     .await?;
+    let adopt = change.is_some_and(|change| {
+        change.action == Action::Restore && change.refused.is_none()
+    });
+    remember(&mut tx, status, adopt).await?;
     crate::events::append(&mut tx, "system:operations", "alerts.security", SNAPSHOT)
         .await?;
     tx.commit().await?;
@@ -457,9 +621,15 @@ pub(super) async fn collect(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
     let status = read(&edge).await?;
     store(pool, claim, &status, None).await?;
     claim.summary(&format!(
-        "Edge is in {} with {} active blocks.",
+        "Edge is in {} with {} active blocks and {} listed addresses refused.{}",
         mode(&status),
-        status.blocks.len()
+        status.blocks.len(),
+        status.listed(),
+        if status.ready() {
+            ""
+        } else {
+            " Its setup is not complete."
+        }
     ))
 }
 
@@ -476,7 +646,13 @@ fn verdict(
                 .into(),
         ),
         Action::Confirm if status.actual == Mode::Block => {
-            Ok("Blocking is confirmed on Edge.".into())
+            Ok(match measured.untried.as_deref() {
+                Some(names) if !names.is_empty() => format!(
+                    "Blocking is confirmed on Edge. Nobody outside the homelab asked for {} during the trial.",
+                    names.join(", ")
+                ),
+                _ => "Blocking is confirmed on Edge. Every selected name was asked for from outside during the trial.".into(),
+            })
         }
         Action::Activate | Action::Confirm => Err(UNCONFIRMED),
         Action::Observe => {
@@ -490,9 +666,15 @@ fn verdict(
             }
         }
         Action::Unblock => match measured.effective {
+            Some(true) if measured.list.is_some() => Ok(format!(
+                "{client} is exempt, so the list that names it no longer refuses it. Traefik confirmed it."
+            )),
             Some(true) if measured.lifted.as_ref().is_some_and(|rows| !rows.is_empty()) => Ok(
                 format!("The block on {client} was lifted and Traefik confirmed it."),
             ),
+            Some(true) if measured.exempt == Some(true) => Ok(format!(
+                "{client} was not blocked and is exempt now. Nothing blocks it."
+            )),
             Some(true) => Ok(format!("{client} was not blocked. Nothing blocks it now.")),
             _ => Err("The block was removed on Edge, but its effect could not be confirmed in Traefik. Check the security status."),
         },
@@ -500,6 +682,31 @@ fn verdict(
             Ok(format!("The exemption for {client} was removed."))
         }
         Action::Unexempt => Ok(format!("{client} had no exemption.")),
+        Action::Setup if measured.complete == Some(true) => {
+            Ok("Detection runs on Edge. Edge is in Observe.".into())
+        }
+        Action::Setup => Ok(
+            "Detection was started on Edge. The checklist shows what is still open.".into(),
+        ),
+        Action::Connect if measured.reached == Some(true) => Ok(
+            "CrowdSec is signed in to its Central API. It shares no event, address or log."
+                .into(),
+        ),
+        Action::Connect => Err(
+            "CrowdSec holds its registration but could not sign in to the Central API. It runs without it and tries again by itself.",
+        ),
+        Action::Disconnect => Ok(
+            "The registration and every listed address were removed from Edge.".into(),
+        ),
+        Action::Restore if request.exemptions => Ok(format!(
+            "{} exemptions of the earlier installation are in force. Edge stays in {}.",
+            measured.restored.unwrap_or_default(),
+            mode(status)
+        )),
+        Action::Restore => Ok(format!(
+            "The earlier installation's exemptions were put aside. Edge stays in {}.",
+            mode(status)
+        )),
     }
 }
 
@@ -532,18 +739,35 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim) -> Result<Completion, Erro
     claim.progress(pool, message).await?;
     let mut body = json!(request);
     body["actor"] = json!(actor);
+    match request.action {
+        // A host without CrowdSec gets the newest release, found the way Updates
+        // finds it. Edge uses it only for a program that is missing.
+        Action::Setup => {
+            let newest = super::updates::feeds::latest("crowdsec", "");
+            let found = tokio::time::timeout(Duration::from_secs(20), newest).await;
+            body["version"] = json!(found.ok().and_then(Result::ok));
+        }
+        Action::Restore => {
+            let earlier = kept(&mut *pool.acquire().await?).await?;
+            let now = Utc::now();
+            let rows = earlier
+                .filter(|_| request.exemptions)
+                .map(|earlier| earlier.exemptions)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|row| row.until.is_none_or(|until| until > now))
+                .collect::<Vec<_>>();
+            body["exemptions"] = json!(rows);
+        }
+        _ => {}
+    }
     // Edge takes up to a minute and a half to start a trial: it waits for Traefik to
     // load the route and probes every name on both address families.
     let reply = claim
         .wait_for_host(
             pool,
             message,
-            host::call(
-                &edge,
-                "edge-security-control",
-                &body,
-                Duration::from_secs(120),
-            ),
+            host::call(&edge, "edge-security-control", &body, request.budget()),
         )
         .await;
     let mut change = Change {

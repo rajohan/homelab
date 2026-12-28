@@ -34,7 +34,8 @@ pub(super) const STAGED: &[&str] = &[
     // Enabled by hand once an operator has reviewed what the first run would remove.
     "homelab-build-cache-cleanup.timer",
     "homelab-docker-image-cleanup.timer",
-    // Detection on Edge starts when an operator has installed CrowdSec and enables it.
+    // Enabled by the setup an operator runs on the dashboard's Security page, which
+    // installs CrowdSec first.
     "crowdsec.service",
     "homelab-security-guard.timer",
     "homelab-security-sync.timer",

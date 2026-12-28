@@ -11,11 +11,13 @@ import {
 import { Check, Shield, ShieldAlert, Undo2 } from "lucide-react";
 import { useState } from "react";
 
-import { formatJobActor } from "../jobs/jobPresentation";
 import { ActivateDialog } from "./ActivateDialog";
 import { ConfirmBlockDialog } from "./ConfirmBlockDialog";
+import { EarlierChoices } from "./EarlierChoices";
 import { LastChange } from "./LastChange";
 import { ObserveDialog } from "./ObserveDialog";
+import { SecurityGap } from "./SecurityGap";
+import { who } from "./securityRows";
 
 const modes = {
     observe: ["Observe", "neutral", "Detections are recorded. Nothing is refused."],
@@ -26,6 +28,25 @@ const modes = {
     ],
     block: ["Blocking", "danger", "New detections block on the selected names."],
 } as const;
+
+/** Put terms of blocking in one line.
+ * @param terms - The names, lists and time per address.
+ * @returns The names, how many lists, and the minutes one address stays blocked.
+ */
+function scope(terms: {
+    readonly hosts: readonly string[];
+    readonly lists: readonly string[];
+    readonly banMinutes: number;
+}) {
+    const lists = terms.lists.length;
+    return (
+        terms.hosts.join(", ") +
+        (lists ? " · " + lists + (lists === 1 ? " list" : " lists") : "") +
+        " · " +
+        terms.banMinutes +
+        " minutes per address"
+    );
+}
 
 /** The one place where the mode is shown and changed.
  * @param props - The stored overview and whether it is too old to act on.
@@ -42,11 +63,17 @@ export function SecurityMode({
     const status = overview.status;
     if (!status) return null;
     const [label, tone, meaning] = modes[status.actual];
-    const { terms, requested, returned, health } = status;
+    const { terms, policy, requested, returned, divergence, health } = status;
     const ready = overview.controls && !overview.busy;
     const fresh = ready && !unavailable;
     const returnedLast =
         returned && (!requested || Date.parse(returned.at) >= Date.parse(requested.at));
+    const earlier =
+        overview.kept &&
+        status.installation &&
+        overview.kept.installation !== status.installation
+            ? overview.kept
+            : undefined;
     return (
         <div className="space-y-3 p-4 sm:p-5">
             <DetailSection
@@ -64,7 +91,11 @@ export function SecurityMode({
                                     size="sm"
                                     icon={ShieldAlert}
                                     variant="secondary"
-                                    disabled={!fresh || health.missing.length > 0}
+                                    disabled={
+                                        !fresh ||
+                                        health.missing.length > 0 ||
+                                        !status.setup.complete
+                                    }
                                     onClick={() => setDialog("activate")}
                                 >
                                     Start blocking trial…
@@ -99,7 +130,7 @@ export function SecurityMode({
                     items={[
                         { label: "Enforced now", value: label, detail: meaning },
                         {
-                            label: "Requested",
+                            label: "Wanted",
                             value: requested ? (
                                 <>
                                     {modes[requested.mode][0]} ·{" "}
@@ -108,21 +139,26 @@ export function SecurityMode({
                             ) : (
                                 "Nothing requested"
                             ),
-                            ...(requested
-                                ? { detail: formatJobActor(requested.actor, true) }
-                                : {}),
+                            ...(requested ? { detail: who(requested.actor, true) } : {}),
+                        },
+                        {
+                            label: "Confirmed terms",
+                            value: policy ? scope(policy) : "None",
+                            detail: policy
+                                ? "Confirmed by " +
+                                  who(policy.actor, true) +
+                                  ". Edge resumes them by itself after an ordinary restart."
+                                : "Blocking never comes back by itself without terms an operator confirmed after a trial.",
+                        },
+                        {
+                            label: "Scope now",
+                            value: terms ? scope(terms) : "No name is blocked",
+                            detail: "Administration, Auth, the dashboard, SSH, DNS and internal traffic are never blocked.",
                         },
                         {
                             label: "Last contact with Edge",
                             value: <Timestamp value={status.checkedAt} />,
-                            detail: "Edge returns to Observe after five minutes without contact.",
-                        },
-                        {
-                            label: "Scope",
-                            value: terms ? terms.hosts.join(", ") : "No name is blocked",
-                            ...(terms
-                                ? { detail: terms.banMinutes + " minutes per address" }
-                                : {}),
+                            detail: "Edge returns to Observe after five minutes without contact and resumes confirmed terms when contact is back.",
                         },
                     ]}
                 />
@@ -137,8 +173,11 @@ export function SecurityMode({
                 <Notice tone="warning">
                     The status is out of date. Edge returns to Observe by itself after
                     five minutes without contact.
+                    {overview.answered === false &&
+                        " Edge did not answer the newest read."}
                 </Notice>
             )}
+            {divergence && <SecurityGap gap={divergence} />}
             {health.lingeringSince && (
                 <Notice tone="danger">
                     Edge removed the block route, but Traefik has not confirmed that it
@@ -160,7 +199,7 @@ export function SecurityMode({
                     that, Edge returns to Observe.
                 </Notice>
             )}
-            {status.actual === "observe" && returned && returnedLast && (
+            {status.actual === "observe" && returned && returnedLast && !divergence && (
                 <Notice tone="neutral">
                     Edge returned to Observe <Timestamp value={returned.at} />:{" "}
                     {returned.reason}
@@ -179,9 +218,16 @@ export function SecurityMode({
             {overview.busy && (
                 <Notice tone="neutral">A security change is in progress.</Notice>
             )}
+            {earlier && status.setup.complete && (
+                <EarlierChoices kept={earlier} controls={fresh} />
+            )}
             {overview.change && <LastChange change={overview.change} />}
             {dialog === "activate" && (
-                <ActivateDialog status={status} onClose={() => setDialog(undefined)} />
+                <ActivateDialog
+                    status={status}
+                    kept={overview.kept ?? undefined}
+                    onClose={() => setDialog(undefined)}
+                />
             )}
             {dialog === "confirm" && (
                 <ConfirmBlockDialog

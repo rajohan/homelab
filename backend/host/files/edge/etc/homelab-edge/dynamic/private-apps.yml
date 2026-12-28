@@ -215,6 +215,28 @@ http:
         - main: rajohan.no
           sans:
           - '*.rajohan.no'
+    # Auth's answer to each sign-in, logged like a request to a public app: client,
+    # status, name and route, and no username, password, path or content. Repeated
+    # refusals from one client are detected from it. In everything else this is the
+    # route above, which leaves the rest of Auth unlogged.
+    homelab-auth-signin:
+      rule: Host(`auth.rajohan.no`) && Method(`POST`) && Path(`/api/login`)
+      priority: 110
+      entryPoints:
+      - websecure
+      service: homelab-auth
+      middlewares:
+      - edge-sources
+      - homelab-clear-untrusted
+      - homelab-proxy-credential
+      tls:
+        certResolver: homelab
+        domains:
+        - main: rajohan.no
+          sans:
+          - '*.rajohan.no'
+      observability:
+        accessLogs: true
     homelab-dashboard:
       rule: Host(`dashboard.home.rajohan.no`)
       entryPoints:

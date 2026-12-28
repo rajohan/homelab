@@ -51,8 +51,10 @@ const fn crowdsec(path: &'static str, body: &'static [u8]) -> Entry {
     }
 }
 
-// The units that detect on Edge and keep its block route. The route file itself is not a
-// host file: the host tool writes it while Block is on and removes it in Observe.
+// The units that detect on Edge and keep its block route, and the files around them. The
+// route file itself is not a host file: the host tool writes it while Block is on and
+// removes it in Observe. Nor is the drop-in that opens CrowdSec's unit to the network,
+// which exists only while an operator has CrowdSec registered with its Central API.
 const fn edge_security(path: &'static str, body: &'static [u8]) -> Entry {
     Entry {
         path,
@@ -1668,10 +1670,14 @@ pub(super) const FILES: &[Entry] = &[
         ),
     ),
     crowdsec(
-        "/etc/crowdsec/scenarios/homelab-edge-signin-flood.yaml",
+        "/etc/crowdsec/scenarios/homelab-auth-refused-signins.yaml",
         include_bytes!(
-            "../../files/edge/etc/crowdsec/scenarios/homelab-edge-signin-flood.yaml"
+            "../../files/edge/etc/crowdsec/scenarios/homelab-auth-refused-signins.yaml"
         ),
+    ),
+    crowdsec(
+        "/etc/crowdsec/console.yaml",
+        include_bytes!("../../files/edge/etc/crowdsec/console.yaml"),
     ),
     edge_security(
         "/etc/systemd/system/crowdsec.service",
@@ -2369,6 +2375,19 @@ pub(super) const FILES: &[Entry] = &[
         group: "vmalert",
         hosts: &["monitor"],
         body: include_bytes!("../../files/all/etc/victoriametrics/rules/app-rules.yml"),
+        rollout: Rollout::Checked {
+            check: &["/usr/local/bin/vmalert", "-rule={}", "-dryRun"],
+            unit: "vmalert.service",
+        },
+    },
+    Entry {
+        path: "/etc/victoriametrics/rules/edge-security-rules.yml",
+        mode: 0o640,
+        group: "vmalert",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/victoriametrics/rules/edge-security-rules.yml"
+        ),
         rollout: Rollout::Checked {
             check: &["/usr/local/bin/vmalert", "-rule={}", "-dryRun"],
             unit: "vmalert.service",

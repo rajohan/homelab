@@ -1,3 +1,4 @@
+import type { SecurityOverview } from "@homelab/contracts/security";
 import {
     EmptyState,
     InventoryToolbar,
@@ -7,7 +8,18 @@ import {
     useInventorySort,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, Eye, History, Shield, ShieldAlert, ShieldCheck, Siren } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import {
+    Ban,
+    Eye,
+    History,
+    ListChecks,
+    ListX,
+    Shield,
+    ShieldAlert,
+    ShieldCheck,
+    Siren,
+} from "lucide-react";
 import { useState } from "react";
 
 import { useInspectorSelection } from "../../layout/useInspectorSelection";
@@ -19,20 +31,51 @@ import { SecurityActivity } from "./SecurityActivity";
 import { SecurityDetail } from "./SecurityDetail";
 import { SecurityLine } from "./SecurityLine";
 import { SecurityMode } from "./SecurityMode";
+import { SecurityNetwork } from "./SecurityNetwork";
 import { securityOverview } from "./securityQuery";
 import { securityRows, type SecurityView, securityViews } from "./securityRows";
+import { SecuritySetup } from "./SecuritySetup";
+
+/** Say why no security status is shown yet.
+ * @param data - The overview, once it loaded.
+ * @returns What is missing, and who provides it.
+ */
+function waiting(data: SecurityOverview | undefined) {
+    if (!data?.configured)
+        return {
+            title: "Edge security is not available",
+            description:
+                "No connected worker has a connection to Edge, so nothing is known and nothing is blocked by this feature.",
+        };
+    if (data.answered === false)
+        return {
+            title: "Edge did not answer the security status",
+            description:
+                "Either Edge cannot be reached, or it does not have this release's host tool, its host files and the sudo rule that lets the dashboard read the status. Apply Edge's host files and approve the guarded sudo rule. The checklist here then shows what is left.",
+        };
+    return {
+        title: "Waiting for the first security status from Edge",
+        description: "The worker reads it once a minute.",
+    };
+}
 
 const lists = {
     detections: ["Detections", ShieldAlert, "No detections in the last day."],
     candidates: ["Would block", Siren, "No client would be or is blocked."],
-    blocks: ["Active blocks", Ban, "No address is blocked."],
+    blocks: ["Local blocks", Ban, "No address is blocked by a detection on Edge."],
+    hits: ["List hits", ListX, "No listed address has asked for a public app."],
     exemptions: ["Exemptions", ShieldCheck, "No address is exempt."],
+    lists: [
+        "Lists",
+        ListChecks,
+        "CrowdSec holds no external list. Connect it under External lists to receive the community list.",
+    ],
     history: ["History", History, "No change has been recorded."],
     coverage: ["Coverage", Eye, "Edge reported no data sources."],
 } as const;
 
 /** Follow what CrowdSec detects on the public apps and what Edge does about it.
- * @returns The mode with its controls, hourly traffic, and searchable lists of detections, blocks, exemptions, changes and data coverage.
+ * @returns The mode with its controls, what is still to set up, the connection to external lists, hourly traffic, and searchable lists of detections, blocks, list hits, exemptions, changes and data coverage.
  */
 export function SecurityPanel() {
     const [search, setSearch] = useState("");
@@ -66,16 +109,24 @@ export function SecurityPanel() {
                 {query.isSuccess && (
                     <EmptyState
                         icon={Shield}
-                        message={
-                            data?.configured
-                                ? "Waiting for the first security status from Edge."
-                                : "Edge security is not set up. No worker reads it, so nothing is known and nothing is blocked by it."
+                        {...waiting(data)}
+                        action={
+                            data?.answered === false && (
+                                <Link
+                                    className="record-link font-medium"
+                                    to="/updates"
+                                    hash="configuration"
+                                >
+                                    Open Edge&apos;s host files
+                                </Link>
+                            )
                         }
                     />
                 )}
             </div>
         );
     const blocking = status.actual !== "observe";
+    const controls = data.controls && !data.busy && !unavailable;
     const clients = new Set(status.detections.map((row) => row.client).filter(Boolean))
         .size;
     const covered = status.coverage.filter((row) => row.available).length;
@@ -90,12 +141,21 @@ export function SecurityPanel() {
     return (
         <div className="incident-workspace">
             <SecurityMode overview={data} unavailable={unavailable} />
+            {!status.setup.complete && (
+                <SecuritySetup setup={status.setup} controls={controls} />
+            )}
+            <SecurityNetwork central={status.central} controls={controls} />
             <div className="incident-overview">
-                <fieldset className="incident-counts" aria-label="Security lists">
+                <fieldset
+                    className="incident-counts security-counts"
+                    aria-label="Security lists"
+                >
                     {securityViews.map((key) => {
                         const TileIcon = lists[key][1];
                         const warn =
-                            (key === "candidates" || key === "blocks") &&
+                            (key === "candidates" ||
+                                key === "blocks" ||
+                                key === "hits") &&
                             amount(key) !== 0;
                         return (
                             <button
@@ -181,7 +241,7 @@ export function SecurityPanel() {
                 <SecurityDetail
                     key={selected.id}
                     row={selected}
-                    controls={data.controls && !data.busy && !unavailable}
+                    controls={controls}
                     onClose={() => select(undefined)}
                 />
             )}

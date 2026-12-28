@@ -1,0 +1,6 @@
+# What CrowdSec sends to the Console when Edge is registered and part of an account:
+# nothing. No alert, no decision and no context of an event leaves Edge.
+share_manual_decisions: false
+share_custom: false
+share_tainted: false
+share_context: false

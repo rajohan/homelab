@@ -42,7 +42,11 @@ function describe(slot: Slot) {
         slot.read.requests +
         " requests, " +
         slot.read.rejected +
-        " refused, " +
+        " refused by local blocks, " +
+        slot.read.listed +
+        " refused by lists, " +
+        slot.read.matched +
+        " served to listed clients, " +
         slot.read.detections +
         " detections"
     );
@@ -75,10 +79,12 @@ export function SecurityActivity({
             </div>
         );
     const current = slots[hovered ?? selected ?? -1];
-    const sum = (key: "requests" | "rejected" | "detections") =>
-        read.reduce((total, hour) => total + hour[key], 0);
+    const sum = (key: "requests" | "rejected" | "listed" | "matched" | "detections") =>
+        current?.read
+            ? current.read[key]
+            : read.reduce((total, hour) => total + hour[key], 0);
     const served = Math.max(1, ...read.map((hour) => hour.requests));
-    const refused = Math.max(1, ...read.map((hour) => hour.rejected));
+    const refused = Math.max(1, ...read.map((hour) => hour.rejected + hour.listed));
     return (
         <div className="incident-activity">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-primary-300 tabular-nums">
@@ -91,18 +97,19 @@ export function SecurityActivity({
                 ) : (
                     <>
                         <span>
-                            Requests{" "}
-                            <strong>{current?.read?.requests ?? sum("requests")}</strong>
+                            Requests <strong>{sum("requests")}</strong>
                         </span>
                         <span>
-                            Refused{" "}
-                            <strong>{current?.read?.rejected ?? sum("rejected")}</strong>
+                            Refused <strong>{sum("rejected") + sum("listed")}</strong>
+                            {sum("listed") > 0 && " · " + sum("listed") + " by lists"}
                         </span>
+                        {sum("matched") > 0 && (
+                            <span>
+                                Listed, served <strong>{sum("matched")}</strong>
+                            </span>
+                        )}
                         <span>
-                            Detections{" "}
-                            <strong>
-                                {current?.read?.detections ?? sum("detections")}
-                            </strong>
+                            Detections <strong>{sum("detections")}</strong>
                         </span>
                     </>
                 )}
@@ -124,7 +131,12 @@ export function SecurityActivity({
                                 style={{ height: height(slot.read.requests, served) }}
                             />
                             <span
-                                style={{ height: height(slot.read.rejected, refused) }}
+                                style={{
+                                    height: height(
+                                        slot.read.rejected + slot.read.listed,
+                                        refused
+                                    ),
+                                }}
                             />
                         </span>
                     ) : (

@@ -588,6 +588,16 @@ binary's reported version and checksum, switch the stable link back to it,
 restart that service and check its health. A filename alone does not prove
 which version the binary contains.
 
+CrowdSec and its command line tool `cscli` on edge come from one release and share one
+database, so an update of either installs both. Each gets its new versioned file and its
+link, CrowdSec is restarted once, and `cscli` must then sign in to it. If a link cannot
+be switched, the service does not come back, a program does not report the new version
+or `cscli` cannot sign in, both links are switched back, the new files are removed and
+CrowdSec is restarted on the pair it had. A program that is still a regular file, as
+after an installation by hand, first becomes a link to a versioned name of that same
+file, so that it has a version to return to. A downgrade, a prerelease and a request for
+the version already installed are refused.
+
 A native driver supplies `kind: "native"`, `item`, `release`, `recipe` and an
 absolute `health` command. The host tool verifies the version before and
 after installation. Qualify each installer, service owner and health check

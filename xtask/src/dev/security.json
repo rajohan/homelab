@@ -1,6 +1,7 @@
 {
     "status": {
         "checkedAt": "@m:-62",
+        "installation": "0d3fb1c2a4e54b6f8a7c9d0e1f2a3b4c",
         "revision": 3,
         "actual": "observe",
         "requested": {
@@ -9,31 +10,99 @@
             "actor": "@actor"
         },
         "returned": null,
+        "divergence": null,
         "emergencyStop": false,
         "terms": null,
+        "policy": null,
         "eligibleHosts": ["media.example.test", "links.example.test", "app.example.test"],
         "scenarios": [
             {
-                "name": "homelab/edge-signin-flood",
-                "label": "Repeated sign-in redirects",
-                "description": "One client was sent to sign-in more than 100 times faster than one request a second."
+                "name": "homelab/auth-refused-signins",
+                "label": "Repeated refused sign-ins",
+                "description": "Auth refused more than 12 sign-ins from one client faster than one in 30 seconds.",
+                "anywhere": true
             },
             {
                 "name": "homelab/edge-denied-burst",
                 "label": "Repeated refused requests",
-                "description": "One client was refused with 401 or 403 more than 20 times faster than one request in 20 seconds."
+                "description": "One client was refused with 401 or 403 more than 20 times faster than one request in 20 seconds.",
+                "anywhere": false
             },
             {
                 "name": "homelab/edge-missing-burst",
                 "label": "Repeated requests for missing pages",
-                "description": "One client asked for missing pages more than 40 times faster than one request in 10 seconds."
+                "description": "One client asked for missing pages more than 40 times faster than one request in 10 seconds.",
+                "anywhere": false
             }
         ],
         "limits": {
             "blocks": 50,
+            "exemptions": 50,
+            "listed": 20000,
             "banMinutes": [5, 60],
             "exemptMinutes": [5, 1440],
             "trialMinutes": 5
+        },
+        "setup": {
+            "complete": true,
+            "steps": [
+                {
+                    "key": "files",
+                    "label": "Edge's host files are applied",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "programs",
+                    "label": "CrowdSec and cscli are installed as one version",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "units",
+                    "label": "systemd has read this release's units",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "services",
+                    "label": "Detection, the agent's timer and the guard's timer run",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "detector",
+                    "label": "CrowdSec answers its command line tool",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "agents",
+                    "label": "The agent and the guard ran recently",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "signins",
+                    "label": "Auth's answers to sign-ins are logged",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "network",
+                    "label": "CrowdSec's reach matches its registration",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                }
+            ]
         },
         "health": {
             "guardAt": "@m:-62",
@@ -56,7 +125,19 @@
                 "source": "CrowdSec detections",
                 "available": true,
                 "lastAt": "@m:-62",
-                "detail": "Bursts of sign-in redirects, refusals and missing pages from one client on one name. A cancelled request, playback and a single refusal never count."
+                "detail": "Bursts of refusals and missing pages from one client on one name, and of sign-ins Auth refused. A redirect, a cancelled request, playback and a single refusal never count."
+            },
+            {
+                "source": "Sign-ins refused by Auth",
+                "available": true,
+                "lastAt": "@m:-71",
+                "detail": "Auth's answer to each sign-in, as Traefik logs it: client and status. No username, password, token or path. Only an answer that refuses the username and password counts."
+            },
+            {
+                "source": "CrowdSec community list and subscribed lists",
+                "available": true,
+                "lastAt": "@m:-64",
+                "detail": "Addresses CrowdSec receives from its Central API. Edge shares no event, address or log in return."
             },
             {
                 "source": "Rate-limited requests",
@@ -65,7 +146,7 @@
                 "detail": "Traefik leaves responses with status 429 out of its access log."
             },
             {
-                "source": "Auth, dashboard and private routes",
+                "source": "Other requests to Auth, the dashboard and private routes",
                 "available": false,
                 "lastAt": null,
                 "detail": "These routes are not logged, and no block can name them."
@@ -81,14 +162,54 @@
                 "available": false,
                 "lastAt": null,
                 "detail": "Not read by this feature and never blocked by it."
-            },
-            {
-                "source": "CrowdSec community lists and Console",
-                "available": false,
-                "lastAt": null,
-                "detail": "Not used. Edge is not registered with CrowdSec and shares no event, address or log."
             }
         ],
+        "central": {
+            "registered": true,
+            "connected": true,
+            "checkedAt": "@m:-2880",
+            "reached": true,
+            "reachedAt": "@m:-2880",
+            "enrolled": true,
+            "plan": "",
+            "retriedAt": null,
+            "restarts": 0,
+            "sharingOff": true,
+            "readAt": "@m:-64",
+            "failedAt": null,
+            "foreign": 0,
+            "limit": 20000,
+            "enforced": 0,
+            "publishedAt": null,
+            "sources": [
+                {
+                    "key": "community",
+                    "name": "CrowdSec community list",
+                    "addresses": 14832,
+                    "ranges": 0,
+                    "other": 0,
+                    "updatedAt": "@m:-97",
+                    "until": "@m:9980",
+                    "confirmed": false,
+                    "eligible": 14829,
+                    "protected": 3,
+                    "over": 0
+                },
+                {
+                    "key": "list:Example scanners",
+                    "name": "Example scanners",
+                    "addresses": 6110,
+                    "ranges": 214,
+                    "other": 0,
+                    "updatedAt": "@m:-1320",
+                    "until": "@m:8700",
+                    "confirmed": false,
+                    "eligible": 5171,
+                    "protected": 0,
+                    "over": 939
+                }
+            ]
+        },
         "traffic": {
             "readAt": "@m:-62",
             "failedAt": null,
@@ -99,6 +220,8 @@
                     "hour": "@h:-23",
                     "requests": 511,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -106,6 +229,8 @@
                     "hour": "@h:-22",
                     "requests": 334,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -113,6 +238,8 @@
                     "hour": "@h:-21",
                     "requests": 584,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -120,6 +247,8 @@
                     "hour": "@h:-20",
                     "requests": 846,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -127,6 +256,8 @@
                     "hour": "@h:-19",
                     "requests": 229,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -134,6 +265,8 @@
                     "hour": "@h:-18",
                     "requests": 254,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -141,6 +274,8 @@
                     "hour": "@h:-17",
                     "requests": 728,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -148,6 +283,8 @@
                     "hour": "@h:-16",
                     "requests": 276,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 1
                 },
@@ -155,6 +292,8 @@
                     "hour": "@h:-15",
                     "requests": 554,
                     "rejected": 37,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 2
                 },
@@ -162,6 +301,8 @@
                     "hour": "@h:-14",
                     "requests": 776,
                     "rejected": 9,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -169,6 +310,8 @@
                     "hour": "@h:-13",
                     "requests": 239,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -176,6 +319,8 @@
                     "hour": "@h:-12",
                     "requests": 699,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -183,6 +328,8 @@
                     "hour": "@h:-11",
                     "requests": 399,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -190,6 +337,8 @@
                     "hour": "@h:-10",
                     "requests": 218,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 1
                 },
@@ -197,6 +346,8 @@
                     "hour": "@h:-9",
                     "requests": 268,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -204,6 +355,8 @@
                     "hour": "@h:-8",
                     "requests": 624,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -211,6 +364,8 @@
                     "hour": "@h:-7",
                     "requests": 608,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 3,
                     "detections": 1
                 },
@@ -218,6 +373,8 @@
                     "hour": "@h:-6",
                     "requests": 251,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -225,6 +382,8 @@
                     "hour": "@h:-5",
                     "requests": 426,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 6,
                     "unattributed": 0,
                     "detections": 1
                 },
@@ -232,6 +391,8 @@
                     "hour": "@h:-4",
                     "requests": 272,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 0
                 },
@@ -239,6 +400,8 @@
                     "hour": "@h:-3",
                     "requests": 744,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 1
                 },
@@ -246,6 +409,8 @@
                     "hour": "@h:-2",
                     "requests": 614,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 1
                 },
@@ -253,6 +418,8 @@
                     "hour": "@h:-1",
                     "requests": 240,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 14,
                     "unattributed": 0,
                     "detections": 1
                 },
@@ -260,6 +427,8 @@
                     "hour": "@h:0",
                     "requests": 759,
                     "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
                     "unattributed": 0,
                     "detections": 2
                 }
@@ -279,6 +448,11 @@
                     "name": "app@file",
                     "requests": 2210,
                     "lastAt": "@m:-64"
+                },
+                {
+                    "name": "homelab-auth-signin@file",
+                    "requests": 212,
+                    "lastAt": "@m:-71"
                 }
             ]
         },
@@ -286,10 +460,10 @@
             {
                 "alert": 41,
                 "at": "@m:-12",
-                "scenario": "homelab/edge-signin-flood",
+                "scenario": "homelab/auth-refused-signins",
                 "client": "203.0.113.24",
-                "events": 131,
-                "host": "media.example.test",
+                "events": 13,
+                "host": "auth.example.test",
                 "outcome": "would-block",
                 "shield": null
             },
@@ -326,7 +500,7 @@
             {
                 "alert": 37,
                 "at": "@m:-205",
-                "scenario": "homelab/edge-signin-flood",
+                "scenario": "homelab/edge-denied-burst",
                 "client": "198.51.100.4",
                 "events": 240,
                 "host": "media.example.test",
@@ -346,7 +520,7 @@
             {
                 "alert": 35,
                 "at": "@m:-420",
-                "scenario": "homelab/edge-signin-flood",
+                "scenario": "homelab/edge-denied-burst",
                 "client": "",
                 "events": 118,
                 "host": "links.example.test",
@@ -366,10 +540,10 @@
             {
                 "alert": 33,
                 "at": "@m:-905",
-                "scenario": "homelab/edge-signin-flood",
+                "scenario": "homelab/auth-refused-signins",
                 "client": "203.0.113.24",
-                "events": 126,
-                "host": "media.example.test",
+                "events": 14,
+                "host": "auth.example.test",
                 "outcome": "blocked",
                 "shield": null
             },
@@ -386,15 +560,44 @@
             {
                 "alert": 31,
                 "at": "@m:-960",
-                "scenario": "homelab/edge-signin-flood",
+                "scenario": "homelab/auth-refused-signins",
                 "client": "198.51.100.130",
-                "events": 104,
-                "host": "media.example.test",
+                "events": 13,
+                "host": "auth.example.test",
                 "outcome": "before-block",
                 "shield": null
             }
         ],
         "blocks": [],
+        "hits": [
+            {
+                "client": "2001:db8:9::c4",
+                "source": "community",
+                "host": "app.example.test",
+                "firstAt": "@m:-95",
+                "lastAt": "@m:-94",
+                "requests": 8,
+                "refused": 0
+            },
+            {
+                "client": "203.0.113.177",
+                "source": "list:Example scanners",
+                "host": "links.example.test",
+                "firstAt": "@m:-118",
+                "lastAt": "@m:-94",
+                "requests": 6,
+                "refused": 0
+            },
+            {
+                "client": "198.51.100.201",
+                "source": "community",
+                "host": "media.example.test",
+                "firstAt": "@m:-340",
+                "lastAt": "@m:-338",
+                "requests": 6,
+                "refused": 0
+            }
+        ],
         "exemptions": [
             {
                 "client": "203.0.113.61",
@@ -402,6 +605,13 @@
                 "until": "@m:550",
                 "actor": "@actor",
                 "reason": "A family member's connection at a hotel."
+            },
+            {
+                "client": "2001:db8:44::7",
+                "at": "@m:-2000",
+                "until": null,
+                "actor": "@actor",
+                "reason": "A relative's connection that the community list names."
             }
         ],
         "history": [
@@ -427,7 +637,7 @@
                 "action": "confirm",
                 "target": "media.example.test",
                 "reason": "The dashboard and one app answered from outside.",
-                "outcome": "Block is confirmed. Traefik served 214 requests on the selected names during the trial."
+                "outcome": "Block is confirmed. Asked for from outside during the trial: media.example.test. Every selected name was."
             },
             {
                 "at": "@m:-901",
@@ -442,7 +652,7 @@
                 "actor": "edge:agent",
                 "action": "block",
                 "target": "203.0.113.24",
-                "reason": "homelab/edge-signin-flood",
+                "reason": "homelab/auth-refused-signins",
                 "outcome": "Blocked for 15 minutes."
             },
             {
@@ -450,8 +660,32 @@
                 "actor": "@actor",
                 "action": "activate",
                 "target": "media.example.test",
-                "reason": "A try-out against a sign-in flood.",
+                "reason": "A try-out against repeated refused sign-ins.",
                 "outcome": "Block is on trial for 5 minutes. Blocks last 15 minutes."
+            },
+            {
+                "at": "@m:-2000",
+                "actor": "@actor",
+                "action": "unblock",
+                "target": "2001:db8:44::7",
+                "reason": "A relative's connection that the community list names.",
+                "outcome": "The address was not blocked. Nothing blocks it now."
+            },
+            {
+                "at": "@m:-2880",
+                "actor": "@actor",
+                "action": "central-connect",
+                "target": "",
+                "reason": "Receive the community list.",
+                "outcome": "CrowdSec is registered with its Central API and signed in. It receives the community list and shares no event, address or log."
+            },
+            {
+                "at": "@m:-2900",
+                "actor": "@actor",
+                "action": "setup",
+                "target": "",
+                "reason": "First setup of this Edge.",
+                "outcome": "Installed crowdsec and cscli. Detection runs."
             }
         ]
     },
@@ -462,7 +696,7 @@
         "refused": null,
         "measured": {
             "trialUntil": null,
-            "served": null,
+            "untried": null,
             "open": null,
             "answered": null,
             "client": "203.0.113.61",
@@ -477,9 +711,10 @@
                     "rejected": 9
                 }
             ],
+            "list": null,
+            "exempt": true,
             "exemptUntil": "@m:550",
             "effective": true,
-            "removed": null,
             "checks": [
                 {
                     "check": "Route file",
@@ -489,12 +724,12 @@
                 {
                     "check": "Other rules",
                     "ok": true,
-                    "detail": "No other block names this address. Each address has at most one."
+                    "detail": "No other block and no enforced list names this address."
                 },
                 {
                     "check": "Network ranges",
                     "ok": true,
-                    "detail": "The route names single addresses only. No range can cover this one."
+                    "detail": "Both routes name single addresses only. A range on a list is never enforced, so no range can cover this address."
                 },
                 {
                     "check": "Cache",
@@ -504,9 +739,18 @@
                 {
                     "check": "Reimport",
                     "ok": true,
-                    "detail": "The detection behind the block is never applied again. CrowdSec decisions are not read."
+                    "detail": "The detection behind a block is never applied again. The lists are read again every few minutes, and an exempt address is left out each time. A new detection of this address is recorded but does not block while its exemption lasts."
                 }
-            ]
+            ],
+            "removed": null,
+            "installed": null,
+            "complete": null,
+            "registered": null,
+            "reached": null,
+            "enrolled": null,
+            "restarted": null,
+            "restored": null,
+            "skipped": null
         }
     }
 }

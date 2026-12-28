@@ -29,14 +29,34 @@ struct Requested {
 struct Returned {
     at: DateTime<Utc>,
     reason: String,
+    /// Edge brings the confirmed terms back by itself once its checks pass.
+    resumes: bool,
+    /// The blocking that ended had been confirmed, so its end is a gap to what the
+    /// operator wants. A trial that ended is not.
+    confirmed: bool,
 }
 
-/// The confirmed terms of blocking. They exist only outside Observe.
+/// What Traefik answered on one selected name during the trial, by where the request
+/// came from. Only a request from outside the homelab is evidence for a visitor.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Tried {
+    host: String,
+    answered: u64,
+    redirected: u64,
+    /// Requests from the homelab's own networks and addresses.
+    inside: u64,
+    last_outside_at: Option<DateTime<Utc>>,
+}
+
+/// The terms Edge enforces. They exist only outside Observe.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Terms {
     hosts: Vec<String>,
     scenarios: Vec<String>,
+    /// The external lists whose addresses are refused.
+    lists: Vec<String>,
     ban_minutes: i64,
     /// Only detections made after this moment can block.
     since: DateTime<Utc>,
@@ -44,9 +64,35 @@ struct Terms {
     deadline: Option<DateTime<Utc>>,
     /// When Traefik last answered from the current route file.
     verified_at: Option<DateTime<Utc>>,
-    /// Requests Traefik served on the selected names since blocking started.
-    served: u64,
+    tried: Vec<Tried>,
     actor: String,
+}
+
+/// The terms an operator confirmed after a trial, kept apart from what Edge enforces.
+/// They end with a chosen Observe, the emergency stop and every cause that is not an
+/// ordinary restart.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::ops) struct Policy {
+    pub hosts: Vec<String>,
+    pub scenarios: Vec<String>,
+    pub lists: Vec<String>,
+    pub ban_minutes: i64,
+    confirmed_at: DateTime<Utc>,
+    actor: String,
+}
+
+/// Block was confirmed and Edge is in Observe.
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Divergence {
+    since: DateTime<Utc>,
+    reason: String,
+    /// Edge closes the gap by itself once nothing is left in `waiting`.
+    resumes: bool,
+    waiting: Vec<String>,
+    /// `wait` when Edge resumes by itself, `activate` when an operator has to confirm
+    /// Block again.
+    action: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -54,15 +100,104 @@ struct Scenario {
     name: String,
     label: String,
     description: String,
+    /// The detection is not about one public app, so its client is kept from every
+    /// selected name.
+    anywhere: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Limits {
     blocks: u32,
+    exemptions: u32,
+    /// How many listed addresses one route can refuse.
+    listed: u32,
     ban_minutes: [i64; 2],
     exempt_minutes: [i64; 2],
     trial_minutes: i64,
+}
+
+/// One thing the feature needs on Edge, and who can provide it.
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Step {
+    key: String,
+    label: String,
+    done: bool,
+    /// `setup` is the setup action here, `host-files` the approval of Edge's host
+    /// files, `updates` the Updates page and `wait` nobody.
+    action: Option<String>,
+    detail: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Setup {
+    complete: bool,
+    steps: Vec<Step>,
+}
+
+/// One source of addresses CrowdSec received: its community list or a list the Console
+/// account subscribes to.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Source {
+    key: String,
+    name: String,
+    addresses: u64,
+    /// Entries that name a network. Edge refuses single addresses only.
+    ranges: u64,
+    other: u64,
+    updated_at: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
+    /// The operator confirmed blocking for this source.
+    confirmed: bool,
+    /// Addresses Edge would refuse, addresses it never blocks and addresses beyond the
+    /// limit. Nothing when the trusted proxies or own addresses are not known.
+    eligible: Option<u64>,
+    protected: Option<u64>,
+    over: Option<u64>,
+}
+
+/// The optional connection to CrowdSec's Central API, and what it brought.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Central {
+    registered: bool,
+    /// This run of CrowdSec got the registration. It starts without it when the
+    /// Central API does not accept the sign-in.
+    connected: bool,
+    checked_at: Option<DateTime<Utc>>,
+    reached: Option<bool>,
+    reached_at: Option<DateTime<Utc>>,
+    /// The Console counts this CrowdSec as part of an account.
+    enrolled: bool,
+    plan: String,
+    retried_at: Option<DateTime<Utc>>,
+    restarts: u8,
+    /// Every Console option that shares something is off. Nothing when unreadable.
+    sharing_off: Option<bool>,
+    read_at: Option<DateTime<Utc>>,
+    failed_at: Option<DateTime<Utc>>,
+    /// Decisions of an origin Edge does not use.
+    foreign: u64,
+    limit: u32,
+    /// Listed addresses the block route refuses right now.
+    enforced: u64,
+    published_at: Option<DateTime<Utc>>,
+    sources: Vec<Source>,
+}
+
+/// Requests from one listed address on one selected name. `refused` of them were
+/// refused; the others were counted while that list was not enforced.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Hit {
+    client: String,
+    source: String,
+    host: String,
+    first_at: DateTime<Utc>,
+    last_at: DateTime<Utc>,
+    requests: u64,
+    refused: u64,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -95,7 +230,13 @@ struct Coverage {
 struct Hour {
     hour: DateTime<Utc>,
     requests: u64,
+    /// Requests refused for a block Edge made from its own detection.
     rejected: u64,
+    /// Requests refused because an external list names the client.
+    listed: u64,
+    /// Requests from a listed client that were served: Observe, or a list that is not
+    /// confirmed.
+    matched: u64,
     /// Requests whose log line named no single client.
     unattributed: u64,
     detections: u64,
@@ -176,12 +317,13 @@ pub(in crate::ops) struct Block {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
-struct Exemption {
-    client: String,
+pub(in crate::ops) struct Exemption {
+    pub client: String,
     at: DateTime<Utc>,
-    until: DateTime<Utc>,
+    /// Nothing for an exemption that lasts until an operator removes it.
+    pub until: Option<DateTime<Utc>>,
     actor: String,
-    reason: String,
+    pub reason: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -198,39 +340,62 @@ struct Entry {
 #[serde(rename_all = "camelCase")]
 pub(in crate::ops) struct Status {
     pub checked_at: DateTime<Utc>,
+    /// Made up once by each installation of the feature on Edge. A new one means
+    /// Edge was set up again without its saved state.
+    pub installation: String,
     /// Counts mode changes. A change reviewed against an older one is refused.
     pub revision: u64,
     /// What Traefik can refuse right now, whatever was asked for.
     pub actual: Mode,
     requested: Option<Requested>,
-    /// The last automatic return to Observe and why.
+    /// The last return to Observe that nobody chose, and why.
     returned: Option<Returned>,
+    /// Block was confirmed and Edge is in Observe.
+    divergence: Option<Divergence>,
     /// Set by the console command on Edge. Blocking stays off until an operator
     /// acknowledges it in a new activation.
     emergency_stop: bool,
     terms: Option<Terms>,
+    pub policy: Option<Policy>,
     eligible_hosts: Vec<String>,
     scenarios: Vec<Scenario>,
     limits: Limits,
+    setup: Setup,
     health: Health,
     coverage: Vec<Coverage>,
+    central: Central,
     traffic: Traffic,
     detections: Vec<Detection>,
     pub blocks: Vec<Block>,
-    exemptions: Vec<Exemption>,
+    hits: Vec<Hit>,
+    pub exemptions: Vec<Exemption>,
     history: Vec<Entry>,
 }
 
 impl Status {
     /// Edge names what is missing by code. The operator reads sentences.
     pub(in crate::ops) fn explain(&mut self) {
-        for missing in &mut self.health.missing {
+        let waiting = self
+            .divergence
+            .iter_mut()
+            .flat_map(|gap| gap.waiting.iter_mut());
+        for missing in self.health.missing.iter_mut().chain(waiting) {
             *missing = homelab_versions::update_failure("edge-security-control", missing)
                 .unwrap_or(
                     "Edge reported a condition this dashboard version does not know.",
                 )
                 .to_owned();
         }
+    }
+
+    /// How many listed addresses the block route refuses.
+    pub(in crate::ops) fn listed(&self) -> u64 {
+        self.central.enforced
+    }
+
+    /// Whether every step of the setup on Edge is done.
+    pub(in crate::ops) fn ready(&self) -> bool {
+        self.setup.complete
     }
 }
 
@@ -242,6 +407,14 @@ pub(in crate::ops) enum Action {
     Observe,
     Unblock,
     Unexempt,
+    /// Install CrowdSec on Edge and start the feature's units. Safe to repeat.
+    Setup,
+    /// Register CrowdSec with its Central API, or sign in to it anew.
+    Connect,
+    /// Remove that registration from Edge with everything it brought.
+    Disconnect,
+    /// Take over exemptions an earlier installation of Edge held.
+    Restore,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -256,18 +429,34 @@ struct Check {
 #[serde(rename_all = "camelCase")]
 pub(in crate::ops) struct Measured {
     pub trial_until: Option<DateTime<Utc>>,
-    pub served: Option<u64>,
+    /// The selected names nobody outside the homelab asked for during the trial.
+    pub untried: Option<Vec<String>>,
     /// No selected name is refused any more.
     pub open: Option<bool>,
     /// Traefik answered, so `open` is its answer and not its silence.
     pub answered: Option<bool>,
     pub client: Option<String>,
     pub lifted: Option<Vec<Block>>,
+    /// The external list that names the address, when one does.
+    pub list: Option<String>,
+    /// The address is exempt after the change.
+    pub exempt: Option<bool>,
     pub exempt_until: Option<DateTime<Utc>>,
     /// Traefik confirmed that the address is no longer refused.
     pub effective: Option<bool>,
     checks: Option<Vec<Check>>,
     pub removed: Option<bool>,
+    /// What the setup installed, and whether every step is done after it.
+    pub installed: Option<Vec<String>>,
+    pub complete: Option<bool>,
+    /// The connection to the Central API after the change.
+    pub registered: Option<bool>,
+    pub reached: Option<bool>,
+    pub enrolled: Option<bool>,
+    pub restarted: Option<bool>,
+    /// Exemptions taken over from an earlier installation, and those left out.
+    pub restored: Option<u32>,
+    pub skipped: Option<u32>,
 }
 
 /// The last change a verified operator made, with what Edge answered.
@@ -296,6 +485,35 @@ pub(in crate::ops) struct Overview {
     /// The status is older than three minutes. Edge returns to Observe by itself when
     /// the reads stop for five.
     pub stale: bool,
+    /// Whether Edge answered the newest read. Nothing before the first one finished.
+    pub answered: Option<bool>,
     pub status: Option<Status>,
     pub change: Option<Change>,
+    /// The operator's choices as the dashboard keeps them. They belong to an earlier
+    /// installation of Edge while `installation` differs from the status: then its
+    /// exemptions wait for an operator to restore them or put them aside.
+    pub kept: Option<Kept>,
+}
+
+/// An exemption as the dashboard keeps it for an Edge that is set up again.
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(in crate::ops) struct KeptExemption {
+    pub client: String,
+    pub until: Option<DateTime<Utc>>,
+    pub reason: String,
+}
+
+/// The operator's choices on one installation of Edge: who is exempt, and the terms
+/// last confirmed. No block, detection or mode is kept, so nothing old can block.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::ops) struct Kept {
+    pub installation: String,
+    pub kept_at: DateTime<Utc>,
+    pub exemptions: Vec<KeptExemption>,
+    pub hosts: Vec<String>,
+    pub scenarios: Vec<String>,
+    pub lists: Vec<String>,
+    pub ban_minutes: Option<i64>,
 }

@@ -5,7 +5,14 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::io::Read;
-use std::{fs::File, path::Path, time::Duration};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+/// The prefix of the directory a release is staged in, beside the program.
+const STAGING: &str = ".homelab-update-";
 
 pub(super) fn supported(s: &str) -> bool {
     spec(s).is_some()
@@ -299,7 +306,7 @@ async fn release(
         fetch.github(repo, &tag, &asset, sums.as_deref()).await?
     };
     let dir = tempfile::Builder::new()
-        .prefix(".homelab-update-")
+        .prefix(STAGING)
         .tempdir_in(parent)?;
     let mut package = tempfile::tempfile_in(dir.path())?;
     let download_limit = if adguard { 100 << 20 } else { 512 << 20 };
@@ -318,6 +325,22 @@ async fn release(
     archive::linux_binary(&staged)?;
     super::chmod(&staged, 0o700)?;
     Ok((dir, staged))
+}
+
+/// Removes what an installer that was killed left in the directory. Whoever stages a
+/// release there holds the directory's lock, so under it nothing found is in use.
+fn sweep(parent: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(parent)? {
+        let entry = entry?;
+        let staging = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(STAGING));
+        if staging && entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// The largest program file accepted for the component.
@@ -345,14 +368,10 @@ pub(super) async fn first(
     }
     std::fs::create_dir_all(parent)?;
     let _lock = lock(parent)?;
-    let absent = |path: &Path| -> Result<()> {
-        match std::fs::symlink_metadata(path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e.into()),
-            Ok(_) => Err("native_program_present".into()),
-        }
-    };
-    absent(path)?;
+    sweep(parent)?;
+    if !vacant(path)? {
+        return Err("native_program_present".into());
+    }
     let (dir, staged) = release(component, parent, new, fetch, None).await?;
     if version(&staged, arg, component).await? != new {
         return Err("native_version_changed".into());
@@ -367,7 +386,8 @@ pub(super) async fn first(
         if !links::versioned(name, &file) {
             return Err("native_version_changed".into());
         }
-        absent(&fresh)?;
+        // A file of that name without its link is what an installation that was
+        // interrupted left. The release that was just checked takes its place.
         std::fs::rename(&staged, &fresh)?;
         if let Err(e) = links::point(path, &fresh, dir.path()) {
             let _ = std::fs::remove_file(&fresh);
@@ -404,6 +424,7 @@ pub(super) async fn install(
     let (_, _, _, arg, _) = spec(component).ok_or("unknown_native_provider")?;
     let parent = path.parent().ok_or("invalid_native_path")?;
     let _lock = lock(parent)?;
+    sweep(parent)?;
     let limit = limit(component);
     // A stable path links to the installed version. The new one is then added beside it.
     let linked = links::current(path)?;
@@ -557,5 +578,210 @@ pub(super) async fn install(
     }
     // The probe above is the one that could still return to the old version, so the
     // caller does not probe a second time after that is no longer possible.
+    Ok(if probed { Active::Verified } else { was })
+}
+
+/// The version of the program at `path`, or nothing when no program is there.
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(super) async fn installed(component: &str, path: &Path) -> Result<Option<String>> {
+    let (_, _, _, arg, _) = spec(component).ok_or("unknown_native_provider")?;
+    if vacant(path)? {
+        return Ok(None);
+    }
+    version(path, arg, component).await.map(Some)
+}
+
+/// Whether no program is at `path`: nothing is there, or a link that leads nowhere.
+fn vacant(path: &Path) -> Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e.into()),
+        Ok(found) => Ok(found.is_symlink() && !path.exists()),
+    }
+}
+
+/// One program of a pair while both are updated.
+struct Half<'a> {
+    component: &'a str,
+    path: &'a Path,
+    argument: &'static str,
+    /// The version it had.
+    found: String,
+    /// Its new version, unpacked and verified, until it takes its place.
+    staged: Option<(tempfile::TempDir, PathBuf)>,
+    /// The file its stable path led to, and the one it leads to now.
+    switched: Option<(PathBuf, PathBuf)>,
+}
+
+/// Points every program that was switched back at the version it had.
+fn back(halves: &[Half], scratch: &Path) {
+    for half in halves {
+        if let Some((previous, fresh)) = &half.switched {
+            let _ = links::point(half.path, previous, scratch);
+            let _ = std::fs::remove_file(fresh);
+        }
+    }
+}
+
+/// Two programs that come from one release and only work together, such as CrowdSec
+/// and its command line tool, which share one database. Whichever of them the update
+/// names, both end at `new`. When the service does not come back healthy with the new
+/// pair, both return to the versions they had, and the service is started with those.
+pub(super) async fn pair(
+    programs: [(&str, &Path); 2],
+    requested: &str,
+    activation: Activation<'_>,
+    old: &str,
+    new: &str,
+    fetch: &Fetch<'_>,
+) -> Result<Active> {
+    let Activation {
+        service, health, ..
+    } = activation;
+    let service = service.ok_or("invalid_installer_recipe")?;
+    let parent = programs[0].1.parent().ok_or("invalid_native_path")?;
+    if programs
+        .iter()
+        .any(|(_, path)| path.parent() != Some(parent) || !links::stable(path))
+    {
+        return Err("invalid_native_path".into());
+    }
+    let _lock = lock(parent)?;
+    sweep(parent)?;
+    // As for a single program: the unit must name the stable path before it is a link.
+    let (_, loaded) = command::capture(
+        "/usr/bin/systemctl",
+        ["show", "--property", "ExecStart", "--value", service],
+        false,
+    )
+    .await?;
+    let link = programs[0].1.to_str().ok_or("invalid_native_path")?;
+    if !loaded.contains(&format!("path={link} ;")) {
+        return Err("native_path_changed".into());
+    }
+    let was = active(Some(service)).await?;
+    let mut halves = Vec::new();
+    let mut originals = Vec::new();
+    for (component, path) in programs {
+        let (_, _, _, argument, _) = spec(component).ok_or("unknown_native_provider")?;
+        let linked = links::current(path)?;
+        let (original, identity, hash) =
+            signature(linked.as_deref().unwrap_or(path), limit(component))?;
+        let found = version(path, argument, component).await?;
+        // The update of the other program may have brought this one along already.
+        if component == requested && found != old && found != new {
+            return Err("native_version_changed".into());
+        }
+        originals.push((original, identity, hash));
+        halves.push(Half {
+            component,
+            path,
+            argument,
+            found,
+            staged: None,
+            switched: None,
+        });
+    }
+    for half in &mut halves {
+        if half.found != new {
+            let staged = release(half.component, parent, new, fetch, None).await?;
+            if version(&staged.1, half.argument, half.component).await? != new {
+                return Err("native_version_changed".into());
+            }
+            half.staged = Some(staged);
+        }
+    }
+    if active(Some(service)).await? != was {
+        return Err("native_install_changed".into());
+    }
+    for (half, (original, identity, hash)) in halves.iter().zip(&originals) {
+        let linked = links::current(half.path)?;
+        let installed = linked.as_deref().unwrap_or(half.path);
+        let (_file, identity_now, hash_now) =
+            signature(installed, limit(half.component))?;
+        if identity_now != *identity
+            || hash_now != *hash
+            || version(half.path, half.argument, half.component).await? != half.found
+        {
+            return Err("native_binary_changed".into());
+        }
+        if let Some((_, staged)) = &half.staged {
+            let stage = File::open(staged)?;
+            #[cfg(target_os = "linux")]
+            crate::files::copy_access(&stage, Some(original))?;
+            #[cfg(not(target_os = "linux"))]
+            let _ = original;
+            stage.sync_all()?;
+        }
+    }
+    let scratch = tempfile::Builder::new()
+        .prefix(STAGING)
+        .tempdir_in(parent)?;
+    let switch = |half: &mut Half| -> Result<()> {
+        let Some((_dir, staged)) = half.staged.take() else {
+            return Ok(());
+        };
+        // A program that is still a plain file becomes a link to that same file first,
+        // so it can return to it.
+        let previous = match links::current(half.path)? {
+            Some(previous) => previous,
+            None => links::keep(half.path, &half.found, scratch.path())?,
+        };
+        let name = half.path.file_name().and_then(|name| name.to_str());
+        let name = name.ok_or("invalid_native_path")?;
+        let file = format!("{name}-{new}");
+        let fresh = parent.join(&file);
+        if !links::versioned(name, &file) || fresh == previous {
+            return Err("native_version_changed".into());
+        }
+        std::fs::rename(&staged, &fresh)?;
+        // On record before the link moves: a link that may already name the new
+        // version is one to take back.
+        half.switched = Some((previous, fresh.clone()));
+        links::point(half.path, &fresh, scratch.path())
+    };
+    for index in 0..halves.len() {
+        if let Err(e) = switch(&mut halves[index]) {
+            back(&halves, scratch.path());
+            return Err(e);
+        }
+    }
+    File::open(parent)?.sync_all()?;
+    let restart = async || match was {
+        Active::Running => {
+            crate::software::run("/usr/bin/systemctl", &["restart", service], 120)
+                .await
+                .map(drop)
+        }
+        _ => Ok(()),
+    };
+    let started = restart().await;
+    let mut works =
+        started.is_ok() && active(Some(service)).await.is_ok_and(|s| s == was);
+    for half in &halves {
+        works = works
+            && version(half.path, half.argument, half.component)
+                .await
+                .is_ok_and(|found| found == new);
+    }
+    let probed = was == Active::Running && !health.is_empty();
+    if works && probed {
+        // The health command of either target asks the tool to sign in to the service,
+        // which only a pair that works together answers.
+        works = super::readiness(health, "native_activation_failed")
+            .await
+            .is_ok();
+    }
+    if !works {
+        back(&halves, scratch.path());
+        let _ = restart().await;
+        started?;
+        return Err("native_activation_failed".into());
+    }
+    for half in &halves {
+        if let Some((previous, fresh)) = &half.switched {
+            links::prune(half.path, [previous, fresh])?;
+        }
+    }
     Ok(if probed { Active::Verified } else { was })
 }

@@ -11,9 +11,29 @@ const exemptions = [
     ["60", "1 hour"],
     ["360", "6 hours"],
     ["1440", "24 hours"],
+    ["lasting", "Until an operator removes it"],
 ] as const;
+type Exemption = (typeof exemptions)[number][0];
 
-/** Lift the block on one address, or remove its exemption, with the exact record in view.
+const texts = {
+    unblock: [
+        "Lift this block?",
+        "Edge rewrites the block route without this address and asks Traefik which route it uses. Success is reported only when Traefik confirmed it.",
+        "Lift block",
+    ],
+    exempt: [
+        "Exempt this address?",
+        "A list names an address again at every reading, so only an exemption keeps it from being refused. Edge rewrites the route without this address and asks Traefik which route it uses.",
+        "Exempt address",
+    ],
+    unexempt: [
+        "Remove this exemption?",
+        "New detections of this address, and a list that names it, can block it again while Block is on.",
+        "Remove exemption",
+    ],
+} as const;
+
+/** Lift the block on one address, exempt it from a list, or remove its exemption, with the exact record in view.
  * @param props - The selected row with its address and action, and the action that closes the dialog.
  * @returns A confirmation that succeeds only when Edge measured the effect in Traefik.
  */
@@ -26,19 +46,19 @@ export function ClientDialog({
 }) {
     const request = useRequest();
     const [reason, setReason] = useState("");
-    const [minutes, setMinutes] = useState<(typeof exemptions)[number][0]>("0");
+    const action = row.action ?? "unblock";
+    const [exemption, setExemption] = useState<Exemption>(
+        action === "exempt" ? "1440" : "0"
+    );
     const change = useSecurityChange();
-    const lift = row.action === "unblock";
+    const lift = action !== "unexempt";
     const client = row.client ?? "";
+    const [title, description, confirmLabel] = texts[action];
     return (
         <ConfirmDialog
-            title={lift ? "Lift this block?" : "Remove this exemption?"}
-            description={
-                lift
-                    ? "Edge rewrites the block route without this address and asks Traefik which route it uses. Success is reported only when Traefik confirmed it."
-                    : "New detections of this address can block it again while Block is on."
-            }
-            confirmLabel={lift ? "Lift block" : "Remove exemption"}
+            title={title}
+            description={description}
+            confirmLabel={confirmLabel}
             variant="primary"
             confirmDisabled={!client || reason.trim().length === 0}
             onClose={onClose}
@@ -51,7 +71,9 @@ export function ClientDialog({
                                   action: "unblock",
                                   reason: reason.trim(),
                                   client,
-                                  exemptMinutes: Number(minutes),
+                                  ...(exemption === "lasting"
+                                      ? { exemptLasting: true }
+                                      : { exemptMinutes: Number(exemption) }),
                               }
                             : { action: "unexempt", reason: reason.trim(), client },
                     })
@@ -69,13 +91,15 @@ export function ClientDialog({
             />
             {lift && (
                 <FormField
-                    label="Exemption afterwards"
-                    description="An exempt address is still detected but not blocked. An exemption opens nothing that sign-in or source limits protect."
+                    label={action === "exempt" ? "Exempt for" : "Exemption afterwards"}
+                    description="An exempt address is still detected but not blocked, by a detection or by a list. An exemption opens nothing that sign-in or source limits protect."
                 >
                     <Select
-                        value={minutes}
-                        onChange={setMinutes}
-                        options={exemptions.map(([value, label]) => ({ value, label }))}
+                        value={exemption}
+                        onChange={setExemption}
+                        options={exemptions
+                            .filter(([value]) => action !== "exempt" || value !== "0")
+                            .map(([value, label]) => ({ value, label }))}
                     />
                 </FormField>
             )}

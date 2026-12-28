@@ -3,7 +3,7 @@
 //! Nothing here can refuse a request: only the route file does that, and the guard
 //! removes it whenever this file and the route file disagree.
 use super::{Checked, Site, address::Shield};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -18,8 +18,15 @@ pub(super) const HISTORY: usize = 300;
 /// Blocks are for single clients that stand out. A longer list is a flood, where a
 /// short ban on single addresses is the wrong tool.
 pub(super) const BLOCKS: usize = 50;
+/// A block ends at the agent's first run that is this close to the time the block was
+/// given. The agent runs every 20 seconds, reads CrowdSec before it writes the route,
+/// and Traefik takes a moment to load a changed file. With this lead the address is
+/// served again before that time.
+const LEAD: TimeDelta = TimeDelta::seconds(40);
 pub(super) const EXEMPTIONS: usize = 50;
 pub(super) const HOURS: usize = 72;
+/// The listed clients that came by most recently.
+pub(super) const HITS: usize = 100;
 const ROUTERS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,9 +53,50 @@ pub(super) struct Requested {
 pub(super) struct Returned {
     pub at: DateTime<Utc>,
     pub reason: String,
+    /// The cause was an ordinary restart or a pause in contact, so Edge brings the
+    /// confirmed terms back by itself once every check passes.
+    pub resumes: bool,
+    /// How long Edge had been silent when the return was noticed. A restart takes
+    /// minutes; a state that comes back after longer than that is not continued.
+    pub away_seconds: i64,
+    /// How often Edge tried to bring the terms back and Traefik did not confirm them.
+    pub attempts: u8,
+    /// Whether the blocking that ended had been confirmed. A trial nobody confirmed is
+    /// over, and nothing about it is left to want.
+    pub confirmed: bool,
 }
 
-/// The confirmed terms of blocking. They exist only outside Observe.
+/// What the operator confirmed with "Keep blocking": the wish to block, apart from
+/// whether Edge blocks right now. It survives a return to Observe that an ordinary
+/// restart caused. An emergency stop, a chosen Observe and a failed check remove it.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Policy {
+    pub hosts: Vec<String>,
+    pub scenarios: Vec<String>,
+    pub lists: Vec<String>,
+    pub ban_seconds: i64,
+    pub confirmed_at: DateTime<Utc>,
+    pub actor: String,
+}
+
+/// What Traefik served on one selected name during the trial, by where the request
+/// came from. No address is kept.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Tried {
+    /// From outside the homelab, answered with the content or "not modified".
+    pub answered: u64,
+    /// From outside the homelab, answered with a redirect. That is the whole answer of
+    /// a short link, and it is also how an app sends a visitor to sign in.
+    pub redirected: u64,
+    /// From the homelab's own networks and addresses. Such a request does not come the
+    /// way a visitor's does.
+    pub inside: u64,
+    pub last_outside_at: Option<DateTime<Utc>>,
+}
+
+/// The terms Edge blocks on. They exist only outside Observe.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Enforcement {
@@ -56,6 +104,9 @@ pub(super) struct Enforcement {
     /// The detections that may block, as they were listed when the operator confirmed.
     /// A detection a later release adds is not among them.
     pub scenarios: Vec<String>,
+    /// The external lists whose addresses are refused, as the operator confirmed them.
+    /// A list that appears later is not among them.
+    pub lists: Vec<String>,
     pub ban_seconds: i64,
     /// Only detections made after this moment can block.
     pub since: DateTime<Utc>,
@@ -64,12 +115,27 @@ pub(super) struct Enforcement {
     pub boot: String,
     /// Names the route file on disk to the probe.
     pub nonce: String,
-    /// The addresses that file names.
+    /// The fingerprint of that file as it was written. A file with another one is not
+    /// the file on record.
+    pub digest: String,
+    /// The addresses that file names for a local block.
     pub published: Vec<IpAddr>,
+    /// How many addresses it names from the lists, and their fingerprint.
+    pub listed: u64,
+    pub listed_digest: String,
+    /// When the first of those runs out.
+    pub listed_until: Option<DateTime<Utc>>,
+    /// When the list part of the file last changed.
+    pub listed_at: Option<DateTime<Utc>>,
+    /// The fingerprint of the addresses that are never blocked, as the file was made.
+    pub shielded: String,
+    /// The Traefik process that file was written for. A Traefik that started since
+    /// began without the file.
+    pub traefik: String,
     /// When Traefik last answered the probe from that file.
     pub verified_at: Option<DateTime<Utc>>,
-    /// Requests Traefik served on the selected names since then.
-    pub served: u64,
+    /// What Traefik served on each selected name during the trial.
+    pub tried: BTreeMap<String, Tried>,
     pub actor: String,
 }
 
@@ -96,12 +162,20 @@ pub(super) struct Block {
     pub rejected: u64,
 }
 
+impl Block {
+    /// Whether the block has ended, which is a little before the time it was given.
+    pub(super) fn over(&self, now: DateTime<Utc>) -> bool {
+        self.until <= now + LEAD
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Exemption {
     pub client: IpAddr,
     pub at: DateTime<Utc>,
-    pub until: DateTime<Utc>,
+    /// Without an end the exemption lasts until an operator removes it.
+    pub until: Option<DateTime<Utc>>,
     pub actor: String,
     pub reason: String,
 }
@@ -151,6 +225,46 @@ pub(super) struct Hour {
     pub unattributed: u64,
     /// Counted here when a detection is made, so the count outlasts the listed details.
     pub detections: u64,
+    /// Refused because the client is on an external list.
+    pub listed: u64,
+    /// Served to a client on an external list that Edge does not refuse: in Observe, or
+    /// a list the operator has not confirmed.
+    pub matched: u64,
+}
+
+/// One client on an external list that asked for a public app. Its requests are counted
+/// as one row, so a client that keeps asking does not fill the list.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Hit {
+    pub client: IpAddr,
+    pub source: String,
+    pub host: String,
+    pub first_at: DateTime<Utc>,
+    pub last_at: DateTime<Utc>,
+    pub requests: u64,
+    pub refused: u64,
+}
+
+/// What CrowdSec learned about its connection to the Central API when it last started.
+/// It signs in once at every start, and an operator can start it again to ask anew.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Central {
+    /// Whether this run of CrowdSec got the registration. It starts without it when
+    /// the Central API does not accept the sign-in, because it would not start at all.
+    pub connected: bool,
+    pub checked_at: Option<DateTime<Utc>>,
+    /// Whether CrowdSec could sign in to the Central API at that moment.
+    pub reached: Option<bool>,
+    pub reached_at: Option<DateTime<Utc>>,
+    /// Whether the Console counts this CrowdSec as part of an account.
+    pub enrolled: bool,
+    pub plan: String,
+    /// When Edge last tried to get a CrowdSec that runs without its registration
+    /// connected, and how often it started CrowdSec again for that.
+    pub tried_at: Option<DateTime<Utc>>,
+    pub restarts: u8,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -186,7 +300,7 @@ impl Traffic {
     /// an empty one each, because every line of them has been read, unless lines were
     /// skipped on the way.
     pub(super) fn hour(&mut self, at: DateTime<Utc>) -> &mut Hour {
-        use chrono::{DurationRound, TimeDelta};
+        use chrono::DurationRound;
         let step = TimeDelta::hours(1);
         let hour = at.duration_trunc(step).unwrap_or(at);
         let newest = self.hours.back().map(|last| last.hour);
@@ -222,7 +336,7 @@ impl Traffic {
     /// Count one detection in the hour it was made. Without a record of that hour it
     /// counts in the newest one, so that no hour looks read that was not.
     pub(super) fn detected(&mut self, at: DateTime<Utc>) {
-        use chrono::{DurationRound, TimeDelta};
+        use chrono::DurationRound;
         let hour = at.duration_trunc(TimeDelta::hours(1)).unwrap_or(at);
         if self.hours.is_empty() {
             self.hours.push_back(Hour {
@@ -302,14 +416,19 @@ pub(super) struct Entry {
 pub(super) struct State {
     /// Counts mode changes, so a request reviewed against an older mode is refused.
     pub revision: u64,
+    /// Names this installation. A record with another name was made by another Edge.
+    pub installation: String,
     pub mode: Mode,
     pub requested: Option<Requested>,
     pub returned: Option<Returned>,
+    pub policy: Option<Policy>,
     pub enforcement: Option<Enforcement>,
     pub lingering: Vec<Lingering>,
     pub blocks: Vec<Block>,
     pub exemptions: Vec<Exemption>,
     pub detections: VecDeque<Detection>,
+    pub hits: VecDeque<Hit>,
+    pub central: Central,
     pub detector: Detector,
     pub traffic: Traffic,
     pub own: Own,
@@ -353,7 +472,38 @@ impl State {
     pub(super) fn exempt(&self, client: IpAddr, now: DateTime<Utc>) -> bool {
         self.exemptions
             .iter()
-            .any(|row| row.client == client && row.until > now)
+            .any(|row| row.client == client && row.until.is_none_or(|until| until > now))
+    }
+
+    /// Count one request of a listed client.
+    pub(super) fn hit(
+        &mut self,
+        client: IpAddr,
+        source: &str,
+        host: &str,
+        at: DateTime<Utc>,
+        refused: bool,
+    ) {
+        let found = self.hits.iter().position(|row| row.client == client);
+        let mut row = match found.and_then(|index| self.hits.remove(index)) {
+            Some(row) => row,
+            None => Hit {
+                client,
+                source: source.to_owned(),
+                host: host.to_owned(),
+                first_at: at,
+                last_at: at,
+                requests: 0,
+                refused: 0,
+            },
+        };
+        row.requests += 1;
+        row.refused += u64::from(refused);
+        row.last_at = row.last_at.max(at);
+        row.source = source.to_owned();
+        row.host = host.to_owned();
+        self.hits.push_front(row);
+        self.hits.truncate(HITS);
     }
 
     /// The addresses the route file must name right now.
@@ -361,7 +511,7 @@ impl State {
         let mut clients = self
             .blocks
             .iter()
-            .filter(|row| row.until > now)
+            .filter(|row| !row.over(now))
             .map(|row| row.client)
             .collect::<Vec<_>>();
         clients.sort_unstable();
