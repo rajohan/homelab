@@ -1,10 +1,12 @@
 //! Give the official CLI a private terminal for its password prompt. A token in
 //! argv, an environment variable, a shell script or a transcript is observable.
 use super::{Fault, Outcome};
+use crate::local;
 use std::{
     fs::File,
     io::{self, Write},
     os::fd::{AsRawFd, FromRawFd},
+    path::Path,
     process::Stdio,
     time::Duration,
 };
@@ -53,25 +55,40 @@ fn terminal() -> io::Result<(File, File)> {
     Ok((master, slave))
 }
 
-pub(super) async fn sign_in(home: &std::path::Path, token: &str) -> Outcome<()> {
+pub(super) enum Receipt {
+    Accepted,
+    Uncertain,
+}
+
+pub(super) async fn sign_in(
+    home: &Path,
+    token: &str,
+    pending: &Path,
+) -> Outcome<Receipt> {
     let (mut master, slave) = terminal()?;
     let mut cli = super::cli(home, &["login", "--token"])?;
     let mut child = cli.stdin(slave).stderr(Stdio::null()).spawn()?;
     let mut stdout = child.stdout.take().ok_or(FAILED)?;
     // Never answer a consent dialog or another unexpected prompt.
-    tokio::time::timeout(Duration::from_secs(35), async {
-        let mut prefix = [0; PROMPT.len()];
-        stdout.read_exact(&mut prefix).await.map_err(|_| FAILED)?;
-        if prefix != PROMPT {
-            return Err(FAILED);
-        }
+    let mut prefix = [0; PROMPT.len()];
+    tokio::time::timeout(Duration::from_secs(9), stdout.read_exact(&mut prefix))
+        .await
+        .map_err(|_| FAILED)?
+        .map_err(|_| FAILED)?;
+    if prefix != PROMPT {
+        return Err(FAILED);
+    }
+    // After this point the daemon may have accepted the token even if the
+    // client exits unsuccessfully or never closes stdout. Always reconcile.
+    local::write(pending, ".attempt-", b"", 0o600, Some(0))?;
+    let reply = tokio::time::timeout(Duration::from_secs(26), async {
         writeln!(master, "{token}")?;
         tokio::io::copy(&mut stdout.take(8192), &mut tokio::io::sink()).await?;
-        if !child.wait().await?.success() {
-            return Err(FAILED);
-        }
-        Ok(())
+        child.wait().await
     })
-    .await
-    .map_err(|_| FAILED)?
+    .await;
+    Ok(match reply {
+        Ok(Ok(status)) if status.success() => Receipt::Accepted,
+        _ => Receipt::Uncertain,
+    })
 }

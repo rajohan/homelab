@@ -157,7 +157,12 @@ async fn wait_for_gateway(home: &Path, pin: &Enrollment) -> Outcome<()> {
     Err(UNVERIFIED)
 }
 
-async fn restore(host: &str, home: &Path, pin: &Enrollment) -> Outcome<()> {
+async fn reconcile(
+    host: &str,
+    home: &Path,
+    pin: &Enrollment,
+    receipt: login::Receipt,
+) -> Outcome<()> {
     // The interface and switch were both off before this login. Nord may
     // restore the switch itself, or finish enabling it after a CLI timeout.
     let verify = async {
@@ -166,6 +171,11 @@ async fn restore(host: &str, home: &Path, pin: &Enrollment) -> Outcome<()> {
             return Err(CHANGED);
         }
         if !enabled(home).await? {
+            // A late or uncertain result authorizes verification and cleanup
+            // only. Never repeat an activation or override a subsequent pause.
+            if matches!(receipt, login::Receipt::Uncertain) {
+                return Err(UNVERIFIED);
+            }
             success(home, &["set", "meshnet", "on"]).await?;
         }
         wait_for_gateway(home, pin).await
@@ -178,18 +188,16 @@ async fn restore(host: &str, home: &Path, pin: &Enrollment) -> Outcome<()> {
             .await
             .map_err(|_| Fault("Could not disable an unverified Meshnet connection"))?;
     }
-    result
+    result?;
+    fs::remove_file(ATTEMPT)?;
+    Ok(())
 }
 
 async fn recover(host: &str, home: &Path, pin: &Enrollment) -> Outcome<()> {
     let last = Path::new(ATTEMPT);
     if interface()? {
         if last.try_exists()? {
-            if account(home).await? != pin.account || gateway(home).await? != pin.gateway
-            {
-                return Err(CHANGED);
-            }
-            fs::remove_file(last)?;
+            return reconcile(host, home, pin, login::Receipt::Uncertain).await;
         }
         return Ok(());
     }
@@ -222,11 +230,8 @@ async fn recover(host: &str, home: &Path, pin: &Enrollment) -> Outcome<()> {
     {
         return Err(UNKNOWN);
     }
-    // Even a timeout or a crash may have reached Nord. Never replay immediately.
-    local::write(last, ".attempt-", b"", 0o600, Some(0))?;
-    login::sign_in(home, &token).await?;
-    restore(host, home, pin).await?;
-    fs::remove_file(last)?;
+    let receipt = login::sign_in(home, &token, last).await?;
+    reconcile(host, home, pin, receipt).await?;
     println!("Recovered the enrolled Meshnet gateway and verified peer permissions.");
     Ok(())
 }

@@ -85,8 +85,9 @@ in `hosts_logging`. The shared reader on Mesh can supply only the log password.
    from both account and peer commands and a disabled Meshnet switch.
    It fetches the credential on demand, checks the enrollment, then uses
    the NordVPN terminal prompt. It checks the account and peer grants
-   after login and tries to turn off an unverified connection. It waits
-   at least 30 minutes before retrying a failed sign-in.
+   after login and tries to turn off an unverified connection, even if
+   the login command timed out. Only a confirmed login can turn Meshnet on.
+   A failed sign-in has a 30-minute retry delay.
 
 **Pause or rotate.** Stop the timer before any deliberate logout, credential
 rotation, device replacement or permission change. Run
