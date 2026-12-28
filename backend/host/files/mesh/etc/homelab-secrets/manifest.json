@@ -1,6 +1,6 @@
 {
   "host": "mesh",
-  "config": "hosts_logging",
+  "config": "apps_mesh",
   "files": {
     "log-ingest-password": {
       "secret": "HOMELAB_LOG_INGEST_PASSWORD",

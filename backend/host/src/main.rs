@@ -36,6 +36,8 @@ mod local;
 #[cfg(unix)]
 mod log_delivery;
 mod maintenance;
+#[cfg(target_os = "linux")]
+mod meshnet;
 mod metrics;
 #[cfg(unix)]
 mod monitoring;
@@ -167,6 +169,11 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     let result = match args.as_slice() {
+        #[cfg(target_os = "linux")]
+        [verb, action] if verb == "meshnet" => {
+            meshnet::run(action).await?;
+            return Ok(());
+        }
         [verb, host, flags @ ..] if verb == "retain-docker-images" => {
             let apply = match flags {
                 [] => false,

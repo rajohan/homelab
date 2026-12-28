@@ -745,6 +745,26 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/homelab-meshnet-recovery.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["mesh", "sentinel"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-meshnet-recovery.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/homelab-meshnet-recovery.timer",
+        mode: 0o644,
+        group: "root",
+        hosts: &["mesh", "sentinel"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-meshnet-recovery.timer"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/homelab-mira-browser-host.service",
         mode: 0o644,
         group: "root",
@@ -2476,6 +2496,19 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["monitor"],
         body: include_bytes!(
             "../../files/all/etc/victoriametrics/rules/logging-rules.yml"
+        ),
+        rollout: Rollout::Checked {
+            check: &["/usr/local/bin/vmalert", "-rule={}", "-dryRun"],
+            unit: "vmalert.service",
+        },
+    },
+    Entry {
+        path: "/etc/victoriametrics/rules/meshnet-rules.yml",
+        mode: 0o640,
+        group: "vmalert",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/victoriametrics/rules/meshnet-rules.yml"
         ),
         rollout: Rollout::Checked {
             check: &["/usr/local/bin/vmalert", "-rule={}", "-dryRun"],
