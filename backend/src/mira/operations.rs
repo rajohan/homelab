@@ -522,20 +522,25 @@ impl HostCall<'_> {
             || Error::precondition("The configured SSH host did not confirm a result.");
         self.check().await?;
         if self.op == SSH {
-            self.review_command(command).await?;
+            let reviewed = self.review_command(command).await?;
             self.check().await?;
+            let mut tx = self.pool.begin().await?;
+            reviewed.lock(&mut tx, self.who).await?;
             // Record intent once before dispatch. An interrupted run cannot replay this receipt.
             let saved = sqlx::query("UPDATE mira_tool_receipts t SET read_only=false,command_record=$5 FROM mira_runs r
                 WHERE t.id=$1 AND t.run_id=$2 AND t.tool=$3 AND t.command_record IS NULL AND t.state='running'
                 AND r.id=t.run_id AND r.lease_token=$4 AND r.lease_expires_at>clock_timestamp()
                 AND r.manual AND r.automation_id IS NULL AND r.task_id IS NULL AND r.state='running'
-                AND NOT r.cancel_requested AND r.approval_revoked_at::text IS NOT DISTINCT FROM $6")
-                .bind(self.receipt).bind(self.who.id()).bind(SSH).bind(self.who.lease())
+                AND NOT r.cancel_requested AND r.approval_revoked_at::text IS NOT DISTINCT FROM $6
+                AND ($7::double precision IS NULL OR clock_timestamp()<to_timestamp($7))
+                AND NOT EXISTS(SELECT FROM mira_chat_inputs i WHERE i.conversation_id=r.conversation_id AND i.state IN ('pending','sending'))")
+                .bind(self.receipt).bind(self.who.id()).bind(self.op).bind(self.who.lease())
                 .bind(super::activity::record::command(&target.id,command,"",None))
-                .bind(self.bound.as_deref()).execute(self.pool).await?;
+                .bind(self.bound.as_deref()).bind(reviewed.expires.map(|v|v as f64)).execute(&mut *tx).await?;
             if saved.rows_affected() != 1 {
                 return Err(unavailable());
             }
+            tx.commit().await?;
         }
         let mut child = crate::ssh::client(
             &target.host,

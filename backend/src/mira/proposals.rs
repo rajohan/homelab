@@ -394,7 +394,11 @@ pub(super) async fn decide(
                 )
             }
             Some(Review::RunSsh) => {
-                let live:bool=sqlx::query_scalar("SELECT state='running' AND lease_expires_at>clock_timestamp() AND clock_timestamp()<to_timestamp($2) FROM mira_runs WHERE id=$1").bind(receipt.try_get::<Uuid,_>("run_id")?).bind(payload["expires"].as_f64().ok_or_else(changed)?).fetch_one(&mut *tx).await?;
+                let live:bool=sqlx::query_scalar("SELECT r.state='running' AND r.lease_expires_at>clock_timestamp()
+                    AND clock_timestamp()<to_timestamp($2) AND c.version::bigint=$3
+                    FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id WHERE r.id=$1")
+                    .bind(receipt.try_get::<Uuid,_>("run_id")?).bind(payload["expires"].as_f64().ok_or_else(changed)?)
+                    .bind(payload["conversationVersion"].as_i64().ok_or_else(changed)?).fetch_one(&mut *tx).await?;
                 if !live {
                     return Err(Error::conflict("This SSH request expired."));
                 }

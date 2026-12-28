@@ -215,6 +215,8 @@ macro_rules! pending_requests {
     "
        FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id
        WHERE r.owner=$1 AND c.owner=$1 AND c.deleted_at IS NULL AND c.archived_at IS NULL
+       AND (t.tool<>'mira_homelab_ssh' OR (r.state='running' AND r.lease_expires_at>clock_timestamp()
+         AND t.proposal->>'conversationVersion'=c.version::text AND (t.proposal->'expires')>to_jsonb(extract(epoch FROM clock_timestamp()))))
        AND (t.tool NOT IN ('mira_homelab_command','mira_homelab_ssh','mira_service_restart_propose','mira_backup_propose','mira_mail_organize_propose','mira_request_user_input') OR (r.manual AND r.automation_id IS NULL AND r.state IN ('running','completed') AND NOT r.cancel_requested
          AND (t.tool='mira_request_user_input' OR r.approval_revoked_at::text IS NOT DISTINCT FROM t.proposal->>'permissionEpoch')
          AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))))
