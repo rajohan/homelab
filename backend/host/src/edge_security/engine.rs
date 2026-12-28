@@ -12,7 +12,7 @@ use super::{
     detect::{self, Seen},
     lists::{self, Lists, Wanted},
     probe::{self, Lifted},
-    random, rule,
+    random, rule, setup,
     state::{
         self, Block, Detection, Enforcement, Mode, Outcome, Requested, Returned, State,
     },
@@ -25,6 +25,7 @@ const AGENT: &str = "edge:agent";
 const GUARD: &str = "edge:guard";
 pub(super) const CONSOLE: &str = "edge:console";
 const STOPPED: &str = "The emergency stop is set.";
+const DOWN: &str = "security_detection_unavailable";
 /// How often Edge asks Traefik to confirm terms that came back before it gives up.
 const ATTEMPTS: u8 = 3;
 /// A change to the lists is written to the route at most this often. An address the
@@ -496,8 +497,9 @@ fn expire(state: &mut State, now: DateTime<Utc>) -> bool {
 
 /// Read the lists when they are due. Without a registration there are none, and what
 /// an earlier registration left is dropped. A reading that fails keeps the last one,
-/// whose addresses still run out by themselves.
-async fn listing(site: &Site, now: DateTime<Utc>) -> Lists {
+/// whose addresses still run out by themselves, and so does a CrowdSec that does not
+/// run, which `up` says.
+async fn listing(site: &Site, up: bool, now: DateTime<Utc>) -> Lists {
     let mut lists = site.lists();
     let before = (lists.entries.len(), lists.read_at, lists.failed_at);
     if !site.registered() {
@@ -507,7 +509,12 @@ async fn listing(site: &Site, now: DateTime<Utc>) -> Lists {
         .max(lists.failed_at)
         .is_none_or(|at| at > now || now - at >= lists::EVERY)
     {
-        match lists::read(site, now).await {
+        let read = if up {
+            lists::read(site, now).await
+        } else {
+            Err(DOWN)
+        };
+        match read {
             Ok(read) => lists = read,
             Err(_) => lists.failed_at = Some(now),
         }
@@ -536,8 +543,14 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
     // fires first after a pause.
     review(site, &mut state, now).await?;
     let mut changed = expire(&mut state, now);
-    // A block ends on time, whatever the rest of this run has to wait for.
-    if changed && state.enforcement.is_some() {
+    // A block ends on time, whatever the rest of this run has to wait for. Terms
+    // Traefik never confirmed are not finished this way: they end further down.
+    if changed
+        && state
+            .enforcement
+            .as_ref()
+            .is_some_and(|terms| terms.verified_at.is_some())
+    {
         let mut held = site.lists();
         held.expire(now);
         let shields = site.shields(&state.own, now).ok();
@@ -545,7 +558,18 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
         site.save(&state)?;
         changed = false;
     }
-    let reading = detect::read(site, state.detector.cursor, state.detector.read_at).await;
+    // Before CrowdSec is asked for anything: one that stopped by itself is asked to
+    // start, and asking a CrowdSec that is not there takes a while.
+    central::refresh(site, &mut state, now).await;
+    // CrowdSec's tool keeps trying a CrowdSec that does not answer for as long as it
+    // is given, and this run holds Edge's record meanwhile. So one that does not run
+    // is not asked, and a change from the dashboard does not have to wait for it.
+    let up = setup::running().await;
+    let reading = if up {
+        detect::read(site, &state.detector).await
+    } else {
+        Err(DOWN)
+    };
     // An address that is blocked, or may be in this run, is judged against the
     // homelab's own addresses as they were at most a minute ago.
     let pressing = state.enforcement.is_some()
@@ -563,8 +587,7 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
         current = true;
     }
     let shields = site.shields(&state.own, now).ok();
-    let lists = listing(site, now).await;
-    central::refresh(site, &mut state, now).await;
+    let lists = listing(site, up, now).await;
     let known = traffic::Known {
         lists: &lists,
         index: &lists.index(now),
@@ -590,6 +613,7 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
                 );
             }
             state.detector.cursor = reading.newest;
+            state.detector.cursor_at = reading.newest_at;
             state.detector.ignored += reading.ignored;
             state.detector.read_at = Some(now);
             changed |= apply(site, &mut state, judging, reading.seen, now);

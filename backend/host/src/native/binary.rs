@@ -618,9 +618,9 @@ struct Half<'a> {
     switched: Option<(PathBuf, PathBuf)>,
 }
 
-/// Points every program that was switched back at the version it had. The record of
-/// the update goes only when every one of them is back.
-fn back(halves: &[Half], scratch: &Path, record: &Path) {
+/// Points every program that was switched back at the version it had, and says
+/// whether every one of them is back. Only then may the record of the update go.
+fn back(halves: &[Half], scratch: &Path) -> bool {
     let mut returned = true;
     for half in halves {
         if let Some((previous, fresh)) = &half.switched {
@@ -628,9 +628,15 @@ fn back(halves: &[Half], scratch: &Path, record: &Path) {
             let _ = std::fs::remove_file(fresh);
         }
     }
-    if returned {
-        let _ = std::fs::remove_file(record);
-    }
+    returned
+}
+
+/// The record of an update goes, and its going reaches the disk: a record that came
+/// back after a power loss would have the next update undo one that had finished.
+fn settled(record: &Path, parent: &Path) -> Result<()> {
+    std::fs::remove_file(record)?;
+    File::open(parent)?.sync_all()?;
+    Ok(())
 }
 
 /// Whether an update of the pair beside `program` was cut short before the new pair
@@ -693,8 +699,7 @@ async fn undo(programs: [&Path; 2], parent: &Path, service: &str) -> Result<bool
     let _ =
         crate::software::run("/usr/bin/systemctl", &["reset-failed", service], 20).await;
     crate::software::run("/usr/bin/systemctl", &["try-restart", service], 120).await?;
-    std::fs::remove_file(&record)?;
-    File::open(parent)?.sync_all()?;
+    settled(&record, parent)?;
     Ok(true)
 }
 
@@ -835,12 +840,17 @@ pub(super) async fn pair(
     };
     for index in 0..halves.len() {
         if let Err(e) = switch(&mut halves[index]) {
-            back(&halves, scratch.path(), &record);
+            // The service still runs the pair it had.
+            if back(&halves, scratch.path()) {
+                let _ = settled(&record, parent);
+            }
             return Err(e);
         }
     }
     if let Err(e) = File::open(parent).and_then(|parent| parent.sync_all()) {
-        back(&halves, scratch.path(), &record);
+        if back(&halves, scratch.path()) {
+            let _ = settled(&record, parent);
+        }
         return Err(e.into());
     }
     let restart = async || match was {
@@ -877,12 +887,15 @@ pub(super) async fn pair(
             .is_ok();
     }
     if !works {
-        back(&halves, scratch.path(), &record);
-        let _ = restart().await;
+        let returned = back(&halves, scratch.path());
+        // The record stays until the service runs the pair it had again.
+        if restart().await.is_ok() && returned {
+            let _ = settled(&record, parent);
+        }
         started?;
         return Err("native_activation_failed".into());
     }
-    std::fs::remove_file(&record)?;
+    settled(&record, parent)?;
     for half in &halves {
         if let Some((previous, fresh)) = &half.switched {
             links::prune(half.path, [previous, fresh])?;

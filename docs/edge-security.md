@@ -78,9 +78,15 @@ operator confirmed are enforced, as described under [External lists](#external-l
 about a single address that is not one of the three detections above is counted as an ignored
 record.
 
-CrowdSec numbers its alerts, and Edge remembers the newest one it handled. If CrowdSec's
-database is replaced and the numbers start over, Edge counts the alerts made after its last
-reading, skips the rest and records the restart in the history.
+CrowdSec numbers its alerts, and Edge remembers the newest one it handled and when CrowdSec made
+it. If CrowdSec's database is replaced and the numbers start over, Edge counts the alerts made
+after its last reading, skips the rest and records the restart in the history. It notices this
+when the newest number is lower than the one it remembers, and when that number now belongs to
+an alert made at another time.
+
+The agent asks CrowdSec for alerts and for list entries only while CrowdSec's unit runs. A run
+with CrowdSec stopped therefore does not wait for CrowdSec's tool to give up, and the status
+names the missing detector.
 
 ## Modes
 
@@ -292,13 +298,14 @@ without the connection.
 
 With the connection CrowdSec receives the community list and every list a Console account
 subscribes Edge to. It fetches them when it starts, unless its last fetch is less than ninety
-minutes old, and then about every two hours. CrowdSec's service decides what the community list
-holds: an installation that shares no detections, as Edge does, receives its Lite edition. Every
-five minutes the agent asks CrowdSec for the entries it holds and keeps, for each list, the
-single addresses that are banned and have not run out. Ranges and entries of other kinds are
-counted and never enforced. **External lists** on the page shows each list with its addresses,
-when CrowdSec last received it, and how many of its addresses could be refused, are protected or
-are left out by the limit.
+minutes old, and then about every two hours. After a disconnect, a connection made again within
+those ninety minutes therefore shows no list until CrowdSec's next regular fetch. CrowdSec's
+service decides what the community list holds: an installation that shares no detections, as
+Edge does, receives its Lite edition. Every five minutes the agent asks CrowdSec for the entries
+it holds and keeps, for each list, the single addresses that are banned and have not run out.
+Ranges and entries of other kinds are counted and never enforced. **External lists** on the page
+shows each list with its addresses, when CrowdSec last received it, and how many of its
+addresses could be refused, are protected or are left out by the limit.
 
 A list refuses nothing by being received. In Observe, and in Block without the list, a request
 from a listed address is served and shown under **List hits**. An operator selects the lists to
@@ -327,12 +334,12 @@ machine with the Central API, and starts CrowdSec again. The registration is a m
 a password that CrowdSec's tool makes up. The tool writes them in a directory only root can
 enter, and the host tool moves them to `/var/lib/crowdsec` on Edge, readable only by CrowdSec's
 account. The host tool never prints or records either, and they reach neither Git, the dashboard
-nor a browser.
+nor a browser. A connection that could not be made leaves no registration and no drop-in.
 
 `/var/lib/crowdsec` belongs to the account CrowdSec runs as. Whatever the host tool puts there
 as root is written beside its place and renamed over it, and what it reads there as root is
-never a link, so a CrowdSec that was taken over cannot point root at another file. No CrowdSec
-account is needed, and nothing is paid for.
+never a link or a pipe, so a CrowdSec that was taken over can neither point root at another file
+nor keep it waiting. No CrowdSec account is needed, and nothing is paid for.
 
 While connected CrowdSec sends this to the Central API, and nothing else:
 
@@ -368,17 +375,21 @@ sudo /usr/local/libexec/homelab-host edge-security enroll
 CrowdSec's tool prints a link. Open it in a browser that is signed in to the Console, accept
 Edge there, and choose **Refresh connection** on the page. The command turns every sharing
 option off again, so the Console receives no alert or decision of Edge. It runs CrowdSec's tool
-as root on CrowdSec's own files, and refuses when `/var/lib/crowdsec` holds a link. Lists are
-subscribed to in the Console and arrive at CrowdSec's next reading.
+as root on CrowdSec's own files. It refuses when `/var/lib/crowdsec` holds a link at that
+moment, and afterwards hands what root made there back to CrowdSec's account through the
+directory it opened, never through a path. What CrowdSec's own tool does with a link that
+appears while it runs is outside the host tool's control, so run the command only on an Edge you
+trust. Lists are subscribed to in the Console and arrive at CrowdSec's next reading.
 
 ### Disconnecting
 
 **Disconnect** first takes the lists out of the route and out of the confirmed terms and deletes
-their entries from Edge. It then removes the registration and the drop-in, starts CrowdSec again
-so that it reaches loopback only, and deletes the entries of every list from CrowdSec. If a
-later step fails, the lists are already out of force, and disconnecting again finishes the rest.
-Blocking for Edge's own detections stays as it was. The machine stays known to the Central API,
-and in a Console account, until it is removed there or left unused.
+their entries from Edge. It then removes the registration and the drop-in, the drop-in whatever
+becomes of the other steps, starts CrowdSec again so that it reaches loopback only, and deletes
+the entries of every list from CrowdSec. If a later step fails, the lists are already out of
+force, and disconnecting again finishes the rest. Blocking for Edge's own detections stays as it
+was. The machine stays known to the Central API, and in a Console account, until it is removed
+there or left unused.
 
 ## Dashboard and Mira
 

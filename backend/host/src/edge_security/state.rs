@@ -396,6 +396,9 @@ pub(super) struct Detector {
     pub failed_at: Option<DateTime<Utc>>,
     /// The newest CrowdSec alert already handled. An older one is never applied again.
     pub cursor: u64,
+    /// When CrowdSec made that alert. The same number with another time is an alert of
+    /// another database.
+    pub cursor_at: Option<DateTime<Utc>>,
     /// CrowdSec records that are not Edge detections: manual, imported or foreign ones.
     pub ignored: u64,
 }

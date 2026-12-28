@@ -16,14 +16,13 @@
 //! there is never a link, so a detector that was taken over cannot point root at
 //! another file.
 #[cfg(target_os = "linux")]
-use super::setup;
-#[cfg(target_os = "linux")]
 use super::state;
 use super::{
     Checked, Site,
     address::Shields,
     engine,
     lists::Lists,
+    setup,
     state::{Central, State},
 };
 use crate::command;
@@ -34,19 +33,22 @@ use std::{fs, io::Read, path::Path, time::Duration};
 /// The Central API is tried again this long after it could not be reached.
 const PROBE: TimeDelta = TimeDelta::minutes(2);
 
-/// A small file as it is, or nothing when it is missing, large or, on Edge, a link.
+/// A small file as it is, or nothing when it is missing, large or, on Edge, a link or
+/// anything else that is not a file: opening a pipe would wait for its other end.
 fn small(path: &Path) -> Option<Vec<u8>> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NOFOLLOW | libc::O_NONBLOCK,
+    );
+    let file = options.open(path).ok()?;
+    if !file.metadata().is_ok_and(|found| found.is_file()) {
+        return None;
+    }
     let mut data = Vec::new();
-    options
-        .open(path)
-        .ok()?
-        .take(64 * 1024 + 1)
-        .read_to_end(&mut data)
-        .ok()?;
+    file.take(64 * 1024 + 1).read_to_end(&mut data).ok()?;
     (data.len() <= 64 * 1024).then_some(data)
 }
 
@@ -114,6 +116,9 @@ impl Site {
     /// Have CrowdSec drop every decision a list brought. A CrowdSec that does not run
     /// keeps them until the next registration, which asks for this first.
     async fn unlist(&self) {
+        if !setup::running().await {
+            return;
+        }
         for origin in ["CAPI", "lists"] {
             let _ = self
                 .cscli(
@@ -370,20 +375,66 @@ mod unit {
         Ok(())
     }
 
-    /// Give back to that account everything root made below its directory. A link is
-    /// handed over as the link it is, never as what it names.
+    /// Give back to that account everything root made below its directory. Each entry
+    /// is opened by its name in the directory that is open, without following a link,
+    /// and is then looked at and handed over through that one descriptor. So what is
+    /// handed over is what was looked at, whatever the name stands for a moment later.
     fn hand_back(directory: &Path, owner: (u32, u32)) {
-        for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
-            let Ok(found) = entry.metadata() else {
-                continue;
-            };
-            if found.uid() == 0 {
-                let _ =
-                    std::os::unix::fs::lchown(entry.path(), Some(owner.0), Some(owner.1));
+        use std::os::{
+            fd::{AsRawFd, FromRawFd, OwnedFd},
+            unix::ffi::OsStrExt,
+        };
+        fn walk(directory: &OwnedFd, owner: (u32, u32), depth: u8) {
+            // The entries of the directory that is open, whatever its path names now.
+            let listed = fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+            for entry in listed.into_iter().flatten().flatten() {
+                let Ok(name) = std::ffi::CString::new(entry.file_name().as_bytes())
+                else {
+                    continue;
+                };
+                // SAFETY: the descriptor is open and the name ends in a null byte. The
+                // flags open the entry itself, link or not, without reading it.
+                let opened = unsafe {
+                    libc::openat(
+                        directory.as_raw_fd(),
+                        name.as_ptr(),
+                        libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                    )
+                };
+                if opened < 0 {
+                    continue;
+                }
+                // SAFETY: `openat` returned a descriptor nothing else owns.
+                let entry = unsafe { OwnedFd::from_raw_fd(opened) };
+                let mut found = std::mem::MaybeUninit::<libc::stat>::uninit();
+                // SAFETY: the descriptor is open and `found` has room for one `stat`.
+                if unsafe { libc::fstat(entry.as_raw_fd(), found.as_mut_ptr()) } != 0 {
+                    continue;
+                }
+                // SAFETY: `fstat` returned 0, so it filled `found`.
+                let found = unsafe { found.assume_init() };
+                let inner = found.st_mode & libc::S_IFMT == libc::S_IFDIR;
+                // A file with a second name is not one root just made here.
+                if found.st_uid == 0 && (inner || found.st_nlink == 1) {
+                    // SAFETY: the descriptor is open and the path is an empty string
+                    // that ends in a null byte, which names the descriptor's own entry.
+                    unsafe {
+                        libc::fchownat(
+                            entry.as_raw_fd(),
+                            c"".as_ptr(),
+                            owner.0,
+                            owner.1,
+                            libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW,
+                        );
+                    }
+                }
+                if inner && depth > 0 {
+                    walk(&entry, owner, depth - 1);
+                }
             }
-            if found.is_dir() {
-                hand_back(&entry.path(), owner);
-            }
+        }
+        if let Ok(top) = fs::File::open(directory) {
+            walk(&OwnedFd::from(top), owner, 8);
         }
     }
 
@@ -419,11 +470,24 @@ mod unit {
             let marked = if registered {
                 fs::remove_file(plain).is_ok() || !plain.exists()
             } else {
-                state::replace(plain, b"", false).is_ok()
+                // The agent's unit brings the directory. A change from the dashboard
+                // can come before the agent's first run.
+                plain.parent().is_some_and(|run| {
+                    use std::os::unix::fs::PermissionsExt;
+                    let made = fs::create_dir_all(run).is_ok();
+                    // CrowdSec's account looks for the mark, so it can enter.
+                    let _ = fs::set_permissions(run, fs::Permissions::from_mode(0o755));
+                    made
+                }) && state::replace(plain, b"", false).is_ok()
             };
+            // Without the mark the start would be the same one again, so none is asked
+            // for and systemd's own limit on repeated starts stays as it is.
+            if !marked {
+                return false;
+            }
             let _ = setup::systemctl(&["reset-failed", UNIT], 10).await;
             let verb = if registered { "try-restart" } else { "restart" };
-            marked && setup::systemctl(&[verb, "--no-block", UNIT], 20).await
+            setup::systemctl(&[verb, "--no-block", UNIT], 20).await
         }
     }
 
@@ -460,10 +524,14 @@ mod unit {
             }
         }
         if setup::systemctl(&["daemon-reload"], 60).await {
-            Ok(())
-        } else {
-            Err(FAILED)
+            return Ok(());
         }
+        if wanted {
+            // An opening systemd did not read is not left for its next reading.
+            let _ = fs::remove_file(path);
+            let _ = setup::systemctl(&["daemon-reload"], 60).await;
+        }
+        Err(FAILED)
     }
 
     /// Have CrowdSec's tool register a machine with the Central API. The tool makes up
@@ -503,13 +571,18 @@ mod unit {
         let fresh = !site.registered();
         open(true).await?;
         if fresh {
-            // Without a registration this run of CrowdSec holds none. Whatever is
-            // under that name instead goes before CrowdSec's tool reads it as root.
-            place(&site.central, b"", owner(site)?)?;
-            // Whatever an earlier registration left in CrowdSec goes too, so the
-            // lists start from what this one is sent.
-            site.unlist().await;
-            if let Err(code) = register(site).await {
+            let made = async {
+                // Without a registration this run of CrowdSec holds none. Whatever is
+                // under that name instead goes before CrowdSec's tool reads it as root.
+                place(&site.central, b"", owner(site)?)?;
+                // Whatever an earlier registration left in CrowdSec goes too, so the
+                // lists start from what this one is sent.
+                site.unlist().await;
+                register(site).await
+            };
+            // Whatever stopped it, a registration that was not made leaves nothing:
+            // no file, and no opening of the unit to the network.
+            if let Err(code) = made.await {
                 let _ = fs::remove_file(&site.registration);
                 let _ = owner(site).and_then(|owner| place(&site.central, b"", owner));
                 open(false).await?;
@@ -523,15 +596,20 @@ mod unit {
     /// Returns whether CrowdSec was running and was started again.
     pub(super) async fn close(site: &Site) -> Checked<bool> {
         const FAILED: &str = "security_write_failed";
-        match fs::remove_file(&site.registration) {
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(FAILED),
-            _ => {}
-        }
+        // Each step is taken whatever became of the one before it, so that a step
+        // that fails does not leave the unit open to the network.
+        let removed = match fs::remove_file(&site.registration) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(FAILED),
+            _ => Ok(()),
+        };
+        let closed = open(false).await;
+        // The step before CrowdSec's next start empties this file as well.
         if fs::symlink_metadata(&site.central).is_ok() {
-            place(&site.central, b"", owner(site)?)?;
+            let _ = owner(site).and_then(|owner| place(&site.central, b"", owner));
         }
         let _ = fs::remove_file(PLAIN);
-        open(false).await?;
+        removed?;
+        closed?;
         if !setup::running().await {
             return Ok(false);
         }
@@ -577,10 +655,10 @@ mod unit {
             .status()
             .await
             .is_ok_and(|status| status.success());
-        // The tool writes its Console options again whatever they were, and it works
-        // on CrowdSec's database as root. Both are put back as they were.
-        state::replace(&site.console, CONSOLE, false)?;
+        // The tool works on CrowdSec's database as root, and it writes its Console
+        // options again whatever they were. Both are put back as they were.
         hand_back(directory, owner);
+        state::replace(&site.console, CONSOLE, false)?;
         if !enrolled {
             eprintln!("CrowdSec's tool could not ask the Console for a link.");
             return Err(FAILED);

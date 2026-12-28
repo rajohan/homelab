@@ -32,6 +32,12 @@ pub(super) async fn run(_: &Site, _: Option<&str>) -> (Checked<Value>, Option<St
     (Err("security_edge_only"), None)
 }
 
+/// A workstation has no unit that could be stopped.
+#[cfg(not(target_os = "linux"))]
+pub(super) async fn running() -> bool {
+    true
+}
+
 #[cfg(target_os = "linux")]
 pub(super) use host::{healthy, run, running, shown, steps, systemctl};
 

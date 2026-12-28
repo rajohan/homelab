@@ -267,13 +267,6 @@ async fn activate(
         release(site, state, now, &request.actor, reason)?;
         return Err(code);
     }
-    // A request from outside counts for the trial from the moment Traefik refused
-    // with the route, not from the moment the trial was asked for.
-    if let Some(terms) = &mut state.enforcement
-        && let Some(live) = terms.verified_at
-    {
-        terms.since = live;
-    }
     state.note(
         now,
         &request.actor,

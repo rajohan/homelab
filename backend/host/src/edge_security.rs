@@ -116,8 +116,9 @@ mod edge {
     pub(super) const LIVE: &str = "/var/lib/crowdsec/online_api_credentials.yaml";
     pub(super) const STATUS: &str = "/var/lib/crowdsec/central-status.json";
     /// While it exists, a start of CrowdSec goes without its registration. Only root
-    /// can make it, and it does not outlast a restart of Edge.
-    pub(super) const PLAIN: &str = "/run/homelab-security-plain";
+    /// can make it, in the directory the agent's unit brings, and it does not outlast
+    /// a restart of Edge.
+    pub(super) const PLAIN: &str = "/run/homelab-security/plain";
 
     impl Site {
         pub(super) fn open() -> Checked<Self> {

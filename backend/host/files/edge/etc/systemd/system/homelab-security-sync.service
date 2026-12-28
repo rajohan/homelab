@@ -18,6 +18,10 @@ ProtectHome=true
 # The route file, and the numbers the node exporter publishes for the alert rules. A
 # host without the node exporter's directory yet runs the agent all the same.
 ReadWritePaths=/etc/homelab-edge/dynamic -/var/lib/node_exporter/textfile_collector
+# Where the agent leaves word for CrowdSec's unit that its next start goes without the
+# registration. It stays between the agent's runs and is gone after a restart of Edge.
+RuntimeDirectory=homelab-security
+RuntimeDirectoryPreserve=yes
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

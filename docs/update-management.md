@@ -601,8 +601,8 @@ program of the pair back to an older release.
 
 While the pair is being switched, the file `.homelab-update-unfinished` beside the
 programs names the version each had. It is removed when `cscli` has signed in, or when
-both programs are back. An update that is cut short in between, for example by a restart
-of edge, leaves it there. The next update of either program, and the setup under
+both programs are back and CrowdSec was restarted on them. An update that is cut short in
+between, for example by a restart of edge, leaves it there. The next update of either program, and the setup under
 **Incidents → Security**, then first return both programs to the versions it names and
 restart CrowdSec if it runs. Until then the setup list on that page shows the update as
 cut short.

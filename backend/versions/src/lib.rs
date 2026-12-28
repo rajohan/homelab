@@ -474,13 +474,13 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
             "The configured container or installed image changed. Refresh the software inventory before updating."
         }
         ("edge-security-control", "security_state_changed") => {
-            "The mode on Edge changed after it was reviewed. Review the current status before trying again."
+            "The status on Edge changed after it was reviewed: its mode, or which names were asked for from outside. Review the current status before trying again."
         }
         ("edge-security-control", "security_already_enforcing") => {
             "Edge is already blocking. Return to Observe before starting a new trial."
         }
         ("edge-security-control", "security_emergency_stop") => {
-            "The emergency stop is set on Edge. Blocking stays off until an operator confirms it again and acknowledges the stop."
+            "The emergency stop is set on Edge, or was set again after the status was read. Blocking stays off until an operator starts a trial that acknowledges the stop the current status shows."
         }
         ("edge-security-control", "security_scope_invalid") => {
             "Blocking needs at least one of the listed public names and no other name, and only lists the status shows."
@@ -557,10 +557,12 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("edge-security-control", "security_exemptions_full") => {
             "Edge already holds 50 exemptions that have not run out. Remove one, or lift the block without an exemption."
         }
+        ("edge-security-control", "security_busy") => {
+            "Another change is still under way on Edge. Nothing changed. Try again when it has ended."
+        }
         (
             "edge-security-control",
             "security_request_invalid"
-            | "security_busy"
             | "security_state_unreadable"
             | "security_write_failed"
             | "security_route_not_removed"
