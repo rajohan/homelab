@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.0.0-alpha.18](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.17...v2.0.0-alpha.18) (2026-12-28)
+
+
+### Features
+
+* **chat:** resize the chat history panel ([#969](https://github.com/rajohan/homelab/issues/969)) ([772fa2d](https://github.com/rajohan/homelab/commit/772fa2d9bd2024e7f06efa5e7af202e0a936cd7f))
+* **mira:** add reviewed interactive SSH sessions for direct chat ([#961](https://github.com/rajohan/homelab/issues/961)) ([dd5b0f2](https://github.com/rajohan/homelab/commit/dd5b0f22bac67052e6437064b70e7cde954a73ac))
+* **mira:** let a second model collaborate on the same assignment ([#971](https://github.com/rajohan/homelab/issues/971)) ([b92f197](https://github.com/rajohan/homelab/commit/b92f19701498f1a4770393f3b32b282869597ca1))
+* **mira:** review direct actions in context and isolate custom commands ([#964](https://github.com/rajohan/homelab/issues/964)) ([5647be5](https://github.com/rajohan/homelab/commit/5647be575acb2761dd1f887f3012c93b77306507))
+* **mira:** review direct SSH commands and improve mobile browser, chat, terminal and WebAuthn ([#949](https://github.com/rajohan/homelab/issues/949)) ([91655c6](https://github.com/rajohan/homelab/commit/91655c6c9104d9d3540169e6b0c32a8624a4ce9c))
+* **mira:** run the managed GitHub CLI across accessible repositories ([#959](https://github.com/rajohan/homelab/issues/959)) ([f2778f9](https://github.com/rajohan/homelab/commit/f2778f91e4179afa19f901d30674c4943073171b))
+* **ops:** restore enrolled Meshnet gateways after confirmed sign-out ([#974](https://github.com/rajohan/homelab/issues/974)) ([f7d1028](https://github.com/rajohan/homelab/commit/f7d1028b9d7ab4ffba45a82f0c243c2f5477e87a))
+
+
+### Bug Fixes
+
+* **auth:** preserve complete passkey transport hints on mobile and desktop ([#956](https://github.com/rajohan/homelab/issues/956)) ([5757d3d](https://github.com/rajohan/homelab/commit/5757d3d07a3f00453aa879afefb45f6d869e2521))
+* **mira:** apply and verify labels on published pull requests ([#960](https://github.com/rajohan/homelab/issues/960)) ([d068891](https://github.com/rajohan/homelab/commit/d068891a3c8afe23c2120383649a5d0b412af717))
+* **mira:** bind SSH review to the latest operator instructions ([#952](https://github.com/rajohan/homelab/issues/952)) ([b6f5c52](https://github.com/rajohan/homelab/commit/b6f5c522c3f3efdf7a4f314148500fe685d125bf))
+* **mira:** settle interrupted text after a confirmed steered answer ([#951](https://github.com/rajohan/homelab/issues/951)) ([dbfd841](https://github.com/rajohan/homelab/commit/dbfd841224a1b66e34b20404b508bb00c74184ab))
+* **mira:** surface question cards and align tool inputs with runtime checks ([#958](https://github.com/rajohan/homelab/issues/958)) ([e4d0058](https://github.com/rajohan/homelab/commit/e4d00584bb2edee272e5e049d7da8b53065d82bb))
+* **notifications:** open the report that triggered a notification ([#970](https://github.com/rajohan/homelab/issues/970)) ([dda163f](https://github.com/rajohan/homelab/commit/dda163fca576b46f880233ea9700ce6db2ed469a))
+* **ops:** alert when Meshnet loses its gateway interface ([#973](https://github.com/rajohan/homelab/issues/973)) ([5396bb1](https://github.com/rajohan/homelab/commit/5396bb19daa1aa41a9e09a06fc9e1b20b926083b))
+* **ops:** check GHCR updates beyond two thousand tags ([#950](https://github.com/rajohan/homelab/issues/950)) ([08a0b2a](https://github.com/rajohan/homelab/commit/08a0b2a7cfc59e3284dfcc2fff6403f25633cb36))
+* **ops:** recover the Main system bus and affected clients after updates ([#957](https://github.com/rajohan/homelab/issues/957)) ([f18e09e](https://github.com/rajohan/homelab/commit/f18e09e3b8ffe3f55653c52118b6aee01299f407))
+* **terminal:** reject hidden control input in mobile paste previews ([#955](https://github.com/rajohan/homelab/issues/955)) ([d838c4c](https://github.com/rajohan/homelab/commit/d838c4cce636a120f4a690e73ff6007d4e65ac78))
+
+
+### Dependencies
+
+* **deps:** update Rust, Bun packages, WebView2 SDK and build dependencies ([#968](https://github.com/rajohan/homelab/issues/968)) ([e4a8dbd](https://github.com/rajohan/homelab/commit/e4a8dbd77a6003fd4fb70e1b0dd11e3936e768dd))
+
 ## [2.0.0-alpha.17](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.16...v2.0.0-alpha.17) (2026-12-23)
 
 
