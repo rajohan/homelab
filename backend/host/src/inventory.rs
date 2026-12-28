@@ -85,6 +85,14 @@ fn config(host: &str) -> Result<Config> {
     cfg.executables = serde_json::from_str::<Runtimes>(&read(path)?)?.executables;
     Ok(cfg)
 }
+#[cfg(target_os = "linux")]
+pub(crate) fn github_cli() -> Result<String> {
+    config("main")?
+        .executables
+        .remove("github-cli")
+        .ok_or_else(|| "No managed GitHub CLI on Main".into())
+}
+
 fn scoped_id(s: &str) -> bool {
     re!(r"^[a-z0-9][a-z0-9_.-]{0,79}$").is_match(s)
 }

@@ -21,6 +21,8 @@ mod editor_extensions;
 #[cfg(unix)]
 mod editor_sync;
 mod files;
+#[cfg(target_os = "linux")]
+mod github_cli;
 mod ha;
 mod host_files;
 #[cfg(unix)]
@@ -85,6 +87,18 @@ async fn main() -> std::process::ExitCode {
 
 async fn run() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(target_os = "linux")]
+    if args.as_slice() == ["github-cli"] {
+        match github_cli::run().await {
+            Ok(code) => std::process::exit(code),
+            Err(_) => {
+                eprintln!(
+                    "GitHub CLI did not confirm an outcome. Check the managed runtime and the remote state before retrying."
+                );
+                std::process::exit(125);
+            }
+        }
+    }
     #[cfg(target_os = "linux")]
     if args.as_slice() == ["ssh-access"] {
         ssh_access::run(false)?;

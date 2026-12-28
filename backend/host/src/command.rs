@@ -80,10 +80,21 @@ pub(crate) async fn capture_identified(
     capture_command(prepared(path, args, stderr, release_dir)?, None, duration).await
 }
 pub(crate) async fn capture_command(
-    mut command: Command,
+    command: Command,
     input: Option<&[u8]>,
     duration: Duration,
 ) -> Result<(ExitStatus, String, u32)> {
+    let (status, mut out, errors, pid) =
+        capture_streams(command, input, duration).await?;
+    out.extend(errors);
+    Ok((status, String::from_utf8(out)?, pid))
+}
+
+pub(crate) async fn capture_streams(
+    mut command: Command,
+    input: Option<&[u8]>,
+    duration: Duration,
+) -> Result<(ExitStatus, Vec<u8>, Vec<u8>, u32)> {
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
@@ -95,7 +106,7 @@ pub(crate) async fn capture_command(
     let err = child.stderr.take();
     let stdin = child.stdin.take();
     let result = tokio::time::timeout(duration, async {
-        let (status, mut out, errors, ()) = tokio::try_join!(
+        let (status, out, errors, ()) = tokio::try_join!(
             async {
                 Ok::<_, Box<dyn std::error::Error + Send + Sync>>(child.wait().await?)
             },
@@ -116,8 +127,7 @@ pub(crate) async fn capture_command(
         if out.len() + errors.len() > LIMIT {
             return Err(Limit::Output.into());
         }
-        out.extend(errors);
-        Ok((status, String::from_utf8(out)?, pid))
+        Ok((status, out, errors, pid))
     })
     .await
     .map_err(|_| Limit::Timeout)?;

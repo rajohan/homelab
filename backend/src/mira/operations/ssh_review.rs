@@ -115,9 +115,17 @@ impl HostCall<'_> {
         // The private conversation is used only for isolated review. Never put
         // its text in an approval, command log or durable tool receipt.
         let mut evidence = json!({"target":t.id,"host":t.host,"port":t.port,"user":t.user,"command":command,"binding":turns::fingerprint(t)?,"permissionEpoch":self.bound,"receipt":self.receipt,"conversationVersion":version});
-        if diagnostics::eligible(command)
-            && let Some(chat) = context(&rows)
-        {
+        let automatic = match self.op {
+            SSH => diagnostics::eligible(command),
+            GH => {
+                evidence["githubVersion"] = json!(self.github_version);
+                evidence["tool"] = json!(GH);
+                let invocation: GithubCommand = serde_json::from_str(command)?;
+                invocation.reviewable()
+            }
+            _ => false,
+        };
+        if automatic && let Some(chat) = context(&rows) {
             let request = json!({"chat":chat,"action":evidence}).to_string();
             if request.len() <= 48000
                 && tokio::time::timeout(
@@ -171,7 +179,7 @@ impl HostCall<'_> {
                 Some((_, false)) => false,
                 None => {
                     return Err(Error::precondition(
-                        "SSH was not approved. No command was sent. Do not retry.",
+                        "The command was not approved. No command was sent. Do not retry.",
                     ));
                 }
             };
@@ -182,7 +190,7 @@ impl HostCall<'_> {
                 .bind(self.receipt).bind(&hash).bind(&original).bind(&evidence).bind(allow).execute(self.pool).await?;
             if !allow || saved.rows_affected() != 1 {
                 return Err(Error::conflict(
-                    "The SSH request expired or changed. No command was sent.",
+                    "The command request expired or changed. No command was sent.",
                 ));
             }
             return Ok(reviewed);

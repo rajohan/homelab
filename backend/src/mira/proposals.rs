@@ -56,7 +56,7 @@ pub(super) enum Review {
 pub(super) fn review(tool: &str, payload: &Value, hash: &str) -> Option<Review> {
     let decision = match tool {
         "mira_request_user_input" => return None,
-        operations::SSH
+        operations::SSH | operations::GH
             if {
                 let mut sorted = payload.clone();
                 sorted.sort_all_objects();
@@ -338,7 +338,11 @@ pub(super) async fn decide(
     } else {
         if matches!(
             tool.as_str(),
-            operations::PROPOSE | organize::PROPOSE | backup::BACKUP | operations::SSH
+            operations::PROPOSE
+                | organize::PROPOSE
+                | backup::BACKUP
+                | operations::SSH
+                | operations::GH
         ) && !receipt.try_get::<bool, _>("allowed")?
         {
             return Err(Error::conflict(
@@ -400,12 +404,12 @@ pub(super) async fn decide(
                     .bind(receipt.try_get::<Uuid,_>("run_id")?).bind(payload["expires"].as_f64().ok_or_else(changed)?)
                     .bind(payload["conversationVersion"].as_i64().ok_or_else(changed)?).fetch_one(&mut *tx).await?;
                 if !live {
-                    return Err(Error::conflict("This SSH request expired."));
+                    return Err(Error::conflict("This command request expired."));
                 }
                 retained = Some(payload);
                 (
                     DecisionResult::Approved,
-                    "Approved once for this running SSH request.".to_owned(),
+                    "Approved once for this command.".to_owned(),
                 )
             }
             Some(Review::OrganizeMail { .. }) => {

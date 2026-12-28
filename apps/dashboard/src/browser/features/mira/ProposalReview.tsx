@@ -66,9 +66,13 @@ export function ProposalReview({
     const mail = decision?.kind === "organize_mail" ? decision : null;
     const backup = decision?.kind === "queue_backup" ? decision : null;
     const ssh = decision?.kind === "run_ssh";
+    const github = ssh && proposal.tool === "mira_github_cli";
     const canApprove = ssh || decision?.kind === "queue_restart" || mail || backup;
     let description = "Ask for a new request in Chat.";
-    if (ssh)
+    if (github)
+        description =
+            "Allow this GitHub CLI request once as mira-2026? Check the target, arguments and any standard input. This request expires after two minutes.";
+    else if (ssh)
         description =
             "Automatic review could not approve this SSH command. Allow it once during the current run? The request expires after two minutes.";
     else if (backup) description = backup.action;
@@ -82,7 +86,14 @@ export function ProposalReview({
             key !== "permissionEpoch" &&
             !(
                 ssh &&
-                ["binding", "conversationVersion", "receipt", "expires"].includes(key)
+                [
+                    "binding",
+                    "conversationVersion",
+                    "receipt",
+                    "expires",
+                    "githubVersion",
+                    "tool",
+                ].includes(key)
             ) &&
             !(mail && ["controlVersion", "action"].includes(key))
     );
@@ -122,7 +133,7 @@ export function ProposalReview({
                                     </dt>
                                     <dd className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100">
                                         <bdi>
-                                            {ssh && key === "command"
+                                            {ssh && !github && key === "command"
                                                 ? JSON.stringify(value)
                                                 : displayValue(value)}
                                         </bdi>

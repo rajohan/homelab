@@ -1,4 +1,5 @@
 //! Shared GitHub publisher identity and Git file identifiers.
+pub mod cli;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 
