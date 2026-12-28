@@ -2,6 +2,7 @@ import { Button, Modal } from "@homelab/ui";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import type { TerminalController } from "./terminalController";
+import { terminalPasteIssue } from "./terminalPaste";
 
 /**
  * Offer clipboard actions on a long press and scroll local history on a swipe.
@@ -89,6 +90,7 @@ export function TerminalTools({
         };
     }, [container, controller]);
     if (output === undefined) return null;
+    const issue = paste && terminalPasteIssue(paste);
     function close() {
         request.current++;
         setOutput(undefined);
@@ -145,6 +147,7 @@ export function TerminalTools({
                     <>
                         <textarea
                             aria-label="Paste one line"
+                            aria-invalid={Boolean(issue)}
                             placeholder="Paste one line here"
                             className="w-full bg-primary-900 p-2 font-mono text-base"
                             rows={3}
@@ -154,9 +157,9 @@ export function TerminalTools({
                             value={paste}
                             onChange={(event) => setPaste(event.currentTarget.value)}
                         />
-                        {/[\r\n]/u.test(paste) && <p>Insert one line at a time.</p>}
+                        {issue && <p role="alert">{issue}</p>}
                         <Button
-                            disabled={!paste || /[\r\n]/u.test(paste)}
+                            disabled={!paste || Boolean(issue)}
                             onClick={() => {
                                 controller.current?.paste(paste);
                                 close();
