@@ -1,0 +1,27 @@
+[Unit]
+Description=Return Edge to Observe when blocking may not go on
+# The guard reads only its own directory and the route file. If it cannot run or cannot
+# remove the route file, the failsafe removes the file without the host tool.
+OnFailure=homelab-security-failsafe.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/libexec/homelab-host edge-security guard
+TimeoutStartSec=90
+StateDirectory=homelab-security
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/etc/homelab-edge/dynamic
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+LogLevelMax=notice

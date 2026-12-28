@@ -473,6 +473,69 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("docker-install", "container_changed") => {
             "The configured container or installed image changed. Refresh the software inventory before updating."
         }
+        ("edge-security-control", "security_state_changed") => {
+            "The mode on Edge changed after it was reviewed. Review the current status before trying again."
+        }
+        ("edge-security-control", "security_already_enforcing") => {
+            "Edge is already blocking. Return to Observe before starting a new trial."
+        }
+        ("edge-security-control", "security_emergency_stop") => {
+            "The emergency stop is set on Edge. Blocking stays off until an operator confirms it again and acknowledges the stop."
+        }
+        ("edge-security-control", "security_scope_invalid") => {
+            "Blocking needs at least one of the listed public names and no other name."
+        }
+        ("edge-security-control", "security_duration_invalid") => {
+            "The duration is outside the allowed range."
+        }
+        ("edge-security-control", "security_guard_missing") => {
+            "The guard that returns Edge to Observe has not run in the last minute. Blocking stays unavailable until it runs."
+        }
+        ("edge-security-control", "security_detection_unavailable") => {
+            "Edge has not read CrowdSec's detections in the last 90 seconds. Blocking stays unavailable until it does."
+        }
+        ("edge-security-control", "security_coverage_missing") => {
+            "Edge has not read Traefik's access log in the last 90 seconds. Blocking stays unavailable until it does."
+        }
+        ("edge-security-control", "security_addresses_unknown") => {
+            "Edge does not know the trusted proxies or the homelab's own public addresses right now, so it cannot tell which clients must never be blocked."
+        }
+        ("edge-security-control", "security_boot_unknown") => {
+            "Edge could not read its boot ID, so blocking could outlive a restart. Nothing was changed."
+        }
+        ("edge-security-control", "security_edge_unreachable") => {
+            "Traefik on Edge did not answer the probe on loopback, or already refused it. Nothing was changed."
+        }
+        ("edge-security-control", "security_enforcement_unverified") => {
+            "Traefik did not confirm the block route. Edge is in Observe and nothing is blocked."
+        }
+        ("edge-security-control", "security_administration_unverified") => {
+            "Auth or the dashboard did not answer from their own routes. Edge is in Observe and nothing is blocked."
+        }
+        ("edge-security-control", "security_not_in_trial") => {
+            "No trial is running on Edge. Review the current status."
+        }
+        ("edge-security-control", "security_trial_expired") => {
+            "The trial ended before it was confirmed. Edge returns to Observe."
+        }
+        ("edge-security-control", "security_traffic_unverified") => {
+            "Traefik has not served a request on the selected names during the trial. Open one of the apps, then confirm again before the trial ends."
+        }
+        ("edge-security-control", "security_client_invalid") => {
+            "The address is not one IPv4 or IPv6 address."
+        }
+        (
+            "edge-security-control",
+            "security_request_invalid"
+            | "security_busy"
+            | "security_state_unreadable"
+            | "security_write_failed"
+            | "security_route_not_removed"
+            | "security_random_unavailable"
+            | "security_edge_only",
+        ) => {
+            "Edge could not carry out the change. Its guard keeps Edge in Observe when the saved state is unusable. Check the status again."
+        }
         _ => return None,
     })
 }

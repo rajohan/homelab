@@ -35,6 +35,35 @@ const fn apt_network(path: &'static str) -> Entry {
     }
 }
 
+// CrowdSec on Edge reads these at start and on reload. Its unit tests the configuration
+// before either, so a file CrowdSec rejects leaves the running detection as it was.
+const fn crowdsec(path: &'static str, body: &'static [u8]) -> Entry {
+    Entry {
+        path,
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body,
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "crowdsec.service",
+        },
+    }
+}
+
+// The units that detect on Edge and keep its block route. The route file itself is not a
+// host file: the host tool writes it while Block is on and removes it in Observe.
+const fn edge_security(path: &'static str, body: &'static [u8]) -> Entry {
+    Entry {
+        path,
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body,
+        rollout: Rollout::Plain,
+    }
+}
+
 // Assemble a single file at compile time. Validate the complete configuration
 // on the host before replacing it, including any extra sources.
 macro_rules! alloy {
@@ -1594,6 +1623,94 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/homelab-edge/traefik.yml"),
         rollout: Rollout::Plain,
     },
+    crowdsec(
+        "/etc/crowdsec/config.yaml",
+        include_bytes!("../../files/edge/etc/crowdsec/config.yaml"),
+    ),
+    crowdsec(
+        "/etc/crowdsec/acquis.yaml",
+        include_bytes!("../../files/edge/etc/crowdsec/acquis.yaml"),
+    ),
+    crowdsec(
+        "/etc/crowdsec/profiles.yaml",
+        include_bytes!("../../files/edge/etc/crowdsec/profiles.yaml"),
+    ),
+    crowdsec(
+        "/etc/crowdsec/simulation.yaml",
+        include_bytes!("../../files/edge/etc/crowdsec/simulation.yaml"),
+    ),
+    crowdsec(
+        "/etc/crowdsec/hub/.index.json",
+        include_bytes!("../../files/edge/etc/crowdsec/hub/.index.json"),
+    ),
+    crowdsec(
+        "/etc/crowdsec/parsers/s01-parse/homelab-edge-access.yaml",
+        include_bytes!(
+            "../../files/edge/etc/crowdsec/parsers/s01-parse/homelab-edge-access.yaml"
+        ),
+    ),
+    crowdsec(
+        "/etc/crowdsec/parsers/s02-enrich/homelab-edge-internal.yaml",
+        include_bytes!(
+            "../../files/edge/etc/crowdsec/parsers/s02-enrich/homelab-edge-internal.yaml"
+        ),
+    ),
+    crowdsec(
+        "/etc/crowdsec/scenarios/homelab-edge-denied-burst.yaml",
+        include_bytes!(
+            "../../files/edge/etc/crowdsec/scenarios/homelab-edge-denied-burst.yaml"
+        ),
+    ),
+    crowdsec(
+        "/etc/crowdsec/scenarios/homelab-edge-missing-burst.yaml",
+        include_bytes!(
+            "../../files/edge/etc/crowdsec/scenarios/homelab-edge-missing-burst.yaml"
+        ),
+    ),
+    crowdsec(
+        "/etc/crowdsec/scenarios/homelab-edge-signin-flood.yaml",
+        include_bytes!(
+            "../../files/edge/etc/crowdsec/scenarios/homelab-edge-signin-flood.yaml"
+        ),
+    ),
+    edge_security(
+        "/etc/systemd/system/crowdsec.service",
+        include_bytes!("../../files/edge/etc/systemd/system/crowdsec.service"),
+    ),
+    edge_security(
+        "/etc/systemd/system/homelab-security-failsafe.service",
+        include_bytes!(
+            "../../files/edge/etc/systemd/system/homelab-security-failsafe.service"
+        ),
+    ),
+    edge_security(
+        "/etc/systemd/system/homelab-security-guard.service",
+        include_bytes!(
+            "../../files/edge/etc/systemd/system/homelab-security-guard.service"
+        ),
+    ),
+    edge_security(
+        "/etc/systemd/system/homelab-security-guard.timer",
+        include_bytes!(
+            "../../files/edge/etc/systemd/system/homelab-security-guard.timer"
+        ),
+    ),
+    edge_security(
+        "/etc/systemd/system/homelab-security-sync.service",
+        include_bytes!(
+            "../../files/edge/etc/systemd/system/homelab-security-sync.service"
+        ),
+    ),
+    edge_security(
+        "/etc/systemd/system/homelab-security-sync.timer",
+        include_bytes!("../../files/edge/etc/systemd/system/homelab-security-sync.timer"),
+    ),
+    edge_security(
+        "/etc/systemd/system/traefik-edge.service.d/security.conf",
+        include_bytes!(
+            "../../files/edge/etc/systemd/system/traefik-edge.service.d/security.conf"
+        ),
+    ),
     Entry {
         path: "/etc/homelab-mesh-forward.nft",
         mode: 0o644,

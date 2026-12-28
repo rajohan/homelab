@@ -15,6 +15,7 @@ const operations: Readonly<Partial<Record<string, Stream>>> = {
     updates: "updates",
     alerts: "alerts",
     rules: "alerts",
+    security: "alerts",
     infrastructure: "infrastructure",
     applications: "applications",
     backups: "backups",

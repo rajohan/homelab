@@ -1682,6 +1682,55 @@
             }
         },
         {
+            "id": "edge-crowdsec",
+            "label": "CrowdSec on edge",
+            "source": "edge",
+            "connection": "edge",
+            "driver": {
+                "kind": "native",
+                "item": "application:crowdsec",
+                "release": "crowdsec",
+                "recipe": {
+                    "application": "crowdsec",
+                    "binary": "/usr/local/bin/crowdsec",
+                    "service": "crowdsec.service"
+                },
+                "health": [
+                    "/usr/bin/curl",
+                    "--fail",
+                    "--silent",
+                    "--show-error",
+                    "--max-time",
+                    "10",
+                    "--retry",
+                    "5",
+                    "--retry-all-errors",
+                    "--retry-delay",
+                    "2",
+                    "--output",
+                    "/dev/null",
+                    "http://127.0.0.1:8743/health"
+                ]
+            }
+        },
+        {
+            "id": "edge-cscli",
+            "label": "cscli on edge",
+            "source": "edge",
+            "connection": "edge",
+            "driver": {
+                "kind": "native",
+                "item": "application:cscli",
+                "release": "crowdsec",
+                "recipe": {
+                    "application": "crowdsec",
+                    "component": "cscli",
+                    "binary": "/usr/local/bin/cscli"
+                },
+                "health": ["/usr/local/bin/cscli", "version"]
+            }
+        },
+        {
             "id": "monitor-victoriametrics",
             "label": "victoriametrics on monitor",
             "source": "monitor",

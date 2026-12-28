@@ -15,6 +15,7 @@ pub(in crate::ops) enum Upstream {
     BlackboxExporter,
     Bun,
     CodeServer,
+    Crowdsec,
     GithubCli,
     HomelabHost,
     Loki,
@@ -83,6 +84,9 @@ fn source(provider: &str) -> Option<&'static str> {
         Upstream::Loki => "https://api.github.com/repos/grafana/loki/releases/latest",
         Upstream::Traefik => {
             "https://api.github.com/repos/traefik/traefik/releases/latest"
+        }
+        Upstream::Crowdsec => {
+            "https://api.github.com/repos/crowdsecurity/crowdsec/releases/latest"
         }
         Upstream::Pgadmin => "https://pypi.org/pypi/pgadmin4/json",
         Upstream::Nextcloud => {

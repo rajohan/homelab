@@ -8,6 +8,7 @@ import { IncidentFromLocation } from "../features/alerts/IncidentFromLocation";
 import { incidentLocation } from "../features/alerts/incidentLocation";
 import { RecurringIncidents } from "../features/alerts/RecurringIncidents";
 import { RulesPanel } from "../features/alerts/RulesPanel";
+import { SecurityPanel } from "../features/security/SecurityPanel";
 
 /**
  * Keep the alerts integration inside the common dashboard layout.
@@ -45,6 +46,12 @@ export function Alerts() {
                         list: true,
                         label: "Monitoring rules",
                         content: <RulesPanel />,
+                    },
+                    {
+                        id: "security",
+                        list: true,
+                        label: "Security",
+                        content: <SecurityPanel />,
                     },
                 ]}
             />

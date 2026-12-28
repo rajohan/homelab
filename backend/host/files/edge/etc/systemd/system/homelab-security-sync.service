@@ -1,0 +1,27 @@
+[Unit]
+Description=Read CrowdSec detections and keep the Edge block route in step with them
+After=traefik-edge.service crowdsec.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/libexec/homelab-host edge-security sync
+TimeoutStartSec=120
+StateDirectory=homelab-security
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/etc/homelab-edge/dynamic
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+LockPersonality=true
+# Three runs a minute would fill the journal with start and finish lines. A failure is
+# still logged.
+LogLevelMax=notice

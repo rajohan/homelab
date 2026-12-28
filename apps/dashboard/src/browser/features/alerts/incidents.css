@@ -178,10 +178,27 @@ a.incident-line:focus-visible {
     grid-template-columns: 1.25rem minmax(0, 1fr) minmax(11.5rem, 0.7fr) 8rem 7.5rem;
     grid-template-areas: "icon name time duration status";
 }
-a.incident-line:hover {
+a.incident-line:hover,
+button.incident-line:hover {
     background: #ffffff08;
 }
-a.incident-line[aria-current] {
+button.incident-line {
+    width: 100%;
+    text-align: start;
+}
+button.incident-line:focus-visible {
+    outline: 2px solid var(--color-accent-300);
+    outline-offset: -2px;
+}
+/* Served requests above the line and refused ones below it. */
+.security-hour > span:first-child {
+    background: #5ca1ff;
+}
+.security-hour > span:last-child {
+    background: #fb7185;
+}
+a.incident-line[aria-current],
+button.incident-line[aria-pressed="true"] {
     background: #60a5fa12;
     box-shadow: inset 3px 0 var(--color-accent-400);
 }

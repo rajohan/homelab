@@ -270,7 +270,11 @@ impl Selection {
     }
 }
 
-fn connection<'a>(targets: &'a [Target], name: &str) -> Option<&'a Target> {
+/// The worker's pinned connection to one host, as its package updates use it.
+pub(in crate::ops) fn connection<'a>(
+    targets: &'a [Target],
+    name: &str,
+) -> Option<&'a Target> {
     let id = format!("{name}-apt");
     targets.iter().find(|t| {
         t.id == id

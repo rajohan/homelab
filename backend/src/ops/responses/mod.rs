@@ -79,6 +79,7 @@ pub(in crate::ops) mod logs;
 mod maintenance;
 pub(in crate::ops) mod monitoring;
 mod releases;
+pub(in crate::ops) mod security;
 pub(in crate::ops) mod updates;
 mod work;
 
@@ -111,6 +112,8 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         | "ops_releases_deployment_request"
         | "ops_releases_deployment_cancel"
         | "ops_backups_request"
+        | "ops_security_control"
+        | "ops_security_observe"
         | "ops_applications_request"
         | "ops_maintenance_request"
         | "ops_maintenance_restartAll"
@@ -130,6 +133,7 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "ops_alerts_occurrence" => shape::<Option<monitoring::Incident>>(),
         "ops_alerts_rules" => shape::<Snapshot<monitoring::RuleInventory>>(),
         "ops_alerts_list" => shape::<monitoring::Alerts>(),
+        "ops_security_overview" => shape::<security::Overview>(),
         "ops_backups_recovery" => shape::<Vec<super::recovery::Readiness>>(),
         "ops_backups_catalog" => shape::<Snapshot<monitoring::Catalog>>(),
         "ops_backups_snapshots" => shape::<monitoring::SnapshotPage>(),

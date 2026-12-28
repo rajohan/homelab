@@ -1,0 +1,6 @@
+# No alert becomes a CrowdSec decision. The host tool reads alerts and is the only thing
+# that blocks, so a stock bouncer pointed at this CrowdSec would receive nothing.
+name: homelab_detect_only
+filters:
+  - "false"
+on_success: break

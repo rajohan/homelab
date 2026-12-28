@@ -3089,6 +3089,19 @@ export interface ToolContracts {
         input: OpsSchedulesUpdateInput;
         output: OkReceipt;
     };
+    ops_security_control: {
+        input: OpsSecurityControlInput;
+        output: RecordId;
+    };
+    ops_security_observe: {
+        input: OpsSecurityObserveInput;
+        output: RecordId;
+    };
+    ops_security_overview: {
+        input: OpsAlertsRecurringInput;
+        output: Overview | Projected;
+        unpagedOutput: Overview;
+    };
     ops_updates_batchPlan: {
         input: OpsUpdatesBatchPlanInput;
         output: Plan | Projected;
@@ -10369,6 +10382,359 @@ export interface OpsSchedulesUpdateInput {
           };
     version: number;
 }
+export interface OpsSecurityControlInput {
+    change: {
+        /**
+         * activate starts a five-minute trial of blocking, confirm keeps it, unblock lifts the block on one address, unexempt removes an exemption.
+         */
+        action: "activate" | "confirm" | "unblock" | "unexempt";
+        /**
+         * How long one address stays blocked. Needed to activate.
+         */
+        banMinutes?: number;
+        /**
+         * One IPv4 or IPv6 address. Needed to unblock and to unexempt.
+         */
+        client?: string;
+        /**
+         * The operator saw that the emergency stop is set on Edge and activates anyway.
+         */
+        emergencyAcknowledged?: boolean;
+        /**
+         * With unblock: keep new detections of the address from blocking for this long. 0 or 5 to 1440.
+         */
+        exemptMinutes?: number;
+        /**
+         * The public names blocking applies to. Needed to activate.
+         *
+         * @minItems 1
+         * @maxItems 16
+         */
+        hosts?: [string, ...string[]];
+        /**
+         * Why, as it will stand in the security history.
+         */
+        reason: string;
+        /**
+         * The revision of the reviewed status. Needed to activate and to confirm.
+         */
+        revision?: number;
+    };
+    requestId: string;
+}
+export interface OpsSecurityObserveInput {
+    /**
+     * Why, as it will stand in the security history.
+     */
+    reason: string;
+    requestId: string;
+}
+export interface Overview {
+    /**
+     * A change is queued or running.
+     */
+    busy: boolean;
+    capturedAt: string | null;
+    /**
+     * The last change a verified operator made, with what Edge answered.
+     */
+    change: {
+        action: "activate" | "confirm" | "observe" | "unblock" | "unexempt";
+        at: string;
+        /**
+         * The job that carried it.
+         */
+        id: string;
+        /**
+         * What Edge measured after a change. Each action fills its own fields.
+         */
+        measured: {
+            /**
+             * Traefik answered, so `open` is its answer and not its silence.
+             */
+            answered: boolean | null;
+            checks:
+                | {
+                      check: string;
+                      detail: string;
+                      ok: boolean;
+                      [k: string]: unknown;
+                  }[]
+                | null;
+            client: string | null;
+            /**
+             * Traefik confirmed that the address is no longer refused.
+             */
+            effective: boolean | null;
+            exemptUntil: string | null;
+            lifted:
+                | {
+                      alert: number;
+                      client: string;
+                      host: string;
+                      /**
+                       * Requests Traefik refused for this block.
+                       */
+                      rejected: number;
+                      scenario: string;
+                      since: string;
+                      until: string;
+                      [k: string]: unknown;
+                  }[]
+                | null;
+            /**
+             * No selected name is refused any more.
+             */
+            open: boolean | null;
+            removed: boolean | null;
+            served: number | null;
+            trialUntil: string | null;
+            [k: string]: unknown;
+        } | null;
+        /**
+         * Why Edge refused it, when it did.
+         */
+        refused: string | null;
+        [k: string]: unknown;
+    } | null;
+    /**
+     * A connected worker reads Edge. Without one there is no status and no control.
+     */
+    configured: boolean;
+    /**
+     * A connected, unpaused worker accepts changes from a verified operator.
+     */
+    controls: boolean;
+    /**
+     * The status is older than three minutes. Edge returns to Observe by itself when
+     * the reads stop for five.
+     */
+    stale: boolean;
+    status: {
+        /**
+         * What Traefik can refuse right now, whatever was asked for.
+         */
+        actual:
+            | "block"
+            /**
+             * Detections are recorded and nothing is refused.
+             */
+            | "observe"
+            /**
+             * Blocking until the operator confirms it or the deadline returns to Observe.
+             */
+            | "trial";
+        blocks: {
+            alert: number;
+            client: string;
+            host: string;
+            /**
+             * Requests Traefik refused for this block.
+             */
+            rejected: number;
+            scenario: string;
+            since: string;
+            until: string;
+            [k: string]: unknown;
+        }[];
+        checkedAt: string;
+        coverage: {
+            available: boolean;
+            detail: string;
+            lastAt: string | null;
+            source: string;
+            [k: string]: unknown;
+        }[];
+        detections: {
+            alert: number;
+            at: string;
+            client: string;
+            events: number;
+            host: string;
+            outcome:
+                | "blocked"
+                | "already-blocked"
+                | "exempt"
+                | "full"
+                /**
+                 * Observe: this client would have been blocked.
+                 */
+                | "would-block"
+                /**
+                 * An address that is never blocked.
+                 */
+                | "shielded"
+                /**
+                 * The log named no single client, so nobody is blocked.
+                 */
+                | "unknown-client"
+                /**
+                 * Not on a selected name, or not a detection the operator confirmed.
+                 */
+                | "outside-scope"
+                /**
+                 * Detected before blocking was confirmed. Such a detection never blocks later.
+                 */
+                | "before-block"
+                /**
+                 * The trusted proxies or the homelab's own addresses were not known.
+                 */
+                | "unverified";
+            scenario: string;
+            shield: "internal" | "intermediary" | "own" | "unroutable" | null;
+            [k: string]: unknown;
+        }[];
+        eligibleHosts: string[];
+        /**
+         * Set by the console command on Edge. Blocking stays off until an operator
+         * acknowledges it in a new activation.
+         */
+        emergencyStop: boolean;
+        exemptions: {
+            actor: string;
+            at: string;
+            client: string;
+            reason: string;
+            until: string;
+            [k: string]: unknown;
+        }[];
+        health: {
+            addressesAt: string | null;
+            agentAt: string | null;
+            detectorAt: string | null;
+            detectorFailedAt: string | null;
+            /**
+             * The last run of the independent return on Edge.
+             */
+            guardAt: string | null;
+            /**
+             * CrowdSec records that are not Edge detections, such as manual or imported ones.
+             */
+            ignoredRecords: number;
+            /**
+             * Since when a removed block route has not been confirmed gone from Traefik.
+             */
+            lingeringSince: string | null;
+            /**
+             * What must hold before blocking can start, in words for the operator.
+             */
+            missing: string[];
+            [k: string]: unknown;
+        };
+        history: {
+            action: string;
+            actor: string;
+            at: string;
+            outcome: string;
+            reason: string;
+            target: string;
+            [k: string]: unknown;
+        }[];
+        limits: {
+            /**
+             * @minItems 2
+             * @maxItems 2
+             */
+            banMinutes: [number, number, ...number[]];
+            blocks: number;
+            /**
+             * @minItems 2
+             * @maxItems 2
+             */
+            exemptMinutes: [number, number, ...number[]];
+            trialMinutes: number;
+            [k: string]: unknown;
+        };
+        requested: {
+            actor: string;
+            at: string;
+            mode:
+                | "block"
+                /**
+                 * Detections are recorded and nothing is refused.
+                 */
+                | "observe"
+                /**
+                 * Blocking until the operator confirms it or the deadline returns to Observe.
+                 */
+                | "trial";
+            [k: string]: unknown;
+        } | null;
+        /**
+         * The last automatic return to Observe and why.
+         */
+        returned: {
+            at: string;
+            reason: string;
+            [k: string]: unknown;
+        } | null;
+        /**
+         * Counts mode changes. A change reviewed against an older one is refused.
+         */
+        revision: number;
+        scenarios: {
+            description: string;
+            label: string;
+            name: string;
+            [k: string]: unknown;
+        }[];
+        /**
+         * The confirmed terms of blocking. They exist only outside Observe.
+         */
+        terms: {
+            actor: string;
+            banMinutes: number;
+            /**
+             * When an unconfirmed trial returns to Observe.
+             */
+            deadline: string | null;
+            hosts: string[];
+            scenarios: string[];
+            /**
+             * Requests Traefik served on the selected names since blocking started.
+             */
+            served: number;
+            /**
+             * Only detections made after this moment can block.
+             */
+            since: string;
+            /**
+             * When Traefik last answered from the current route file.
+             */
+            verifiedAt: string | null;
+            [k: string]: unknown;
+        } | null;
+        traffic: {
+            failedAt: string | null;
+            /**
+             * When log lines were last skipped, so counts since then are a lower bound.
+             */
+            gapAt: string | null;
+            hours: {
+                detections: number;
+                hour: string;
+                rejected: number;
+                requests: number;
+                /**
+                 * Requests whose log line named no single client.
+                 */
+                unattributed: number;
+                [k: string]: unknown;
+            }[];
+            lastEventAt: string | null;
+            readAt: string | null;
+            routes: {
+                lastAt: string;
+                name: string;
+                requests: number;
+                [k: string]: unknown;
+            }[];
+            [k: string]: unknown;
+        };
+        [k: string]: unknown;
+    } | null;
+    [k: string]: unknown;
+}
 export interface OpsUpdatesBatchPlanInput {
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
@@ -10429,6 +10795,7 @@ export interface Plan {
                 | "blackbox-exporter"
                 | "bun"
                 | "code-server"
+                | "crowdsec"
                 | "github-cli"
                 | "homelab-host"
                 | "loki"
@@ -10576,6 +10943,7 @@ export interface Updates {
             | "blackbox-exporter"
             | "bun"
             | "code-server"
+            | "crowdsec"
             | "github-cli"
             | "homelab-host"
             | "loki"
@@ -10670,6 +11038,7 @@ export interface UpdatePlan {
             | "blackbox-exporter"
             | "bun"
             | "code-server"
+            | "crowdsec"
             | "github-cli"
             | "homelab-host"
             | "loki"
@@ -10945,6 +11314,7 @@ export interface Save5 {
         | "incidents"
         | "resolved"
         | "rules"
+        | "security"
         | "backups"
         | "schedules"
         | "jobs"
@@ -11026,6 +11396,7 @@ export interface Target9 {
         | "incidents"
         | "resolved"
         | "rules"
+        | "security"
         | "backups"
         | "schedules"
         | "jobs"

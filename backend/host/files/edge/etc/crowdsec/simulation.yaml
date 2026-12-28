@@ -1,0 +1,2 @@
+# Should a profile ever produce a decision, it is simulated and served to no bouncer.
+simulation: true

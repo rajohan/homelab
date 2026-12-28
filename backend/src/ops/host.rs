@@ -20,6 +20,8 @@ pub(super) async fn call(
             | "backup-control"
             | "code-server-sync"
             | "docker-install"
+            | "edge-security-control"
+            | "edge-security-status"
             | "native-install"
             | "maintenance-state"
             | "maintenance-inspect"

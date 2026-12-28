@@ -48,6 +48,18 @@
             {
                 "provider": "traefik",
                 "path": "/usr/local/lib/homelab-edge/traefik"
+            },
+            {
+                "provider": "crowdsec",
+                "path": "/usr/local/bin/crowdsec",
+                "optional": true
+            },
+            {
+                "provider": "crowdsec",
+                "id": "cscli",
+                "name": "cscli",
+                "path": "/usr/local/bin/cscli",
+                "optional": true
             }
         ]
     },

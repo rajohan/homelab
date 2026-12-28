@@ -361,10 +361,9 @@ impl Cloudflare {
 
     /// A numeric IPv4 destination prevents publishing the outbound IPv6 address
     /// or a resolver address. This request carries no API credentials.
-    async fn public_ipv4(&self) -> Checked<String> {
+    async fn public_ipv4(client: &Client) -> Checked<String> {
         const FAILURE: &str = "public_address_lookup_failed";
-        let response = self
-            .client
+        let response = client
             .get("https://1.1.1.1/cdn-cgi/trace")
             .timeout(Duration::from_secs(10))
             .send()
@@ -385,6 +384,17 @@ impl Cloudflare {
             .1;
         public_ip(ip, 4)
     }
+}
+
+/// The address Edge reaches the internet from, for a caller that holds no API token.
+pub(crate) async fn public_ipv4() -> Checked<String> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let client = Client::builder()
+        .redirect(Policy::none())
+        .user_agent("homelab-edge-ddns")
+        .build()
+        .map_err(|_| "request_failed")?;
+    Cloudflare::public_ipv4(&client).await
 }
 
 fn token() -> Checked<String> {
@@ -444,7 +454,7 @@ async fn update(apply: bool) -> Checked<String> {
             .map_err(|_| "request_failed")?,
         token,
     };
-    let ipv4 = cloudflare.public_ipv4().await?;
+    let ipv4 = Cloudflare::public_ipv4(&cloudflare.client).await?;
     let address = |kind: &str| {
         if kind == "A" {
             Some(&ipv4)

@@ -1,0 +1,115 @@
+//! Which client a log line or an alert names, and which addresses a block may never name.
+use serde::Serialize;
+use std::net::{IpAddr, Ipv6Addr};
+
+/// A network as 128 bits. IPv4 lives in the IPv4-mapped range, so one comparison serves
+/// both families.
+#[derive(Clone, Copy)]
+pub(super) struct Net {
+    bits: u128,
+    prefix: u32,
+}
+
+fn bits(ip: IpAddr) -> u128 {
+    match ip {
+        IpAddr::V4(ip) => u128::from(ip.to_ipv6_mapped()),
+        IpAddr::V6(ip) => u128::from(ip),
+    }
+}
+
+impl Net {
+    pub(super) fn parse(text: &str) -> Option<Self> {
+        let (address, prefix) = match text.split_once('/') {
+            Some((address, prefix)) => (address, Some(prefix.parse::<u32>().ok()?)),
+            None => (text, None),
+        };
+        let ip = address.parse::<IpAddr>().ok()?;
+        let (width, offset) = if ip.is_ipv4() { (32, 96) } else { (128, 0) };
+        let prefix = prefix.unwrap_or(width);
+        (prefix <= width).then(|| Self {
+            bits: bits(ip),
+            prefix: prefix + offset,
+        })
+    }
+
+    /// The network of this many leading bits around an IPv6 address.
+    pub(super) fn around(ip: Ipv6Addr, prefix: u32) -> Self {
+        Self {
+            bits: u128::from(ip),
+            prefix,
+        }
+    }
+
+    fn holds(self, ip: IpAddr) -> bool {
+        self.prefix == 0 || (bits(ip) ^ self.bits) >> (128 - self.prefix) == 0
+    }
+}
+
+/// Why an address is never blocked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum Shield {
+    /// Loopback, private, carrier-shared, link-local and unique-local addresses: the
+    /// homelab's own networks, the Mesh gateway and Edge's containers among them.
+    Internal,
+    /// A proxy Traefik trusts to name the client. Blocking it would block everyone behind it.
+    Intermediary,
+    /// The homelab's own public addresses.
+    Own,
+    /// Not the address of one client: unspecified, multicast or broadcast.
+    Unroutable,
+}
+
+const INTERNAL: [&str; 9] = [
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+    "::1/128",
+    "fc00::/7",
+    "fe80::/10",
+];
+const UNROUTABLE: [&str; 4] = ["0.0.0.0/8", "224.0.0.0/3", "::/128", "ff00::/8"];
+
+/// The addresses a block may not name, as they are known right now.
+pub(super) struct Shields {
+    pub(super) proxies: Vec<Net>,
+    pub(super) own: Vec<Net>,
+}
+
+impl Shields {
+    pub(super) fn of(&self, ip: IpAddr) -> Option<Shield> {
+        let within = |nets: &[&str]| {
+            nets.iter()
+                .filter_map(|net| Net::parse(net))
+                .any(|net| net.holds(ip))
+        };
+        if within(&INTERNAL) {
+            Some(Shield::Internal)
+        } else if within(&UNROUTABLE) {
+            Some(Shield::Unroutable)
+        } else if self.proxies.iter().any(|net| net.holds(ip)) {
+            Some(Shield::Intermediary)
+        } else if self.own.iter().any(|net| net.holds(ip)) {
+            Some(Shield::Own)
+        } else {
+            None
+        }
+    }
+}
+
+/// The client Traefik logged. Behind a trusted proxy the field holds the whole
+/// `X-Forwarded-For` list, whose last entry is the address that reached the proxy; from
+/// any other peer Traefik drops the header first, so the field is the peer itself. Text
+/// that is not one plain address names nobody.
+pub(super) fn client(text: &str) -> Option<IpAddr> {
+    let last = text.rsplit(',').next()?.trim();
+    Some(last.parse::<IpAddr>().ok()?.to_canonical())
+}
+
+/// One plain address as an operator or an alert gives it.
+pub(super) fn single(text: &str) -> Option<IpAddr> {
+    (!text.contains(',')).then(|| client(text)).flatten()
+}

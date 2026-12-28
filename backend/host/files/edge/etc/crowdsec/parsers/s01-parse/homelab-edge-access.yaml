@@ -1,0 +1,27 @@
+# The client is the last entry of ClientHost. Behind Cloudflare that field is the whole
+# X-Forwarded-For list, whose last entry is the address that reached Cloudflare; from any
+# other peer Traefik drops the header first, so the field is the peer itself. A line
+# without one address names nobody and is dropped. So is a request the block route
+# refused, which would otherwise count again as a refusal.
+onsuccess: next_stage
+name: homelab/edge-access
+description: "Read the minimal Traefik access log of Edge"
+filter: >-
+  evt.Line.Labels.type == 'homelab-edge-access'
+  && UnmarshalJSON(evt.Line.Raw, evt.Unmarshaled, 'edge') in ['', nil]
+  && evt.Unmarshaled.edge.ClientHost != nil
+  && evt.Unmarshaled.edge.DownstreamStatus != nil
+  && evt.Unmarshaled.edge.RequestHost != nil
+  && evt.Unmarshaled.edge.RouterName != 'homelab-security-block@file'
+  && IsIP(TrimSpace(Split(evt.Unmarshaled.edge.ClientHost, ',')[-1]))
+statics:
+  - meta: log_type
+    value: homelab_edge_access
+  - meta: service
+    value: http
+  - meta: source_ip
+    expression: "TrimSpace(Split(evt.Unmarshaled.edge.ClientHost, ',')[-1])"
+  - meta: http_status
+    expression: "string(int(evt.Unmarshaled.edge.DownstreamStatus))"
+  - meta: target_fqdn
+    expression: "Lower(string(evt.Unmarshaled.edge.RequestHost))"

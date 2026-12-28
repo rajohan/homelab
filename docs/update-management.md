@@ -702,8 +702,8 @@ is a failed job, never a successful receipt. Third-party updater recovery state 
 remain after a failed operation and requires operator inspection.
 
 Additional qualified recipes cover AdGuard Home Sync, Node/SMART/Blackbox exporters,
-Alertmanager, Loki, Alloy, Traefik and the VictoriaMetrics server/vmalert/vmbackup
-binaries. Official release metadata must identify the exact stable asset and its
+Alertmanager, Loki, Alloy, Traefik, CrowdSec with cscli and the VictoriaMetrics
+server/vmalert/vmbackup binaries. Official release metadata must identify the exact stable asset and its
 SHA-256 digest; supported checksum-file fallbacks are provider-owned. Archives are
 bounded and only the selected executable is read. Service state, ownership and mode
 are preserved, with concurrent version/metadata changes rejected before replacement.

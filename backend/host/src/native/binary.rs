@@ -132,6 +132,22 @@ fn spec(s: &str) -> Option<Spec> {
             "version",
             Some("traefik_v{v}_checksums.txt"),
         ),
+        // One archive holds the service and its command line tool. Both are static
+        // programs, and the archive is published for x86-64 only.
+        "crowdsec" => (
+            "crowdsecurity/crowdsec",
+            "crowdsec-release.tgz",
+            "crowdsec-v{v}/cmd/crowdsec/crowdsec",
+            "-version",
+            None,
+        ),
+        "cscli" => (
+            "crowdsecurity/crowdsec",
+            "crowdsec-release.tgz",
+            "crowdsec-v{v}/cmd/crowdsec-cli/cscli",
+            "version",
+            None,
+        ),
         // The host tool replaces its own executable. The running process keeps the old file.
         "homelab-host" => (
             "rajohan/homelab",
@@ -168,6 +184,10 @@ async fn version(path: &Path, argument: &str, component: &str) -> Result<String>
             }
         ),
         "traefik" => r"(?m)^Version:[ \t]+([0-9]+\.[0-9]+\.[0-9]+)[ \t]*\r?$".into(),
+        // The version is followed by the commit it was built from.
+        "crowdsec" | "cscli" => {
+            r"(?m)^version: v([0-9]+\.[0-9]+\.[0-9]+)(?:-[0-9a-f]+)?\r?$".into()
+        }
         _ => format!(
             r"(?m)^{},? version v?([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)",
             component.replace("-exporter", "_exporter")

@@ -76,6 +76,7 @@ fn registry() -> Result<Registry, Error> {
     }
     collectors::register(&mut entries)?;
     backups::control::register(&mut entries)?;
+    super::security::register(&mut entries)?;
     super::editor::register(&mut entries)?;
     let has_repository = super::releases::inventory::repository()?.is_some();
     if has_repository {
@@ -263,6 +264,7 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
         "applications.start" | "applications.stop" | "applications.restart" => {
             super::applications::worker::lifecycle(pool, claim).await
         }
+        super::security::STATUS => super::security::collect(pool, claim).await,
         super::editor::JOB => super::editor::sync(pool, claim).await,
         super::cloudflare::JOB => super::cloudflare::check(pool, claim).await,
         "homelab.dependencies" => {
@@ -370,6 +372,8 @@ async fn execute(
     let run = async {
         if claim.action == "backups.control" {
             backups::control::run(&pool, &claim).await
+        } else if claim.action == super::security::CONTROL {
+            super::security::run(&pool, &claim).await
         } else if claim.action == super::releases::tools::JOB {
             super::releases::tools::run(&pool, &claim).await
         } else if claim.action.starts_with("updates.install.") {

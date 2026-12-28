@@ -96,6 +96,7 @@ fn matches(recipe: &Recipe, provider: &str) -> bool {
                             | "vmrestore"
                     ) | ("alertmanager", "amtool")
                         | ("prometheus", "promtool")
+                        | ("crowdsec", "cscli")
                 )
                 && path(binary)
                 && unit.as_deref().is_none_or(service)
@@ -114,7 +115,7 @@ fn matches(recipe: &Recipe, provider: &str) -> bool {
                     }
                     "adguard-home" | "adguardhome-sync" | "node-exporter"
                     | "smartctl-exporter" | "blackbox-exporter" | "alertmanager"
-                    | "alloy" | "loki" | "traefik" => {
+                    | "alloy" | "loki" | "traefik" | "crowdsec" => {
                         unit.as_deref().is_some_and(service)
                     }
                     _ => false,

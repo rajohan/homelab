@@ -1,0 +1,38 @@
+# CrowdSec on Edge detects and nothing else. It runs without an account: there is no
+# online_client section, so it never contacts the Central API or the Console, receives
+# no community list and shares no event, address or log.
+common:
+  log_media: stdout
+  log_level: info
+config_paths:
+  config_dir: /etc/crowdsec/
+  data_dir: /var/lib/crowdsec/data/
+  pattern_dir: /var/lib/crowdsec/patterns/
+  simulation_path: /etc/crowdsec/simulation.yaml
+  # The hub is not used. The detections are the files under this directory, and the
+  # index is an empty list CrowdSec needs to start.
+  hub_dir: /etc/crowdsec/hub/
+  index_path: /etc/crowdsec/hub/.index.json
+crowdsec_service:
+  acquisition_path: /etc/crowdsec/acquis.yaml
+  parser_routines: 1
+db_config:
+  type: sqlite
+  db_path: /var/lib/crowdsec/data/crowdsec.db
+  use_wal: true
+  flush:
+    max_items: 2000
+    max_age: 7d
+api:
+  client:
+    insecure_skip_verify: false
+    credentials_path: /var/lib/crowdsec/local_api_credentials.yaml
+  server:
+    # One line for every local API call would fill the journal. Alerts are in the database.
+    log_level: warning
+    listen_uri: 127.0.0.1:8743
+    profiles_path: /etc/crowdsec/profiles.yaml
+prometheus:
+  enabled: false
+pprof:
+  enabled: false

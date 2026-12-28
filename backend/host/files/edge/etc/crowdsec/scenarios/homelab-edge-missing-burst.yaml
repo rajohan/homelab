@@ -1,0 +1,16 @@
+# One bucket for each client and name. The bucket leaks at a steady rate, so only a
+# burst fills it: a single response of this kind, or a few a minute, never does. After
+# an alert the same client and name stay silent for five minutes, so one burst is one
+# alert.
+type: leaky
+name: homelab/edge-missing-burst
+description: "One client asks for missing pages again and again on one name"
+filter: "evt.Meta.log_type == 'homelab_edge_access' && evt.Meta.http_status == '404'"
+groupby: "evt.Meta.source_ip + '|' + evt.Meta.target_fqdn"
+capacity: 40
+leakspeed: 10s
+blackhole: 5m
+cache_size: 5
+labels:
+  remediation: true
+  service: http
