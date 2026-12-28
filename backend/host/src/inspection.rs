@@ -5,7 +5,11 @@ use std::{
     fs,
     io::{self, IsTerminal, Read},
     os::fd::AsFd,
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::{
+        fs::{PermissionsExt, symlink},
+        process::CommandExt,
+    },
+    path::Path,
     process::Command,
 };
 
@@ -53,6 +57,34 @@ const PROPERTIES: &[&str] = &[
     "PrivateTmp=no",
 ];
 
+// On Debian an executable such as /usr/bin/awk can point back through
+// /etc/alternatives. Recreate only links between already exposed binaries.
+// No host configuration directory or regular file is copied or mounted.
+fn link_alternatives(root: &Path) -> Result<()> {
+    let alternatives = Path::new("/etc/alternatives");
+    if !alternatives.try_exists()? {
+        return Ok(());
+    }
+    let bin = Path::new("/usr/bin");
+    let links = root.join("etc/alternatives");
+    fs::create_dir_all(&links)?;
+    for dir in [root.join("etc"), links.clone()] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755))?;
+    }
+    for entry in fs::read_dir(alternatives)? {
+        let entry = entry?;
+        let Ok(target) = fs::read_link(entry.path()) else {
+            continue;
+        };
+        if target.parent() == Some(bin)
+            && fs::read_link(bin.join(entry.file_name())).ok() == Some(entry.path())
+        {
+            symlink(target, links.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn launch() -> Result<i32> {
     // Never bind a host terminal or its controlling session into the guest.
     if io::stdin().is_terminal()
@@ -64,6 +96,7 @@ pub(super) fn launch() -> Result<i32> {
     let root = tempfile::Builder::new()
         .prefix("homelab-inspect-")
         .tempdir_in("/run")?;
+    link_alternatives(root.path())?;
     let marker = root.path().join(".inspection");
     fs::write(&marker, b"v1")?;
     fs::set_permissions(marker, fs::Permissions::from_mode(0o444))?;
