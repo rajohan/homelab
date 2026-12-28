@@ -38,6 +38,27 @@ monitoring system's event history. Pausing the worker also pauses observation.
 Only allowlisted resource labels are retained; arbitrary annotations, URLs and
 raw payloads are discarded. Resolved history follows job retention.
 
+### Meshnet access
+
+Mesh is the primary gateway. Select Sentinel manually for the backup route.
+`MeshnetInterfaceMissing` warns per gateway after five minutes without a
+`nordlynx` interface in the node exporter's inventory while the exporter
+responds and `nordvpnd.service` is active. Separate alerts cover outages of
+the exporter and the service. A working tunnel can report an unknown link
+state. The interface alone cannot confirm that a client can route traffic.
+
+Check `nordvpn account` privately, then `nordvpn settings` and
+`ip link show nordlynx` on the affected gateway. If the interface exists,
+check the exporter's network metrics. If signed out, use the existing Nord
+account and verify the device before restoring Meshnet. Keep login links,
+tokens and peer details out of chat and logs. The alert never signs in,
+changes routing or restarts a service.
+
+Check the approved client's routing and local network permissions with
+`nordvpn meshnet peer list`. Verify private DNS and a dashboard visit from
+that client on mobile data through the affected gateway. Keep the other
+gateway available throughout.
+
 ### Maintenance windows
 
 Open **Automations → Maintenance** or choose **Maintenance** on a new timed

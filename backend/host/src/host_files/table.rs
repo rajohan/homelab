@@ -2347,6 +2347,19 @@ pub(super) const FILES: &[Entry] = &[
         },
     },
     Entry {
+        path: "/etc/victoriametrics/rules/meshnet-rules.yml",
+        mode: 0o640,
+        group: "vmalert",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/victoriametrics/rules/meshnet-rules.yml"
+        ),
+        rollout: Rollout::Checked {
+            check: &["/usr/local/bin/vmalert", "-rule={}", "-dryRun"],
+            unit: "vmalert.service",
+        },
+    },
+    Entry {
         path: "/etc/victoriametrics/rules/proxmox-auth-rules.yml",
         mode: 0o644,
         group: "vmalert",

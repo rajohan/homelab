@@ -1,0 +1,22 @@
+groups:
+- name: homelab-meshnet
+  rules:
+  - alert: MeshnetInterfaceMissing
+    # A working NordLynx tunnel can have operstate UNKNOWN. Check presence, not node_network_up.
+    expr: |
+      (
+        (up{job="node",host=~"mesh|sentinel"} == 1)
+        and on(host, instance)
+        (node_systemd_unit_state{job="node",name="nordvpnd.service",state="active"} == 1)
+      )
+      unless on(host, instance) node_network_info{job="node",device="nordlynx"}
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: network
+      service: nordvpn
+    annotations:
+      summary: Meshnet interface missing on {{ $labels.host }}
+      description: NordVPN is running but the exporter has not reported nordlynx for five minutes. Check sign-in, Meshnet settings and the interface on this host.
