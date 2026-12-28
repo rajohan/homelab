@@ -61,7 +61,11 @@ function waiting(data: SecurityOverview | undefined) {
 
 const lists = {
     detections: ["Detections", ShieldAlert, "No detections in the last day."],
-    candidates: ["Would block", Siren, "No client would be or is blocked."],
+    candidates: [
+        "Would block",
+        Siren,
+        "No client would have been blocked in the last day.",
+    ],
     blocks: ["Local blocks", Ban, "No address is blocked by a detection on Edge."],
     hits: ["List hits", ListX, "No listed address has asked for a public app."],
     exemptions: ["Exemptions", ShieldCheck, "No address is exempt."],
@@ -137,7 +141,11 @@ export function SecurityPanel() {
     const title = (key: SecurityView) =>
         key === "candidates" && blocking ? "Blocked" : lists[key][0];
     const selected = ordered.find((row) => row.id === selection);
-    const [, Icon, empty] = lists[view];
+    const [, Icon, none] = lists[view];
+    const empty =
+        view === "candidates" && blocking
+            ? "No client was blocked in the last day."
+            : none;
     return (
         <div className="incident-workspace">
             <SecurityMode overview={data} unavailable={unavailable} />

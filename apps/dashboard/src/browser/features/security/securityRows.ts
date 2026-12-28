@@ -409,14 +409,12 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     : []),
             ],
         }));
+    // One list answers one question: in Observe who would be blocked, otherwise who was.
+    // The other detections of the day stay in the list of all detections.
+    const kept: readonly Detection["outcome"][] =
+        status.actual === "observe" ? ["would-block"] : ["blocked", "already-blocked"];
     return status.detections
-        .filter(
-            (row) =>
-                view === "detections" ||
-                row.outcome === "would-block" ||
-                row.outcome === "blocked" ||
-                row.outcome === "already-blocked"
-        )
+        .filter((row) => view === "detections" || kept.includes(row.outcome))
         .map((row) => {
             const [tone, state, explanation] = outcomes[row.outcome];
             const blocked = status.blocks.some((block) => block.client === row.client);
