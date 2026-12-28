@@ -31,6 +31,8 @@ pub(super) const IN_PLACE: &[&str] = &[
 /// activation.
 pub(super) const STAGED: &[&str] = &[
     "homelab-pgbouncer.service",
+    // Only enable after verifying and enrolling this gateway. Respect an operator's pause.
+    "homelab-meshnet-recovery.timer",
     // Enabled by hand once an operator has reviewed what the first run would remove.
     "homelab-build-cache-cleanup.timer",
     "homelab-docker-image-cleanup.timer",

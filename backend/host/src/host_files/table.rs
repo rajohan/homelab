@@ -714,6 +714,26 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/homelab-meshnet-recovery.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["mesh", "sentinel"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-meshnet-recovery.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/homelab-meshnet-recovery.timer",
+        mode: 0o644,
+        group: "root",
+        hosts: &["mesh", "sentinel"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-meshnet-recovery.timer"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/homelab-mira-browser-host.service",
         mode: 0o644,
         group: "root",

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check signed-out Meshnet gateways
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=90s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

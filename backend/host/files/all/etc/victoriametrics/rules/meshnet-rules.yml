@@ -20,3 +20,22 @@ groups:
     annotations:
       summary: Meshnet interface missing on {{ $labels.host }}
       description: NordVPN is running but the exporter has not reported nordlynx for five minutes. Check sign-in, Meshnet settings and the interface on this host.
+  - alert: MeshnetRecoveryFailed
+    # A failed oneshot briefly leaves the failed state during each retry.
+    # Missing interfaces already have their own alert above.
+    expr: |
+      (
+        max_over_time(node_systemd_unit_state{job="node",host=~"mesh|sentinel",name="homelab-meshnet-recovery.service",state="failed"}[3m]) == 1
+      )
+      and on(host, instance) node_network_info{job="node",device="nordlynx"}
+      and on(host, instance) (up{job="node"} == 1)
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: network
+      service: nordvpn
+    annotations:
+      summary: Meshnet recovery failed on {{ $labels.host }}
+      description: The interface is present but the recovery service keeps failing. Check the enrolled device and peer permissions privately before trusting this gateway.

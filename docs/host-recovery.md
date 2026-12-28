@@ -69,7 +69,7 @@ before using Apply. This check is independent of outstanding service restarts.
 
 `--apply` also keeps systemd in step with the unit files:
 
-- A unit file with an `[Install]` section that systemd has left disabled is enabled and started, so a unit that is new to a host needs no manual step. A masked unit is left alone, and so are a unit listed under `STAGED` in `policy.rs`, which its own workflow enables (PgBouncer, by the database activation, and the two cleanup timers, by an operator who has reviewed what they remove), and a unit that starts such a unit along with itself (pgAdmin).
+- Disabled units with an `[Install]` section are enabled and started unless masked or staged. The host leaves units in `STAGED` in `policy.rs` and units that pull them in (pgAdmin) to their own workflows. Database activation enables PgBouncer. An operator reviews the two cleanup timers before enabling them and enrolls each [Meshnet gateway](monitoring-operations.md#meshnet-access) before enabling its recovery timer.
 - A unit that runs while its unit file or a drop-in changes in a way that would start it differently is recorded in `/var/lib/homelab-host-files/stale-units` before the files change; for a template, that is every instance systemd has loaded. Comments, blank lines, `Description`, `Documentation`, `[Install]` and the `[Service]` settings in `IN_PLACE` of `backend/host/src/host_files/policy.rs` (how the unit stops, reloads and restarts) do not count, since systemd applies them to a running unit once it reads the files. A new unit file counts; a retired one is handled as before. A unit that is still starting counts as running, and one that starts or restarts before systemd has read the new files stays recorded. Only timers are rearmed automatically. A running service keeps its old definition and is reported under `restartRequired`, and once systemd has read the files under `restartInvocations` with the invocation ID of the run that waits, until `homelab-host host-files --restart UNIT` restarts it, something else restarts or stops it, or the host reboots. `--restart` accepts only a unit that is waiting.
 - Before the unit files of retired units are removed, the units are stopped and disabled, timers and other triggers before the services they start.
 - An account the release retired (`RETIRED_ACCOUNTS` in `policy.rs`) is reported under `retiredAccounts` for as long as it exists. `homelab-host host-files --retire-account NAME` removes it with its home directory, and refuses while the account still runs a process.
@@ -279,7 +279,9 @@ expanded data, working copies, indexes and temporary files.
 - **Mesh boot.** Match machine type, disk bus and virtual devices. Check that
   repeating bootstrap leaves guarded files alone. After reboot, verify SSH,
   Node Exporter, NordVPN and Alloy locally. Test routing from a client only
-  when the network change is authorized.
+  when the network change is authorized. On both Mesh and Sentinel, keep the
+  [Meshnet recovery timer](monitoring-operations.md#meshnet-access) disabled
+  on a restored copy until the approved device and its grants are verified.
 - **Nextcloud.** Check the database, file contents, maintenance state and
   background services as described below. Qualify the NAS and pooler paths
   before allowing writes.
