@@ -42,6 +42,18 @@ fn site(cfg: &Configuration, origin: &str) -> Result<Webauthn, Failure> {
 }
 
 impl Factor {
+    fn transport_hints(&self) -> Option<Vec<AuthenticatorTransport>> {
+        use AuthenticatorTransport::{Nfc, Unknown, Usb};
+
+        // Enrollment through one connector can omit the other on a dual-mode key.
+        // In that case let the browser discover transports without inventing hints.
+        let hints = &self.transports;
+        (!hints.is_empty()
+            && !hints.contains(&Unknown)
+            && hints.contains(&Usb) == hints.contains(&Nfc))
+        .then(|| hints.clone())
+    }
+
     fn credential(&self, id: &str, counter: i64) -> Result<Option<Passkey>, Failure> {
         let bytes = B64
             .decode(&self.public_key)
@@ -64,9 +76,7 @@ impl Factor {
             verified: true,
             registration_policy: UserVerificationPolicy::Required,
         });
-        // A browser enrolling over USB may omit NFC for the same physical key.
-        // Let the client discover transports while retaining the credential allow-list.
-        stored.transports = None;
+        stored.transports = self.transport_hints();
         stored.backup_eligible = self.backup_eligible;
         stored.backup_state = self.backup_state;
         Ok(Some(Passkey::from(stored)))
