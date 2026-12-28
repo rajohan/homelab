@@ -14,7 +14,7 @@ macro_rules! automation_ready {
     ($task:literal) => {
         connected_model!(
             "COALESCE(a.settings->>'model', CASE WHEN a.settings->>'effort' IS NULL THEN g.model END, s.model)",
-            fallback_models!($task, "a.settings->'fallbackModels'")
+            with_partner!(fallback_models!($task, "a.settings->'fallbackModels'"), "a.settings")
         )
     };
 }

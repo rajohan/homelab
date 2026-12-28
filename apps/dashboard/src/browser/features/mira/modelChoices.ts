@@ -85,14 +85,14 @@ export function modelName(models: readonly MiraModel[] | undefined, choice: stri
  * @param models - The provider catalog in display order.
  * @param saved - The explicit selection, if any.
  * @param inherit - The choice that removes the explicit selection, if applicable.
- * @param scope - A fallback names a fixed model, independent of provider defaults.
+ * @param scope - Partners and fallbacks name specific models. Only the lead can follow a provider default.
  * @returns The inherited choice, offered models and any unavailable selection.
  */
 export function modelOptions(
     models: readonly MiraModel[],
     saved: string | null | undefined,
     inherit?: Choice,
-    scope: "primary" | "fallback" = "primary"
+    scope: "primary" | "fallback" | "partner" = "primary"
 ) {
     const defaults =
         scope === "primary"
@@ -112,6 +112,7 @@ export function modelOptions(
             ...models.map((model) => ({
                 value: model.model,
                 label: model.displayName || model.model,
+                ...(scope === "partner" && { source: providerName(model.provider) }),
             })),
         ],
         saved,
@@ -387,6 +388,7 @@ export function clearedModel<
 export function hasWorkChoices(settings: MiraChatSettings) {
     return Boolean(
         settings.agent ||
+        settings.collaborationModel ||
         settings.model ||
         settings.effort ||
         settings.serviceTier ||
@@ -411,7 +413,13 @@ export function workSummary(
     const effort = effective.effort ?? model?.defaultReasoningEffort;
     return [
         settings.agent ? (agent?.name ?? "Agent unavailable") : "Mira",
-        effective.model ? modelName(catalog?.models, effective.model) : "Default model",
+        (effective.model
+            ? modelName(catalog?.models, effective.model)
+            : "Default model") +
+            (settings.collaborationModel &&
+            settings.collaborationModel !== effective.model
+                ? " + " + modelName(catalog?.models, settings.collaborationModel)
+                : ""),
         effort && thinkingName(effort, model),
     ]
         .filter(Boolean)

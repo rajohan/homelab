@@ -433,8 +433,8 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     .bind(q.id)
     .fetch_all(&mut *tx)
     .await?;
-    // A run on a fallback model still shows the model it chose, which its settings keep;
-    // the reply names the model that answered.
+    // A team shows its actual lead and partner, including solo takeovers.
+    // An ordinary run keeps the chosen model until the reply names its fallback.
     let run=sqlx::query_scalar::<_,Json<output::Run>>(concat!(r#"
         SELECT to_jsonb(latest) FROM (
             SELECT r.id,r.manual,coalesce((SELECT p.id FROM mira_message_replies p
@@ -444,11 +444,13 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
                     WHERE f.owner=r.owner AND f.parent_run_id=r.id AND f.details ? 'trace'),'[]'::jsonb) AS flows,
                 r.workspace_request AS "workspaceRequest",coalesce(k.chosen->>'model',r.settings->>'model') AS model,
                 k.chosen->>'effort' AS effort,k.chosen->>'serviceTier' AS "serviceTier",
+                k.chosen->>'collaborationModel' AS "collaborationModel",
                 r.effective_settings IS NOT NULL AS "settingsResolved",r.conversation_id AS "conversationId",r.automation_id AS "automationId",
                 r.task_id AS "taskId","#, super::runs::agent_name!("NULL"), r#",r.activity,r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
                 r.started_at::text AS "startedAt",r.finished_at::text AS "finishedAt"
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             CROSS JOIN LATERAL (SELECT CASE
+                WHEN r.settings->>'collaborationModel' IS NOT NULL THEN coalesce(r.effective_settings,r.settings)
                 WHEN jsonb_array_length(coalesce(r.effective_settings->'unavailable','[]'::jsonb))>0 THEN r.settings
                 ELSE coalesce(r.effective_settings,r.settings) END AS chosen) k
             WHERE r.owner=$1 AND r.conversation_id=$2 ORDER BY r.id DESC LIMIT 1

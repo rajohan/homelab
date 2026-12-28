@@ -177,5 +177,9 @@ pub enum Request {
     Read(Read),
     Write(Write),
     Edit(Edit),
+    /// Only the controller can select these variants. An assigned file may
+    /// not name a different file through a symbolic link or hard link.
+    AssignedWrite(Write),
+    AssignedEdit(Edit),
     Search(Search),
 }

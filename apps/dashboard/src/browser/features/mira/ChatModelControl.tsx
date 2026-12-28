@@ -1,6 +1,6 @@
 import type { MiraChatSettings, MiraModel } from "@homelab/contracts/mira";
 import { Popover, type PopoverControl } from "@homelab/ui";
-import { Brain, ChevronDown, CircleAlert, Cpu, Zap } from "lucide-react";
+import { Brain, ChevronDown, CircleAlert, Cpu, UsersRound, Zap } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
 import { modelName, ownThinking, thinkingName } from "./modelChoices";
@@ -12,6 +12,7 @@ export function ChatModelControl({
     controlRef,
     model,
     modelId,
+    partner,
     settings,
     resolved,
     active,
@@ -23,6 +24,7 @@ export function ChatModelControl({
     readonly controlRef?: Ref<PopoverControl>;
     readonly model: MiraModel | undefined;
     readonly modelId: string | null;
+    readonly partner?: string | undefined;
     readonly settings: Pick<MiraChatSettings, "effort" | "serviceTier">;
     readonly resolved: boolean;
     readonly active: boolean;
@@ -54,9 +56,12 @@ export function ChatModelControl({
             (!!tier && !model.serviceTiers.some((entry) => entry.id === tier)));
     const runScope = resolved ? "Current run" : "Requested for this run";
     const scope = active ? runScope : "Next run";
+    const ModelIcon = partner ? UsersRound : Cpu;
+    const iconColor = partner ? "text-accent-300" : "text-primary-300";
     const label = [
         scope,
         name,
+        partner && `Collaborating with ${partner}`,
         thinking && thinking + " thinking",
         speedLabel && speedLabel + " speed",
         unavailable && "Model settings unavailable",
@@ -68,13 +73,14 @@ export function ChatModelControl({
     const summary = (
         <>
             <span className="inline-flex max-w-full min-w-0 items-center gap-1 font-semibold text-primary-100">
-                <Cpu
+                <ModelIcon
                     size={13}
                     aria-hidden="true"
-                    className={`shrink-0 ${unavailable ? "text-amber-300 @min-[36rem]/chat-tools:text-primary-300" : "text-primary-300"}`}
+                    className={`shrink-0 ${unavailable ? "text-amber-300 @min-[36rem]/chat-tools:text-primary-300" : iconColor}`}
                 />
                 <span className="hidden truncate @min-[13rem]/chat-tools:inline">
                     {name}
+                    {partner && ` + ${partner}`}
                 </span>
             </span>
             {thinking && (

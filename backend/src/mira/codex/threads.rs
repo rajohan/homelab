@@ -175,7 +175,7 @@ impl<'a> Spec<'a> {
         let mut params = json!({
             "model":claim.model, "cwd":workspace, "sandbox":"read-only", "approvalPolicy":"on-request","approvalsReviewer":"auto_review",
             "developerInstructions":format!("{}\n{}", POLICY.trim_end(),task),
-            "config":{"web_search":if principal.web_search() {"live"} else {"disabled"},
+            "config":{"web_search":if claim.peer.is_none() && principal.web_search() {"live"} else {"disabled"},
                 "features.image_generation":images && super::generated::configured()}
         });
         let tools = if tools.is_empty() {
@@ -203,7 +203,9 @@ impl<'a> Spec<'a> {
             workspace,
             params,
             tools,
-            persistent: principal.manual_activity() && claim.files.is_empty(),
+            persistent: claim.peer.is_none()
+                && principal.manual_activity()
+                && claim.files.is_empty(),
             hash: crate::ops::sha256(&fingerprint),
         })
     }
@@ -222,6 +224,7 @@ impl<'a> Spec<'a> {
     }
 }
 
+#[derive(Default)]
 pub(super) struct Session {
     thread: Option<String>,
     policy: Option<String>,
@@ -232,6 +235,9 @@ impl Session {
     // Invalidate the checkpoint before contacting Codex. A crash cannot make an
     // interrupted provider turn authoritative for the next operator message.
     pub(super) async fn take(pool: &PgPool, claim: &Claim) -> Result<Self, Error> {
+        if claim.peer.is_some() {
+            return Ok(Self::default());
+        }
         let row = sqlx::query("WITH prior AS MATERIALIZED (
             SELECT c.id,c.provider_thread,c.provider_policy_hash,c.provider_context_ready
               FROM mira_conversations c JOIN mira_runs r ON r.conversation_id=c.id AND r.owner=c.owner
@@ -280,6 +286,9 @@ impl Session {
         new: Option<&str>,
         hash: &str,
     ) -> Result<(), Error> {
+        if claim.peer.is_some() {
+            return Ok(());
+        }
         let changed=sqlx::query("UPDATE mira_conversations c SET
             provider_retired_threads=CASE WHEN provider_thread IS NOT NULL AND NOT provider_retired_threads ? provider_thread
                 THEN provider_retired_threads || to_jsonb(provider_thread) ELSE provider_retired_threads END,

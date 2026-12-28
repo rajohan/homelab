@@ -66,13 +66,26 @@ Claude models while Claude's subscription is accepted, whether or not ChatGPT is
 in ([Claude through Claude Code](#claude-through-claude-code)). When an account check fails, the executor
 keeps its last catalog for display. A cached entry cannot authorize a run.
 An unavailable default can stay selected. Scheduled work can proceed on
-an explicitly selected available model or its configured fallback.
-Without either, an automation waits before consuming its occurrence.
+any available model in its configured lead, fallback and partner choices.
+Without one, an automation waits before consuming its occurrence.
 
 The executor binds a run to the account selected at claim time. A catalog
 change during dispatch does not redirect the request to a different provider.
-Only the configured fallback can change that choice. See [model selection](mira-chat.md#models-and-fallback)
-for the order of overrides, deadlines and limits on retrying work.
+Only the configured fallback or partner can take over. See
+[model selection](mira-chat.md#models-and-fallback) for the order of overrides,
+deadlines and limits on retrying work.
+
+[Collaboration](mira-chat.md#collaboration) runs under the same lease, time
+budget and cancellation as the lead. The two initial proposals have no tools.
+The lead can use `mira_collaborate` for up to eight follow-ups, with one
+background investigation at a time. It collects a pending answer with an empty
+request. A synchronous request may name up to eight exact repository paths.
+The checkout rejects links in an assigned path and files with multiple hard links.
+Each private turn reuses the lead's current permission checks with a smaller
+tool set and separate call identifiers. The partner has no persistent provider
+thread, personal history, shell, publication tools or access to operator prompts
+for approval. The lead's context indicator measures its own provider window.
+
 Inference uses the ChatGPT and Claude subscriptions only. The executor's OpenAI API key
 is used for [Memory and Knowledge embeddings](knowledge.md#search-and-embeddings) only.
 

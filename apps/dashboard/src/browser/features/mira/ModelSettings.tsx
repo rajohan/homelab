@@ -15,6 +15,7 @@ import {
     thinkingOptions,
 } from "./modelChoices";
 import { ModelSelect } from "./ModelSelect";
+import { PartnerModel } from "./PartnerModel";
 import type { ModelChoices } from "./useWorkChoices";
 
 /**
@@ -61,6 +62,11 @@ export function ModelSettings({
               automaticPair.effortFrom
           )
         : undefined;
+    function changeLead(next: MiraChatSettings) {
+        const { collaborationModel, ...single } = next;
+        const lead = inheritedModel(next, agent, catalog).model;
+        setDraft(collaborationModel && lead === collaborationModel ? single : next);
+    }
     const unavailable = open.model
         ? `${modelName(models, open.model)} (unavailable)`
         : "Unavailable";
@@ -90,11 +96,11 @@ export function ModelSettings({
                     inherit={inherited}
                     onChange={(model) => {
                         if (!model) {
-                            setDraft(cleared.settings);
+                            changeLead(cleared.settings);
                             return;
                         }
                         const next = modelEntry(models, model);
-                        setDraft({
+                        changeLead({
                             ...draft,
                             model,
                             effort: compatibleEffort(next, draft.effort),
@@ -107,7 +113,14 @@ export function ModelSettings({
                     }}
                 />
             </FormField>
-            <div className="grid grid-cols-1 gap-4 empty:hidden sm:grid-cols-2 [&>:only-child]:col-span-full">
+            <PartnerModel
+                choices={choices}
+                draft={draft}
+                setDraft={setDraft}
+                lead={selected?.model ?? kept.model}
+                disabled={disabled}
+            />
+            <div className="peer/effort grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-4 empty:hidden">
                 {selected &&
                     (selected.supportedReasoningEfforts.length > 0 ||
                         !!draft.effort ||

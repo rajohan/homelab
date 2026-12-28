@@ -170,7 +170,7 @@ pub(super) async fn enqueue_for(
                 let mut all =
                     super::agents::mentioned(tx, owner, turn.chat, turn.text).await?;
                 if !all.is_empty() {
-                    all.remove(0).apply(&mut settings);
+                    all.remove(0).apply(tx, owner, &mut settings).await?;
                     // A recovered turn answers a message whose others are already queued.
                     if !matches!(
                         turn.existing_message,
@@ -182,22 +182,28 @@ pub(super) async fn enqueue_for(
             }
             To::Leading => {
                 if let Some(first) = super::agents::named(tx, owner, turn.text).await? {
-                    first.apply(&mut settings);
+                    first.apply(tx, owner, &mut settings).await?;
                 }
             }
-            To::Member(agent) => super::agents::voices(tx, owner, turn.chat)
-                .await?
-                .into_iter()
-                .find(|(_, voice)| voice.agent == agent)
-                .ok_or_else(|| {
-                    Error::missing("The recipient is no longer in this thread.")
-                })?
-                .1
-                .apply(&mut settings),
-            To::Agent(agent) => super::agents::addressee(tx, owner, agent)
-                .await?
-                .ok_or_else(|| Error::missing("The addressed agent was deleted."))?
-                .apply(&mut settings),
+            To::Member(agent) => {
+                super::agents::voices(tx, owner, turn.chat)
+                    .await?
+                    .into_iter()
+                    .find(|(_, voice)| voice.agent == agent)
+                    .ok_or_else(|| {
+                        Error::missing("The recipient is no longer in this thread.")
+                    })?
+                    .1
+                    .apply(tx, owner, &mut settings)
+                    .await?
+            }
+            To::Agent(agent) => {
+                super::agents::addressee(tx, owner, agent)
+                    .await?
+                    .ok_or_else(|| Error::missing("The addressed agent was deleted."))?
+                    .apply(tx, owner, &mut settings)
+                    .await?
+            }
         }
     }
     super::agents::defaults(tx, owner, &mut settings).await?;

@@ -31,12 +31,18 @@ export function ChatModelForm(props: ChatSettingsProps) {
         (!draft.serviceTier ||
             selected.serviceTiers.some((entry) => entry.id === draft.serviceTier));
     // The context limit needs no catalog, so it can change while Mira is offline.
+    const partnerChanged = draft.collaborationModel !== original.collaborationModel;
     const limitChanged = draft.contextLimit !== original.contextLimit;
     const fallbackModels = draft.fallbackModels ?? [];
     const fallbacksChanged =
         JSON.stringify(fallbackModels) !== JSON.stringify(original.fallbackModels ?? []);
     const canSave =
-        (modelChanged || limitChanged || fallbacksChanged) &&
+        (modelChanged || limitChanged || fallbacksChanged || partnerChanged) &&
+        (!partnerChanged ||
+            !draft.collaborationModel ||
+            (fresh &&
+                selectedId !== draft.collaborationModel &&
+                models.some((m) => m.model === draft.collaborationModel))) &&
         (!modelChanged || (fresh && supported)) &&
         (!fallbacksChanged || fresh);
     return (

@@ -245,7 +245,7 @@ impl Progress {
         claim: &Claim,
         turn: &str,
     ) -> Result<(), Error> {
-        if !self.dirty {
+        if !self.dirty || claim.peer.is_some() {
             return Ok(());
         }
         let mut state = json!({"phase":self.phase,"tool":self.tool});

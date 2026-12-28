@@ -142,6 +142,7 @@ fn policy(op: &str) -> Policy {
         // A wait that consumes answers promotes its receipt in the same transaction.
         "mira_flows_available"
         | "mira_wait"
+        | "mira_collaborate"
         | "mira_browser_observe"
         | "mira_checkout_read"
         | "mira_checkout_search"
@@ -225,11 +226,41 @@ pub(in crate::mira) async fn call(
     if let Some(refused) = super::continuation::refused(operation) {
         return Err(refused);
     }
+    // A replacement lead can continue from confirmed task progress even when
+    // the board column (and thus work.version) stayed unchanged.
+    if claim.handoff.is_some()
+        && matches!(operation, "tasks.addProgress" | "tasks.changeProgress")
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT FROM mira_tool_receipts WHERE run_id=$1 AND tool=$2
+                AND input_hash=encode(sha256(convert_to($3,'UTF8')),'hex') AND state='succeeded')",
+        )
+        .bind(claim.id)
+        .bind(tool)
+        .bind(serde_json::to_string(input)?)
+        .fetch_one(pool)
+        .await?
+    {
+        return Err(Error::conflict(
+            "This progress was already saved. Read the current task and progress before continuing.",
+        ));
+    }
     let rid = Uuid::now_v7();
     // The daily sessions share a run ID. Namespace even provider-supplied
     // IDs so that a personal read cannot count as shared review evidence.
     let scoped;
-    let call = if claim.kind == "memory" {
+    if principal.partner().map(|p| p.id) != claim.peer.as_ref().map(|p| p.id) {
+        return Err(Error::forbidden("The collaboration scope changed."));
+    }
+    let turn = if let Some(peer) = principal.partner() {
+        peer.validate(operation, input)?;
+        peer.turn.as_str()
+    } else {
+        turn
+    };
+    let call = if let Some(peer) = &claim.peer {
+        scoped = format!("partner:{}:{call}", peer.id);
+        scoped.as_str()
+    } else if claim.kind == "memory" {
         let scope = if principal.reviewing_knowledge() {
             "knowledge"
         } else {

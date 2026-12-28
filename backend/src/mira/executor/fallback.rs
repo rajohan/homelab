@@ -9,6 +9,7 @@ use crate::{Error, mira::runtime::Unavailable};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// A model that could not run the work, and why.
@@ -47,6 +48,30 @@ struct Candidate {
     /// Whether the model offers the thinking level and speed the work chose.
     effort: bool,
     tier: bool,
+}
+
+/// A connected, distinct model for a private exchange.
+pub(super) struct Partner {
+    pub model: String,
+    pub provider: String,
+    pub name: String,
+    pub effort: Option<String>,
+    pub tier: Option<String>,
+}
+
+impl Partner {
+    /// Check both model and account again before sending any follow-up context.
+    pub(super) async fn connected(&self, pool: &PgPool) -> Result<bool, Error> {
+        let mut db = pool.acquire().await?;
+        Ok(
+            candidates(&mut db, std::slice::from_ref(&self.model), None, None)
+                .await?
+                .iter()
+                .any(|candidate| {
+                    candidate.connected && candidate.provider == self.provider
+                }),
+        )
+    }
 }
 
 /// What the run does after its model could not run it.
@@ -127,10 +152,21 @@ async fn candidates(
 }
 
 /// The first of `candidates` that can run now, with those before it that cannot.
-fn first(candidates: Vec<Candidate>) -> (Vec<Skipped>, Option<(Candidate, Vec<String>)>) {
+fn first(
+    candidates: Vec<Candidate>,
+    failed: &BTreeMap<String, Unavailable>,
+) -> (Vec<Skipped>, Option<(Candidate, Vec<String>)>) {
     let mut skipped = Vec::new();
     let mut rest = candidates.into_iter();
     for candidate in rest.by_ref() {
+        if let Some(&reason) = failed.get(&candidate.model) {
+            skipped.push(Skipped {
+                model: candidate.model,
+                name: candidate.name,
+                reason,
+            });
+            continue;
+        }
         if candidate.connected {
             return (skipped, Some((candidate, rest.map(|c| c.model).collect())));
         }
@@ -189,7 +225,10 @@ pub(super) async fn choose(
     }
     let effort = settings["effort"].as_str();
     let tier = settings["serviceTier"].as_str();
-    let (skipped, chosen) = first(candidates(tx, &models, effort, tier).await?);
+    let (skipped, chosen) = first(
+        candidates(tx, &models, effort, tier).await?,
+        &BTreeMap::new(),
+    );
     let Some((chosen, remaining)) = chosen else {
         return Ok(None);
     };
@@ -217,6 +256,38 @@ pub(super) async fn choose(
 }
 
 impl Fallback {
+    /// Offer the selected partner first, then any unused reserve. A lead that has
+    /// already taken over for the partner must never call itself for a second vote.
+    pub(super) async fn partners(
+        &self,
+        pool: &PgPool,
+        selected: &str,
+    ) -> Result<Vec<Partner>, Error> {
+        if !self.remaining.iter().any(|m| m == selected) {
+            return Ok(Vec::new());
+        }
+        let mut models = self.remaining.clone();
+        models.sort_by_key(|model| model != selected);
+        let mut db = pool.acquire().await?;
+        Ok(candidates(
+            &mut db,
+            &models,
+            self.effort.as_deref(),
+            self.tier.as_deref(),
+        )
+        .await?
+        .into_iter()
+        .filter(|candidate| candidate.connected)
+        .map(|candidate| Partner {
+            model: candidate.model,
+            provider: candidate.provider,
+            name: candidate.name,
+            effort: self.effort.clone().filter(|_| candidate.effort),
+            tier: self.tier.clone().filter(|_| candidate.tier),
+        })
+        .collect())
+    }
+
     /// What the run's effective settings record: the model it runs on, the thinking
     /// level and speed it uses with it, and the models that could not run it.
     pub(super) fn effective(
@@ -231,26 +302,30 @@ impl Fallback {
     }
 }
 
-/// Move a run whose model could not run it, before it did any work, to the next of its
-/// fallback models that can. The run's lease, tool receipts, files and guidance are
-/// checked first: a run that was stopped, lost its lease, has already acted, attached a
-/// file to its reply, such as an image it made, or took guidance the operator sent into
-/// the turn keeps its outcome.
+/// Move to the next approved model. A collaboration can also resume after
+/// reads, confirmed local checkout work and saved task progress. An external
+/// effect, unresolved write, attachment, in-flight guidance or lost lease still
+/// fences replay.
 ///
 /// @param pool Database the run lives in.
 /// @param claim The run as it is being carried out, which is moved to the next model.
 /// @param reason Why the model it was on could not run it.
+/// @param failed Do not retry partners that already failed on this work.
 pub(super) async fn next(
     pool: &PgPool,
     claim: &mut Claim,
     reason: Unavailable,
+    failed: &BTreeMap<String, Unavailable>,
 ) -> Result<Next, Error> {
     if !claim.fallback.configured {
         return Ok(Next::Stay);
     }
     let mut tx = pool.begin().await?;
     let fresh = sqlx::query_scalar::<_, bool>(
-        "SELECT NOT EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id)
+        "SELECT NOT EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id
+                AND (NOT $3 OR NOT (t.read_only OR (t.state='succeeded' AND t.tool IN (
+                    'mira_code_workspace_open','mira_checkout_edit','mira_checkout_write','mira_checkout_exec',
+                    'tasks_addProgress','tasks_changeProgress')))))
              AND NOT EXISTS(SELECT 1 FROM mira_chat_inputs i
                  WHERE i.run_id=r.id AND i.state IN ('sending','delivered'))
              AND NOT EXISTS(SELECT 1 FROM mira_messages m
@@ -261,8 +336,14 @@ pub(super) async fn next(
     )
     .bind(claim.id)
     .bind(claim.token)
+    .bind(claim.settings["collaborationModel"].is_string())
     .fetch_optional(&mut *tx)
     .await?;
+    if fresh == Some(false) && claim.settings["collaborationModel"].is_string() {
+        return Ok(Next::Exhausted(
+            "The lead became unavailable after work started. Check the latest actions and messages before continuing to avoid repeating work.".into(),
+        ));
+    }
     if fresh != Some(true) {
         return Ok(Next::Stay);
     }
@@ -281,6 +362,7 @@ pub(super) async fn next(
             fallback.tier.as_deref(),
         )
         .await?,
+        failed,
     );
     skipped.extend(unlisted);
     fallback.unavailable.extend(skipped.iter().cloned());
@@ -308,16 +390,18 @@ pub(super) async fn next(
     let tier = fallback.tier.clone().filter(|_| chosen.tier);
     fallback.remaining = remaining;
     fallback.name = chosen.name;
-    sqlx::query("UPDATE mira_runs SET effective_settings=$2 WHERE id=$1")
-        .bind(claim.id)
-        .bind(fallback.effective(
-            &chosen.model,
-            &chosen.provider,
-            effort.as_deref(),
-            tier.as_deref(),
-        ))
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE mira_runs SET effective_settings=$2,provider_turn=NULL WHERE id=$1",
+    )
+    .bind(claim.id)
+    .bind(fallback.effective(
+        &chosen.model,
+        &chosen.provider,
+        effort.as_deref(),
+        tier.as_deref(),
+    ))
+    .execute(&mut *tx)
+    .await?;
     note(&mut tx, claim.id, &skipped, &fallback.name).await?;
     crate::event_as(
         &mut tx,

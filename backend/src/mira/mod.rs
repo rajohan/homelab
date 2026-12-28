@@ -72,6 +72,24 @@ macro_rules! fallback_models {
     };
 }
 
+// The operator's normal fallback keeps priority. A selected partner may
+// take over alone if neither the lead nor that fallback can run. Use the
+// same candidate set before queueing, at admission and at claim time.
+macro_rules! with_partner {
+    ($fallbacks:expr, $settings:literal) => {
+        concat!(
+            "(",
+            $fallbacks,
+            " || CASE WHEN ",
+            $settings,
+            "->>'collaborationModel' IS NULL
+             THEN '[]'::jsonb ELSE jsonb_build_array(",
+            $settings,
+            "->>'collaborationModel') END)"
+        )
+    };
+}
+
 // An executor heartbeat can be newer than an individual account check.
 // Apply the same bounds in the queue, fallback selection and dashboard.
 macro_rules! account_max_age {
@@ -136,7 +154,7 @@ macro_rules! run_model_sources {
       LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL AND a.kind=r.automation_kind
       LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
       LEFT JOIN mira_agents g ON g.owner=r.owner AND g.id::text=r.settings->>'agent'
-      CROSS JOIN LATERAL (SELECT ", fallback_models!("t.fallback_models", "c.settings->'fallbackModels'"), " AS fallbacks) f
+      CROSS JOIN LATERAL (SELECT ", with_partner!(fallback_models!("t.fallback_models", "c.settings->'fallbackModels'"), "r.settings"), " AS fallbacks) f
       ")
     };
 }
@@ -571,6 +589,9 @@ pub async fn call(
     if op == "mira_request_user_input" {
         return questions::ask(pool, input).await;
     }
+    if op == "mira_collaborate" {
+        return executor::collaboration::call(&active_run()?, input).await;
+    }
     if op == "mira_wait" {
         return agents::wait(pool, &active_run()?, input).await;
     }
@@ -734,6 +755,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_request_user_input"
             | "mira_flows_available"
             | "mira_agents_delegate"
+            | "mira_collaborate"
             | "mira_wait"
             | "mira_agents_pass"
             | "mira_message_react"
