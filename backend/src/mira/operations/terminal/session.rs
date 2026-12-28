@@ -20,9 +20,48 @@ struct Session {
     bound: Option<String>,
     target: Target,
     initial: String,
+    route: Route,
+    context: Mutex<ReviewContext>,
     process: Process,
     last: Mutex<Instant>,
-    request: tokio::sync::Mutex<()>,
+    request: Arc<tokio::sync::Mutex<()>>,
+}
+
+// Only prior input and output already consumed by this run are evidence.
+// Never add a transcript to the durable approval or Activity. Loss of
+// context disables automatic review instead of treating a suffix as a prompt.
+#[derive(Default)]
+struct ReviewContext {
+    events: Vec<Value>,
+    bytes: usize,
+    incomplete: bool,
+}
+
+impl ReviewContext {
+    fn push(&mut self, kind: &str, text: &str, truncated: bool) {
+        if self.incomplete || text.is_empty() && !truncated {
+            return;
+        }
+        if truncated
+            || self.bytes + text.len() > 8192
+            || self.events.len() >= 64
+            || crate::mira::activity::record::private(text)
+        {
+            self.events.clear();
+            self.incomplete = true;
+            return;
+        }
+        self.events.push(json!({"kind":kind,"text":text}));
+        self.bytes += text.len();
+    }
+
+    fn snapshot(&self) -> Value {
+        if self.incomplete {
+            Value::Null
+        } else {
+            json!(self.events)
+        }
+    }
 }
 
 fn gone() -> Error {
@@ -91,11 +130,14 @@ impl Session {
     async fn start(
         host: &HostCall<'_>,
         command: String,
+        isolated: bool,
         size: Option<(u16, u16)>,
     ) -> Result<Arc<Self>, Error> {
         let id = Uuid::now_v7();
         let evidence = json!({"action":"open","sessionId":id,"command":command,"tty":size.is_some(),"dimensions":size});
-        host.authorize(&evidence.to_string(), &command).await?;
+        let route = Route::choose(&host.target.id, isolated, None)?;
+        host.authorize(&evidence.to_string(), &command, None, &route)
+            .await?;
         let t = host.target;
         let client = if size.is_some() {
             crate::ssh::interactive
@@ -109,39 +151,58 @@ impl Session {
             &t.identity_file,
             &t.known_hosts_file,
         );
-        ssh.arg(&command);
-        let mut registry = sessions();
-        if registry.len() >= 32
-            || registry.values().filter(|s| s.run == host.who.id()).count() >= 4
-        {
-            return Err(Error::precondition(
-                "Read or close an existing terminal first.",
-            ));
+        ssh.arg(route.command(&command)?.as_ref());
+        let frame = route.isolated().then(|| Route::frame(&command));
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let _priming = gate.lock().await;
+        let session = {
+            let mut registry = sessions();
+            if registry.len() >= 32
+                || registry.values().filter(|s| s.run == host.who.id()).count() >= 4
+            {
+                return Err(Error::precondition(
+                    "Read or close an existing terminal first.",
+                ));
+            }
+            let (process, child) = Process::spawn(ssh, size)
+                .map_err(|_| Error::precondition("Could not start the terminal."))?;
+            let session = Arc::new(Self {
+                id,
+                owner: host.who.owner().to_owned(),
+                run: host.who.id(),
+                lease: host.who.lease(),
+                bound: host.bound.clone(),
+                target: t.clone(),
+                initial: command,
+                route,
+                context: Mutex::default(),
+                process,
+                last: Mutex::new(Instant::now()),
+                request: gate.clone(),
+            });
+            registry.insert(id, session.clone());
+            let active = Arc::clone(&session);
+            let pool = host.pool.clone();
+            tokio::spawn(async move {
+                active.process.supervise(child, active.revoked(&pool)).await;
+                drop(active);
+                // Retain final output briefly if the client was doing other work.
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                sessions().remove(&id);
+            });
+            session
+        };
+        if let Some(frame) = frame {
+            // The child reads just this length-prefixed command before letting
+            // the program see stdin. Do not expose a session until it is primed.
+            if !matches!(session.process.prime(&frame).await, Ok(())) {
+                session.process.close();
+                sessions().remove(&id);
+                return Err(Error::precondition(
+                    "The isolated terminal could not start. No host fallback was attempted.",
+                ));
+            }
         }
-        let (process, child) = Process::spawn(ssh, size)
-            .map_err(|_| Error::precondition("Could not start the terminal."))?;
-        let session = Arc::new(Self {
-            id,
-            owner: host.who.owner().to_owned(),
-            run: host.who.id(),
-            lease: host.who.lease(),
-            bound: host.bound.clone(),
-            target: t.clone(),
-            initial: command,
-            process,
-            last: Mutex::new(Instant::now()),
-            request: tokio::sync::Mutex::new(()),
-        });
-        registry.insert(id, session.clone());
-        let active = session.clone();
-        let pool = host.pool.clone();
-        tokio::spawn(async move {
-            active.process.supervise(child, active.revoked(&pool)).await;
-            drop(active);
-            // Retain final output briefly if the client was doing other work.
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            sessions().remove(&id);
-        });
         Ok(session)
     }
 
@@ -162,13 +223,29 @@ impl Session {
         if !self.process.at_prompt() {
             return Err(changed());
         }
-        let evidence = json!({"action":"write","sessionId":self.id,"startedWith":self.initial,"tty":self.process.tty(),"input":input,"finish":finish});
+        let evidence = json!({"action":"write","sessionId":self.id,"startedWith":self.initial,"isolated":self.route.isolated(),"tty":self.process.tty(),"input":input,"finish":finish});
         // Control bytes appear as JSON escapes for review. Do not echo
         // keystrokes or a terminal transcript into permanent Activity records.
-        host.authorize(&evidence.to_string(), "Send terminal input")
-            .await?;
+        let context = self
+            .context
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .snapshot();
+        host.authorize(
+            &evidence.to_string(),
+            "Send terminal input",
+            Some(&context),
+            &self.route,
+        )
+        .await?;
         match self.process.send(input, finish).await {
-            Ok(true) => Ok(()),
+            Ok(true) => {
+                self.context
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push("input", input, false);
+                Ok(())
+            }
             Ok(false) => Err(changed()),
             Err(_) => {
                 self.process.close();
@@ -191,12 +268,14 @@ pub(super) async fn perform(
         Action::Open {
             command,
             tty,
+            isolated,
             cols,
             rows,
         } => {
             Session::start(
                 host,
                 command.clone(),
+                *isolated,
                 tty.then_some((cols.unwrap_or(100), rows.unwrap_or(30))),
             )
             .await?
@@ -236,11 +315,18 @@ pub(super) async fn perform(
     let (state, exit_code, output, truncated) = session.process.read(wait).await;
     if state != State::Running {
         sessions().remove(&session.id);
+    } else {
+        session
+            .context
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push("output", &output, truncated);
     }
     Ok(Reply {
         session_id: session.id,
         target: request.target,
         tty: session.process.tty(),
+        isolated: session.route.isolated(),
         state,
         exit_code,
         output,

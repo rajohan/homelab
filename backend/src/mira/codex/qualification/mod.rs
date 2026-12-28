@@ -292,7 +292,7 @@ pub(crate) async fn qualify(path: &Path, images: bool) -> Result<Value, Error> {
         })
         .and_then(|m| m["model"].as_str())
         .ok_or_else(failed)?;
-    let params = json!({"model":model,"cwd":runtime.config.workspace,"sandbox":"read-only","approvalPolicy":"untrusted",
+    let params = json!({"model":model,"cwd":runtime.config.workspace,"sandbox":"read-only","approvalPolicy":"on-request","approvalsReviewer":"auto_review",
         "developerInstructions":"You are testing the Homelab runtime. Use only the supplied synthetic tools. Follow the requested output format.",
         "config":{"web_search":"disabled"}});
     let mut start = params.clone();

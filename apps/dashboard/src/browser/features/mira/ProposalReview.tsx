@@ -20,11 +20,17 @@ const labels: Record<string, string> = {
     messageId: "Message ID",
     target: "Target",
     host: "Host",
+    isolated: "Isolated analysis",
+    inputFrom: "Read on host",
+    port: "Port",
+    user: "User",
     unit: "Service unit",
     impact: "Impact",
     revision: "Plan revision",
     label: "Name",
     command: "Exact command",
+    tool: "Action",
+    arguments: "Details",
     reason: "Purpose",
     timeoutSeconds: "Command timeout (seconds)",
     binding: "Connection fingerprint",
@@ -33,7 +39,7 @@ const labels: Record<string, string> = {
 // Preserve JSON escapes and reveal nonprinting characters that could
 // otherwise obscure the actual command or keyboard input.
 function reviewCommand(value: unknown, structured: boolean): string {
-    let text = JSON.stringify(value) ?? "";
+    let text = JSON.stringify(value, null, 2) ?? "";
     if (structured && typeof value === "string") {
         try {
             text = JSON.stringify(JSON.parse(value), null, 2);
@@ -83,13 +89,20 @@ export function ProposalReview({
     const mail = decision?.kind === "organize_mail" ? decision : null;
     const backup = decision?.kind === "queue_backup" ? decision : null;
     const ssh = decision?.kind === "run_ssh";
+    const action = decision?.kind === "run_action";
+    const once = action || ssh;
     const github = ssh && proposal.tool === "mira_github_cli";
     const terminal = ssh && proposal.tool === "mira_homelab_terminal";
-    const canApprove = ssh || decision?.kind === "queue_restart" || mail || backup;
+    const canApprove = once || decision?.kind === "queue_restart" || mail || backup;
     let description = "Ask for a new request in Chat.";
-    if (github)
+    if (action)
+        description = "Allow this action once? This request expires after two minutes.";
+    else if (github)
         description =
             "Allow this GitHub CLI request once as mira-2026? Check the target, arguments and any standard input. This request expires after two minutes.";
+    else if (ssh && proposal.input.isolated === true)
+        description =
+            "Allow this isolated analysis once? Only the listed host diagnostic, if any, supplies live input. This request expires after two minutes.";
     else if (terminal)
         description =
             "Allow this terminal action once? Check the host, original command and any input, including escaped keys. This request expires after two minutes.";
@@ -106,14 +119,16 @@ export function ProposalReview({
         ([key]) =>
             key !== "permissionEpoch" &&
             !(
-                ssh &&
+                once &&
                 [
                     "binding",
                     "conversationVersion",
                     "receipt",
                     "expires",
                     "githubVersion",
-                    "tool",
+                    "oneUse",
+                    "requestHash",
+                    ...(ssh ? ["tool"] : []),
                 ].includes(key)
             ) &&
             !(mail && ["controlVersion", "action"].includes(key))
@@ -154,7 +169,8 @@ export function ProposalReview({
                                     </dt>
                                     <dd className="text-sm wrap-anywhere whitespace-pre-wrap text-primary-100">
                                         <bdi>
-                                            {ssh && key === "command"
+                                            {(action && key === "arguments") ||
+                                            (ssh && key === "command")
                                                 ? reviewCommand(value, github || terminal)
                                                 : displayValue(value)}
                                         </bdi>
@@ -185,7 +201,7 @@ export function ProposalReview({
                         >
                             {backup?.action ??
                                 mail?.action ??
-                                (ssh ? "Allow once" : "Queue restart")}
+                                (once ? "Allow once" : "Queue restart")}
                         </Button>
                     )}
                 </ActionGroup>

@@ -81,6 +81,38 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
         control,
     })
 }
+/// Claim the authorization once. A request from another run, a changed command
+/// or conversation and a replay on the private socket must all fail closed.
+pub(super) async fn consume(
+    ctx: &Context,
+    key: Key,
+    call: &homelab_workspace::broker::Network,
+) -> Result<(), StatusCode> {
+    let hash =
+        crate::mira::turns::fingerprint(&serde_json::json!({"command":call.command}))
+            .map_err(|_| UNAVAILABLE)?;
+    let mut tx = ctx.pool.begin().await.map_err(|_| UNAVAILABLE)?;
+    let claimed=sqlx::query("WITH approved AS (
+         SELECT t.id FROM mira_tool_receipts t
+         JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON r.conversation_id=c.id AND c.owner=r.owner
+         WHERE t.id=$1 AND t.tool=$2 AND t.input_hash=$3 AND t.state='running' AND t.command_record IS NULL
+         AND r.id=$4 AND r.lease_token=$5 AND r.owner=$6 AND r.manual AND r.automation_id IS NULL AND r.task_id IS NULL
+         AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
+         AND r.approval_revoked_at::text IS NOT DISTINCT FROM t.proposal->>'permissionEpoch'
+         AND c.archived_at IS NULL AND c.deleted_at IS NULL AND c.parent_run_id IS NULL
+         AND t.proposal->>'publicCommand'=c.version::text
+         AND (t.proposal->>'expires' IS NULL OR clock_timestamp()<to_timestamp((t.proposal->>'expires')::double precision))
+         AND NOT EXISTS(SELECT FROM mira_chat_inputs i WHERE i.conversation_id=c.id AND i.state IN ('pending','sending'))
+         FOR UPDATE OF c,r,t)
+         UPDATE mira_tool_receipts t SET proposal=NULL FROM approved WHERE t.id=approved.id")
+        .bind(call.receipt).bind(crate::mira::runtime::workspace::NETWORK)
+        .bind(hash).bind(key.run).bind(key.token).bind(&ctx.target.owner).execute(&mut *tx).await.map_err(|_|UNAVAILABLE)?;
+    if claimed.rows_affected() != 1 {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    tx.commit().await.map_err(|_| UNAVAILABLE)
+}
+
 /// The stop signal for a delegated run's channel: the workspace's own, or the run's
 /// grant ending, whichever comes first.
 pub(super) fn guest_stop(

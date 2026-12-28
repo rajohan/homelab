@@ -8,6 +8,15 @@ use std::{io, time::Duration};
 use tokio::{net::UnixStream, task::JoinSet, time::timeout};
 use uuid::Uuid;
 
+/// A single reviewed shell call in a disposable public guest. The broker
+/// compares the command with the original tool receipt before starting it.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Network {
+    pub receipt: Uuid,
+    pub command: String,
+}
+
 /// The private broker's socket, which the executor reaches the Main workspace through.
 pub const BROKER: &str = "/run/mira-workspace/broker.sock";
 pub const CWD: &str = "/workspace/repo";
@@ -241,6 +250,11 @@ impl Lease {
         })?
     }
 
+    /// Whether the current run has opened its workspace successfully.
+    pub fn prepared(&self) -> bool {
+        self.checkout.is_some()
+    }
+
     pub async fn prepare(&mut self) -> io::Result<&str> {
         if self.checkout.is_none() {
             self.needs_close = true;
@@ -285,6 +299,25 @@ impl Lease {
             document,
             paths: plan.files.iter().map(|f| f.path().to_owned()).collect(),
         })
+    }
+
+    /// Issue a separate public command on the current workspace lease.
+    pub async fn network(&self, call: Network) -> io::Result<Bytes> {
+        if self.checkout.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Open the Main workspace first.",
+            ));
+        }
+        let data = serde_json::to_vec(&call).map_err(io::Error::other)?;
+        let (status, bytes) = self
+            .post("/network", Bytes::from(data), 150, crate::tool::REPLY_BYTES)
+            .await?;
+        if status == StatusCode::OK {
+            Ok(bytes)
+        } else {
+            Err(unavailable())
+        }
     }
 
     /// Run one Mira workspace tool call in the open checkout, and return its result

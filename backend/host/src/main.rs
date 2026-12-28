@@ -27,6 +27,8 @@ mod ha;
 mod host_files;
 #[cfg(unix)]
 mod host_health;
+#[cfg(target_os = "linux")]
+mod inspection;
 mod inventory;
 #[cfg(unix)]
 mod local;
@@ -73,8 +75,21 @@ fn short_hostname() -> io::Result<String> {
     Ok(name.split('.').next().unwrap_or_default().to_owned())
 }
 
+fn main() -> std::process::ExitCode {
+    // The inspection cannot open sockets, including Tokio's own signal pipe.
+    // Enter the child before starting the runtime or initializing any logging.
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().skip(1).eq(["inspect-command"]) {
+        if let Err(error) = inspection::child() {
+            eprintln!("Could not start an isolated command: {error}");
+        }
+        return std::process::ExitCode::from(125);
+    }
+    host()
+}
+
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> std::process::ExitCode {
+async fn host() -> std::process::ExitCode {
     homelab_logging::init("host", env!("CARGO_CRATE_NAME"));
     match run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
@@ -87,6 +102,10 @@ async fn main() -> std::process::ExitCode {
 
 async fn run() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(target_os = "linux")]
+    if args.as_slice() == ["inspect-shell"] {
+        std::process::exit(inspection::launch()?);
+    }
     #[cfg(target_os = "linux")]
     if args.as_slice() == ["github-cli"] {
         match github_cli::run().await {

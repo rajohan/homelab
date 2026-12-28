@@ -66,6 +66,7 @@ const icons: Readonly<Record<string, typeof Globe>> = {
     mira_images_generate: Image,
     command_execution: Terminal,
     mira_checkout_exec: Terminal,
+    mira_checkout_network: Terminal,
     mira_homelab_command: Terminal,
     search_files: FileSearch,
     list_files: FolderOpen,

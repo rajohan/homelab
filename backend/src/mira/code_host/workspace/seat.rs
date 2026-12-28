@@ -156,8 +156,35 @@ impl Workspace {
         if !live.admits(grant) {
             return Err(BUSY.into());
         }
+        let mut slot = None;
         let operate = async {
             let result = match action {
+                Action::Network(call) => {
+                    if grant.workspace != key {
+                        return Err(StatusCode::FORBIDDEN.into());
+                    }
+                    let permit = self
+                        .ctx
+                        .slot
+                        .clone()
+                        .try_acquire_owned()
+                        .map_err(|_| busy(Reason::Network, vec![]))?;
+                    access::consume(&self.ctx, key, call).await?;
+                    slot = Some(permit);
+                    let target = &self.ctx.target;
+                    self.ctx
+                        .engine
+                        .public_command(
+                            target.host_id,
+                            call.receipt,
+                            &target.image_id,
+                            &target.egress,
+                            &call.command,
+                        )
+                        .await
+                        .map(|reply| Reply::Json(StatusCode::OK, reply))
+                        .map_err(|_| UNAVAILABLE)
+                }
                 Action::Prepare => return self.prepared(),
                 // A delegated run edits in the workspace but cannot capture it for publication.
                 Action::Snapshot(_) if grant.workspace != key => {
@@ -180,12 +207,29 @@ impl Workspace {
             result.map_err(Refusal::from)
         };
         let mut revoked = live.cancelled();
-        tokio::select! {
+        let budget = if matches!(action, Action::Network(_)) {
+            125
+        } else {
+            52
+        };
+        let result = tokio::select! {
             _=stop.wait_for(|s|*s)=>Err(UNAVAILABLE.into()),
             _=revoked.wait_for(|s|*s)=>Err(StatusCode::FORBIDDEN.into()),
             _=request.reply.closed()=>Err(BUSY.into()),
-            result=time::timeout(Duration::from_secs(52),operate)=>result.unwrap_or(Err(UNAVAILABLE.into())),
+            result=time::timeout(Duration::from_secs(budget),operate)=>result.unwrap_or(Err(UNAVAILABLE.into())),
+        };
+        // Hold the exclusive network slot through cleanup even on cancellation.
+        if let Action::Network(call) = action
+            && slot.is_some()
+            && result.is_err()
+        {
+            self.ctx
+                .engine
+                .recover_workspace(self.ctx.target.host_id, call.receipt)
+                .await
+                .map_err(|_| UNAVAILABLE)?;
         }
+        result
     }
     /// Save the conversation's edits and remove the guest. Returns whether both happened;
     /// a guest that could not be closed is removed without saving.

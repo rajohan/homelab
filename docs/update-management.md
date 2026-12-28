@@ -912,6 +912,11 @@ example `ghcr.io/example/app:1.2.3@sha256:...`. A digest-only reference without 
 explicit tracking channel defaults to `latest`; repositories publishing only version
 tags have no such channel and therefore cannot be checked that way.
 
+GitHub Container Registry checks read up to 20 pages of 1,000 tags each,
+including per-commit builds. The worker needs the last page before choosing
+the highest matching version. An incomplete listing fails the check. Keep
+the installed digest and investigate the registry response in that case.
+
 Docker Hub checks optionally read `HOMELAB_DASHBOARD_DOCKER_HUB_CREDENTIAL_FILE`, a
 worker-only JSON file with `username` and `token`. Existing Doppler values can feed
 this file without creating another account or credential. The token authenticates

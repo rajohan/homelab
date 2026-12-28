@@ -52,6 +52,7 @@ async fn write_reviewed(
     if !change(op) {
         return Err(Error::forbidden("Unknown product change."));
     }
+    let decision = review::before(pool, run, op, &input).await?;
     let mail = if integration_records::mail::chat::handles(op) {
         Some(
             integration_records::mail::chat::Prepared::load(pool, run, op, &input)
@@ -97,6 +98,9 @@ async fn write_reviewed(
     let mut tx = pool.begin().await?;
     automations::controls(&mut tx, owner).await?;
     proposals::lock_owner(&mut tx, owner).await?;
+    if let Some(decision) = decision {
+        decision.lock(&mut tx, run).await?;
+    }
     sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
         .bind(owner).bind(run.chat()).fetch_optional(&mut *tx).await?
         .ok_or_else(||Error::conflict("The conversation is no longer active."))?;

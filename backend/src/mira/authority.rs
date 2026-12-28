@@ -68,7 +68,7 @@ pub(crate) struct RunPrincipal {
     /// Granted for this mailbox only. Incoming mail runs are also bound to their event.
     mail_management: Option<i32>,
     mail_event: Option<String>,
-    direct_host: bool,
+    direct_chat: bool,
     browser: bool,
     report: bool,
     /// The brief and its specialist turns run without native web search or message content.
@@ -142,6 +142,9 @@ impl RunPrincipal {
     }
     pub(in crate::mira) fn manual_activity(&self) -> bool {
         self.manual
+    }
+    pub(super) fn direct_chat(&self) -> bool {
+        self.direct_chat
     }
     /// Only the root run can dispatch a flow pinned by the operator.
     pub(super) fn scheduled_flow(&self) -> Option<&ScheduledFlow> {
@@ -253,12 +256,12 @@ impl RunPrincipal {
                 self.manual && self.dashboard.as_ref().is_some_and(can_propose_restart)
             }
             super::operations::GH => {
-                self.direct_host
+                self.direct_chat
                     && super::operations::for_owner(&self.owner)
                     && super::github::for_owner(&self.owner)
             }
             super::operations::SSH | super::operations::TERMINAL => {
-                self.direct_host && super::operations::for_owner(&self.owner)
+                self.direct_chat && super::operations::for_owner(&self.owner)
             }
             super::operations::DIAGNOSE => {
                 self.manual && super::operations::for_owner(&self.owner)
@@ -281,6 +284,9 @@ impl RunPrincipal {
                     || self.memory_upkeep
             }
             "mira_controls_list" => self.manual || self.report || self.assessment,
+            super::runtime::workspace::NETWORK => {
+                self.direct_chat && super::runtime::workspace::offered(self.id)
+            }
             op if op == "mira_code_workspace_open"
                 || op == "mira_code_workspace_snapshot"
                 || crate::mira::runtime::workspace::is_tool(op) =>
@@ -561,7 +567,7 @@ impl RunPrincipal {
             chat: row.get("conversation_id"),
             recall,
             history: recall && row.get("history"),
-            direct_host: manual
+            direct_chat: manual
                 && row.get::<bool, _>("conversing")
                 && !row.get::<bool, _>("threaded")
                 && !row.get::<bool, _>("scheduled")

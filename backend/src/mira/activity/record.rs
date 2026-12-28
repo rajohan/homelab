@@ -62,13 +62,7 @@ pub(crate) fn tool(
     })
 }
 
-/// Withhold all output for commands that inspect credentials, even when the value itself has no recognizable prefix.
-pub(in crate::mira) fn command(
-    target: &str,
-    command: &str,
-    output: &str,
-    exit: Option<i64>,
-) -> Value {
+pub(in crate::mira) fn sensitive_command(command: &str) -> bool {
     static PRIVATE_COMMAND: LazyLock<RegexSet> = LazyLock::new(|| {
         RegexSet::new([
         r"(?i)\b(?:printenv|setenv|keyring|keychain|sshpass|credential(?:s|-store|-cache)?|password|passwd|secrets?|token|authorization|private[_-]?key|api[_-]?key|access[_-]?key|client[_-]?secret)\b",
@@ -79,9 +73,19 @@ pub(in crate::mira) fn command(
         r#"(?i)\$[\{(\w-]*(?:token|password|secret|private_key|api_key)\b|\b(?:curl|wget)\b[^\n]*(?:--user(?:=|\s)|\s-u(?:\s|['"]))"#,
     ]).expect("valid sensitive command patterns")
     });
+    PRIVATE_COMMAND.is_match(command) || private(command)
+}
+
+/// Withhold all output for commands that inspect credentials, even when the value itself has no recognizable prefix.
+pub(in crate::mira) fn command(
+    target: &str,
+    command: &str,
+    output: &str,
+    exit: Option<i64>,
+) -> Value {
     let title = clean(command);
     let output = clean(output);
-    let hide_command = PRIVATE_COMMAND.is_match(&title) || PRIVATE.is_match(&title);
+    let hide_command = sensitive_command(&title);
     let withheld = hide_command || PRIVATE.is_match(&output);
     let (title, long_title) = TextPage::prefix(&title, 2048);
     let (output, long_output) = TextPage::prefix(&output, 4096);
