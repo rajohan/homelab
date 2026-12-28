@@ -116,7 +116,7 @@ export function SecurityMode({
                                     size="sm"
                                     icon={Undo2}
                                     variant="secondary"
-                                    disabled={!ready}
+                                    disabled={!overview.controls}
                                     onClick={() => setDialog("observe")}
                                 >
                                     Return to Observe…
@@ -216,7 +216,10 @@ export function SecurityMode({
                 </Notice>
             )}
             {overview.busy && (
-                <Notice tone="neutral">A security change is in progress.</Notice>
+                <Notice tone="neutral">
+                    A security change is in progress. A return to Observe is accepted
+                    meanwhile and carried out as soon as that change ends.
+                </Notice>
             )}
             {earlier && status.setup.complete && (
                 <EarlierChoices kept={earlier} controls={fresh} />

@@ -8,7 +8,13 @@
 //! CrowdSec stops at its start when it holds credentials and cannot sign in. Detection
 //! must not depend on the internet, so the registration is kept in a file of its own, and
 //! every start of CrowdSec gets it only when the Central API answers. A CrowdSec that
-//! started without it is started again once the Central API can be reached.
+//! started without it is started again once the Central API can be reached, and one
+//! that stopped by itself while it held the registration is started without it.
+//!
+//! CrowdSec's state directory belongs to the account CrowdSec runs as. Whatever root
+//! puts there is written beside its place and renamed over it, and what root reads
+//! there is never a link, so a detector that was taken over cannot point root at
+//! another file.
 #[cfg(target_os = "linux")]
 use super::setup;
 #[cfg(target_os = "linux")]
@@ -23,22 +29,42 @@ use super::{
 use crate::command;
 use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
-use std::{fs, time::Duration};
+use std::{fs, io::Read, path::Path, time::Duration};
 
 /// The Central API is tried again this long after it could not be reached.
 const PROBE: TimeDelta = TimeDelta::minutes(2);
+
+/// A small file as it is, or nothing when it is missing, large or, on Edge, a link.
+fn small(path: &Path) -> Option<Vec<u8>> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+    let mut data = Vec::new();
+    options
+        .open(path)
+        .ok()?
+        .take(64 * 1024 + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    (data.len() <= 64 * 1024).then_some(data)
+}
+
+/// Whether a file of its own, not a link, holds something here.
+fn filled(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|file| file.is_file() && file.len() > 0)
+}
 
 impl Site {
     /// Whether Edge holds a registration with the Central API. Only the size of the
     /// file is looked at, never what it holds.
     pub(super) fn registered(&self) -> bool {
-        fs::metadata(&self.registration)
-            .is_ok_and(|file| file.is_file() && file.len() > 0)
+        filled(&self.registration)
     }
 
     /// Whether this run of CrowdSec got the registration.
     pub(super) fn connected(&self) -> bool {
-        fs::metadata(&self.central).is_ok_and(|file| file.is_file() && file.len() > 0)
+        filled(&self.central)
     }
 
     /// Whether CrowdSec's Console options that share something are all off, or nothing
@@ -84,22 +110,35 @@ impl Site {
             .await
             .is_ok_and(|stream| stream.is_ok())
     }
+
+    /// Have CrowdSec drop every decision a list brought. A CrowdSec that does not run
+    /// keeps them until the next registration, which asks for this first.
+    async fn unlist(&self) {
+        for origin in ["CAPI", "lists"] {
+            let _ = self
+                .cscli(
+                    &["decisions", "delete", "--origin", origin],
+                    Duration::from_secs(60),
+                )
+                .await;
+        }
+    }
 }
 
 /// What CrowdSec learned about its connection when it last started, and a new start for
-/// a CrowdSec that runs without its registration.
+/// a CrowdSec that runs without its registration or stopped with it. The start is only
+/// asked for here: the agent does not wait for it, so it keeps ending blocks on time.
 pub(super) async fn refresh(site: &Site, state: &mut State, now: DateTime<Utc>) {
     if !site.registered() {
         state.central = Central::default();
         return;
     }
     let connected = site.connected();
-    let asked = fs::metadata(&site.status)
+    let asked = fs::symlink_metadata(&site.status)
         .and_then(|file| file.modified())
         .map(DateTime::<Utc>::from)
         .ok();
-    let status = fs::read(&site.status)
-        .ok()
+    let status = small(&site.status)
         .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
         .unwrap_or_default();
     let central = &mut state.central;
@@ -116,13 +155,21 @@ pub(super) async fn refresh(site: &Site, state: &mut State, now: DateTime<Utc>) 
         .unwrap_or_default()
         .to_owned();
     if connected {
-        central.tried_at = None;
-        central.restarts = 0;
+        if site.fallen().await {
+            // CrowdSec stopped by itself while it held the registration. Its next start
+            // goes without, so detection does not wait for whatever the cause is.
+            central.tried_at = Some(now);
+            central.restarts = central.restarts.saturating_add(1);
+            site.start(false).await;
+        } else if central.tried_at.is_none_or(|at| now - at > PROBE) {
+            central.tried_at = None;
+            central.restarts = 0;
+        }
         return;
     }
     // CrowdSec started without its registration. It gets a new start when the Central
     // API accepts a connection again, and less and less often when that does not help:
-    // then the Central API refuses the registration itself.
+    // then the Central API refuses the registration itself, or CrowdSec stops with it.
     let wait = if central.restarts == 0 {
         PROBE
     } else {
@@ -135,27 +182,25 @@ pub(super) async fn refresh(site: &Site, state: &mut State, now: DateTime<Utc>) 
         return;
     }
     central.tried_at = Some(now);
-    if site.reachable().await && site.restart().await {
+    if site.reachable().await && site.start(true).await {
         central.restarts = central.restarts.saturating_add(1);
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 impl Site {
-    /// A workstation has no unit to start again.
-    async fn restart(&self) -> bool {
+    /// A workstation has no unit that stops or starts.
+    async fn fallen(&self) -> bool {
+        false
+    }
+
+    async fn start(&self, _: bool) -> bool {
         false
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) async fn connect(
-    _: &Site,
-    _: &mut State,
-    _: &str,
-    _: &str,
-    _: DateTime<Utc>,
-) -> Checked<Value> {
+pub(super) async fn connect(_: &Site) -> Checked<bool> {
     Err("security_edge_only")
 }
 
@@ -170,8 +215,9 @@ pub(super) async fn prepare() -> Checked<()> {
 }
 
 /// Forget what the lists brought: their addresses, their place in the confirmed terms
-/// and the requests counted against them. The route is written again without them.
-async fn forget(
+/// and the requests counted against them. The route is written again without them. A
+/// disconnect does this first, so the terms never name a list Edge no longer receives.
+pub(super) async fn forget(
     site: &Site,
     state: &mut State,
     shields: Option<&Shields>,
@@ -202,46 +248,81 @@ async fn forget(
     Ok(())
 }
 
-/// Remove the registration from Edge, and everything it brought. The machine CrowdSec
-/// registered stays known to the Central API, and in a Console account, until it is
-/// removed there or left unused.
-pub(super) async fn disconnect(
-    site: &Site,
-    state: &mut State,
-    shields: Option<&Shields>,
-    actor: &str,
-    reason: &str,
-    now: DateTime<Utc>,
-) -> Checked<Value> {
+/// Remove the registration from Edge and start CrowdSec without it. The machine
+/// CrowdSec registered stays known to the Central API, and in a Console account, until
+/// it is removed there or left unused. Returns whether Edge held a registration, and
+/// whether CrowdSec was started again.
+pub(super) async fn disconnect(site: &Site) -> (bool, Checked<bool>) {
     let registered = site.registered();
     #[cfg(target_os = "linux")]
-    let restarted = unit::close(site).await?;
+    let restarted = unit::close(site).await;
     #[cfg(not(target_os = "linux"))]
-    let restarted = false;
+    let restarted = Ok(false);
     // What CrowdSec still holds from the lists is ignored without a registration. It is
     // removed as well, so that a later registration starts from what it is sent.
-    for origin in ["CAPI", "lists"] {
-        let _ = site
-            .cscli(
-                &["decisions", "delete", "--origin", origin],
-                Duration::from_secs(60),
-            )
-            .await;
-    }
-    forget(site, state, shields, actor, now).await?;
+    site.unlist().await;
+    (registered, restarted)
+}
+
+/// Put the result of a connect on record.
+pub(super) async fn connected(
+    site: &Site,
+    state: &mut State,
+    fresh: bool,
+    (actor, reason): (&str, &str),
+    now: DateTime<Utc>,
+) -> Checked<Value> {
+    refresh(site, state, now).await;
+    // The next run of the agent reads what the Central API sent.
+    let mut lists = site.lists();
+    (lists.read_at, lists.failed_at) = (None, None);
+    site.keep(&lists)?;
+    let reached = state.central.reached == Some(true);
+    state.note(
+        now,
+        actor,
+        if fresh { "central-connect" } else { "central-refresh" },
+        "",
+        reason,
+        match (fresh, reached) {
+            (true, true) => {
+                "CrowdSec is registered with its Central API and signed in. It receives the community list and shares no event, address or log."
+            }
+            (false, true) => "CrowdSec started again and signed in to its Central API.",
+            (_, false) => {
+                "CrowdSec holds a registration but could not sign in to its Central API, so it runs without it and tries again."
+            }
+        },
+    );
+    Ok(
+        json!({"registered": true, "reached": reached, "enrolled": state.central.enrolled}),
+    )
+}
+
+/// Put the result of a disconnect on record.
+pub(super) fn disconnected(
+    state: &mut State,
+    (registered, restarted): (bool, Checked<bool>),
+    (actor, reason): (&str, &str),
+    now: DateTime<Utc>,
+) -> Checked<Value> {
     state.note(
         now,
         actor,
         "central-disconnect",
         "",
         reason,
-        if registered {
-            "The registration with CrowdSec's Central API was removed from Edge, with every listed address. CrowdSec reaches loopback only again."
-        } else {
-            "Edge held no registration. CrowdSec reaches loopback only."
+        match (registered, restarted.is_ok()) {
+            (true, true) => {
+                "The registration with CrowdSec's Central API was removed from Edge, with every listed address. CrowdSec reaches loopback only again."
+            }
+            (false, true) => "Edge held no registration. CrowdSec reaches loopback only.",
+            (_, false) => {
+                "Every listed address was removed from Edge. Removing the registration or starting CrowdSec without it did not finish; disconnecting again is safe."
+            }
         },
     );
-    Ok(json!({"registered": false, "restarted": restarted}))
+    Ok(json!({"registered": false, "restarted": restarted?}))
 }
 
 #[cfg(target_os = "linux")]
@@ -250,12 +331,8 @@ pub(super) use unit::{connect, enroll, open, opened, prepare};
 #[cfg(target_os = "linux")]
 mod unit {
     use super::*;
-    use crate::edge_security::edge::{CONFIG, CSCLI, LIVE, STATUS, STORED};
-    use std::{
-        io::ErrorKind,
-        os::unix::fs::{MetadataExt, PermissionsExt},
-        path::Path,
-    };
+    use crate::edge_security::edge::{CONFIG, CSCLI, LIVE, PLAIN, STATUS, STORED};
+    use std::{io::ErrorKind, os::unix::fs::MetadataExt};
 
     const UNIT: &str = "crowdsec.service";
     /// Opens CrowdSec's unit to the network. It exists only while Edge is registered,
@@ -265,28 +342,44 @@ mod unit {
     /// CrowdSec's Console options as the release ships them: nothing is shared.
     const CONSOLE: &[u8] = include_bytes!("../../files/edge/etc/crowdsec/console.yaml");
 
-    /// Give a file root made in CrowdSec's state directory to the account CrowdSec
-    /// runs as, which owns that directory.
-    fn hand_over(path: &Path) -> Checked<()> {
-        const FAILED: &str = "security_write_failed";
-        let owner = path
+    /// The account CrowdSec runs as, which owns its state directory.
+    fn owner(site: &Site) -> Checked<(u32, u32)> {
+        site.central
             .parent()
             .and_then(|directory| fs::metadata(directory).ok())
-            .ok_or(FAILED)?;
-        std::os::unix::fs::chown(path, Some(owner.uid()), Some(owner.gid()))
-            .and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o600)))
-            .map_err(|_| FAILED)
+            .map(|directory| (directory.uid(), directory.gid()))
+            .ok_or("security_write_failed")
     }
 
-    /// The same for everything root made below that directory.
+    /// Put a file into CrowdSec's state directory for the account that owns it. The
+    /// data is written beside its place and renamed over it, which replaces a link
+    /// under that name and never follows one.
+    fn place(path: &Path, data: &[u8], owner: (u32, u32)) -> Checked<()> {
+        use std::io::Write;
+        const FAILED: &str = "security_write_failed";
+        let mut staged = tempfile::Builder::new()
+            .prefix(".homelab-security-")
+            .suffix(".staged")
+            .tempfile_in(path.parent().ok_or(FAILED)?)
+            .map_err(|_| FAILED)?;
+        std::os::unix::fs::fchown(staged.as_file(), Some(owner.0), Some(owner.1))
+            .and_then(|()| staged.write_all(data))
+            .and_then(|()| staged.as_file().sync_all())
+            .map_err(|_| FAILED)?;
+        staged.persist(path).map_err(|_| FAILED)?;
+        Ok(())
+    }
+
+    /// Give back to that account everything root made below its directory. A link is
+    /// handed over as the link it is, never as what it names.
     fn hand_back(directory: &Path, owner: (u32, u32)) {
         for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
             let Ok(found) = entry.metadata() else {
                 continue;
             };
-            if found.uid() == 0 && !found.file_type().is_symlink() {
+            if found.uid() == 0 {
                 let _ =
-                    std::os::unix::fs::chown(entry.path(), Some(owner.0), Some(owner.1));
+                    std::os::unix::fs::lchown(entry.path(), Some(owner.0), Some(owner.1));
             }
             if found.is_dir() {
                 hand_back(&entry.path(), owner);
@@ -294,15 +387,51 @@ mod unit {
         }
     }
 
+    /// Whether CrowdSec's state directory holds a link, which its tool would follow.
+    fn linked(directory: &Path) -> bool {
+        fs::read_dir(directory)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| {
+                entry.metadata().is_ok_and(|found| {
+                    found.is_symlink() || found.is_dir() && linked(&entry.path())
+                })
+            })
+    }
+
     impl Site {
-        pub(super) async fn restart(&self) -> bool {
-            setup::systemctl(&["restart", UNIT], 120).await
+        /// Whether CrowdSec stopped by itself: systemd is about to start it again, or
+        /// has given up.
+        pub(super) async fn fallen(&self) -> bool {
+            matches!(
+                setup::shown(UNIT, "SubState").await.as_str(),
+                "auto-restart" | "failed"
+            )
+        }
+
+        /// Ask systemd for a new start of CrowdSec without waiting for it, with or
+        /// without its registration. A start that is asked for here does not count
+        /// against the unit's own limit on repeated starts. The registration only goes
+        /// to a CrowdSec that runs: one an operator stopped stays stopped.
+        pub(super) async fn start(&self, registered: bool) -> bool {
+            let plain = Path::new(PLAIN);
+            let marked = if registered {
+                fs::remove_file(plain).is_ok() || !plain.exists()
+            } else {
+                state::replace(plain, b"", false).is_ok()
+            };
+            let _ = setup::systemctl(&["reset-failed", UNIT], 10).await;
+            let verb = if registered { "try-restart" } else { "restart" };
+            marked && setup::systemctl(&[verb, "--no-block", UNIT], 20).await
         }
     }
 
-    /// Start CrowdSec again and wait until the tool can sign in to it.
-    async fn restarted(site: &Site) -> Checked<()> {
-        if site.restart().await && setup::healthy(60).await {
+    /// Start CrowdSec again with its registration and wait until the tool can sign in.
+    async fn restarted() -> Checked<()> {
+        let _ = fs::remove_file(PLAIN);
+        let _ = setup::systemctl(&["reset-failed", UNIT], 10).await;
+        if setup::systemctl(&["restart", UNIT], 120).await && setup::healthy(60).await {
             Ok(())
         } else {
             Err("security_detector_unhealthy")
@@ -337,82 +466,76 @@ mod unit {
         }
     }
 
+    /// Have CrowdSec's tool register a machine with the Central API. The tool makes up
+    /// a name and a password and writes them where it is told: a directory only root
+    /// can enter. From there they go to CrowdSec's own directory. Neither is put into
+    /// a message, printed or logged here.
+    async fn register(site: &Site) -> Checked<()> {
+        const FAILED: &str = "security_central_unreachable";
+        let owner = owner(site)?;
+        let scratch = tempfile::Builder::new()
+            .prefix(".homelab-security-")
+            .tempdir_in(&site.data)
+            .map_err(|_| FAILED)?;
+        let made = scratch.path().join("registration.yaml");
+        let target = made.to_str().ok_or(FAILED)?;
+        let done = site
+            .cscli(
+                &["capi", "register", "--file", target],
+                Duration::from_secs(60),
+            )
+            .await
+            .is_ok_and(|(done, _)| done);
+        let data = small(&made).filter(|data| done && !data.is_empty());
+        let data = data.ok_or(FAILED)?;
+        place(&site.registration, &data, owner)
+            .and_then(|()| place(&site.central, &data, owner))
+            .map_err(|_| FAILED)
+    }
+
     /// Register CrowdSec with the Central API, or, with a registration, start CrowdSec
     /// again so that it signs in anew and learns what the Console says about it.
-    pub(in crate::edge_security) async fn connect(
-        site: &Site,
-        state: &mut State,
-        actor: &str,
-        reason: &str,
-        now: DateTime<Utc>,
-    ) -> Checked<Value> {
+    /// Returns whether the registration is a new one.
+    pub(in crate::edge_security) async fn connect(site: &Site) -> Checked<bool> {
         if !setup::healthy(5).await {
             return Err("security_setup_incomplete");
         }
         let fresh = !site.registered();
         open(true).await?;
         if fresh {
-            // The tool registers a machine name and a password it makes up, and writes
-            // them to the file CrowdSec reads. Neither is read, printed or logged here.
-            let registered = site
-                .cscli(&["capi", "register"], Duration::from_secs(60))
-                .await
-                .is_ok_and(|(done, _)| done)
-                && site.connected()
-                && fs::copy(&site.central, &site.registration).is_ok()
-                && hand_over(&site.registration).is_ok()
-                && hand_over(&site.central).is_ok();
-            if !registered {
+            // Without a registration this run of CrowdSec holds none. Whatever is
+            // under that name instead goes before CrowdSec's tool reads it as root.
+            place(&site.central, b"", owner(site)?)?;
+            // Whatever an earlier registration left in CrowdSec goes too, so the
+            // lists start from what this one is sent.
+            site.unlist().await;
+            if let Err(code) = register(site).await {
                 let _ = fs::remove_file(&site.registration);
-                let _ = fs::write(&site.central, b"");
+                let _ = owner(site).and_then(|owner| place(&site.central, b"", owner));
                 open(false).await?;
-                return Err("security_central_unreachable");
+                return Err(code);
             }
         }
-        restarted(site).await?;
-        super::refresh(site, state, now).await;
-        // The next run of the agent reads what the Central API sent.
-        let mut lists = site.lists();
-        (lists.read_at, lists.failed_at) = (None, None);
-        site.keep(&lists)?;
-        let connected = state.central.reached == Some(true);
-        state.note(
-            now,
-            actor,
-            if fresh { "central-connect" } else { "central-refresh" },
-            "",
-            reason,
-            match (fresh, connected) {
-                (true, true) => {
-                    "CrowdSec is registered with its Central API and signed in. It receives the community list and shares no event, address or log."
-                }
-                (false, true) => "CrowdSec started again and signed in to its Central API.",
-                (_, false) => {
-                    "CrowdSec holds a registration but could not sign in to its Central API, so it runs without it and tries again."
-                }
-            },
-        );
-        Ok(
-            json!({"registered": true, "reached": connected, "enrolled": state.central.enrolled}),
-        )
+        restarted().await.map(|()| fresh)
     }
 
     /// Take the registration and the opening away and start CrowdSec without them.
+    /// Returns whether CrowdSec was running and was started again.
     pub(super) async fn close(site: &Site) -> Checked<bool> {
         const FAILED: &str = "security_write_failed";
         match fs::remove_file(&site.registration) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(FAILED),
             _ => {}
         }
-        // Emptied in place: the file stays the one CrowdSec's own account owns.
-        if site.central.exists() {
-            fs::write(&site.central, b"").map_err(|_| FAILED)?;
+        if fs::symlink_metadata(&site.central).is_ok() {
+            place(&site.central, b"", owner(site)?)?;
         }
+        let _ = fs::remove_file(PLAIN);
         open(false).await?;
         if !setup::running().await {
             return Ok(false);
         }
-        restarted(site).await.map(|()| true)
+        restarted().await.map(|()| true)
     }
 
     /// `homelab-host edge-security enroll`, at Edge's console: ask the Console for a
@@ -426,10 +549,17 @@ mod unit {
             );
             return Err("security_central_not_connected");
         }
-        let _lock = site.lock(Duration::from_secs(20))?;
-        let owner = fs::metadata(site.central.parent().ok_or(FAILED)?)
-            .map(|directory| (directory.uid(), directory.gid()))
-            .map_err(|_| FAILED)?;
+        // The tool waits for the Console, which can take a while. The agent and the
+        // guard keep running meanwhile; only another change to the connection waits.
+        let _works = site.hold("works", Duration::from_secs(20))?;
+        let directory = site.central.parent().ok_or(FAILED)?;
+        let owner = owner(site).map_err(|_| FAILED)?;
+        if linked(directory) {
+            eprintln!(
+                "CrowdSec's state directory holds a link, which CrowdSec's tool would follow as root. Nothing was asked for."
+            );
+            return Err(FAILED);
+        }
         let enrolled = tokio::process::Command::new(CSCLI)
             .args([
                 "--config",
@@ -450,13 +580,12 @@ mod unit {
         // The tool writes its Console options again whatever they were, and it works
         // on CrowdSec's database as root. Both are put back as they were.
         state::replace(&site.console, CONSOLE, false)?;
-        if let Some(directory) = site.central.parent() {
-            hand_back(directory, owner);
-        }
+        hand_back(directory, owner);
         if !enrolled {
             eprintln!("CrowdSec's tool could not ask the Console for a link.");
             return Err(FAILED);
         }
+        let _lock = site.lock(Duration::from_secs(20))?;
         let mut state = site.load()?;
         state.note(
             Utc::now(),
@@ -475,12 +604,19 @@ mod unit {
 
     /// `homelab-host edge-security detector`, as a step before every start of CrowdSec
     /// and as the account CrowdSec runs as: give this run the registration only when
-    /// the Central API accepts it, and keep what the Console said for the dashboard.
+    /// the Central API accepts it, and keep what the Console said for the dashboard. A
+    /// start the agent asked for after CrowdSec stopped with its registration goes
+    /// without it.
     pub(in crate::edge_security) async fn prepare() -> Checked<()> {
         let live = Path::new(LIVE);
         let stored = fs::read(STORED).unwrap_or_default();
         if stored.is_empty() {
             let _ = fs::remove_file(STATUS);
+            return state::replace(live, b"", true);
+        }
+        if Path::new(PLAIN).exists() {
+            let held = json!({"authenticated": false, "enrolled": false, "plan": ""});
+            state::replace(Path::new(STATUS), held.to_string().as_bytes(), true)?;
             return state::replace(live, b"", true);
         }
         state::replace(live, &stored, true)?;

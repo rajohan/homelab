@@ -71,7 +71,7 @@ export function ActivateDialog({
                             ...(lists.length > 0 ? { lists: [...lists] } : {}),
                             banMinutes: Number(minutes),
                             ...(status.emergencyStop
-                                ? { emergencyAcknowledged: true }
+                                ? { emergencyAcknowledged: status.emergencyStopAt ?? "" }
                                 : {}),
                         },
                     })

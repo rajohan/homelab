@@ -14,6 +14,11 @@ use std::{
 /// The prefix of the directory a release is staged in, beside the program.
 const STAGING: &str = ".homelab-update-";
 
+/// Beside a pair of programs while their update is under way: the version each had and
+/// the one both are given. An update that was cut short leaves it, and with it both
+/// programs can return to what they were.
+const UNFINISHED: &str = ".homelab-update-unfinished";
+
 pub(super) fn supported(s: &str) -> bool {
     spec(s).is_some()
 }
@@ -613,20 +618,92 @@ struct Half<'a> {
     switched: Option<(PathBuf, PathBuf)>,
 }
 
-/// Points every program that was switched back at the version it had.
-fn back(halves: &[Half], scratch: &Path) {
+/// Points every program that was switched back at the version it had. The record of
+/// the update goes only when every one of them is back.
+fn back(halves: &[Half], scratch: &Path, record: &Path) {
+    let mut returned = true;
     for half in halves {
         if let Some((previous, fresh)) = &half.switched {
-            let _ = links::point(half.path, previous, scratch);
+            returned = links::point(half.path, previous, scratch).is_ok() && returned;
             let _ = std::fs::remove_file(fresh);
         }
     }
+    if returned {
+        let _ = std::fs::remove_file(record);
+    }
+}
+
+/// Whether an update of the pair beside `program` was cut short before the new pair
+/// had answered.
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(super) fn pending(program: &Path) -> bool {
+    program
+        .parent()
+        .is_some_and(|parent| parent.join(UNFINISHED).exists())
+}
+
+/// Takes back an update of the pair that was cut short: each program returns to the
+/// version the record names, and a service that runs is started again with them.
+/// Returns whether there was such an update.
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(super) async fn unfinished(programs: [&Path; 2], service: &str) -> Result<bool> {
+    let parent = programs[0].parent().ok_or("invalid_native_path")?;
+    let _lock = lock(parent)?;
+    sweep(parent)?;
+    undo(programs, parent, service).await
+}
+
+async fn undo(programs: [&Path; 2], parent: &Path, service: &str) -> Result<bool> {
+    let record = parent.join(UNFINISHED);
+    let text = match std::fs::read_to_string(&record) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        found => found?,
+    };
+    let noted: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let scratch = tempfile::Builder::new()
+        .prefix(STAGING)
+        .tempdir_in(parent)?;
+    let new = noted["new"].as_str().unwrap_or_default();
+    for (index, path) in programs.into_iter().enumerate() {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let name = name.ok_or("invalid_native_path")?;
+        let had = noted["had"][index].as_str().unwrap_or_default();
+        let (previous, fresh) = (format!("{name}-{had}"), format!("{name}-{new}"));
+        if previous == fresh
+            || !links::versioned(name, &previous)
+            || !links::versioned(name, &fresh)
+        {
+            continue;
+        }
+        let (previous, fresh) = (parent.join(previous), parent.join(fresh));
+        // Without the version it had there is nothing to return to, and the program
+        // stays as it is.
+        if !std::fs::symlink_metadata(&previous).is_ok_and(|found| found.is_file()) {
+            continue;
+        }
+        if std::fs::symlink_metadata(path)?.is_symlink() {
+            links::point(path, &previous, scratch.path())?;
+        }
+        match std::fs::remove_file(&fresh) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
+    File::open(parent)?.sync_all()?;
+    let _ =
+        crate::software::run("/usr/bin/systemctl", &["reset-failed", service], 20).await;
+    crate::software::run("/usr/bin/systemctl", &["try-restart", service], 120).await?;
+    std::fs::remove_file(&record)?;
+    File::open(parent)?.sync_all()?;
+    Ok(true)
 }
 
 /// Two programs that come from one release and only work together, such as CrowdSec
 /// and its command line tool, which share one database. Whichever of them the update
 /// names, both end at `new`. When the service does not come back healthy with the new
 /// pair, both return to the versions they had, and the service is started with those.
+/// An update that is cut short before that is taken back by the next one, or by the
+/// setup of the feature that owns the pair.
 pub(super) async fn pair(
     programs: [(&str, &Path); 2],
     requested: &str,
@@ -648,6 +725,7 @@ pub(super) async fn pair(
     }
     let _lock = lock(parent)?;
     sweep(parent)?;
+    undo([programs[0].1, programs[1].1], parent, service).await?;
     // As for a single program: the unit must name the stable path before it is a link.
     let (_, loaded) = command::capture(
         "/usr/bin/systemctl",
@@ -670,6 +748,12 @@ pub(super) async fn pair(
         let found = version(path, argument, component).await?;
         // The update of the other program may have brought this one along already.
         if component == requested && found != old && found != new {
+            return Err("native_version_changed".into());
+        }
+        // The other program is brought along to this release, never taken back to it.
+        let behind = super::stable(&found)
+            .is_ok_and(|had| super::stable(new).is_ok_and(|to| had < to));
+        if component != requested && found != new && !behind {
             return Err("native_version_changed".into());
         }
         originals.push((original, identity, hash));
@@ -717,6 +801,15 @@ pub(super) async fn pair(
     let scratch = tempfile::Builder::new()
         .prefix(STAGING)
         .tempdir_in(parent)?;
+    // On record before either program changes, until the new pair has answered.
+    let record = parent.join(UNFINISHED);
+    let noted =
+        serde_json::json!({"had": [halves[0].found, halves[1].found], "new": new});
+    let draft = scratch.path().join("record");
+    std::fs::write(&draft, noted.to_string())?;
+    File::open(&draft)?.sync_all()?;
+    std::fs::rename(&draft, &record)?;
+    File::open(parent)?.sync_all()?;
     let switch = |half: &mut Half| -> Result<()> {
         let Some((_dir, staged)) = half.staged.take() else {
             return Ok(());
@@ -742,13 +835,24 @@ pub(super) async fn pair(
     };
     for index in 0..halves.len() {
         if let Err(e) = switch(&mut halves[index]) {
-            back(&halves, scratch.path());
+            back(&halves, scratch.path(), &record);
             return Err(e);
         }
     }
-    File::open(parent)?.sync_all()?;
+    if let Err(e) = File::open(parent).and_then(|parent| parent.sync_all()) {
+        back(&halves, scratch.path(), &record);
+        return Err(e.into());
+    }
     let restart = async || match was {
         Active::Running => {
+            // A start the update asks for does not count against the unit's own
+            // limit on repeated starts.
+            let _ = crate::software::run(
+                "/usr/bin/systemctl",
+                &["reset-failed", service],
+                20,
+            )
+            .await;
             crate::software::run("/usr/bin/systemctl", &["restart", service], 120)
                 .await
                 .map(drop)
@@ -773,11 +877,12 @@ pub(super) async fn pair(
             .is_ok();
     }
     if !works {
-        back(&halves, scratch.path());
+        back(&halves, scratch.path(), &record);
         let _ = restart().await;
         started?;
         return Err("native_activation_failed".into());
     }
+    std::fs::remove_file(&record)?;
     for half in &halves {
         if let Some((previous, fresh)) = &half.switched {
             links::prune(half.path, [previous, fresh])?;

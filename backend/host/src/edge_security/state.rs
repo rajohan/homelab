@@ -580,9 +580,24 @@ impl Site {
         replace(&self.state(), &data, true)
     }
 
-    /// Record that a part of the feature ran, or that the dashboard asked.
+    /// Record that a part of the feature ran, or that the dashboard asked. A record
+    /// that lies ahead of the clock was written before the clock was set back. It stays
+    /// as it is, so whichever run comes first cannot erase what shows the guard that.
     pub(super) fn beat(&self, name: &str, now: DateTime<Utc>) -> Checked<()> {
+        if self.beaten(name).is_some_and(|at| at > now + super::AHEAD) {
+            return Ok(());
+        }
         replace(&self.data.join(name), now.to_rfc3339().as_bytes(), true)
+    }
+
+    /// Start every record over at this moment, once a clock that was set back has been
+    /// answered.
+    pub(super) fn steady(&self, now: DateTime<Utc>) {
+        for name in ["agent", "contact", "guard"] {
+            if self.beaten(name).is_some_and(|at| at > now + super::AHEAD) {
+                let _ = replace(&self.data.join(name), now.to_rfc3339().as_bytes(), true);
+            }
+        }
     }
 
     pub(super) fn beaten(&self, name: &str) -> Option<DateTime<Utc>> {
@@ -590,46 +605,70 @@ impl Site {
         Some(DateTime::parse_from_rfc3339(text.trim()).ok()?.to_utc())
     }
 
+    /// The name the marker has while a lift looks at it.
+    fn aside(&self) -> std::path::PathBuf {
+        self.data.join(format!("{}.lifted", super::EMERGENCY))
+    }
+
     /// The emergency stop, if it is set: what its marker holds. Each stop holds the
-    /// moment it was set, so a stop set again is told apart from the one before it.
+    /// moment it was set, so a stop set again is told apart from the one before it. A
+    /// lift that was cut short leaves the marker under its other name, and that stop
+    /// still stands.
     pub(super) fn stop_set(&self) -> Option<String> {
-        let marker = self.data.join(super::EMERGENCY);
-        marker
-            .exists()
-            .then(|| fs::read_to_string(marker).unwrap_or_default())
+        [self.data.join(super::EMERGENCY), self.aside()]
+            .into_iter()
+            .find(|marker| marker.exists())
+            .map(|marker| fs::read_to_string(marker).unwrap_or_default())
     }
 
     pub(super) fn stopped(&self) -> bool {
         self.stop_set().is_some()
     }
 
-    /// Lift the emergency stop an operator was shown, and no other. The marker is
-    /// moved aside before it is read: a stop set at that moment is either the file
-    /// that moved, which is put back, or a new file, which stays.
+    /// Lift the emergency stop an operator was shown, and no other. A marker that
+    /// holds another stop is not touched. The one that was shown is moved aside and
+    /// read again there: a stop set at that moment is a new file, which stays, or the
+    /// file that moved, which is put back. At every moment one of the two names
+    /// exists, so a run that is cut short here leaves the stop set.
     pub(super) fn lift(&self, shown: &str) -> Checked<bool> {
-        let aside = self.data.join(format!("{}.lifted", super::EMERGENCY));
-        // Whatever an earlier lift left behind stops nothing and must not be in the way.
-        let clear = || {
-            let _ = fs::remove_file(&aside).or_else(|_| fs::remove_dir_all(&aside));
-        };
-        clear();
-        fs::rename(self.data.join(super::EMERGENCY), &aside)
-            .map_err(|_| "security_write_failed")?;
-        let same = fs::read_to_string(&aside).is_ok_and(|held| held == shown);
-        clear();
-        if same {
-            Ok(true)
-        } else {
-            self.stop().map(|()| false)
+        const FAILED: &str = "security_write_failed";
+        let marker = self.data.join(super::EMERGENCY);
+        let aside = self.aside();
+        let held = |path: &Path| fs::read_to_string(path).is_ok_and(|held| held == shown);
+        // What an earlier lift left behind is a stop nobody lifted.
+        if aside.exists() && !marker.exists() {
+            fs::rename(&aside, &marker).map_err(|_| FAILED)?;
         }
+        if !held(&marker) {
+            return Ok(false);
+        }
+        fs::rename(&marker, &aside).map_err(|_| FAILED)?;
+        if held(&aside) {
+            fs::remove_file(&aside).map_err(|_| FAILED)?;
+            return Ok(true);
+        }
+        if marker.exists() {
+            fs::remove_file(&aside).map_err(|_| FAILED)?;
+        } else {
+            fs::rename(&aside, &marker).map_err(|_| FAILED)?;
+        }
+        Ok(false)
     }
 
-    /// Set the emergency stop.
+    /// Set the emergency stop. The marker is written whole and reaches the disk before
+    /// this returns, so a power loss right after the console command keeps the stop.
     pub(super) fn stop(&self) -> Checked<()> {
-        fs::create_dir_all(&self.data)
-            .and_then(|()| {
-                fs::write(self.data.join(super::EMERGENCY), Utc::now().to_rfc3339())
-            })
-            .map_err(|_| "security_write_failed")
+        const FAILED: &str = "security_write_failed";
+        let marker = self.data.join(super::EMERGENCY);
+        let moment = Utc::now().to_rfc3339();
+        fs::create_dir_all(&self.data).map_err(|_| FAILED)?;
+        // A disk without room for a new file can still take a few bytes in an old one.
+        replace(&marker, moment.as_bytes(), true)
+            .or_else(|_| fs::write(&marker, &moment).map_err(|_| FAILED))?;
+        #[cfg(unix)]
+        fs::File::open(&self.data)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|_| FAILED)?;
+        Ok(())
     }
 }

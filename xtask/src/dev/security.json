@@ -12,6 +12,7 @@
         "returned": null,
         "divergence": null,
         "emergencyStop": false,
+        "emergencyStopAt": null,
         "terms": null,
         "policy": null,
         "eligibleHosts": ["media.example.test", "links.example.test", "app.example.test"],

@@ -67,9 +67,9 @@ pub(crate) struct Request {
     /// The selected names the operator was shown as not asked for from outside.
     #[serde(default)]
     untried: Vec<String>,
-    /// The operator saw that the emergency stop is set and turns blocking on anyway.
-    #[serde(default)]
-    emergency_acknowledged: bool,
+    /// The emergency stop the operator was shown, by the moment it was set, when they
+    /// turn blocking on anyway.
+    emergency_acknowledged: Option<String>,
     client: Option<String>,
     exempt_minutes: Option<i64>,
     /// Exempt the address until an operator removes the exemption.
@@ -142,9 +142,12 @@ async fn activate(
         return Err("security_already_enforcing");
     }
     reviewed(state, request)?;
-    // The stop the operator was shown. One set after this moment is another stop.
+    // Only the stop the operator was shown can be lifted. One set since they looked,
+    // and one set after this moment, is another stop.
     let shown = site.stop_set();
-    if shown.is_some() && !request.emergency_acknowledged {
+    if let Some(set) = &shown
+        && request.emergency_acknowledged.as_ref() != Some(set)
+    {
         return Err("security_emergency_stop");
     }
     let mut hosts = request.hosts.clone();
@@ -264,6 +267,13 @@ async fn activate(
         release(site, state, now, &request.actor, reason)?;
         return Err(code);
     }
+    // A request from outside counts for the trial from the moment Traefik refused
+    // with the route, not from the moment the trial was asked for.
+    if let Some(terms) = &mut state.enforcement
+        && let Some(live) = terms.verified_at
+    {
+        terms.since = live;
+    }
     state.note(
         now,
         &request.actor,
@@ -358,9 +368,12 @@ async fn confirm(
     if tried.is_empty() {
         return Err("security_traffic_unverified");
     }
-    // The operator confirms knowing which names nobody asked for. A name they were
-    // shown as tried, and that Edge has no request for, is not what they confirmed.
-    if !untried.iter().all(|name| request.untried.contains(name)) {
+    // The operator confirms knowing which names nobody asked for: exactly the ones
+    // Edge has no request for. Another list is not what Edge would put on record.
+    let mut shown = request.untried.clone();
+    shown.sort_unstable();
+    shown.dedup();
+    if shown != untried {
         return Err("security_state_changed");
     }
     let evidence = terms.tried.clone();
@@ -653,9 +666,88 @@ fn restore(state: &mut State, request: &Request, now: DateTime<Utc>) -> Checked<
     Ok(json!({"restored": restored, "skipped": skipped}))
 }
 
+/// What a change that waits did, to be put on record once it is over.
+enum Work {
+    Setup(Checked<Value>, Option<String>),
+    Connect(Checked<bool>),
+    Disconnect(bool, Checked<bool>),
+}
+
+/// The setup and the two changes to CrowdSec's connection wait for a download or for
+/// CrowdSec to start, which can take minutes. They hold the record only before and
+/// after that. Meanwhile the agent ends blocks on time, the guard sees it run, and a
+/// return to Observe does not wait.
+async fn lengthy(site: &Site, request: &Request) -> Checked<Value> {
+    let _works = site.hold("works", Duration::from_secs(20))?;
+    let about = (request.actor.as_str(), request.reason.as_str());
+    {
+        let _lock = site.lock(Duration::from_secs(20))?;
+        let now = Utc::now();
+        site.beat("contact", now)?;
+        let mut state = site.load()?;
+        review(site, &mut state, now).await?;
+        if matches!(request.action, Action::Disconnect) {
+            // The lists leave the route and the terms first, so nothing names a list
+            // Edge no longer receives, whatever happens to the rest.
+            let shields = site.shields(&state.own, now).ok();
+            let forgotten =
+                central::forget(site, &mut state, shields.as_ref(), about.0, now).await;
+            site.save(&state)?;
+            forgotten?;
+        }
+    }
+    let work = match request.action {
+        Action::Setup => {
+            let (outcome, note) = setup::run(site, request.version.as_deref()).await;
+            Work::Setup(outcome, note)
+        }
+        Action::Connect => Work::Connect(central::connect(site).await),
+        _ => {
+            let (registered, restarted) = central::disconnect(site).await;
+            Work::Disconnect(registered, restarted)
+        }
+    };
+    let _lock = site.lock(Duration::from_secs(60))?;
+    let now = Utc::now();
+    let mut state = site.load()?;
+    review(site, &mut state, now).await?;
+    let outcome = match work {
+        Work::Setup(outcome, note) => {
+            if let Some(note) = note {
+                state.note(now, about.0, "setup", "", about.1, &note);
+            }
+            outcome
+        }
+        Work::Connect(Ok(fresh)) => {
+            central::connected(site, &mut state, fresh, about, now).await
+        }
+        Work::Connect(Err(code)) => {
+            central::refresh(site, &mut state, now).await;
+            Err(code)
+        }
+        Work::Disconnect(registered, restarted) => {
+            central::refresh(site, &mut state, now).await;
+            central::disconnected(&mut state, (registered, restarted), about, now)
+        }
+    };
+    site.save(&state)?;
+    settle(site, &mut state, now).await;
+    site.save(&state)?;
+    Ok(json!({
+        "outcome": outcome?,
+        "status": report::build(site, &state, Utc::now()).await,
+    }))
+}
+
 pub(super) async fn run(site: &Site, request: Request) -> Checked<Value> {
     if !plain(&request.actor, 200) || !plain(&request.reason, 500) {
         return Err("security_request_invalid");
+    }
+    if matches!(
+        request.action,
+        Action::Setup | Action::Connect | Action::Disconnect
+    ) {
+        return lengthy(site, &request).await;
     }
     let _lock = site.lock(Duration::from_secs(20))?;
     let now = Utc::now();
@@ -676,29 +768,8 @@ pub(super) async fn run(site: &Site, request: Request) -> Checked<Value> {
         Action::Unblock => unblock(site, &mut state, &around, &request, now).await,
         Action::Unexempt => unexempt(&mut state, &request, now),
         Action::Restore => restore(&mut state, &request, now),
-        Action::Setup => {
-            setup::run(
-                site,
-                &mut state,
-                (&request.actor, &request.reason),
-                request.version.as_deref(),
-                now,
-            )
-            .await
-        }
-        Action::Connect => {
-            central::connect(site, &mut state, &request.actor, &request.reason, now).await
-        }
-        Action::Disconnect => {
-            central::disconnect(
-                site,
-                &mut state,
-                around.shields,
-                &request.actor,
-                &request.reason,
-                now,
-            )
-            .await
+        Action::Setup | Action::Connect | Action::Disconnect => {
+            Err("security_request_invalid")
         }
     };
     // A refused change can still have ended in Observe, which must be on record.

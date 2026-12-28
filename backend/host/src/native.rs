@@ -235,6 +235,34 @@ pub(crate) async fn crowdsec() -> Result<[Option<String>; 2]> {
     ])
 }
 
+/// Whether an update of the pair was cut short before the new pair had answered.
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(crate) fn crowdsec_pending() -> bool {
+    pair().is_ok_and(|[service, _]| {
+        text(&service.recipe, "binary")
+            .is_ok_and(|program| binary::pending(Path::new(program)))
+    })
+}
+
+/// Takes such an update back: both programs return to the version they had. Returns
+/// whether that was done.
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(crate) async fn crowdsec_unfinished() -> bool {
+    let Ok([service, tool]) = pair() else {
+        return false;
+    };
+    let (Ok(first), Ok(second), Some(unit)) = (
+        text(&service.recipe, "binary"),
+        text(&tool.recipe, "binary"),
+        service.recipe["service"].as_str(),
+    ) else {
+        return false;
+    };
+    binary::unfinished([Path::new(first), Path::new(second)], unit)
+        .await
+        .unwrap_or(false)
+}
+
 /// The health command of the pair: the tool signs in to the service.
 #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 pub(crate) fn crowdsec_health() -> Result<Vec<String>> {

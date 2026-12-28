@@ -355,6 +355,10 @@ pub(in crate::ops) struct Status {
     /// Set by the console command on Edge. Blocking stays off until an operator
     /// acknowledges it in a new activation.
     emergency_stop: bool,
+    /// Which stop it is: the moment it was set, as Edge wrote it down. An activation
+    /// names it, so that it lifts the stop the operator saw and no later one.
+    #[serde(default)]
+    emergency_stop_at: Option<String>,
     terms: Option<Terms>,
     pub policy: Option<Policy>,
     eligible_hosts: Vec<String>,

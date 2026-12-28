@@ -6,7 +6,7 @@
 //! once every check an activation makes passes again. Every other return withdraws
 //! them, and then only an operator who confirms Block again turns blocking on.
 use super::{
-    AGENT_QUIET, AWAY, CONTACT_QUIET, Checked, RESUME, Site,
+    AGENT_QUIET, AHEAD, AWAY, CONTACT_QUIET, Checked, RESUME, Site,
     address::{self, Shield, Shields},
     central, control,
     detect::{self, Seen},
@@ -30,9 +30,10 @@ const ATTEMPTS: u8 = 3;
 /// A change to the lists is written to the route at most this often. An address the
 /// homelab starts using itself, and one an operator exempts, leaves at once.
 const LIST_PACE: TimeDelta = TimeDelta::minutes(5);
-/// Two runs read the clock a moment apart. A time further ahead than this was written
-/// before the clock was set back.
-const AHEAD: TimeDelta = TimeDelta::seconds(60);
+const CLOCK: &str = "The clock on Edge was set back.";
+const UNCHECKED: &str = "The addresses that are never blocked could not be read.";
+const UNFINISHED: &str = "The activation ended before Traefik confirmed the block route.";
+const UNCONFIRMED: &str = "Traefik did not confirm the changed block route.";
 
 /// Remove the route file. A file that is already gone is the wanted result.
 fn remove(site: &Site) -> Checked<bool> {
@@ -50,7 +51,13 @@ fn remove(site: &Site) -> Checked<bool> {
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    once()
+    let removed = once()?;
+    // The removal reaches the disk, so a power loss does not bring the file back.
+    #[cfg(unix)]
+    if let Some(directory) = site.block.parent() {
+        let _ = fs::File::open(directory).and_then(|directory| directory.sync_all());
+    }
+    Ok(removed)
 }
 
 /// The names and the probe value of the route file as it is on disk. A file that
@@ -525,7 +532,19 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
     if site.stopped() {
         stop(site, &mut state, now, AGENT)?;
     }
+    // What the guard would end, the agent ends first, whichever of the two timers
+    // fires first after a pause.
+    review(site, &mut state, now).await?;
     let mut changed = expire(&mut state, now);
+    // A block ends on time, whatever the rest of this run has to wait for.
+    if changed && state.enforcement.is_some() {
+        let mut held = site.lists();
+        held.expire(now);
+        let shields = site.shields(&state.own, now).ok();
+        rewrite(site, &mut state, &held, shields.as_ref(), now).await?;
+        site.save(&state)?;
+        changed = false;
+    }
     let reading = detect::read(site, state.detector.cursor, state.detector.read_at).await;
     // An address that is blocked, or may be in this run, is judged against the
     // homelab's own addresses as they were at most a minute ago.
@@ -577,10 +596,13 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
         }
         Err(_) => state.detector.failed_at = Some(now),
     }
-    if state.enforcement.is_some() {
-        enforce(site, &mut state, &lists, shields.as_ref(), now, changed).await?;
-    } else {
+    if state.enforcement.is_none() {
         resume(site, &mut state, &lists, shields.as_ref(), now).await?;
+    } else if let Some(shields) = &shields {
+        enforce(site, &mut state, &lists, shields, now, changed).await?;
+    } else {
+        // Nothing is refused while nobody can say which addresses are the homelab's own.
+        leave(site, &mut state, now, AGENT, UNCHECKED, true)?;
     }
     settle(site, &mut state, now).await;
     site.save(&state)?;
@@ -606,8 +628,13 @@ async fn resume(
     if state.mode != Mode::Observe || !returned.resumes {
         return Ok(());
     }
-    if now - returned.at > RESUME || returned.attempts >= ATTEMPTS {
-        let reason = if returned.attempts >= ATTEMPTS {
+    // The agent wrote its last record at the end of its last run. A gap longer than a
+    // restart takes means Edge was switched off or restored since the terms were kept.
+    let silent = site.beaten("agent").is_none_or(|at| now - at > AWAY);
+    if silent || now - returned.at > RESUME || returned.attempts >= ATTEMPTS {
+        let reason = if silent {
+            "Edge was silent for longer than a restart takes."
+        } else if returned.attempts >= ATTEMPTS {
             "Traefik did not confirm the block route when blocking was to come back."
         } else {
             "The checks did not pass in time for blocking to come back by itself."
@@ -729,47 +756,45 @@ async fn enforce(
     site: &Site,
     state: &mut State,
     lists: &Lists,
-    shields: Option<&Shields>,
+    shields: &Shields,
     now: DateTime<Utc>,
     mut changed: bool,
 ) -> Checked<()> {
     let Some(terms) = &state.enforcement else {
         return Ok(());
     };
+    // An activation saves its terms before Traefik confirms them, and checks the
+    // administration names after. Terms without that confirmation belong to a run that
+    // never finished, and the agent does not finish it.
+    if terms.verified_at.is_none() {
+        return release(site, state, now, AGENT, UNFINISHED);
+    }
     if !on_record(site, terms) {
         let (reason, resumable) = displaced(site, terms).await;
         return leave(site, state, now, AGENT, reason, resumable);
     }
-    if let Some(shields) = shields
-        && !terms.lists.is_empty()
-    {
-        let named =
-            rule::digest_of(&lists.wanted(&terms.lists, shields, state, now).addresses);
+    if !terms.lists.is_empty() {
+        let wanted = lists.wanted(&terms.lists, shields, state, now);
+        let named = rule::digest_of(&wanted.addresses);
         // What a list adds or drops waits for the pace. An address the homelab uses
         // itself since the file was written leaves at once.
         changed |= named != terms.listed_digest
             && (terms.shielded != shields.digest()
                 || terms.listed_at.is_none_or(|at| now - at >= LIST_PACE));
+        // A list that names the same addresses for longer leaves the file as it is,
+        // and the first of them to run out is a later one.
+        if named == terms.listed_digest
+            && let Some(terms) = &mut state.enforcement
+        {
+            terms.listed_until = wanted.until;
+        }
     }
     if changed {
-        if !publish(site, state, lists, shields, now, None).await {
-            if site.stopped() {
-                stop(site, state, now, AGENT)?;
-            } else {
-                // A Traefik that does not answer for a moment is a health problem, and
-                // the terms come back once it does.
-                leave(
-                    site,
-                    state,
-                    now,
-                    AGENT,
-                    "Traefik did not confirm the changed block route.",
-                    true,
-                )?;
-            }
-        }
-        return Ok(());
+        return rewrite(site, state, lists, Some(shields), now).await;
     }
+    let Some(terms) = &state.enforcement else {
+        return Ok(());
+    };
     // The names share one route, so one of them shows which file Traefik has loaded.
     // Each question is a line in the access log, so an unchanged file is asked about
     // once a minute.
@@ -801,9 +826,28 @@ async fn enforce(
     Ok(())
 }
 
-/// What the guard does first, for a change an operator asks for: blocking that may not
-/// go on ends before anything is changed, so a change never writes a route file where
-/// the guard would have removed one.
+/// Write the route file again for the blocks and lists as they are now. A Traefik
+/// that does not confirm it for a moment is a health problem, and the terms come back
+/// once it does.
+async fn rewrite(
+    site: &Site,
+    state: &mut State,
+    lists: &Lists,
+    shields: Option<&Shields>,
+    now: DateTime<Utc>,
+) -> Checked<()> {
+    if publish(site, state, lists, shields, now, None).await {
+        Ok(())
+    } else if site.stopped() {
+        stop(site, state, now, AGENT)
+    } else {
+        leave(site, state, now, AGENT, UNCONFIRMED, true)
+    }
+}
+
+/// What the guard does first, for the agent and for a change an operator asks for:
+/// blocking that may not go on ends before anything else happens, so nothing writes a
+/// route file where the guard would have removed one.
 pub(super) async fn review(
     site: &Site,
     state: &mut State,
@@ -813,7 +857,28 @@ pub(super) async fn review(
         leave(site, state, now, GUARD, reason, resumable)?;
         site.save(state)?;
     }
+    // The record is in line with the clock again, and the times start over.
+    site.steady(now);
     Ok(())
+}
+
+/// Whether a time on record lies ahead of the clock. Every deadline here is a time of
+/// day, which a clock that was set back would postpone.
+fn set_back(site: &Site, state: &State, now: DateTime<Utc>) -> bool {
+    let ahead = |at: DateTime<Utc>| at > now + AHEAD;
+    state
+        .enforcement
+        .as_ref()
+        .is_some_and(|terms| ahead(terms.since))
+        || state
+            .returned
+            .as_ref()
+            .is_some_and(|returned| ahead(returned.at))
+        || state.blocks.iter().any(|block| ahead(block.since))
+        || ["agent", "contact", "guard"]
+            .iter()
+            .filter_map(|name| site.beaten(name))
+            .any(ahead)
 }
 
 /// Why blocking may not go on, as the guard sees it without CrowdSec, the dashboard or
@@ -824,33 +889,28 @@ async fn expired(
     now: DateTime<Utc>,
 ) -> Option<(&'static str, bool)> {
     let Some(terms) = &state.enforcement else {
-        return (state.mode != Mode::Observe)
-            .then_some(("The saved state named blocking without its terms.", false));
+        return if state.mode != Mode::Observe {
+            Some(("The saved state named blocking without its terms.", false))
+        } else if state.policy.is_some() && set_back(site, state, now) {
+            // Terms that wait to come back are measured by the same clock.
+            Some((CLOCK, false))
+        } else {
+            None
+        };
     };
-    let ahead = |at: DateTime<Utc>| at > now + AHEAD;
     let quiet = |name: &str, limit: TimeDelta| {
         site.beaten(name).is_none_or(|at| now - at > limit)
     };
     if terms.deadline.is_some_and(|deadline| deadline <= now) {
         Some(("The trial ended without confirmation.", false))
-    } else if ahead(terms.since)
-        || state.blocks.iter().any(|block| ahead(block.since))
-        || ["agent", "contact"]
-            .iter()
-            .filter_map(|name| site.beaten(name))
-            .any(ahead)
-    {
-        // Every deadline here is a time of day. Set back, the clock would postpone them.
-        Some(("The clock on Edge was set back.", false))
+    } else if set_back(site, state, now) {
+        Some((CLOCK, false))
     } else if site.boot().ok().as_deref() != Some(terms.boot.as_str()) {
         Some(("Edge restarted.", true))
     } else if terms.verified_at.is_none() && now - terms.since > AGENT_QUIET {
         // An activation saves its terms before Traefik confirms them. Terms that stay
         // unconfirmed belong to a run that never finished.
-        Some((
-            "The activation ended before Traefik confirmed the block route.",
-            false,
-        ))
+        Some((UNFINISHED, false))
     } else if quiet("agent", AGENT_QUIET) && now - terms.since > AGENT_QUIET {
         Some(("The enforcement agent stopped running.", true))
     } else if quiet("contact", CONTACT_QUIET) {
@@ -911,6 +971,7 @@ pub(super) async fn guard(site: &Site) -> Checked<()> {
     if lock.is_ok() {
         // Saved before Traefik is asked, so the return is on record whatever follows.
         site.save(&state)?;
+        site.steady(now);
         settle(site, &mut state, now).await;
         site.save(&state)?;
     }

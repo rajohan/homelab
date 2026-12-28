@@ -52,6 +52,9 @@ const ADDRESSES_FRESH: TimeDelta = TimeDelta::minutes(30);
 const AWAY: TimeDelta = TimeDelta::minutes(15);
 /// How long the agent keeps trying to bring confirmed blocking back.
 const RESUME: TimeDelta = TimeDelta::minutes(30);
+/// Two runs read the clock a moment apart. A time further ahead than this was written
+/// before the clock was set back.
+const AHEAD: TimeDelta = TimeDelta::seconds(60);
 
 /// Where the feature lives on Edge.
 struct Site {
@@ -112,6 +115,9 @@ mod edge {
     pub(super) const STORED: &str = "/var/lib/crowdsec/central-registration.yaml";
     pub(super) const LIVE: &str = "/var/lib/crowdsec/online_api_credentials.yaml";
     pub(super) const STATUS: &str = "/var/lib/crowdsec/central-status.json";
+    /// While it exists, a start of CrowdSec goes without its registration. Only root
+    /// can make it, and it does not outlast a restart of Edge.
+    pub(super) const PLAIN: &str = "/run/homelab-security-plain";
 
     impl Site {
         pub(super) fn open() -> Checked<Self> {
@@ -330,16 +336,22 @@ struct Forwarded {
 }
 
 impl Site {
-    /// One change at a time. A holder that hangs is killed by its unit's timeout, which
-    /// frees the lock.
+    /// One change to the record at a time. A holder that hangs is killed by its unit's
+    /// timeout, which frees the lock.
     fn lock(&self, patience: Duration) -> Checked<File> {
+        self.hold("lock", patience)
+    }
+
+    /// One holder of the named lock at a time. `works` is held by a change that waits
+    /// for CrowdSec or a download, which does not hold the record meanwhile.
+    fn hold(&self, name: &str, patience: Duration) -> Checked<File> {
         const BUSY: &str = "security_busy";
         fs::create_dir_all(&self.data).map_err(|_| BUSY)?;
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.data.join("lock"))
+            .open(self.data.join(name))
             .map_err(|_| BUSY)?;
         let deadline = Instant::now() + patience;
         loop {

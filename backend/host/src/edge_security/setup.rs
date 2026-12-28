@@ -3,7 +3,7 @@
 //! left is to install the two CrowdSec programs, have systemd read the units and start
 //! them. The action does only what is missing, so it is safe to run again on a host
 //! that is half set up, and after an interruption.
-use super::{Checked, Site, state::State};
+use super::{Checked, Site};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
@@ -28,18 +28,12 @@ pub(super) async fn steps(_: &Site, _: DateTime<Utc>) -> Vec<Value> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) async fn run(
-    _: &Site,
-    _: &mut State,
-    _: (&str, &str),
-    _: Option<&str>,
-    _: DateTime<Utc>,
-) -> Checked<Value> {
-    Err("security_edge_only")
+pub(super) async fn run(_: &Site, _: Option<&str>) -> (Checked<Value>, Option<String>) {
+    (Err("security_edge_only"), None)
 }
 
 #[cfg(target_os = "linux")]
-pub(super) use host::{healthy, run, running, steps, systemctl};
+pub(super) use host::{healthy, run, running, shown, steps, systemctl};
 
 #[cfg(target_os = "linux")]
 mod host {
@@ -83,7 +77,7 @@ mod host {
     }
 
     /// One property of one unit, as systemd has it loaded.
-    async fn shown(unit: &str, property: &str) -> String {
+    pub(in crate::edge_security) async fn shown(unit: &str, property: &str) -> String {
         let property = format!("--property={property}");
         command::capture_with_timeout(
             SYSTEMCTL,
@@ -154,6 +148,11 @@ mod host {
             )
         });
         let programs = match native::crowdsec().await {
+            _ if native::crowdsec_pending() => Some((
+                "setup",
+                "An update of CrowdSec was cut short before its check. The setup returns both programs to the version they had."
+                    .to_owned(),
+            )),
             Ok([Some(service), Some(tool)]) if service == tool => None,
             Ok([Some(service), Some(tool)]) => Some((
                 "updates",
@@ -289,22 +288,13 @@ mod host {
         ]
     }
 
-    /// Install what is missing and start what is not running. Nothing here turns
-    /// blocking on: a host that was just set up is in Observe.
-    pub(in crate::edge_security) async fn run(
-        site: &Site,
-        state: &mut State,
-        (actor, reason): (&str, &str),
-        version: Option<&str>,
-        now: DateTime<Utc>,
-    ) -> Checked<Value> {
-        const FAILED: &str = "security_setup_failed";
-        if !absent().is_empty() {
-            return Err("security_host_files_missing");
-        }
-        // Both programs come from one release. A host that has one of them gets the
-        // other at that version, and a host that has neither gets the version asked for.
-        let found = native::crowdsec().await.map_err(|_| FAILED)?;
+    /// The two programs, installed where one or both are missing. Both come from
+    /// one release: a host that has one of them gets the other at that version, and a
+    /// host that has neither gets the version asked for.
+    async fn programs(version: Option<&str>) -> Checked<Vec<String>> {
+        let found = native::crowdsec()
+            .await
+            .map_err(|_| "security_setup_failed")?;
         let wanted = match &found {
             [Some(_), Some(_)] => None,
             [Some(version), None] | [None, Some(version)] => Some(version.as_str()),
@@ -321,35 +311,59 @@ mod host {
                 }
             }
         }
-        central::open(site.registered()).await?;
+        Ok(installed)
+    }
+
+    /// Install what is missing and start what is not running. Nothing here turns
+    /// blocking on: a host that was just set up is in Observe. Returns the outcome,
+    /// and what the history says about it when something was done.
+    pub(in crate::edge_security) async fn run(
+        site: &Site,
+        version: Option<&str>,
+    ) -> (Checked<Value>, Option<String>) {
+        if !absent().is_empty() {
+            return (Err("security_host_files_missing"), None);
+        }
+        // An update of the two programs that was cut short goes back first.
+        let returned = native::crowdsec_unfinished().await;
+        let installed = match programs(version).await {
+            Ok(installed) => installed,
+            Err(code) => return (Err(code), None),
+        };
+        if let Err(code) = central::open(site.registered()).await {
+            return (Err(code), None);
+        }
+        // A start an operator asks for does not count against the unit's own limit on
+        // repeated starts.
+        let _ = systemctl(&["reset-failed", DETECTOR], 10).await;
         let started = systemctl(&["daemon-reload"], 60).await
             && systemctl(&["enable", "--now", DETECTOR, TIMERS[0], TIMERS[1]], 120).await
             && healthy(60).await;
         let steps = steps(site, Utc::now()).await;
         let complete = steps.iter().all(|step| step["done"] == true);
-        state.note(
-            now,
-            actor,
-            "setup",
-            "",
-            reason,
-            &format!(
-                "{} {}",
-                if installed.is_empty() {
-                    "Nothing had to be installed.".to_owned()
-                } else {
-                    format!("Installed {}.", installed.join(" and "))
-                },
-                match (started, complete) {
-                    (true, true) => "Detection runs.",
-                    (true, false) => "Detection was started. Some steps are still open.",
-                    (false, _) => "Detection could not be started.",
-                }
-            ),
+        let note = format!(
+            "{}{} {}",
+            if returned {
+                "An update that was cut short was taken back. "
+            } else {
+                ""
+            },
+            if installed.is_empty() {
+                "Nothing had to be installed.".to_owned()
+            } else {
+                format!("Installed {}.", installed.join(" and "))
+            },
+            match (started, complete) {
+                (true, true) => "Detection runs.",
+                (true, false) => "Detection was started. Some steps are still open.",
+                (false, _) => "Detection could not be started.",
+            }
         );
-        if !started {
-            return Err(FAILED);
-        }
-        Ok(json!({"installed": installed, "complete": complete, "steps": steps}))
+        let outcome = if started {
+            Ok(json!({"installed": installed, "complete": complete, "steps": steps}))
+        } else {
+            Err("security_setup_failed")
+        };
+        (outcome, Some(note))
     }
 }

@@ -539,6 +539,22 @@ fn client(forwarded: &str) -> Option<IpAddr> {
     entries.next().unwrap_or(last).parse().ok()
 }
 
+/// What a request limit is counted against: one IPv4 address, or the /64 an IPv6
+/// address is in. One household or one server holds a whole /64, so a limit on a single
+/// IPv6 address is passed by moving to the next one.
+fn limited(address: IpAddr) -> String {
+    match address {
+        IpAddr::V4(address) => address.to_string(),
+        IpAddr::V6(address) => match address.to_ipv4_mapped() {
+            Some(mapped) => mapped.to_string(),
+            None => {
+                let network = u128::from(address) & !u128::from(u64::MAX);
+                format!("{}/64", std::net::Ipv6Addr::from(network))
+            }
+        },
+    }
+}
+
 async fn mutation(
     State(a): State<Arc<Auth>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -570,8 +586,8 @@ async fn mutation(
     let remote = header("x-forwarded-for")
         .filter(|_| trusted)
         .and_then(client)
-        .unwrap_or_else(|| peer.ip())
-        .to_string();
+        .unwrap_or_else(|| peer.ip());
+    let remote = limited(remote);
     let remote = remote.as_str();
     sessions::rate(&a.db, &format!("api:{remote}"), 180, 60).await?;
     if op == contracts::LOGIN {

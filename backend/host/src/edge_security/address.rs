@@ -56,7 +56,8 @@ pub(super) enum Shield {
     Intermediary,
     /// The homelab's own public addresses.
     Own,
-    /// Not the address of one client: unspecified, multicast or broadcast.
+    /// Not the address of one client: unspecified, multicast, broadcast, or set aside
+    /// for protocols, translation and measurements.
     Unroutable,
 }
 
@@ -71,7 +72,17 @@ const INTERNAL: [&str; 9] = [
     "fc00::/7",
     "fe80::/10",
 ];
-const UNROUTABLE: [&str; 4] = ["0.0.0.0/8", "224.0.0.0/3", "::/128", "ff00::/8"];
+/// The ranges set aside for documentation are not among them: nobody is reached from
+/// them, and blocking one of them locks nobody out.
+const UNROUTABLE: [&str; 7] = [
+    "0.0.0.0/8",
+    "192.0.0.0/24",
+    "198.18.0.0/15",
+    "224.0.0.0/3",
+    "::/128",
+    "64:ff9b::/96",
+    "ff00::/8",
+];
 
 /// The addresses a block may not name, as they are known right now.
 pub(super) struct Shields {

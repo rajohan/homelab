@@ -256,6 +256,8 @@ pub(super) async fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Val
         "returned": state.returned,
         "divergence": divergence,
         "emergencyStop": site.stopped(),
+        // Which stop it is. An operator acknowledges this one and no later one.
+        "emergencyStopAt": site.stop_set(),
         "terms": terms,
         "policy": policy,
         "eligibleHosts": site.hosts,

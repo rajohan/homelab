@@ -596,7 +596,16 @@ or `cscli` cannot sign in, both links are switched back, the new files are remov
 CrowdSec is restarted on the pair it had. A program that is still a regular file, as
 after an installation by hand, first becomes a link to a versioned name of that same
 file, so that it has a version to return to. A downgrade, a prerelease and a request for
-the version already installed are refused.
+the version already installed are refused, and so is an update that would take the other
+program of the pair back to an older release.
+
+While the pair is being switched, the file `.homelab-update-unfinished` beside the
+programs names the version each had. It is removed when `cscli` has signed in, or when
+both programs are back. An update that is cut short in between, for example by a restart
+of edge, leaves it there. The next update of either program, and the setup under
+**Incidents → Security**, then first return both programs to the versions it names and
+restart CrowdSec if it runs. Until then the setup list on that page shows the update as
+cut short.
 
 A native driver supplies `kind: "native"`, `item`, `release`, `recipe` and an
 absolute `health` command. The host tool verifies the version before and

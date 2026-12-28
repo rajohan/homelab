@@ -10472,9 +10472,9 @@ export interface OpsSecurityControlInput {
          */
         client?: string;
         /**
-         * The operator saw that the emergency stop is set on Edge and activates anyway.
+         * With activate, when the emergency stop is set on Edge: the reviewed status's emergencyStopAt. The operator saw that stop and activates anyway. Another stop is not lifted.
          */
-        emergencyAcknowledged?: boolean;
+        emergencyAcknowledged?: string;
         /**
          * With unblock: exempt the address until an operator removes the exemption. A list names an address again at every reading, so an address on an enforced list needs an exemption to be lifted.
          */
@@ -10844,6 +10844,11 @@ export interface Overview {
          * acknowledges it in a new activation.
          */
         emergencyStop: boolean;
+        /**
+         * Which stop it is: the moment it was set, as Edge wrote it down. An activation
+         * names it, so that it lifts the stop the operator saw and no later one.
+         */
+        emergencyStopAt: string | null;
         exemptions: {
             actor: string;
             at: string;

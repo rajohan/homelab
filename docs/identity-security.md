@@ -30,9 +30,11 @@ requirement or automatically enroll a factor.
 ## Passwords and sessions
 
 Passwords are Argon2id hashes (64 MiB, time cost 3). Hash/verification concurrency is bounded
-globally and login/proof/recovery requests are rate limited in PostgreSQL. Unknown-user login
-still performs password verification. Password hashes are rechecked under the user lock before
-committing a login or password change, including concurrent recovery races.
+globally and login/proof/recovery requests are rate limited in PostgreSQL. A limit on a client
+counts one IPv4 address, or the /64 an IPv6 address is in, as the proxy Traefik trusts saw it.
+Unknown-user login still performs password verification. Password hashes are rechecked under
+the user lock before committing a login or password change, including concurrent recovery
+races.
 
 Central sessions have random 256-bit opaque cookies; only SHA-256 token digests are stored.
 Production cookies are Secure, HttpOnly, SameSite=Lax and host-only with the `__Host-` prefix.

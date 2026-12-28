@@ -35,7 +35,7 @@ const UNAVAILABLE: &str =
     "Edge security controls are not available on the current worker.";
 const CHANGED: &str =
     "The security status changed or is out of date. Review it and try again.";
-const BUSY: &str = "Another security change is in progress.";
+const BUSY: &str = "Another security change is in progress. Wait for it to end, then try again. A return to Observe is accepted meanwhile.";
 const UNCONFIRMED: &str =
     "Edge did not confirm the change. Check the security status before trying again.";
 const UNREADABLE: &str =
@@ -105,8 +105,9 @@ struct Request {
     /// The selected names the operator was shown as not asked for from outside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     untried: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    emergency_acknowledged: bool,
+    /// The emergency stop the operator was shown, as the status names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    emergency_acknowledged: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,7 +148,7 @@ impl Request {
         let unscoped = self.hosts.is_empty()
             && self.lists.is_empty()
             && self.ban_minutes.is_none()
-            && !self.emergency_acknowledged;
+            && self.emergency_acknowledged.is_none();
         let unaddressed = self.client.is_none()
             && self.exempt_minutes.is_none()
             && !self.exempt_lasting;
@@ -162,6 +163,9 @@ impl Request {
                         && names(&self.lists, 16)
                         && self.revision.is_some()
                         && self.ban_minutes.is_some_and(|n| (5..=60).contains(&n))
+                        && self.emergency_acknowledged.as_ref().is_none_or(|stop| {
+                            stop.len() <= 64 && !stop.chars().any(char::is_control)
+                        })
                         && unaddressed
                         && self.untried.is_none()
                 }
@@ -272,7 +276,7 @@ pub(super) fn schema(op: &str) -> Value {
                     "lists":{"type":"array","maxItems":16,"items":{"type":"string","minLength":1,"maxLength":253},"description":"With activate: the external lists whose addresses are refused, by the keys the status gives them. None by default."},
                     "banMinutes":{"type":"integer","minimum":5,"maximum":60,"description":"How long one address stays blocked. Needed to activate."},
                     "untried":{"type":"array","maxItems":16,"items":{"type":"string","minLength":1,"maxLength":253},"description":"Needed to confirm: the selected names the reviewed status shows as not asked for from outside the homelab. Edge refuses the confirmation when it has no outside request for a name that is not listed here."},
-                    "emergencyAcknowledged":{"type":"boolean","description":"The operator saw that the emergency stop is set on Edge and activates anyway."},
+                    "emergencyAcknowledged":{"type":"string","maxLength":64,"description":"With activate, when the emergency stop is set on Edge: the reviewed status's emergencyStopAt. The operator saw that stop and activates anyway. Another stop is not lifted."},
                     "client":{"type":"string","maxLength":45,"description":"One IPv4 or IPv6 address. Needed to unblock and to unexempt."},
                     "exemptMinutes":{"type":"integer","minimum":0,"maximum":1440,"description":"With unblock: keep new detections of the address from blocking for this long. 0 or 5 to 1440."},
                     "exemptLasting":{"type":"boolean","description":"With unblock: exempt the address until an operator removes the exemption. A list names an address again at every reading, so an address on an enforced list needs an exemption to be lifted."},
@@ -389,7 +393,7 @@ pub(super) async fn observe(
         lists: Vec::new(),
         ban_minutes: None,
         untried: None,
-        emergency_acknowledged: false,
+        emergency_acknowledged: None,
         client: None,
         exempt_minutes: None,
         exempt_lasting: false,
@@ -434,7 +438,8 @@ async fn enqueue(
     if !controls {
         return Err(Error::precondition(UNAVAILABLE));
     }
-    if busy {
+    // The way back is never turned away: it waits for the change that runs.
+    if busy && change.action != Action::Observe {
         return Err(Error::conflict(BUSY));
     }
     if let Some(reviewed) = change.revision {
@@ -718,15 +723,22 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim) -> Result<Completion, Erro
     request.check()?;
     let mut tx = claim.transaction(pool).await?;
     // Never act on a request that waited through a worker outage, or on one that did
-    // not come through an operator's own confirmation.
+    // not come through an operator's own confirmation. A return to Observe may have
+    // waited for a change that ran, which takes eight minutes at most.
+    let patience = if request.action == Action::Observe {
+        15_i32
+    } else {
+        2
+    };
     let actor: Option<String> = sqlx::query_scalar(
         "SELECT requested_by FROM job_runs WHERE id=$1 AND action='security.control'
          AND resource_keys=$2 AND starts_with(requested_by,'human:')
          AND attempt=1 AND attempt_limit=1 AND NOT retry_safe
-         AND created_at>clock_timestamp()-interval '2 minutes'",
+         AND created_at>clock_timestamp()-make_interval(mins=>$3)",
     )
     .bind(claim.id)
     .bind(vec![LEASE])
+    .bind(patience)
     .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
