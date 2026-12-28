@@ -187,15 +187,17 @@ impl Destinations {
             restricted,
         })
     }
-    pub fn allows(&self, ip: IpAddr) -> bool {
-        let home = match ip {
+    pub fn home(&self, ip: IpAddr) -> bool {
+        match ip {
             IpAddr::V4(v) => self.home.lan4.contains(&v) || self.mesh.contains(&v),
             IpAddr::V6(v) => self.home.lan6.contains(&v),
-        };
+        }
+    }
+    pub fn public(&self, ip: IpAddr) -> bool {
         let routable = match ip {
             IpAddr::V4(_) => true,
             IpAddr::V6(v) => v.segments()[0] >> 13 == 1,
         };
-        home || (routable && !self.restricted.iter().any(|range| range.contains(&ip)))
+        routable && !self.restricted.iter().any(|range| range.contains(&ip))
     }
 }
