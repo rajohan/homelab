@@ -351,18 +351,19 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
                 .as_ref()
                 .is_ok_and(|reading| !reading.seen.is_empty()));
     let fresh = TimeDelta::minutes(if pressing { 1 } else { 10 });
-    let stale =
-        |own: &state::Own| own.learned_at.is_none_or(|at| at > now || now - at > fresh);
-    if stale(&state.own)
-        && let Ok(own) = site.own().await
-    {
+    let mut current = state
+        .own
+        .learned_at
+        .is_some_and(|at| at <= now && now - at <= fresh);
+    if !current && let Ok(own) = site.own().await {
         state.own = own.after(&state.own);
+        current = true;
     }
     let shields = site.shields(&state.own, now).ok();
     changed |= spare(&mut state, shields.as_ref(), now);
     // A reading that could not be renewed still protects what it names, and blocks
     // nobody: the homelab's own address may have changed since.
-    let shields = shields.filter(|_| !pressing || !stale(&state.own));
+    let shields = shields.filter(|_| !pressing || current);
     match reading {
         Ok(reading) => {
             if reading.restarted {
