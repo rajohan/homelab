@@ -81,16 +81,19 @@ export function ChatPaneDivider({
             parent?.style.removeProperty(property);
         };
     }, [actual, property, width]);
-    function commit(value: number | null) {
+    function finish(value: number | null) {
         setWidth(value);
+        // Measure the sibling after React has applied the final flex basis.
+        if (onResize) requestAnimationFrame(() => onResize(true));
+    }
+    function commit(value: number | null) {
+        finish(value);
         try {
             if (value === null) localStorage.removeItem(storageKey);
             else localStorage.setItem(storageKey, String(value));
         } catch {
             /* Optional preference. */
         }
-        // Measure the sibling after React has applied the final flex basis.
-        if (onResize) requestAnimationFrame(() => onResize(true));
     }
     return (
         <div
@@ -141,13 +144,12 @@ export function ChatPaneDivider({
                 const changed = drag.current.start !== width;
                 drag.current = null;
                 if (changed) commit(actual);
-                else onResize?.(true);
+                else finish(width);
             }}
             onLostPointerCapture={() => {
                 if (drag.current) {
-                    setWidth(drag.current.start);
+                    finish(drag.current.start);
                     drag.current = null;
-                    onResize?.(true);
                 }
             }}
             onDoubleClick={() => commit(null)}
