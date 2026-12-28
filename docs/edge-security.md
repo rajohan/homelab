@@ -299,13 +299,15 @@ without the connection.
 With the connection CrowdSec receives the community list and every list a Console account
 subscribes Edge to. It fetches them when it starts, unless its last fetch is less than ninety
 minutes old, and then about every two hours. After a disconnect, a connection made again within
-those ninety minutes therefore shows no list until CrowdSec's next regular fetch. CrowdSec's
-service decides what the community list holds: an installation that shares no detections, as
-Edge does, receives its Lite edition. Every five minutes the agent asks CrowdSec for the entries
-it holds and keeps, for each list, the single addresses that are banned and have not run out.
-Ranges and entries of other kinds are counted and never enforced. **External lists** on the page
-shows each list with its addresses, when CrowdSec last received it, and how many of its
-addresses could be refused, are protected or are left out by the limit.
+those ninety minutes therefore shows no list until CrowdSec's next regular fetch. A CrowdSec
+that was stopped in the middle of a fetch also starts without fetching, and catches up at its
+next regular fetch. Until then Edge keeps what it holds, and each entry still ends at its own
+expiry. CrowdSec's service decides what the community list holds: an installation that shares no
+detections, as Edge does, receives its Lite edition. Every five minutes the agent asks CrowdSec
+for the entries it holds and keeps, for each list, the single addresses that are banned and have
+not run out. Ranges and entries of other kinds are counted and never enforced. **External
+lists** on the page shows each list with its addresses, when CrowdSec last received it, and how
+many of its addresses could be refused, are protected or are left out by the limit.
 
 A list refuses nothing by being received. In Observe, and in Block without the list, a request
 from a listed address is served and shown under **List hits**. An operator selects the lists to
