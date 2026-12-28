@@ -26,6 +26,9 @@ impl Guidance {
         claim: &Claim,
         turn: &str,
     ) -> Result<Option<Self>, Error> {
+        if claim.peer.is_some() {
+            return Ok(None);
+        }
         if claim.task.is_some()
             && let Some((id, text)) = claim.next_edit(pool, turn).await?
         {

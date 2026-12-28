@@ -37,7 +37,11 @@ impl Runtime {
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
         let principal = RunPrincipal::load(pool, claim).await?;
-        let packages = crate::mira::runtime::skills::permitted(pool, &principal).await?;
+        let packages = if claim.peer.is_some() {
+            Vec::new()
+        } else {
+            crate::mira::runtime::skills::permitted(pool, &principal).await?
+        };
         let catalog = crate::mira::runtime::skills::catalog(&packages);
         let command = self.config.command.clone();
         let installed = tokio::task::spawn_blocking(move || {

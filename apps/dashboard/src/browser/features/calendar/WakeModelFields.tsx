@@ -27,10 +27,17 @@ export function WakeModelFields({
                 label="Wake Mira model"
                 choices={choices}
                 disabled={queued}
-                draft={{ model: value.model, effort: value.effort, serviceTier: null }}
-                setDraft={({ model, effort }) => onChange({ ...value, model, effort })}
+                draft={{ ...value, serviceTier: null }}
+                setDraft={({ model, effort, collaborationModel }) =>
+                    onChange({
+                        model,
+                        effort,
+                        fallbackModels: value.fallbackModels,
+                        ...(collaborationModel && { collaborationModel }),
+                    })
+                }
             />
-            <div className="col-span-full min-w-0">
+            <div className="min-w-0 peer-empty/effort:col-span-full">
                 <FallbackModel
                     choices={choices}
                     value={value.fallbackModels}

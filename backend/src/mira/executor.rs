@@ -1,3 +1,4 @@
+pub(in crate::mira) mod collaboration;
 mod fallback;
 mod guidance;
 use super::health;

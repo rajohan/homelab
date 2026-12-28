@@ -22,6 +22,7 @@ import {
     Server,
     ShieldCheck,
     Terminal,
+    UsersRound,
     Wrench,
 } from "lucide-react";
 
@@ -53,6 +54,7 @@ const actions: Readonly<Record<string, readonly [string, string]>> = {
     mira_code_read_sources: ["Reading source", "Read source"],
     mira_browser_observe: ["Inspecting page", "Inspected page"],
     mira_agents_delegate: ["Delegating", "Delegated"],
+    mira_collaborate: ["Consulting partner", "Exchanged findings"],
     mira_wait: ["Waiting", "Wait finished"],
     mira_request_user_input: ["Asking a question", "Answered"],
 };
@@ -84,6 +86,15 @@ const icons: Readonly<Record<string, typeof Globe>> = {
     flow_blocked: CircleAlert,
     review_changes: CircleAlert,
     review_started: ShieldCheck,
+    mira_collaborate: UsersRound,
+    partner_started: UsersRound,
+    partner_ready: UsersRound,
+    partner_resumed: UsersRound,
+    partner_working: UsersRound,
+    partner_replied: MessageSquareText,
+    partner_switched: UsersRound,
+    partner_unavailable: CircleAlert,
+    partner_interrupted: CircleAlert,
     review_approved: ShieldCheck,
     run_started: CircleDot,
     assignment_started: GitFork,

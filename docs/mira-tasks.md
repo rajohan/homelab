@@ -76,8 +76,10 @@ cannot start through this action. Stop or finish an active run before deleting
 its task. Deleting a conversation detaches the task link so a later explicit start
 can create a new conversation.
 
-Automatic starts reuse the same task admission, conversation and saved model
-as Run. Ordinary code work uses Main.
+Automatic starts reuse the same task admission, conversation and model choices
+as Run. Set [Collaboration](mira-chat.md#collaboration) in **Agent and model**
+before linking a chat, or in the linked chat's model settings. Ordinary code
+work uses Main.
 They use general worker capacity and leave the foreground worker and reserved
 queue slots available to direct user requests. Global automatic-work pause defers
 starts; stale requests expire after one day. Blocked, completed, operator-assigned,

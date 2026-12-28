@@ -45,14 +45,14 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
 
 ## Models and fallback
 
-- A conversation's model, thinking level, speed, compaction and fallback model are
+- A conversation's model, Thinking, speed, compaction, partner and fallback are
   chosen in the header's model settings, which a new chat also has before its first
   message. Chat settings hold its agent, voice, context and display. **Settings →
   Agents and models** holds the shared default model, a thinking level for it
   and a default fallback model. When a conversation, task or automation leaves
   both model and Thinking open, it uses the assigned specialist's selection if
   present. Otherwise it inherits Mira's. Calendar reminders inherit Mira's
-  defaults unless the operator chooses a model, Thinking level or fallback
+  defaults unless the operator chooses a model, Thinking level, partner or fallback
   under **Wake Mira**. Each choice applies to that wake only. Turning off
   the wake clears those choices. A wake already queued keeps its settings
   until the operator reschedules it. Ordinary notifications need no model.
@@ -87,26 +87,24 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
   longer offers the model, the provider fails before the turn has done anything, or
   the model cannot read an image the message attaches, such as a text-only model or
   Claude with an image over 5 MB.
-  Scheduled work, event deliveries and Mira calendar reminders check both the
-  selected model and the applicable fallback before queueing. A disconnected
-  primary account alone does not hold the work back. If neither can run, a
-  one-time schedule waits for availability and a reminder still has its original
+  Scheduled work, event deliveries and Mira calendar reminders check the
+  selected model, applicable fallback and optional partner before queueing.
+  If none can run, a one-time schedule waits for availability and a reminder
+  still has its original
   deadline. The executor rechecks the account before work starts. Personal
   calendar reminders are delivered independently of model availability.
   Codex names the cause of a failed turn, and Claude Code reports a rejected allowance
-  or a failed model request. The move happens when the run starts, or during the turn
-  while it has written no reply, called no tool, attached no file, such as an image it
-  made, and taken no guidance sent into it;
-  work that ran and then failed or needs attention keeps that outcome. Guidance sent
-  while a turn runs still steers that turn as before. Each model is tried at most once
-  per run, within the run's time limit. A fallback model keeps the work's thinking
+  or a failed model request. By default a model can take over before the run
+  writes a reply, calls a tool, attaches a file or accepts guidance. Work that
+  needs attention keeps that outcome. Within the run's time limit each model
+  can take the lead once. A fallback model keeps the work's thinking
   level and speed when it offers them and uses its own defaults otherwise. The run
   records the model it is on and the models that could not run it, with why: its
   details show both and its activity gets a work note for each move. A reply a fallback
   model wrote says so in a muted line beneath it, such as "Answered with Haiku ·
   GPT-6.2-Sol is rate-limited or out of allowance", and background work that completes
-  on one says so in its run's message. The chat header keeps showing the model the
-  conversation chose. When no model can run the work, the run fails with a message
+  on one says so in its run's message. With collaboration off the chat header
+  keeps showing the chosen model. When all attempts fail the run has a message
   naming each model tried and why, which a chat shows under the turn. A run that
   returns to the queue tries its own model first again. An assignment it gives a
   helper, or an agent without a model of its own, runs on the model and thinking level
@@ -115,6 +113,33 @@ See [Mira](mira.md#choosing-who-runs-work) for delegation, review and execution 
   disconnected. A conversation keeps its own in its settings as `fallbackModels`; an
   automation keeps its own beside its settings. Mira's own tools cannot change a task's
   fallback model.
+
+## Collaboration
+
+Choose a lead under **Model** and a second named model under **Collaboration**.
+The default is **Off**. The two models can belong to different providers.
+Both receive the assignment and use their accounts' allowances. Choose a separate
+**Fallback model** if you want a third model available. Changing a choice
+affects the next run. The chat header shows the active pair or the surviving lead.
+
+- The models suggest approaches independently. The lead compares them, divides
+  work, shares new evidence with the partner and delivers one answer. Activity
+  records the stages and model switches. Private exchanges stay out of chat.
+- The partner can investigate in parallel. In a permitted Main checkout the
+  lead can hand off specific files and wait for edits. Only the lead runs
+  commands, asks you questions, publishes or acts on other systems. All
+  existing approvals, specialist limits and required reviews still apply.
+- Choose a partner on a task, schedule or **Wake Mira** in its model settings.
+  A task with a linked chat uses that chat's settings. A work specialist keeps
+  its configured model. If it uses the chosen partner, the parent lead can
+  join as its partner. Each formal review still runs separately on the exact
+  result. A partner's opinion cannot satisfy a required review.
+- An unavailable model gives way to the unused fallback first. If only one
+  distinct model is available, it continues alone. The partner can take the lead.
+  A handover preserves recent findings, saved task progress and confirmed
+  work in the isolated checkout. An uncertain write, external action, generated
+  attachment or delivered operator update prevents an automatic replay.
+  Verify the recorded result and current state before continuing.
 
 ## Specialist profiles
 

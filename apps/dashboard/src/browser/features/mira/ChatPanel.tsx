@@ -68,7 +68,7 @@ import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { GitPanel } from "./GitPanel";
 import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
-import { modelEntry, shownChoice } from "./modelChoices";
+import { modelEntry, modelName, shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
@@ -655,6 +655,15 @@ export function ChatPanel({
                                 controlRef={modelControl}
                                 model={selectedModel}
                                 modelId={modelId}
+                                partner={
+                                    runSettings.collaborationModel &&
+                                    runSettings.collaborationModel !== modelId
+                                        ? modelName(
+                                              catalog.data?.models,
+                                              runSettings.collaborationModel
+                                          )
+                                        : undefined
+                                }
                                 settings={runSettings}
                                 active={active}
                                 resolved={active && run?.settingsResolved === true}

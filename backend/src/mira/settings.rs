@@ -130,6 +130,9 @@ pub(crate) struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "preference_schema")]
     use_history: Option<bool>,
+    /// A second named model for this work. Omit for ordinary single-model execution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    collaboration_model: Option<String>,
     /// The specialist agent this conversation runs as. Leave out for Mira herself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "agent_schema")]
@@ -242,6 +245,11 @@ impl Settings {
                 .is_some_and(|id| !identifier(id))
         {
             return Err(Error::bad("Invalid model, effort or service tier."));
+        }
+        if let Some(partner) = self.collaboration_model.as_deref()
+            && (!identifier(partner) || self.model.as_deref() == Some(partner))
+        {
+            return Err(Error::bad("Choose a different model for collaboration."));
         }
         if self
             .context_limit
@@ -471,6 +479,7 @@ pub(super) async fn validate(
     let value = settings.value()?;
     if !require_live
         && settings.model.is_none()
+        && settings.collaboration_model.is_none()
         && settings.effort.is_none()
         && settings.service_tier.is_none()
     {
@@ -491,6 +500,18 @@ pub(super) async fn validate(
             "The selected model is unavailable. Choose another model in Chat settings.",
         )
     })?;
+    if let Some(partner) = &settings.collaboration_model {
+        if !data.models.iter().any(|m| m.model == *partner) {
+            return Err(Error::bad("Choose an available partner model."));
+        }
+        if selected.model == *partner
+            && (settings.agent.is_none()
+                || settings.model.is_some()
+                || settings.effort.is_some())
+        {
+            return Err(Error::bad("Choose a different model for collaboration."));
+        }
+    }
     if settings
         .effort
         .as_ref()
@@ -569,6 +590,8 @@ pub(super) async fn call(
             if ["model", "effort", "serviceTier"]
                 .iter()
                 .any(|k| old[k] != value[k])
+                || (value["collaborationModel"].is_string()
+                    && old["collaborationModel"] != value["collaborationModel"])
             {
                 value = validate(&mut tx, &q.settings, true).await?;
             }

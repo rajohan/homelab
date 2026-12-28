@@ -12,7 +12,7 @@ use std::{
     collections::{HashMap, VecDeque},
     fs,
     io::{self, BufRead, Read, Write},
-    os::unix::process::CommandExt,
+    os::unix::{fs::MetadataExt, process::CommandExt},
     path::{Component, Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
@@ -84,8 +84,10 @@ fn answer(request: Request) -> Answer<Value> {
     match request {
         Request::Exec(call) => value(exec(call)?),
         Request::Read(call) => value(read(call)?),
-        Request::Write(call) => value(write(call)?),
-        Request::Edit(call) => value(edit(call)?),
+        Request::Write(call) => value(write(call, false)?),
+        Request::Edit(call) => value(edit(call, false)?),
+        Request::AssignedWrite(call) => value(write(call, true)?),
+        Request::AssignedEdit(call) => value(edit(call, true)?),
         Request::Search(call) => value(search(call)?),
     }
 }
@@ -497,8 +499,32 @@ fn read(call: ReadFile) -> Answer<Lines> {
     })
 }
 
-fn write(call: WriteFile) -> Answer<Written> {
-    let file = inside(&call.path)?;
+/// Each checkout executes one call at a time. Check the actual path in the
+/// guest during that call, including existing parents of a new file.
+fn destination(path: &str, assigned: bool) -> Answer<PathBuf> {
+    if !assigned {
+        return inside(path);
+    }
+    if !homelab_workspace::repo_path(path) {
+        return Err("An assigned file needs an exact repository path.".into());
+    }
+    let mut file = PathBuf::from(ROOT);
+    for part in path.split('/') {
+        file.push(part);
+        match fs::symlink_metadata(&file) {
+            Ok(meta) if meta.is_dir() || (meta.is_file() && meta.nlink() == 1) => {}
+            Ok(_) => {
+                return Err(format!("{path} must name a regular file without links."));
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => break,
+            Err(err) => return Err(failed(path, &err)),
+        }
+    }
+    Ok(Path::new(ROOT).join(path))
+}
+
+fn write(call: WriteFile, assigned: bool) -> Answer<Written> {
+    let file = destination(&call.path, assigned)?;
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| failed(&call.path, &e))?;
     }
@@ -509,11 +535,11 @@ fn write(call: WriteFile) -> Answer<Written> {
     })
 }
 
-fn edit(call: Edit) -> Answer<Edited> {
+fn edit(call: Edit, assigned: bool) -> Answer<Edited> {
     if call.old_text.is_empty() {
         return Err("Give the text to replace.".into());
     }
-    let file = inside(&call.path)?;
+    let file = destination(&call.path, assigned)?;
     let content = text(&call.path, &file)?;
     let found = content.matches(&call.old_text).count();
     if found == 0 {
