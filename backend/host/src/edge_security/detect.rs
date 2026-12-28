@@ -3,7 +3,7 @@
 //! one of Edge's own detections raised for one client counts.
 use super::{Checked, Site, rule};
 use crate::command;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -71,15 +71,24 @@ pub(super) struct Reading {
     /// Records newer than the cursor that are not Edge detections.
     pub ignored: u64,
     pub newest: u64,
+    /// CrowdSec's alert numbers started over, so the cursor was set anew.
+    pub restarted: bool,
 }
 
 /// Alerts newer than `cursor`. CrowdSec keeps a week of alerts; a day is far more than
 /// the time between two runs, and an alert older than the cursor is never returned.
-pub(super) async fn read(site: &Site, cursor: u64) -> Checked<Reading> {
+/// Only alerts about one address are asked for: a list somebody imported is one alert of
+/// any size, and it could never be a detection. `last` is when alerts were last read.
+pub(super) async fn read(
+    site: &Site,
+    cursor: u64,
+    last: Option<DateTime<Utc>>,
+) -> Checked<Reading> {
     const FAILED: &str = "security_detection_unavailable";
     let (program, fixed) = site.cscli.split_first().ok_or(FAILED)?;
     let arguments = fixed.iter().map(String::as_str).chain([
         "alerts", "list", "--output", "json", "--since", "24h", "--limit", "300",
+        "--scope", "ip",
     ]);
     #[cfg_attr(target_os = "linux", expect(unused_mut))]
     let mut cscli =
@@ -96,15 +105,31 @@ pub(super) async fn read(site: &Site, cursor: u64) -> Checked<Reading> {
     let alerts = serde_json::from_str::<Option<Vec<Alert>>>(&text)
         .map_err(|_| FAILED)?
         .unwrap_or_default();
+    // CrowdSec numbers its alerts upwards. A newest alert below the cursor means its
+    // database was replaced, and the numbers no longer say what is new. What was made
+    // after the last reading is; everything else was handled before or is history.
+    let newest = alerts.iter().map(|alert| alert.id).max();
+    let restarted = newest.is_some_and(|newest| newest < cursor);
     let mut reading = Reading {
         seen: Vec::new(),
         ignored: 0,
-        newest: cursor,
+        newest: newest.filter(|_| restarted).unwrap_or(cursor),
+        restarted,
     };
-    for alert in alerts.into_iter().filter(|alert| alert.id > cursor) {
+    for alert in alerts {
+        if !restarted && alert.id <= cursor {
+            continue;
+        }
         reading.newest = reading.newest.max(alert.id);
         match detection(alert) {
+            // CrowdSec keeps whole seconds, so an alert from the second of the last
+            // reading counts as made after it.
+            Some(seen)
+                if restarted
+                    && last
+                        .is_none_or(|last| seen.at + TimeDelta::seconds(1) <= last) => {}
             Some(seen) => reading.seen.push(seen),
+            None if restarted => {}
             None => reading.ignored += 1,
         }
     }

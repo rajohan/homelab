@@ -141,7 +141,13 @@ pub(super) fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Value {
             "detectorFailedAt": state.detector.failed_at,
             "ignoredRecords": state.detector.ignored,
             "addressesAt": state.own.learned_at,
-            "lingeringSince": state.lingering.first().map(|row| row.since),
+            // While a change waits for Traefik, the file it replaces is on record
+            // too. That is not a route left behind.
+            "lingeringSince": state
+                .lingering
+                .first()
+                .filter(|_| state.enforcement.is_none())
+                .map(|row| row.since),
             "missing": missing,
         },
         "coverage": coverage(state, now),

@@ -14,6 +14,8 @@ pub(super) const ROUTER: &str = "homelab-security-block@file";
 pub(super) const MARK: &str = "x-homelab-security";
 pub(super) const BLOCKED: &str = "blocked";
 pub(super) const PROBE: &str = "x-homelab-security-probe";
+/// How the rule opens the probe value, which is how a route file is asked for its own.
+const PROBED: &str = "Header(`X-Homelab-Security-Probe`, `";
 /// The paths the private administration routes of the public apps own.
 const ADMINISTRATION: &str = r"(?i)^/(?:[^/?]+/)*(?:admin|dashboard)(?:[/?].*)?$";
 
@@ -44,6 +46,12 @@ pub(super) fn nonce(text: &str) -> bool {
     text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// The probe value of a route file, to ask Traefik about a file that no record names.
+pub(super) fn probe(document: &str) -> Option<String> {
+    let value = document.split_once(PROBED)?.1.get(..32)?;
+    nonce(value).then(|| value.to_owned())
+}
+
 /// A request is refused when it is for a selected name, is not an administration path,
 /// and comes from a named address. An address is matched as the connecting peer, and as
 /// the last entry of `X-Forwarded-For`; Traefik has already removed that header from
@@ -70,7 +78,7 @@ fn expression(hosts: &[String], blocked: &[IpAddr], nonce: &str) -> String {
         ));
     }
     clients.push(format!(
-        "((ClientIP(`127.0.0.1`) || ClientIP(`::1`)) && Header(`X-Homelab-Security-Probe`, `{nonce}`))"
+        "((ClientIP(`127.0.0.1`) || ClientIP(`::1`)) && {PROBED}{nonce}`))"
     ));
     format!(
         "({names}) && !PathRegexp(`{ADMINISTRATION}`) && ({})",

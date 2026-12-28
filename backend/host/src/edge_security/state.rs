@@ -72,9 +72,9 @@ pub(super) struct Enforcement {
     pub actor: String,
 }
 
-/// A route file that was removed, until Traefik shows it has let go of it. Traefik keeps
-/// its previous routes while any file in its directory cannot be read, so removing the
-/// file is not by itself proof that nothing is refused.
+/// A route file that was removed or replaced, until Traefik shows it has let go of it.
+/// Traefik keeps its previous routes while any file in its directory cannot be read, so
+/// removing or replacing the file is not by itself proof of what Traefik refuses.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Lingering {
@@ -215,6 +215,19 @@ pub(super) struct Own {
     pub learned_at: Option<DateTime<Utc>>,
 }
 
+impl Own {
+    /// A reading without a global IPv6 address keeps the ones the reading before it
+    /// had. The home network does not leave its prefix because Edge lost its address
+    /// for a moment, and one protected network too many refuses nobody.
+    pub(super) fn after(mut self, last: &Self) -> Self {
+        let global = |ip: &Ipv6Addr| ip.segments()[0] & 0xe000 == 0x2000;
+        if !self.ipv6.iter().any(global) {
+            self.ipv6.extend(last.ipv6.iter().copied().filter(global));
+        }
+        self
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Detector {
@@ -275,6 +288,19 @@ impl State {
             outcome: outcome.to_owned(),
         });
         self.history.truncate(HISTORY);
+    }
+
+    /// Put a route file on record that Traefik may still have loaded.
+    pub(super) fn linger(&mut self, hosts: &[String], nonce: &str, since: DateTime<Utc>) {
+        if super::rule::nonce(nonce)
+            && !self.lingering.iter().any(|row| row.nonce == nonce)
+        {
+            self.lingering.push(Lingering {
+                hosts: hosts.to_vec(),
+                nonce: nonce.to_owned(),
+                since,
+            });
+        }
     }
 
     pub(super) fn exempt(&self, client: IpAddr, now: DateTime<Utc>) -> bool {
@@ -369,5 +395,12 @@ impl Site {
 
     pub(super) fn stopped(&self) -> bool {
         self.data.join(super::EMERGENCY).exists()
+    }
+
+    /// Set the emergency stop.
+    pub(super) fn stop(&self) -> Checked<()> {
+        fs::create_dir_all(&self.data)
+            .and_then(|()| fs::write(self.data.join(super::EMERGENCY), b""))
+            .map_err(|_| "security_write_failed")
     }
 }

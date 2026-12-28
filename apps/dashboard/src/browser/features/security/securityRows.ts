@@ -117,9 +117,11 @@ const actions: Readonly<Partial<Record<string, string>>> = {
     "emergency-stop": "Emergency stop from the Edge console",
     block: "Client blocked",
     expire: "Block expired",
+    spare: "Block lifted for a protected address",
     unblock: "Block lifted",
     unexempt: "Exemption removed",
     "route-released": "Traefik confirmed the route is gone",
+    "detector-restart": "CrowdSec's alert numbers started over",
 };
 
 const automatic: Readonly<Partial<Record<string, string>>> = {

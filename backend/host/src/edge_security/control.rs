@@ -5,7 +5,7 @@
 use super::{
     AGENT_QUIET, Checked, EMERGENCY, Site, TRIAL, address,
     detect::SCENARIOS,
-    engine::{publish, release, settle},
+    engine::{let_go, publish, release, settle},
     probe, random, report, rule,
     state::{self, Enforcement, Exemption, Mode, Requested, State},
     traffic,
@@ -123,16 +123,22 @@ async fn activate(
     if let Some(code) = blockers(site, state, now).first() {
         return Err(*code);
     }
-    // Traefik must be serving, and must not refuse anything yet.
-    let unused = random()?;
-    let before = probe::lifted(site, &hosts, std::slice::from_ref(&unused)).await;
+    // Traefik must be serving, must have let go of every earlier route file, and must
+    // not refuse anything yet.
+    let before = let_go(site, state, &[]).await?;
     if !before.open || !before.answered {
         return Err("security_edge_unreachable");
     }
-    if !probe::administration(site, &unused).await {
+    if !probe::administration(site, &random()?).await {
         return Err("security_administration_unverified");
     }
     let boot = site.boot()?;
+    // The operator turns blocking on again, which lifts the emergency stop. It is set
+    // again below if Traefik does not confirm the route, and a stop set from the
+    // console meanwhile ends the activation.
+    if stopped && fs::remove_file(site.data.join(EMERGENCY)).is_err() {
+        return Err("security_write_failed");
+    }
     let deadline = now + TRIAL;
     state.mode = Mode::Trial;
     state.revision += 1;
@@ -158,42 +164,33 @@ async fn activate(
         served: 0,
         actor: request.actor.clone(),
     });
-    if !publish(site, state, now).await {
-        release(
-            site,
-            state,
-            now,
-            &request.actor,
+    let failed = if !publish(site, state, now).await {
+        Some((
             "Traefik did not confirm the block route.",
-        )?;
-        return Err("security_enforcement_unverified");
-    }
-    let nonce = state
-        .enforcement
-        .as_ref()
-        .map(|terms| terms.nonce.clone())
-        .unwrap_or_default();
-    if !probe::administration(site, &nonce).await {
-        release(
-            site,
-            state,
-            now,
-            &request.actor,
+            "security_enforcement_unverified",
+        ))
+    } else if !probe::administration(
+        site,
+        state
+            .enforcement
+            .as_ref()
+            .map_or("", |terms| terms.nonce.as_str()),
+    )
+    .await
+    {
+        Some((
             "The administration names did not answer from their own routes.",
-        )?;
-        return Err("security_administration_unverified");
-    }
-    // Only an activation Traefik confirmed lifts the emergency stop. Until here the
-    // guard would have removed the route again.
-    if stopped && fs::remove_file(site.data.join(EMERGENCY)).is_err() {
-        release(
-            site,
-            state,
-            now,
-            &request.actor,
-            "The emergency stop could not be lifted.",
-        )?;
-        return Err("security_write_failed");
+            "security_administration_unverified",
+        ))
+    } else {
+        None
+    };
+    if let Some((reason, code)) = failed {
+        // Only an activation Traefik confirmed leaves the emergency stop lifted.
+        let stop = if stopped { site.stop() } else { Ok(()) };
+        release(site, state, now, &request.actor, reason)?;
+        stop?;
+        return Err(code);
     }
     state.note(
         now,
@@ -276,13 +273,6 @@ async fn observe(
     request: &Request,
     now: DateTime<Utc>,
 ) -> Checked<Value> {
-    let mut nonces = state
-        .enforcement
-        .iter()
-        .map(|terms| terms.nonce.clone())
-        .filter(|nonce| rule::nonce(nonce))
-        .collect::<Vec<_>>();
-    nonces.push(random()?);
     let before = state.revision;
     release(site, state, now, &request.actor, &request.reason)?;
     state.requested = Some(Requested {
@@ -290,7 +280,8 @@ async fn observe(
         at: now,
         actor: request.actor.clone(),
     });
-    let lifted = probe::lifted(site, &site.hosts, &nonces).await;
+    // Every route file Traefik may still have loaded is on record now.
+    let lifted = let_go(site, state, &[]).await?;
     if state.revision == before {
         state.note(
             now,
@@ -341,10 +332,15 @@ async fn unblock(
         }
     }
     // The route is rewritten without the address and Traefik is asked which file it
-    // has loaded. If it does not confirm the new file, everything is lifted instead.
+    // has loaded. If it does not confirm the new file, everything is lifted instead,
+    // and the lift then counts only when Traefik has let go of every earlier file.
     let mut route = "No block route exists in Observe.";
     let effective = if state.enforcement.is_none() {
-        !site.block.exists()
+        let clear = let_go(site, state, &[]).await?;
+        if !clear.open || !clear.answered {
+            route = "Traefik has not confirmed that it let go of an earlier block route.";
+        }
+        clear.open && clear.answered && !site.block.exists()
     } else if publish(site, state, now).await
         && state.enforcement.as_ref().is_some_and(|terms| {
             !terms.published.contains(&client)
@@ -368,11 +364,8 @@ async fn unblock(
             "Traefik did not confirm the route without the lifted block.",
         )?;
         route = "Traefik did not confirm the new route file, so Edge returned to Observe and lifted every block.";
-        let unused = random()?;
-        probe::lifted(site, &site.hosts, std::slice::from_ref(&unused))
-            .await
-            .open
-            && !site.block.exists()
+        let clear = let_go(site, state, &[]).await?;
+        clear.open && clear.answered && !site.block.exists()
     };
     let again = if exempt_until.is_some() {
         "A new detection of this address is recorded but does not block while its exemption lasts."

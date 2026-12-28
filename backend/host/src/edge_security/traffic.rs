@@ -51,21 +51,24 @@ pub(super) fn read(site: &Site, state: &mut State, now: DateTime<Utc>) -> Checke
     const FAILED: &str = "security_log_unreadable";
     let mut file = File::open(&site.access_log).map_err(|_| FAILED)?;
     let length = file.metadata().map_err(|_| FAILED)?.len();
+    let traffic = &mut state.traffic;
     let Some(first) = head(&mut file)? else {
-        // Nothing complete has been written yet.
-        state.traffic.offset = 0;
-        state.traffic.head = None;
+        // Nothing complete has been written yet, which is a log read to its end.
+        traffic.offset = 0;
+        traffic.head = None;
+        traffic.read_at = Some(now);
         return Ok(());
     };
-    let traffic = &mut state.traffic;
     let mut start = match &traffic.head {
-        // A new installation counts from now on and imports no history.
-        None => length,
         Some(known) if *known == first && traffic.offset <= length => traffic.offset,
         Some(_) => {
             traffic.gap_at = Some(now);
             0
         }
+        // A new installation counts from now on and imports no history.
+        None if traffic.read_at.is_none() => length,
+        // The log was empty at the last reading, so every line in it is new.
+        None => 0,
     };
     traffic.head = Some(first);
     let mut partial = false;
