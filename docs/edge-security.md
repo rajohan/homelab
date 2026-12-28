@@ -74,14 +74,14 @@ have happened in Block and why.
 **Trial.** Starting a trial needs a security verification from the last five minutes, the public
 names to block on, how long one address stays blocked (5 to 60 minutes) and a reason. Edge
 refuses unless the guard, the detector, the traffic reader and the address lists below are
-current, Traefik answers, and Auth and the dashboard answer from their own routes before and
-after the route file is written. A trial lasts five minutes. Only detections made after the
-trial started can block. Earlier ones stay as they were recorded.
+current, Traefik answers, and Auth and the dashboard each answer from their own routes before
+and after the route file is written. A trial lasts five minutes. Only detections made after
+the trial started can block. Earlier ones stay as they were recorded.
 
 **Block.** Confirming needs a new security verification and is refused unless Traefik still
-uses the route file, Auth and the dashboard still answer, and Traefik served at least one real
-request on the selected names during the trial. Open the dashboard and one public app from
-outside the home network before confirming.
+uses the route file, Auth and the dashboard each still answer, and Traefik served at least one
+real request on the selected names during the trial. Open the dashboard and one public app
+from outside the home network before confirming.
 
 A block names one address, never a range, and always expires. At most 50 addresses are blocked
 at a time. Refused requests get status 403 and the header `X-Homelab-Security: blocked`.
@@ -268,7 +268,8 @@ To turn the feature off, return to Observe, remove the worker switch, and run
 ## Limits
 
 - Edge keeps the last 300 detections, 300 history entries, 72 hours of hourly counts, 50 blocks
-  and 50 exemptions under `/var/lib/homelab-security`. The dashboard stores one snapshot.
+  and 50 exemptions under `/var/lib/homelab-security`. The hourly counts include detections
+  that are no longer listed. The dashboard stores one snapshot.
 - Every change waits until Traefik has confirmed it, which takes a few seconds.
 - One run reads the 300 newest alerts about single addresses from the past day.
 - Deadlines are times of day. A clock set back by less than two minutes can extend a trial or

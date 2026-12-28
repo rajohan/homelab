@@ -276,6 +276,7 @@ fn apply(
             );
             changed = true;
         }
+        state.traffic.detected(seen.at);
         state.detections.push_front(Detection {
             alert: seen.alert,
             at: seen.at,

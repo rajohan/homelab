@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { ReasonField } from "./ReasonField";
 import type { SecurityRow } from "./securityRows";
+import { useRequest } from "./useRequest";
 import { useSecurityChange } from "./useSecurityChange";
 
 const exemptions = [
@@ -23,7 +24,7 @@ export function ClientDialog({
     readonly row: SecurityRow;
     readonly onClose: () => void;
 }) {
-    const [requestId] = useState(() => crypto.randomUUID());
+    const request = useRequest();
     const [reason, setReason] = useState("");
     const [minutes, setMinutes] = useState<(typeof exemptions)[number][0]>("0");
     const change = useSecurityChange();
@@ -42,17 +43,19 @@ export function ClientDialog({
             confirmDisabled={!client || reason.trim().length === 0}
             onClose={onClose}
             onConfirm={async () => {
-                await change.mutateAsync({
-                    requestId,
-                    change: lift
-                        ? {
-                              action: "unblock",
-                              reason: reason.trim(),
-                              client,
-                              exemptMinutes: Number(minutes),
-                          }
-                        : { action: "unexempt", reason: reason.trim(), client },
-                });
+                await request.run(() =>
+                    change.mutateAsync({
+                        requestId: request.requestId,
+                        change: lift
+                            ? {
+                                  action: "unblock",
+                                  reason: reason.trim(),
+                                  client,
+                                  exemptMinutes: Number(minutes),
+                              }
+                            : { action: "unexempt", reason: reason.trim(), client },
+                    })
+                );
                 onClose();
             }}
         >

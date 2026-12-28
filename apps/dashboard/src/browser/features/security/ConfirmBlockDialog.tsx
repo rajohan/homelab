@@ -3,6 +3,7 @@ import { ConfirmDialog, DetailFacts, Timestamp } from "@homelab/ui";
 import { useState } from "react";
 
 import { ReasonField } from "./ReasonField";
+import { useRequest } from "./useRequest";
 import { useSecurityChange } from "./useSecurityChange";
 
 /** Keep blocking after the trial, once administration and real traffic were checked.
@@ -16,7 +17,7 @@ export function ConfirmBlockDialog({
     readonly status: SecurityStatus;
     readonly onClose: () => void;
 }) {
-    const [requestId] = useState(() => crypto.randomUUID());
+    const request = useRequest();
     const [reason, setReason] = useState("");
     const change = useSecurityChange();
     const terms = status.terms;
@@ -29,14 +30,16 @@ export function ConfirmBlockDialog({
             confirmDisabled={!terms || reason.trim().length === 0}
             onClose={onClose}
             onConfirm={async () => {
-                await change.mutateAsync({
-                    requestId,
-                    change: {
-                        action: "confirm",
-                        reason: reason.trim(),
-                        revision: status.revision,
-                    },
-                });
+                await request.run(() =>
+                    change.mutateAsync({
+                        requestId: request.requestId,
+                        change: {
+                            action: "confirm",
+                            reason: reason.trim(),
+                            revision: status.revision,
+                        },
+                    })
+                );
                 onClose();
             }}
         >

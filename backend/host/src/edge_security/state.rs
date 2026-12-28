@@ -149,6 +149,8 @@ pub(super) struct Hour {
     pub requests: u64,
     pub rejected: u64,
     pub unattributed: u64,
+    /// Counted here when a detection is made, so the count outlasts the listed details.
+    pub detections: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -190,6 +192,17 @@ impl Traffic {
         // A line older than the newest hour counts there: the log is in time order
         // except across a slow request.
         self.hours.back_mut().expect("an hour was just ensured")
+    }
+
+    /// Count one detection in the hour it was made, or in the newest hour when that
+    /// hour holds no traffic on record.
+    pub(super) fn detected(&mut self, at: DateTime<Utc>) {
+        use chrono::{DurationRound, TimeDelta};
+        let hour = at.duration_trunc(TimeDelta::hours(1)).unwrap_or(at);
+        match self.hours.iter_mut().find(|row| row.hour == hour) {
+            Some(row) => row.detections += 1,
+            None => self.hour(at).detections += 1,
+        }
     }
 
     pub(super) fn route(&mut self, name: &str, at: DateTime<Utc>) {

@@ -175,15 +175,7 @@ async fn activate(
         } else {
             again
         })
-    } else if !probe::administration(
-        site,
-        state
-            .enforcement
-            .as_ref()
-            .map_or("", |terms| terms.nonce.as_str()),
-    )
-    .await
-    {
+    } else if !administered(site, state).await {
         Some((
             "The administration names did not answer from their own routes.",
             "security_administration_unverified",
@@ -213,6 +205,15 @@ async fn activate(
         ),
     );
     Ok(json!({"trialUntil": deadline}))
+}
+
+/// Whether the administration names answer from their own routes while Traefik uses
+/// the route file on record.
+async fn administered(site: &Site, state: &State) -> bool {
+    match &state.enforcement {
+        Some(terms) => probe::administration(site, &terms.nonce).await,
+        None => false,
+    }
 }
 
 async fn confirm(

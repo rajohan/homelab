@@ -2,6 +2,7 @@ import { ConfirmDialog, Notice } from "@homelab/ui";
 import { useState } from "react";
 
 import { ReasonField } from "./ReasonField";
+import { useRequest } from "./useRequest";
 import { useSecurityObserve } from "./useSecurityChange";
 
 /** Return to Observe, where detections are recorded and nothing is refused.
@@ -9,7 +10,7 @@ import { useSecurityObserve } from "./useSecurityChange";
  * @returns A confirmation that finishes only when Traefik has confirmed the route is gone.
  */
 export function ObserveDialog({ onClose }: { readonly onClose: () => void }) {
-    const [requestId] = useState(() => crypto.randomUUID());
+    const request = useRequest();
     const [reason, setReason] = useState("");
     const observe = useSecurityObserve();
     return (
@@ -21,7 +22,12 @@ export function ObserveDialog({ onClose }: { readonly onClose: () => void }) {
             confirmDisabled={reason.trim().length === 0}
             onClose={onClose}
             onConfirm={async () => {
-                await observe.mutateAsync({ requestId, reason: reason.trim() });
+                await request.run(() =>
+                    observe.mutateAsync({
+                        requestId: request.requestId,
+                        reason: reason.trim(),
+                    })
+                );
                 onClose();
             }}
         >

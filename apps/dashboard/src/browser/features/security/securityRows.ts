@@ -267,7 +267,8 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
             const [tone, state, explanation] = outcomes[row.outcome];
             const blocked = status.blocks.some((block) => block.client === row.client);
             return {
-                id: "detection:" + row.alert,
+                // Alert numbers start over when CrowdSec's database is replaced.
+                id: "detection:" + row.alert + ":" + row.at,
                 icon: row.outcome === "unknown-client" ? ShieldQuestion : ShieldAlert,
                 color: tone === "neutral" ? "text-primary-400" : "text-amber-300",
                 title: label(row.scenario),

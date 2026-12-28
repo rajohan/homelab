@@ -120,10 +120,14 @@ pub(super) async fn lifted(site: &Site, hosts: &[String], nonce: &str) -> Lifted
     lifted
 }
 
-/// Whether the administration names answer from their own routes: the block route never
-/// names them, and this measures it after every change.
+/// Whether every administration name answers from its own route: the block route never
+/// names them, and this measures it after every change. A name that stays silent on
+/// both address families is not verified, whatever the other names answer.
 pub(super) async fn administration(site: &Site, nonce: &str) -> bool {
     let answers = all(site, &site.admin, nonce).await;
-    answers.iter().all(|answer| *answer != Answer::Refused)
-        && answers.contains(&Answer::Passed)
+    // The answers of one name on both address families at a time.
+    !answers.is_empty()
+        && answers.chunks(LOOPBACK.len()).all(|name| {
+            !name.contains(&Answer::Refused) && name.contains(&Answer::Passed)
+        })
 }

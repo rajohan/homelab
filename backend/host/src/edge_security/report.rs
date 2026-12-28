@@ -6,7 +6,7 @@ use super::{
     detect::SCENARIOS,
     state::{self, Mode, State},
 };
-use chrono::{DateTime, DurationRound, TimeDelta, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 fn coverage(state: &State, now: DateTime<Utc>) -> Value {
@@ -83,19 +83,12 @@ pub(super) fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Value {
         .hours
         .iter()
         .map(|hour| {
-            let detections = state
-                .detections
-                .iter()
-                .filter(|row| {
-                    row.at.duration_trunc(TimeDelta::hours(1)).ok() == Some(hour.hour)
-                })
-                .count();
             json!({
                 "hour": hour.hour,
                 "requests": hour.requests,
                 "rejected": hour.rejected,
                 "unattributed": hour.unattributed,
-                "detections": detections,
+                "detections": hour.detections,
             })
         })
         .collect::<Vec<_>>();

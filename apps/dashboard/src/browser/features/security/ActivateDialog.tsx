@@ -10,6 +10,7 @@ import {
 import { useState } from "react";
 
 import { ReasonField } from "./ReasonField";
+import { useRequest } from "./useRequest";
 import { useSecurityChange } from "./useSecurityChange";
 
 const durations = ["5", "15", "30", "60"] as const;
@@ -25,7 +26,7 @@ export function ActivateDialog({
     readonly status: SecurityStatus;
     readonly onClose: () => void;
 }) {
-    const [requestId] = useState(() => crypto.randomUUID());
+    const request = useRequest();
     const [hosts, setHosts] = useState<readonly string[]>([]);
     const [minutes, setMinutes] = useState<(typeof durations)[number]>("15");
     const [reason, setReason] = useState("");
@@ -46,17 +47,21 @@ export function ActivateDialog({
             onConfirm={async () => {
                 const [first, ...others] = hosts;
                 if (first === undefined) return;
-                await change.mutateAsync({
-                    requestId,
-                    change: {
-                        action: "activate",
-                        reason: reason.trim(),
-                        revision: status.revision,
-                        hosts: [first, ...others],
-                        banMinutes: Number(minutes),
-                        ...(status.emergencyStop ? { emergencyAcknowledged: true } : {}),
-                    },
-                });
+                await request.run(() =>
+                    change.mutateAsync({
+                        requestId: request.requestId,
+                        change: {
+                            action: "activate",
+                            reason: reason.trim(),
+                            revision: status.revision,
+                            hosts: [first, ...others],
+                            banMinutes: Number(minutes),
+                            ...(status.emergencyStop
+                                ? { emergencyAcknowledged: true }
+                                : {}),
+                        },
+                    })
+                );
                 onClose();
             }}
         >

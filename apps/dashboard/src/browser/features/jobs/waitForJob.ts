@@ -1,5 +1,16 @@
 import { api } from "../../api/client";
 
+/** A job that ended without succeeding. Its outcome is final, unlike a failure to ask for it. */
+export class JobEndedError extends Error {
+    /** Keep the worker's own words for the operator.
+     * @param message - Why the job did not succeed.
+     */
+    constructor(message: string) {
+        super(message);
+        this.name = "JobEndedError";
+    }
+}
+
 /**
  * Wait for an accepted check without submitting a second job or installation.
  * @param id - Exact accepted job identity.
@@ -19,7 +30,7 @@ export async function waitForJob(
         const { run } = await api.jobs.detail.query({ id, limit: 1 }, { signal });
         if (run.state === "succeeded") return;
         if (run.state !== "queued" && run.state !== "running")
-            throw new Error(
+            throw new JobEndedError(
                 failure ??
                     run.message ??
                     "The check did not finish. Open Jobs for details."
