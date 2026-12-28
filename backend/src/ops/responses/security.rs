@@ -440,13 +440,15 @@ pub(in crate::ops) struct Measured {
     /// Traefik answered, so `open` is its answer and not its silence.
     pub answered: Option<bool>,
     pub client: Option<String>,
+    /// The blocks the change ended: on the lifted address, or on restored exemptions.
     pub lifted: Option<Vec<Block>>,
     /// The external list that names the address, when one does.
     pub list: Option<String>,
     /// The address is exempt after the change.
     pub exempt: Option<bool>,
     pub exempt_until: Option<DateTime<Utc>>,
-    /// Traefik confirmed that the address is no longer refused.
+    /// Traefik confirmed that the address, or every restored exemption, is no longer
+    /// refused.
     pub effective: Option<bool>,
     checks: Option<Vec<Check>>,
     pub removed: Option<bool>,

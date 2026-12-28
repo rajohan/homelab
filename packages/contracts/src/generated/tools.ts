@@ -10584,7 +10584,8 @@ export interface Overview {
             client: string | null;
             complete: boolean | null;
             /**
-             * Traefik confirmed that the address is no longer refused.
+             * Traefik confirmed that the address, or every restored exemption, is no longer
+             * refused.
              */
             effective: boolean | null;
             enrolled: boolean | null;
@@ -10597,6 +10598,9 @@ export interface Overview {
              * What the setup installed, and whether every step is done after it.
              */
             installed: string[] | null;
+            /**
+             * The blocks the change ended: on the lifted address, or on restored exemptions.
+             */
             lifted:
                 | {
                       alert: number;

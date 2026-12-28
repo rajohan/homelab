@@ -370,12 +370,29 @@ impl Lists {
     }
 
     /// Which source names each address that has not run out. An address on more than
-    /// one list is named by the first.
-    pub(super) fn index(&self, now: DateTime<Utc>) -> HashMap<IpAddr, u16> {
+    /// one list is named by the first of the lists Edge refuses, which is the one that
+    /// refuses it, and by the first of all when none of them is refused.
+    pub(super) fn index(
+        &self,
+        enforced: &[String],
+        now: DateTime<Utc>,
+    ) -> HashMap<IpAddr, u16> {
+        let refused = |at: u16| {
+            self.sources
+                .get(usize::from(at))
+                .is_some_and(|source| enforced.contains(&source.key))
+        };
         let mut index = HashMap::with_capacity(self.entries.len());
         for Entry(client, until, at) in &self.entries {
             if *until > now.timestamp() {
-                index.entry(*client).or_insert(*at);
+                index
+                    .entry(*client)
+                    .and_modify(|held| {
+                        if !refused(*held) && refused(*at) {
+                            *held = *at;
+                        }
+                    })
+                    .or_insert(*at);
             }
         }
         index

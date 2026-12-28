@@ -14,9 +14,13 @@ and confirms it.
 
 - The firewall, source limits, sign-in, rate limits and security headers stay as they are. A
   block is one more refusal in front of selected apps and can never let a request through.
-- Auth, the dashboard, every private name, the administration paths of the public apps, SSH, DNS
-  and internal traffic cannot be blocked. They are not selectable, and the block routes do not
-  answer them.
+- Auth, the dashboard, every private name, SSH, DNS and internal traffic cannot be blocked. They
+  are not selectable, and the block routes do not answer them.
+- The administration paths of a public app stay with the private route that answers them, where
+  the app has one. Edge reads which names have such a route from Traefik's route file each time
+  it writes the block routes. A name without one has no administration path at Edge: a path with
+  `admin` or `dashboard` in it is an ordinary page there, and a blocked address is refused on it
+  like on any other.
 - Nothing is blocked on the host, the router or Cloudflare.
 - An exemption only keeps one address from being blocked. It opens nothing that sign-in or a
   source limit protects.
@@ -278,7 +282,8 @@ without an exemption.
 A list names its addresses again at every reading, so an address on an enforced list is lifted
 with an exemption and never without one. Open it under **List hits** and choose **Exempt**. The
 exemption outlives every later reading of the list, and it ends when it runs out or an operator
-removes it.
+removes it. An address can be on several lists. It needs the exemption as long as one of the
+enforced lists names it, and its requests are counted for that list.
 
 Edge rewrites the route file without the address and asks Traefik which file it uses. The change
 is reported as successful only when Traefik confirmed it: it uses the new file, or Edge is in
@@ -469,10 +474,13 @@ two places.
 **A new, empty Edge.** Follow [Installation](#installation). The new installation starts in
 Observe. The page shows that the dashboard holds choices of an earlier installation and asks
 once what to do with its exemptions: **Restore exemptions** hands Edge those that have not run
-out, with their expiry and reason, and **Start without them** puts them aside. The earlier
-names, lists and block time are filled in when a trial is started, and blocking still needs the
-trial and its confirmation. No block is replayed. The Central API is connected again from the
-page, which registers a new machine. The earlier one can be removed in the Console.
+out, with their expiry and reason, and **Start without them** puts them aside. A restored
+exemption counts at once. If Edge already blocks, a block on a restored address is lifted and
+the route file is written again without it, and the restore is reported as successful only when
+Traefik confirmed that file. If Traefik does not confirm it, Edge returns to Observe. The
+earlier names, lists and block time are filled in when a trial is started, and blocking still
+needs the trial and its confirmation. No block is replayed. The Central API is connected again
+from the page, which registers a new machine. The earlier one can be removed in the Console.
 
 **An Edge restored from a backup.** The saved state comes back with the exemptions, the history
 and the registration. Its last run is more than 15 minutes old, so Edge is in Observe without

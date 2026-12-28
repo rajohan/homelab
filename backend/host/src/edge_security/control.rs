@@ -312,7 +312,7 @@ async fn confirm(
     // Count what Traefik served up to this moment.
     let known = traffic::Known {
         lists: around.lists,
-        index: &around.lists.index(now),
+        index: &around.lists.index(state.enforced(), now),
         shields: around.shields,
     };
     let _ = traffic::read(site, state, &known, now);
@@ -471,19 +471,15 @@ async fn unblock(
         return Err("security_duration_invalid");
     }
     let exempting = request.exempt_lasting || minutes > 0;
-    // The lists that name the address, among the ones Edge refuses.
+    // The list that refuses the address. It can be on several lists, and then the
+    // index names one Edge refuses before one it only counts.
     let naming = around
         .lists
-        .index(now)
+        .index(state.enforced(), now)
         .get(&client)
         .and_then(|at| around.lists.sources.get(usize::from(*at)))
         .map(|source| source.key.clone())
-        .filter(|key| {
-            state
-                .enforcement
-                .as_ref()
-                .is_some_and(|terms| terms.lists.contains(key))
-        });
+        .filter(|key| state.enforced().contains(key));
     // A list names the address again at every reading, so only an exemption lifts it.
     if naming.is_some() && !exempting {
         return Err("security_exemption_required");
@@ -617,8 +613,16 @@ fn unexempt(state: &mut State, request: &Request, now: DateTime<Utc>) -> Checked
 
 /// Take over the exemptions the dashboard kept from an earlier installation of Edge.
 /// Only an exemption comes back: no block, no mode and no terms. One that ran out, one
-/// for an address that is already exempt and one beyond the limit are left out.
-fn restore(state: &mut State, request: &Request, now: DateTime<Utc>) -> Checked<Value> {
+/// for an address that is already exempt and one beyond the limit are left out. While
+/// Edge blocks, an exemption counts at once: a block on its address is lifted and the
+/// route is written again without it, as when an operator lifts a block.
+async fn restore(
+    site: &Site,
+    state: &mut State,
+    around: &Around<'_>,
+    request: &Request,
+    now: DateTime<Utc>,
+) -> Checked<Value> {
     if request.exemptions.len() > state::EXEMPTIONS {
         return Err("security_request_invalid");
     }
@@ -646,6 +650,41 @@ fn restore(state: &mut State, request: &Request, now: DateTime<Utc>) -> Checked<
         });
         restored += 1;
     }
+    // A block on an exempt address ends here, as it does when an operator lifts it.
+    let (lifted, kept) = std::mem::take(&mut state.blocks)
+        .into_iter()
+        .partition::<Vec<_>, _>(|block| state.exempt(block.client, now));
+    state.blocks = kept;
+    // Nothing is refused in Observe. While Edge blocks, Traefik must confirm a route
+    // file that names no exempt address, or everything is lifted instead.
+    let mut route = "Edge stays in the mode it was in.";
+    let effective = if state.enforcement.is_none() || (restored == 0 && lifted.is_empty())
+    {
+        true
+    } else if publish(site, state, around.lists, around.shields, now, None).await
+        && state.enforcement.as_ref().is_some_and(|terms| {
+            !terms
+                .published
+                .iter()
+                .any(|client| state.exempt(*client, now))
+                && fs::read(&site.block)
+                    .is_ok_and(|data| rule::digest(&data) == terms.digest)
+        })
+    {
+        route = "Traefik answered from a new route file, which names none of them. Edge stays in the mode it was in.";
+        true
+    } else {
+        let reason = if site.stopped() {
+            route = "The emergency stop is set, so Edge returned to Observe and lifted every block.";
+            "The emergency stop is set."
+        } else {
+            route = "Traefik did not confirm a route file without them, so Edge returned to Observe and lifted every block.";
+            "Traefik did not confirm the route without the restored exemptions."
+        };
+        release(site, state, now, &request.actor, reason)?;
+        let clear = let_go(site, state).await?;
+        clear.open && clear.answered && !site.block.exists()
+    };
     state.note(
         now,
         &request.actor,
@@ -653,10 +692,16 @@ fn restore(state: &mut State, request: &Request, now: DateTime<Utc>) -> Checked<
         "",
         &request.reason,
         &format!(
-            "{restored} exemptions from the earlier installation are in force. {skipped} had run out or were already here. Edge stays in the mode it was in."
+            "{restored} exemptions from the earlier installation are in force. {skipped} had run out or were already here. {} blocks on exempt addresses were lifted. {route}",
+            lifted.len()
         ),
     );
-    Ok(json!({"restored": restored, "skipped": skipped}))
+    Ok(json!({
+        "restored": restored,
+        "skipped": skipped,
+        "lifted": lifted,
+        "effective": effective,
+    }))
 }
 
 /// What a change that waits did, to be put on record once it is over.
@@ -760,7 +805,7 @@ pub(super) async fn run(site: &Site, request: Request) -> Checked<Value> {
         Action::Observe => observe(site, &mut state, &request, now).await,
         Action::Unblock => unblock(site, &mut state, &around, &request, now).await,
         Action::Unexempt => unexempt(&mut state, &request, now),
-        Action::Restore => restore(&mut state, &request, now),
+        Action::Restore => restore(site, &mut state, &around, &request, now).await,
         Action::Setup | Action::Connect | Action::Disconnect => {
             Err("security_request_invalid")
         }

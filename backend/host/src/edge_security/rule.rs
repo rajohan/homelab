@@ -4,9 +4,10 @@
 //! file does: without the file nothing here can refuse anything, whatever CrowdSec or
 //! the saved state say. The file holds one route for the addresses Edge blocked itself
 //! and, when the operator confirmed external lists, a second one for the addresses on
-//! them. Both answer only the selected public names and never an administration path,
-//! and they refuse everything they answer, so an address they do not name falls through
-//! to the app's own routes and their unchanged source limits and sign-in.
+//! them. Both answer only the selected public names, and never an administration path
+//! that a private route of the app answers. They refuse everything they answer, so an
+//! address they do not name falls through to the app's own routes and their unchanged
+//! source limits and sign-in.
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -71,17 +72,55 @@ pub(super) fn loaded(document: &str) -> Option<(Vec<String>, String)> {
     nonce(value).then(|| (names, value.to_owned()))
 }
 
-/// A request is refused when it is for a selected name, is not an administration path,
-/// and comes from a named address. An address is matched as the connecting peer, and as
-/// the last entry of `X-Forwarded-For`; Traefik has already removed that header from
-/// every peer that is not a trusted proxy, so a client cannot name itself or another.
-/// The last alternative answers only Edge itself and proves which file is loaded.
-fn expression(hosts: &[String], blocked: &[IpAddr], nonce: &str) -> String {
-    let names = hosts
+/// The names among `hosts` that have a private route for their administration paths in
+/// Traefik's route file. Only there is such a path left to that route. On any other
+/// name a path with `admin` in it is an ordinary page of the app, which a blocked
+/// client must not keep.
+pub(super) fn guarded(routes: &str, hosts: &[String]) -> Vec<String> {
+    hosts
         .iter()
-        .map(|name| format!("{NAMED}{name}`)"))
-        .collect::<Vec<_>>()
-        .join(" || ");
+        .filter(|name| {
+            routes.contains(&format!(
+                "{NAMED}{name}`) && PathRegexp(`{ADMINISTRATION}`)"
+            ))
+        })
+        .cloned()
+        .collect()
+}
+
+/// What a route answers: every path of a selected name, except the administration
+/// paths of the names that have a private route for them.
+fn scope(hosts: &[String], guarded: &[String]) -> String {
+    let names = |kept: bool| {
+        hosts
+            .iter()
+            .filter(|name| guarded.contains(name) == kept)
+            .map(|name| format!("{NAMED}{name}`)"))
+            .collect::<Vec<_>>()
+            .join(" || ")
+    };
+    let (with, without) = (names(true), names(false));
+    if without.is_empty() {
+        format!("({with}) && !PathRegexp(`{ADMINISTRATION}`)")
+    } else if with.is_empty() {
+        format!("({without})")
+    } else {
+        format!("((({with}) && !PathRegexp(`{ADMINISTRATION}`)) || {without})")
+    }
+}
+
+/// A request is refused when it is for a selected name, is not an administration path
+/// with a private route of its own, and comes from a named address. An address is
+/// matched as the connecting peer, and as the last entry of `X-Forwarded-For`; Traefik
+/// has already removed that header from every peer that is not a trusted proxy, so a
+/// client cannot name itself or another. The last alternative answers only Edge itself
+/// and proves which file is loaded.
+fn expression(
+    hosts: &[String],
+    guarded: &[String],
+    blocked: &[IpAddr],
+    nonce: &str,
+) -> String {
     let mut clients = blocked
         .iter()
         .map(|ip| format!("ClientIP(`{ip}`)"))
@@ -99,10 +138,7 @@ fn expression(hosts: &[String], blocked: &[IpAddr], nonce: &str) -> String {
     clients.push(format!(
         "((ClientIP(`127.0.0.1`) || ClientIP(`::1`)) && {PROBED}{nonce}`))"
     ));
-    format!(
-        "({names}) && !PathRegexp(`{ADMINISTRATION}`) && ({})",
-        clients.join(" || ")
-    )
+    format!("{} && ({})", scope(hosts, guarded), clients.join(" || "))
 }
 
 /// A prefix tree of `ClientIP` matchers over sorted, distinct addresses of one family,
@@ -146,12 +182,12 @@ fn tree(out: &mut String, items: &[u128], width: u32, mut depth: u32) {
 /// peer, through the tree, and as the last entry of `X-Forwarded-For`, through one
 /// pattern that names them all. Its own probe value shows that Traefik loaded this
 /// route too, which the probe of the block route cannot show.
-fn listing(hosts: &[String], listed: &[IpAddr], nonce: &str) -> String {
-    let names = hosts
-        .iter()
-        .map(|name| format!("{NAMED}{name}`)"))
-        .collect::<Vec<_>>()
-        .join(" || ");
+fn listing(
+    hosts: &[String],
+    guarded: &[String],
+    listed: &[IpAddr],
+    nonce: &str,
+) -> String {
     let mut clients = String::new();
     let (mut four, mut six) = (Vec::new(), Vec::new());
     for ip in listed {
@@ -175,7 +211,8 @@ fn listing(hosts: &[String], listed: &[IpAddr], nonce: &str) -> String {
     forwarded.sort_unstable();
     forwarded.dedup();
     format!(
-        "({names}) && !PathRegexp(`{ADMINISTRATION}`) && ({clients}HeaderRegexp(`X-Forwarded-For`, `(?i)(?:^|,)\\s*(?:{})\\s*$`) || ((ClientIP(`127.0.0.1`) || ClientIP(`::1`)) && Header(`X-Homelab-Security-List-Probe`, `{nonce}`)))",
+        "{} && ({clients}HeaderRegexp(`X-Forwarded-For`, `(?i)(?:^|,)\\s*(?:{})\\s*$`) || ((ClientIP(`127.0.0.1`) || ClientIP(`::1`)) && Header(`X-Homelab-Security-List-Probe`, `{nonce}`)))",
+        scope(hosts, guarded),
         forwarded.join("|")
     )
 }
@@ -201,7 +238,7 @@ fn mark(value: &str) -> Value {
 /// list route exists only while it names an address, and it answers after the block
 /// route, so a refusal is counted for the block when an address is on both.
 pub(super) fn document(
-    hosts: &[String],
+    (hosts, guarded): (&[String], &[String]),
     blocked: &[IpAddr],
     listed: &[IpAddr],
     nonce: &str,
@@ -211,7 +248,7 @@ pub(super) fn document(
     routers.insert(
         "homelab-security-block".into(),
         router(
-            expression(hosts, blocked, nonce),
+            expression(hosts, guarded, blocked, nonce),
             100_000,
             "homelab-security-mark",
         ),
@@ -221,7 +258,7 @@ pub(super) fn document(
         routers.insert(
             "homelab-security-list".into(),
             router(
-                listing(hosts, listed, nonce),
+                listing(hosts, guarded, listed, nonce),
                 99_999,
                 "homelab-security-mark-list",
             ),

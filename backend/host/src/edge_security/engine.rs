@@ -291,7 +291,9 @@ pub(super) async fn publish(
         return false;
     };
     let hosts = terms.hosts.clone();
-    let document = rule::document(&hosts, &clients, &wanted.addresses, &nonce);
+    let guarded = site.guarded(&hosts);
+    let document =
+        rule::document((&hosts, &guarded), &clients, &wanted.addresses, &nonce);
     let digest = rule::digest(document.as_bytes());
     let previous = std::mem::replace(&mut terms.nonce, nonce.clone());
     let named = rule::digest_of(&wanted.addresses);
@@ -590,7 +592,7 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
     let lists = listing(site, up, now).await;
     let known = traffic::Known {
         lists: &lists,
-        index: &lists.index(now),
+        index: &lists.index(state.enforced(), now),
         shields: shields.as_ref(),
     };
     if traffic::read(site, &mut state, &known, now).is_err() {

@@ -76,7 +76,8 @@ struct Site {
     console: PathBuf,
     /// Where the Central API accepts connections, as `host:port`.
     api: String,
-    /// The route file that makes Traefik log Auth's answer to each sign-in.
+    /// The route file that makes Traefik log Auth's answer to each sign-in. It also
+    /// holds the private routes for the administration paths of the public apps.
     signin_routes: PathBuf,
     /// Where the node exporter reads this feature's numbers.
     metrics: PathBuf,
@@ -419,6 +420,16 @@ impl Site {
         let name = rule::SIGNIN_ROUTER.trim_end_matches("@file");
         fs::read_to_string(&self.signin_routes)
             .is_ok_and(|routes| routes.contains(&format!("{name}:")))
+    }
+
+    /// The names among `hosts` whose administration paths a private route answers. A
+    /// route file that cannot be read leaves those paths out on every name: a block
+    /// may miss a page, and must never answer an administration path.
+    fn guarded(&self, hosts: &[String]) -> Vec<String> {
+        match fs::read_to_string(&self.signin_routes) {
+            Ok(routes) => rule::guarded(&routes, hosts),
+            Err(_) => hosts.to_vec(),
+        }
     }
 
     /// Publish the few numbers an alert rule needs: whether Edge blocks, whether an

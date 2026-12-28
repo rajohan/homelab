@@ -703,9 +703,13 @@ fn verdict(
         Action::Disconnect => Ok(
             "The registration and every listed address were removed from Edge.".into(),
         ),
+        Action::Restore if request.exemptions && measured.effective != Some(true) => Err(
+            "The exemptions were taken over on Edge, but Traefik has not confirmed a route without their addresses. Check the security status.",
+        ),
         Action::Restore if request.exemptions => Ok(format!(
-            "{} exemptions of the earlier installation are in force. Edge stays in {}.",
+            "{} exemptions of the earlier installation are in force and {} blocks on their addresses were lifted. Edge is in {}.",
             measured.restored.unwrap_or_default(),
+            measured.lifted.as_ref().map_or(0, Vec::len),
             mode(status)
         )),
         Action::Restore => Ok(format!(

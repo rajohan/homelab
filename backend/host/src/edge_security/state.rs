@@ -472,6 +472,13 @@ impl State {
         }
     }
 
+    /// The lists Edge refuses right now.
+    pub(super) fn enforced(&self) -> &[String] {
+        self.enforcement
+            .as_ref()
+            .map_or(&[], |terms| terms.lists.as_slice())
+    }
+
     pub(super) fn exempt(&self, client: IpAddr, now: DateTime<Utc>) -> bool {
         self.exemptions
             .iter()

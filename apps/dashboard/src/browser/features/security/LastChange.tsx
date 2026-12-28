@@ -36,7 +36,9 @@ function result(change: SecurityChange) {
                 (measured?.restored ?? 0) +
                 " exemptions taken over, " +
                 (measured?.skipped ?? 0) +
-                " left out. No block and no mode was restored."
+                " left out, " +
+                (measured?.lifted?.length ?? 0) +
+                " blocks on their addresses lifted. No block and no mode was restored."
             );
         }
         case "confirm": {
