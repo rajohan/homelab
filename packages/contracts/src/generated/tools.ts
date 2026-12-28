@@ -1867,6 +1867,10 @@ export interface ToolContracts {
         input: Empty;
         output: ArrayOf_HostSummary;
     };
+    mira_homelab_terminal: {
+        input: MiraTerminalRequest;
+        output: MiraTerminalReply;
+    };
     mira_images_generate: {
         input: Request4;
         output: Made;
@@ -6871,6 +6875,54 @@ export interface Inspect1 {
 export interface HostCommand {
     command: string;
     target: string;
+}
+export interface MiraTerminalRequest {
+    action:
+        | {
+              cols?: number | null;
+              command: string;
+              kind: "open";
+              rows?: number | null;
+              tty?: boolean;
+          }
+        | {
+              kind: "read";
+              sessionId: string;
+          }
+        | {
+              /**
+               * Close the command's standard input after this write (non-TTY only).
+               */
+              finish?: boolean;
+              input: string;
+              kind: "write";
+              sessionId: string;
+          }
+        | {
+              cols: number;
+              kind: "resize";
+              rows: number;
+              sessionId: string;
+          }
+        | {
+              kind: "close";
+              sessionId: string;
+          };
+    target: string;
+    /**
+     * How long to wait for new output, from 0 to 10000 milliseconds.
+     */
+    waitMs?: number | null;
+}
+export interface MiraTerminalReply {
+    exitCode: number | null;
+    output: string;
+    sessionId: string;
+    state: "running" | "exited" | "disconnected" | "closed";
+    target: string;
+    truncated: boolean;
+    trust: "untrusted_host_output";
+    tty: boolean;
 }
 export interface Request4 {
     /**

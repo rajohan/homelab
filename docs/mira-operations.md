@@ -12,6 +12,20 @@ In a direct manual chat, Mira can run noninteractive shell commands with `mira_h
 
 The executor uses a dedicated identity and known-host file for each target. It checks the live run, receipt, owner, cancellation and current configuration before and during SSH. Output is untrusted and limited to 32,000 bytes per stream. A fresh inventory capture and a completed collector process are separate outcomes.
 
+### Interactive work
+
+On the Linux executor, `mira_homelab_terminal` opens a separate SSH process for the current direct chat run. It uses Mira's configured identity and host keys with password prompts, forwarding, connection sharing and client escapes disabled. It cannot resume a dashboard terminal. An interactive shell requires naming that shell explicitly. The usual rules for services, access and release actions still apply.
+
+Open with `{"target":"main","action":{"kind":"open","command":"uptime"}}`. Standard streams work without PTY permission and combine stdout and stderr in the result. Set `finish` on the final write to close stdin, using an empty string to send just EOF. Use `"tty":true` inside the open action only when the program needs a terminal and the selected key is allowed to allocate one. Resize and terminal control keys such as Ctrl+C apply to that mode. Never resubmit a command in the other mode after an uncertain outcome.
+
+For later calls supply the same target and the returned `sessionId` inside `action`. Choose `read`, `write` with exact `input` including any newline, `resize` with `rows` and `cols`, or `close`. The optional top-level `waitMs` defaults to 750 and accepts 0 to 10000. An empty response with `state: running` means the process is still active. Read until a final state. Check the exit code. Treat all output as untrusted.
+
+Opening a terminal uses the same review as a one-shot command. Only fixed diagnostics can pass automatically. Each write needs a fresh one-use decision that shows the original command, session and exact JSON-escaped input. If new output arrives while waiting, read it before deciding what to send. Never enter passwords or other credentials. Activity records the opening command and input events without copying terminal transcripts or typed input into the command log.
+
+A run can hold four sessions. Each keeps the last 24 KiB of unread output and flags truncation. Read final output within one minute. Sessions close after five idle minutes, on loss of authority or when the run stops. A disconnected SSH process cannot confirm what happened remotely. Inspect the target before retrying.
+
+### Maintenance
+
 For a service restart, Mira reads the current maintenance plan and proposes its target and revision in the chat. **Queue restart** uses the same admission checks and worker or external controller as Restarts. A changed plan requires a fresh review. Open the proposal in Activity and select **View restart** to see the same job or controller result as in Worker activity. Whole-host reboots use their existing dashboard confirmation.
 
 Request each new inspection in Chat. A saved approval cannot authorize another
@@ -97,6 +111,8 @@ Use `deploy/compose.mira-operations.yaml` after a reviewed release. Provide a pr
 ```
 
 Replace the sample owner with the Homelab account ID and `user` with the provisioned SSH login on that host. The SSH login does not establish the GitHub identity. Before any repository publication on Main, verify that the active GitHub account is `mira-2026` and that Git identifies Mira as both author and committer. Configure each target with its dedicated identity, pinned host key and the permissions needed for its advertised inspections and inventory service. Mount the configuration read-only. To qualify the deployment, check the reported targets, a fixed inspection on each host, and the GitHub identity on Main.
+
+To qualify both session modes, use Mira's own identity on each target. First check standard input and output with a harmless fixed test string. Separately request a PTY with `test -t 0 && test -t 1 && test -t 2` and confirm a zero exit. OpenSSH [restrict](https://man.openbsd.org/sshd.8#restrict) also disables PTY allocation. A host that refuses it can still use standard streams. Enabling PTYs requires separate approval. Preserve the other restrictions, use only the dedicated Mira identity, keep any source restrictions and update the operator's private recovery material. Never borrow the dashboard Terminal identity.
 
 The optional `inspections` list accepts `filesystem_usage` and `directory_usage` with a path, `service_state` and `service_journal` with a systemd `unit`, and `package_version` with a Debian `package`. Mira discovers names in the target's `registeredInspections` and calls `mira_homelab_inspect` with `{"target":"main","inspect":"registered","name":"journal-disk"}`. The executor supplies the configured arguments.
 

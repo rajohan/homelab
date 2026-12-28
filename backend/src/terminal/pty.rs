@@ -7,7 +7,7 @@ use std::{
 };
 use tokio::{io::unix::AsyncFd, process::Child};
 
-pub(super) struct Pty {
+pub(crate) struct Pty {
     master: AsyncFd<OwnedFd>,
 }
 
@@ -31,7 +31,7 @@ fn window(cols: u16, rows: u16) -> libc::winsize {
 impl Pty {
     /// Open a pseudoterminal pair. Both descriptors are close-on-exec, so other
     /// sessions' SSH clients never inherit them.
-    pub(super) fn open(cols: u16, rows: u16) -> io::Result<(Self, OwnedFd)> {
+    pub(crate) fn open(cols: u16, rows: u16) -> io::Result<(Self, OwnedFd)> {
         let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
         let master = check(unsafe {
             libc::open(c"/dev/ptmx".as_ptr(), flags | libc::O_NONBLOCK)
@@ -57,7 +57,7 @@ impl Pty {
 
     /// Run `command` as the leader of a new session with `replica` as its
     /// controlling terminal and standard streams.
-    pub(super) fn spawn(
+    pub(crate) fn spawn(
         mut command: tokio::process::Command,
         replica: OwnedFd,
     ) -> io::Result<Child> {
@@ -84,7 +84,7 @@ impl Pty {
     }
 
     /// Read output. Returns zero once every process has closed the terminal.
-    pub(super) async fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
+    pub(crate) async fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
             let mut ready = self.master.readable().await?;
             match ready.try_io(|fd| {
@@ -110,10 +110,10 @@ impl Pty {
     /// same lock stops the remaining writes. The descriptor is non-blocking, so no
     /// write waits while the guard is held.
     /// Returns whether all of `data` was written.
-    pub(super) async fn write_while<G>(
+    pub(crate) async fn write_while<G>(
         &self,
         mut data: &[u8],
-        hold: impl Fn() -> Option<G>,
+        mut hold: impl FnMut() -> Option<G>,
     ) -> io::Result<bool> {
         while !data.is_empty() {
             let mut ready = self.master.writable().await?;
@@ -141,7 +141,7 @@ impl Pty {
     }
 
     /// The kernel signals the SSH client, which forwards the new size to the remote terminal.
-    pub(super) fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
+    pub(crate) fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
         let size = window(cols, rows);
         check(unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &size) })?;
         Ok(())
