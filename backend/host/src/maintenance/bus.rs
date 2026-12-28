@@ -359,6 +359,17 @@ pub(super) async fn inspect(profile: Profile, operator: u32) -> Result<Baseline>
         health,
     })
 }
+// A client restart alone must preserve the rest of Main's bus. In particular the
+// shutdown helper must still hold its delay inhibitor after it reconnects.
+pub(super) async fn check_client(unit: &str, operator: u32) -> Result<()> {
+    let state = inspect(Profile::Main, operator).await?;
+    require(state.clients.contains(unit), "clients")?;
+    require(
+        unit != "unattended-upgrades.service" || state.inhibitors.contains(unit),
+        "inhibitors",
+    )
+}
+
 pub(super) async fn eligibility(profile: Result<Profile>) -> &'static str {
     let result = async { inspect(profile?, login_uid()?).await }.await;
     match result {

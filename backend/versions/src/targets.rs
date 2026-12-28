@@ -23,6 +23,17 @@ pub fn network_unit(s: &str) -> bool {
     )
 }
 
+/// The only discovered units covered by Main's unattended system bus recovery.
+pub fn main_bus_unit(unit: &str) -> bool {
+    matches!(
+        unit,
+        "dbus.service"
+            | "networkd-dispatcher.service"
+            | "polkit.service"
+            | "unattended-upgrades.service"
+    )
+}
+
 /// Systemd uses 128-bit, lower-case invocation IDs. All-zero means no instance.
 pub fn valid_invocation(s: &str) -> bool {
     s.len() == 32

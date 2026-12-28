@@ -1,7 +1,7 @@
 use super::{
     admission,
     discovered::requires_fresh_ssh,
-    evidence::Active,
+    evidence::{Active, Bus},
     plans::{self, Entry},
     recipe::{self, Kind},
     worker::{observe, save},
@@ -197,6 +197,8 @@ async fn merge(
             batch.steps.push(step);
         }
     }
+    // Recover the bus first. Reconnecting it often clears all its affected clients.
+    batch.steps.sort_by_key(|s| s.unit != "dbus.service");
     sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES($1,$2,clock_timestamp()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,captured_at=excluded.captured_at").bind(key).bind(serde_json::to_value(batch)?).execute(&mut **tx).await?;
     Ok(())
 }
@@ -365,7 +367,13 @@ async fn child(tx: &mut Tx<'_>, step: &Step) -> Result<Child, Error> {
     Ok(Child {
         state: match (controller, state.as_str()) {
             (true, "verified") | (false, "succeeded") => State::Done,
-            (false, "deferred") if step.unit == "pvescheduler.service" => State::Waiting,
+            (false, "deferred")
+                if step.unit == "pvescheduler.service"
+                    || homelab_versions::targets::main_bus_unit(&step.unit)
+                        && refusal.as_deref() == Some(plans::MAIN_WAIT) =>
+            {
+                State::Waiting
+            }
             (true, "waiting" | "submitted") | (false, "running" | "queued") => {
                 State::Running
             }
@@ -411,6 +419,44 @@ impl Step {
             self.waiting_since = Some(now);
         }
         true
+    }
+    async fn wait_for_main(
+        &mut self,
+        tx: &mut Tx<'_>,
+        e: &Entry,
+        now: i64,
+    ) -> Result<Option<bool>, Error> {
+        let Some(status) = &e.main_recovery else {
+            return Ok(None);
+        };
+        // Never renew the original update's time window, including on a worker restart.
+        let start = self
+            .waiting_since
+            .unwrap_or(self.checked_after)
+            .min(self.checked_after);
+        if !(0..=15 * 60_000).contains(&now.saturating_sub(start)) {
+            self.not_started = Some(true);
+            self.end(
+                State::Failed,
+                "Main's automatic restart window expired. Check the current requirement.",
+            );
+            return Ok(Some(true));
+        }
+        if matches!(status, Bus::Qualified) && !super::restart::agent_busy(tx).await? {
+            return Ok(None);
+        }
+        if matches!(status, Bus::Implementation | Bus::UnitPolicy | Bus::Ups) {
+            self.not_started = Some(true);
+            self.end(
+                State::Failed,
+                status.reason().unwrap_or("Manual restart required."),
+            );
+            return Ok(Some(true));
+        }
+        let changed = self.reason.as_deref() != Some(plans::MAIN_WAIT);
+        self.waiting_since = Some(start);
+        self.reason = Some(plans::MAIN_WAIT.into());
+        Ok(Some(changed))
     }
     async fn advance(
         &mut self,
@@ -472,6 +518,17 @@ impl Step {
             );
             return Ok(true);
         };
+        if actor == "system:updates"
+            && !outdated
+            && self.invocation_id.is_some()
+            && self.invocation_id.as_ref()
+                == e.observation
+                    .as_ref()
+                    .and_then(|s| s.invocation_id.as_ref())
+            && let Some(changed) = self.wait_for_main(tx, e, now).await?
+        {
+            return Ok(changed);
+        }
         if e.plan.external || self.invocation_id.is_none() {
             self.end(
                 State::Failed,
@@ -551,11 +608,19 @@ impl Batch {
             s.state = c.state;
             if c.state == State::Waiting {
                 // Only a fenced, pre-dispatch refusal can return a child to this state.
+                s.waiting_since = if c.refusal.as_deref() == Some(plans::MAIN_WAIT) {
+                    Some(
+                        s.waiting_since
+                            .unwrap_or(s.checked_after)
+                            .min(s.checked_after),
+                    )
+                } else {
+                    None
+                };
                 s.checked_after = now;
                 s.child = None;
                 s.channel = None;
                 s.resource_keys = None;
-                s.waiting_since = None;
                 s.reason = c.refusal;
             } else if c.state == State::Failed {
                 if let Some(refusal) = c.refusal {
@@ -743,14 +808,13 @@ pub(super) async fn tick(pool: &PgPool, registry: &Registry) -> Result<(), Error
         if changed {
             b.save(&mut tx, &key).await?;
         }
-        if b.steps.iter().any(|s| s.state == State::Waiting)
-            && b.steps
-                .iter()
-                .filter(|s| matches!(s.state, State::Waiting | State::Running))
-                .all(|s| {
-                    s.state == State::Waiting
-                        && s.reason.as_deref() == Some(plans::BACKUP_WAIT)
-                })
+        let mut pending = b.steps.iter().filter(|s| s.state == State::Waiting);
+        if !b.steps.iter().any(|s| s.state == State::Running)
+            && pending.clone().next().is_some()
+            && (pending
+                .clone()
+                .any(|s| s.reason.as_deref() == Some(plans::MAIN_WAIT))
+                || pending.all(|s| s.reason.as_deref() == Some(plans::BACKUP_WAIT)))
         {
             // Let other batches run between probes. Polling must not renew the confirmation.
             sqlx::query("UPDATE operation_snapshots SET value=jsonb_set(value,'{nextBackupCheck}',to_jsonb($2::bigint)) WHERE key=$1")

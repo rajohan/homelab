@@ -186,9 +186,9 @@ instances once the update job has left the queue. It uses the same host permissi
 identity checks, health probes and independent controllers. A cleared requirement is
 skipped. A failed verification stops further work on that host for the batch and
 generates an operator notification. An unavailable Linux measurement remains unknown.
-System-owned batches require a specific rule before dispatch. Local
-automatic restarts are limited to the configured Node Exporter unit with the
-reviewed metrics probe. The host checks that its main PID owns the only listener on
+System-owned batches require a specific rule before dispatch. For Node Exporter
+the worker requires the configured unit and its reviewed metrics probe. The host
+checks that its main PID owns the only listener on
 port 9100. The packaged exporter can use either an IPv4 or a dual-stack
 wildcard. The accept queue must be empty with no connections in use across
 either address family.
@@ -197,10 +197,23 @@ activity leaves the restart for review. The measurement is a point-in-time
 sample. It cannot exclude a new connection after the sample. Upgrade host tools
 before enabling this worker. Older tools refuse the new idle-only request.
 
+Main has one additional rule for an update's affected service instances.
+Only `dbus.service`, `networkd-dispatcher.service`, `polkit.service` and
+`unattended-upgrades.service` can use its Ubuntu system bus profile. The worker
+waits for a current qualifying report and for active agent runs to finish.
+It handles D-Bus first and reads the new host report before considering any
+remaining client. The host repeats the session, dependency, inhibitor, package
+lock, network and Docker checks. A client restarted separately must reconnect.
+The shutdown helper must regain its inhibitor. Neither a routine status check
+nor an old completed batch authorizes a restart.
+
+Transient blockers are rechecked at 30-second intervals for up to 15 minutes.
+A deferred child must have a recorded refusal before dispatch. An uncertain
+result never authorizes another attempt. Unknown units, changed service
+identities and unsupported policies stay with the operator.
 The dashboard worker keeps its separate Proxmox drain and health checks.
-Auth, databases, networking, agent services, discovered services and other
-targets without an idle check need operator review. A refused step shows the
-reason and does not automatically retry. An explicit operator request retains
+Auth, databases, network management, agent services and other targets without
+a specific rule need operator review. An explicit operator request retains
 the existing confirmation, dependency, queue and health checks.
 
 Host file rollout rearms timers and reloads supported configurations in place.

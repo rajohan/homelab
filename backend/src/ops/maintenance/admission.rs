@@ -1,5 +1,5 @@
 use super::{
-    evidence::Observation,
+    evidence::{Bus, Observation},
     plans::{self, Entry},
     recipe::{self, Kind},
 };
@@ -200,11 +200,14 @@ pub(super) async fn dispatch(
     let r = &entry.target;
     if actor == "system:updates" {
         if entry.plan.discovered {
-            return Err(Error::precondition(
-                "A discovered service needs an operator-confirmed restart.",
-            ));
+            if !required_only || !matches!(entry.main_recovery, Some(Bus::Qualified)) {
+                return Err(Error::precondition(
+                    "A discovered service needs an operator-confirmed restart.",
+                ));
+            }
+        } else {
+            r.follow_up()?;
         }
-        r.follow_up()?;
     }
     let state = entry
         .observation
