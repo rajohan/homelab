@@ -182,7 +182,9 @@ rm -f /etc/homelab-edge/dynamic/homelab-security-block.yml
 
 Open the block under **Active blocks**. The dialog shows the address, the CrowdSec alert, the
 detection and where it is refused. Lifting needs a security verification from the last five
-minutes and a reason, and it can add an exemption of up to 24 hours for that address.
+minutes and a reason, and it can add an exemption of up to 24 hours for that address. Edge
+holds at most 50 exemptions that have not run out. A further one is refused, and nothing is
+changed, until one runs out or is removed. The block can still be lifted without an exemption.
 
 Edge rewrites the route file without the address and asks Traefik which file it uses. The
 change is reported as successful only when Traefik confirmed it: it uses the new file, or Edge
@@ -270,6 +272,10 @@ To turn the feature off, return to Observe, remove the worker switch, and run
 - Edge keeps the last 300 detections, 300 history entries, 72 hours of hourly counts, 50 blocks
   and 50 exemptions under `/var/lib/homelab-security`. The hourly counts include detections
   that are no longer listed. The dashboard stores one snapshot.
+- Edge keeps one hourly record for every hour it read the access log through, also an hour
+  without a request. The dashboard draws the last 24 hours and marks an hour without a record
+  as not read. Hours are left without a record when the log was replaced or held more than
+  one run reads, and while Edge could not read it.
 - Every change waits until Traefik has confirmed it, which takes a few seconds.
 - One run reads the 300 newest alerts about single addresses from the past day.
 - Deadlines are times of day. A clock set back by less than two minutes can extend a trial or

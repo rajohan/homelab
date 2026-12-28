@@ -172,37 +172,70 @@ pub(super) struct Traffic {
     pub last_event_at: Option<DateTime<Utc>>,
     /// When lines were last skipped, by a rotation or by more lines than one run reads.
     pub gap_at: Option<DateTime<Utc>>,
+    /// Lines were skipped after the newest hour on record, so the hours up to the next
+    /// line that is read stay without a record.
+    pub broken: bool,
+    /// One record for every hour the log was read through, also an hour without a
+    /// request. An hour without a record was not read.
     pub hours: VecDeque<Hour>,
     pub routes: BTreeMap<String, Route>,
 }
 
 impl Traffic {
+    /// The record of the hour the log is read at. The hours since the newest record get
+    /// an empty one each, because every line of them has been read, unless lines were
+    /// skipped on the way.
     pub(super) fn hour(&mut self, at: DateTime<Utc>) -> &mut Hour {
         use chrono::{DurationRound, TimeDelta};
-        let hour = at.duration_trunc(TimeDelta::hours(1)).unwrap_or(at);
-        if self.hours.back().is_none_or(|last| last.hour < hour) {
-            self.hours.push_back(Hour {
-                hour,
-                ..Hour::default()
-            });
+        let step = TimeDelta::hours(1);
+        let hour = at.duration_trunc(step).unwrap_or(at);
+        let newest = self.hours.back().map(|last| last.hour);
+        if newest.is_none_or(|last| last < hour) {
+            let mut next = match newest {
+                Some(last) if !self.broken => {
+                    (last + step).max(hour - step * (HOURS as i32 - 1))
+                }
+                _ => hour,
+            };
+            while next <= hour {
+                self.hours.push_back(Hour {
+                    hour: next,
+                    ..Hour::default()
+                });
+                next += step;
+            }
             while self.hours.len() > HOURS {
                 self.hours.pop_front();
             }
         }
-        // A line older than the newest hour counts there: the log is in time order
-        // except across a slow request.
-        self.hours.back_mut().expect("an hour was just ensured")
+        self.broken = false;
+        // A request is logged when it ends and counts in the hour it began, while that
+        // hour is on record. Otherwise it counts in the newest hour.
+        let index = self
+            .hours
+            .iter()
+            .rposition(|row| row.hour == hour)
+            .unwrap_or(self.hours.len().saturating_sub(1));
+        &mut self.hours[index]
     }
 
-    /// Count one detection in the hour it was made, or in the newest hour when that
-    /// hour holds no traffic on record.
+    /// Count one detection in the hour it was made. Without a record of that hour it
+    /// counts in the newest one, so that no hour looks read that was not.
     pub(super) fn detected(&mut self, at: DateTime<Utc>) {
         use chrono::{DurationRound, TimeDelta};
         let hour = at.duration_trunc(TimeDelta::hours(1)).unwrap_or(at);
-        match self.hours.iter_mut().find(|row| row.hour == hour) {
-            Some(row) => row.detections += 1,
-            None => self.hour(at).detections += 1,
+        if self.hours.is_empty() {
+            self.hours.push_back(Hour {
+                hour,
+                ..Hour::default()
+            });
         }
+        let index = self
+            .hours
+            .iter()
+            .rposition(|row| row.hour == hour)
+            .unwrap_or(self.hours.len() - 1);
+        self.hours[index].detections += 1;
     }
 
     pub(super) fn route(&mut self, name: &str, at: DateTime<Utc>) {

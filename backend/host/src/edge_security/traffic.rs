@@ -54,15 +54,21 @@ pub(super) fn read(site: &Site, state: &mut State, now: DateTime<Utc>) -> Checke
     let traffic = &mut state.traffic;
     let Some(first) = head(&mut file)? else {
         // Nothing complete has been written yet, which is a log read to its end.
+        if traffic.head.take().is_some() {
+            // The file read last time is gone, and with it what was written to it since.
+            traffic.gap_at = Some(now);
+            traffic.broken = true;
+        }
         traffic.offset = 0;
-        traffic.head = None;
         traffic.read_at = Some(now);
+        traffic.hour(now);
         return Ok(());
     };
     let mut start = match &traffic.head {
         Some(known) if *known == first && traffic.offset <= length => traffic.offset,
         Some(_) => {
             traffic.gap_at = Some(now);
+            traffic.broken = true;
             0
         }
         // A new installation counts from now on and imports no history.
@@ -75,6 +81,7 @@ pub(super) fn read(site: &Site, state: &mut State, now: DateTime<Utc>) -> Checke
     if length - start > RUN {
         start = length - RUN;
         traffic.gap_at = Some(now);
+        traffic.broken = true;
         partial = true;
     }
     let mut data = Vec::new();
@@ -135,5 +142,7 @@ pub(super) fn read(site: &Site, state: &mut State, now: DateTime<Utc>) -> Checke
     }
     state.traffic.offset = start + complete as u64;
     state.traffic.read_at = Some(now);
+    // The log is read through this hour, also when the hour held no request.
+    state.traffic.hour(now);
     Ok(())
 }

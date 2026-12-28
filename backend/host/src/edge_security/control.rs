@@ -320,6 +320,15 @@ async fn unblock(
     if minutes != 0 && !(5..=1440).contains(&minutes) {
         return Err("security_duration_invalid");
     }
+    if minutes > 0 {
+        // An exemption that ran out makes room. One still in force is never dropped
+        // for another, so a full list refuses before anything is changed.
+        state.exemptions.retain(|row| row.until > now);
+        let others = state.exemptions.iter().filter(|row| row.client != client);
+        if others.count() >= state::EXEMPTIONS {
+            return Err("security_exemptions_full");
+        }
+    }
     let lifted = state
         .blocks
         .iter()
@@ -337,9 +346,6 @@ async fn unblock(
             actor: request.actor.clone(),
             reason: request.reason.clone(),
         });
-        while state.exemptions.len() > state::EXEMPTIONS {
-            state.exemptions.remove(0);
-        }
     }
     // The route is rewritten without the address and Traefik is asked which file it
     // has loaded. If it does not confirm the new file, everything is lifted instead,

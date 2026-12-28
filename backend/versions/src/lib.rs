@@ -524,6 +524,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("edge-security-control", "security_client_invalid") => {
             "The address is not one IPv4 or IPv6 address."
         }
+        ("edge-security-control", "security_exemptions_full") => {
+            "Edge already holds 50 exemptions that have not run out. Remove one, or lift the block without an exemption."
+        }
         (
             "edge-security-control",
             "security_request_invalid"

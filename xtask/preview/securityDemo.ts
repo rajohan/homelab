@@ -80,7 +80,21 @@ export function securityDemo(state: SecurityState): SecurityOverview {
         status,
         change: base.change,
     };
-    if (state === "Observe" || state === "Out of date") return overview;
+    if (state === "Observe") return overview;
+    // Edge did not read the log for four hours, which is not four hours without requests.
+    if (state === "Out of date")
+        return {
+            ...overview,
+            status: {
+                ...status,
+                traffic: {
+                    ...status.traffic,
+                    hours: status.traffic.hours.filter(
+                        (_, index) => index < 9 || index > 12
+                    ),
+                },
+            },
+        };
     const trial = state === "Trial";
     const since = trial ? -2 : -34;
     const [media = "", , app = ""] = status.eligibleHosts;

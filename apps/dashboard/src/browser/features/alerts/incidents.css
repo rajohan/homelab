@@ -197,6 +197,10 @@ button.incident-line:focus-visible {
 .security-hour > span:last-child {
     background: #fb7185;
 }
+/* An hour Edge did not read is not an hour without requests. */
+.security-unread {
+    background: repeating-linear-gradient(135deg, #ffffff14 0 2px, transparent 2px 6px);
+}
 a.incident-line[aria-current],
 button.incident-line[aria-pressed="true"] {
     background: #60a5fa12;

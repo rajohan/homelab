@@ -1,7 +1,17 @@
 import type { SecurityStatus } from "@homelab/contracts/security";
-import { formatChartInterval, IntervalTrack, Timestamp } from "@homelab/ui";
+import { formatChartInterval, IntervalTrack, Timestamp, useClock } from "@homelab/ui";
 import { ChartNoAxesColumn } from "lucide-react";
 import { useState } from "react";
+
+const HOUR = 3_600_000;
+const SPAN = 24;
+
+type Read = SecurityStatus["traffic"]["hours"][number];
+/** One hour of the chart. Edge keeps a record of every hour it read the log through. */
+interface Slot {
+    readonly start: number;
+    readonly read: Read | undefined;
+}
 
 /** Keep a bar visible for a small count beside a much larger one.
  * @param count - Requests in one hour.
@@ -12,9 +22,36 @@ function height(count: number, max: number) {
     return count ? Math.max(10, (count * 100) / max) + "%" : 0;
 }
 
-/** Show served and refused requests by hour, with missing coverage named instead of drawn as zero.
+/** Name one hour of the chart.
+ * @param slot - The hour.
+ * @returns Its start and end in the operator's time zone.
+ */
+function interval(slot: Slot) {
+    return formatChartInterval({ start: slot.start, end: slot.start + HOUR }, "full");
+}
+
+/** Say what one hour held, for assistive technology.
+ * @param slot - The hour.
+ * @returns Its counts, or that Edge did not read it.
+ */
+function describe(slot: Slot) {
+    if (!slot.read) return interval(slot) + ", not read by Edge";
+    return (
+        interval(slot) +
+        ", " +
+        slot.read.requests +
+        " requests, " +
+        slot.read.rejected +
+        " refused, " +
+        slot.read.detections +
+        " detections"
+    );
+}
+
+/** Show served and refused requests for each of the last 24 hours, with an hour Edge did
+ * not read drawn as unread instead of as zero.
  * @param props - What Edge read from the access log of the public apps.
- * @returns Hourly bars with totals, or a statement that no traffic has been read.
+ * @returns Hourly bars with totals, or a statement that no hour was read.
  */
 export function SecurityActivity({
     traffic,
@@ -23,65 +60,87 @@ export function SecurityActivity({
 }) {
     const [hovered, setHovered] = useState<number | null>(null);
     const [selected, setSelected] = useState<number | null>(null);
-    const hours = traffic.hours.slice(-24);
-    if (hours.length === 0)
+    const newest = Math.floor(useClock("minute").getTime() / HOUR) * HOUR;
+    const records = new Map(traffic.hours.map((hour) => [Date.parse(hour.hour), hour]));
+    const slots: Slot[] = Array.from({ length: SPAN }, (_, index) => {
+        const start = newest - (SPAN - 1 - index) * HOUR;
+        return { start, read: records.get(start) };
+    });
+    const read = slots.flatMap((slot) => (slot.read ? [slot.read] : []));
+    if (read.length === 0)
         return (
             <div className="incident-activity text-xs text-primary-400">
-                Edge has not read any traffic yet, so no hourly counts exist.
+                Edge has not read the access log in the last 24 hours, so no hourly counts
+                exist.
             </div>
         );
-    const current = hours[hovered ?? selected ?? -1];
+    const current = slots[hovered ?? selected ?? -1];
     const sum = (key: "requests" | "rejected" | "detections") =>
-        hours.reduce((total, hour) => total + hour[key], 0);
-    const served = Math.max(1, ...hours.map((hour) => hour.requests));
-    const refused = Math.max(1, ...hours.map((hour) => hour.rejected));
-    const interval = (hour: (typeof hours)[number]) => {
-        const start = Date.parse(hour.hour);
-        return formatChartInterval({ start, end: start + 3_600_000 }, "full");
-    };
+        read.reduce((total, hour) => total + hour[key], 0);
+    const served = Math.max(1, ...read.map((hour) => hour.requests));
+    const refused = Math.max(1, ...read.map((hour) => hour.rejected));
     return (
         <div className="incident-activity">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-primary-300 tabular-nums">
                 <span className="me-auto inline-flex items-center gap-1.5 font-medium text-primary-100">
                     <ChartNoAxesColumn size={15} aria-hidden="true" />
-                    {current ? interval(current) : "Last " + hours.length + "h"}
+                    {current ? interval(current) : "Last 24h"}
                 </span>
-                <span>
-                    Requests <strong>{current?.requests ?? sum("requests")}</strong>
-                </span>
-                <span>
-                    Refused <strong>{current?.rejected ?? sum("rejected")}</strong>
-                </span>
-                <span>
-                    Detections <strong>{current?.detections ?? sum("detections")}</strong>
-                </span>
+                {current && !current.read ? (
+                    <span>Not read by Edge</span>
+                ) : (
+                    <>
+                        <span>
+                            Requests{" "}
+                            <strong>{current?.read?.requests ?? sum("requests")}</strong>
+                        </span>
+                        <span>
+                            Refused{" "}
+                            <strong>{current?.read?.rejected ?? sum("rejected")}</strong>
+                        </span>
+                        <span>
+                            Detections{" "}
+                            <strong>
+                                {current?.read?.detections ?? sum("detections")}
+                            </strong>
+                        </span>
+                    </>
+                )}
             </div>
             <IntervalTrack
                 className="incident-plot"
                 label="Requests on the public apps by hour"
-                items={hours}
+                items={slots}
                 selected={selected}
                 hovered={hovered}
                 onPreview={setHovered}
                 onSelect={setSelected}
-                describe={(hour) =>
-                    interval(hour) +
-                    ", " +
-                    hour.requests +
-                    " requests, " +
-                    hour.rejected +
-                    " refused, " +
-                    hour.detections +
-                    " detections"
-                }
+                describe={describe}
             >
-                {(hour) => (
-                    <span aria-hidden="true" className="incident-hour security-hour">
-                        <span style={{ height: height(hour.requests, served) }} />
-                        <span style={{ height: height(hour.rejected, refused) }} />
-                    </span>
-                )}
+                {(slot) =>
+                    slot.read ? (
+                        <span aria-hidden="true" className="incident-hour security-hour">
+                            <span
+                                style={{ height: height(slot.read.requests, served) }}
+                            />
+                            <span
+                                style={{ height: height(slot.read.rejected, refused) }}
+                            />
+                        </span>
+                    ) : (
+                        <span
+                            aria-hidden="true"
+                            className="incident-hour security-unread"
+                        />
+                    )
+                }
             </IntervalTrack>
+            {read.length < SPAN && (
+                <p className="text-xs text-primary-400">
+                    Edge read {read.length} of the last {SPAN} hours. The hatched hours
+                    were not read, and the totals leave them out.
+                </p>
+            )}
             {traffic.gapAt && (
                 <p className="text-xs text-primary-400">
                     Log lines were skipped <Timestamp value={traffic.gapAt} />. Counts for
