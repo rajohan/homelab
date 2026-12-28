@@ -14,6 +14,7 @@ import { RestartActivityDialog } from "../features/maintenance/RestartActivityDi
 import { ActionReview } from "../features/mira/ActionReview";
 import { LinkedTask } from "../features/mira/LinkedTask";
 import { MiraRunDetails } from "../features/mira/MiraRunDetails";
+import { ReportDetail } from "../features/mira/ReportDetail";
 import type { Detail } from "./detailLink";
 
 /** Reuse domain inspectors, including their authorization and refresh logic, outside their owning routes.
@@ -46,6 +47,9 @@ export function LinkedDetail({
         }
         case "agent": {
             return <MiraRunDetails id={detail.id} onClose={onClose} />;
+        }
+        case "report": {
+            return <ReportDetail id={detail.id} onClose={onClose} />;
         }
         case "failures": {
             return (

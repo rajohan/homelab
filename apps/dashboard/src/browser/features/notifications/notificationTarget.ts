@@ -3,7 +3,7 @@ import { linkOptions } from "@tanstack/react-router";
 
 import type { useDetailLink } from "../../layout/detailLink";
 
-/** Resolve first-party job outcomes and monitoring transitions to their recorded detail view.
+/** Link first-party notifications to their recorded detail view.
  * @param notice - The delivered notification, including its immutable source and public destination.
  * @param detailLink - Open a single record in the current workspace.
  * @returns An internal route or null for an informational message with no destination.
@@ -24,6 +24,8 @@ export function notificationTarget(
             : linkOptions({ to: "/updates", hash: "maintenance" });
     if (notice.destination === "calendar" && notice.calendarEventId)
         return detailLink({ kind: "event", id: notice.calendarEventId });
+    if (notice.source === "mira" && notice.destination === "reports" && notice.reportId)
+        return detailLink({ kind: "report", id: notice.reportId });
     if (notice.source === "mira" && notice.agentRunId)
         return detailLink({ kind: "agent", id: notice.agentRunId });
     if (notice.destination === "jobs" && notice.jobRunId)

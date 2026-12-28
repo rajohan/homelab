@@ -114,13 +114,44 @@ async fn list(pool: &PgPool, actor: &str, req: Page) -> Result<Value, Error> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let rows = sqlx::query(r#"SELECT n.publication_order::text AS cursor, n.source_key,
-        jsonb_build_object('id',n.id,'source',n.source,'title',n.title,'message',n.message,
-        'severity',n.severity,'destination',n.destination,'createdAt',n.created_at::text,'readAt',r.read_at::text) AS record
-        FROM dashboard_notifications n LEFT JOIN notification_receipts r ON r.notification_id=n.id AND r.actor=$1
-        WHERE (n.recipient IS NULL OR n.recipient=$1) AND r.dismissed_at IS NULL AND ($2::bigint IS NULL OR n.publication_order<$2)
-        AND ($3::text IS NULL OR n.severity=$3) AND ($4='all' OR ($4='read' AND r.read_at IS NOT NULL) OR ($4='unread' AND r.read_at IS NULL))
-        ORDER BY n.publication_order DESC LIMIT $5"#).bind(actor).bind(before).bind(&req.severity).bind(state).bind(limit+1).fetch_all(&mut *tx).await?;
+    // Page before joining. The run notice and its automatic code change have
+    // separate delivery keys. Resolve the last report visible at publication
+    // so a later archive or deletion preserves the original link.
+    let rows = sqlx::query(
+        r#"WITH page AS (
+    SELECT n.publication_order,n.source_key,n.created_at,
+           CASE WHEN n.source='mira' AND n.destination='reports' AND n.recipient=$1
+                THEN n.source_key END AS report_key,
+           jsonb_build_object('id',n.id,'source',n.source,'title',n.title,'message',n.message,
+               'severity',n.severity,'destination',n.destination,'createdAt',n.created_at::text,'readAt',r.read_at::text) AS record
+    FROM dashboard_notifications n
+    LEFT JOIN notification_receipts r ON r.notification_id=n.id AND r.actor=$1
+    WHERE (n.recipient IS NULL OR n.recipient=$1) AND r.dismissed_at IS NULL
+      AND ($2::bigint IS NULL OR n.publication_order<$2)
+      AND ($3::text IS NULL OR n.severity=$3)
+      AND ($4='all' OR ($4='read' AND r.read_at IS NOT NULL) OR ($4='unread' AND r.read_at IS NULL))
+    ORDER BY n.publication_order DESC LIMIT $5
+), targets AS (
+    SELECT DISTINCT ON (n.publication_order) n.publication_order,p.id
+    FROM mira_reports p
+    LEFT JOIN mira_improvements i ON i.report_id=p.id AND i.owner=p.owner
+    JOIN page n ON n.report_key=COALESCE('improvement:' || i.id, p.run_id::text)
+    WHERE n.report_key IS NOT NULL AND p.owner=$6
+      AND p.created_at<=n.created_at AND (p.deleted_at IS NULL OR p.deleted_at>=n.created_at)
+    ORDER BY n.publication_order,p.created_at DESC,p.id DESC
+)
+SELECT n.publication_order::text AS cursor,n.source_key,n.record,t.id AS report_id
+FROM page n LEFT JOIN targets t USING (publication_order)
+ORDER BY n.publication_order DESC"#,
+    )
+    .bind(actor)
+    .bind(before)
+    .bind(&req.severity)
+    .bind(state)
+    .bind(limit + 1)
+    .bind(actor.strip_prefix("human:"))
+    .fetch_all(&mut *tx)
+    .await?;
     let mut output: Value = sqlx::query_scalar(COUNTS)
         .bind(actor)
         .bind(req.severity)
@@ -143,6 +174,9 @@ async fn list(pool: &PgPool, actor: &str, req: Page) -> Result<Value, Error> {
             record["destination"].as_str(),
         ) {
             record[field] = json!(id);
+        }
+        if let Some(report) = row.try_get::<Option<Uuid>, _>("report_id")? {
+            record["reportId"] = json!(report);
         }
         records.push(record);
     }
