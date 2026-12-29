@@ -57,20 +57,22 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (backup) {
         const name =
             r.hosts.find((host) => host.host === backup.host)?.name || backup.host;
+        const operation = backup.task === "pbs-verification" ? "verification" : "backup";
+        const lastSuccess = backup.lastSuccessAt
+            ? `Last successful ${operation}`
+            : `No successful ${operation} reported`;
         problems.push({
             tone: backup.state === "failed" ? "danger" : "warning",
-            title: `${resourceLabel(name)} backup ${backup.state}`,
-            detail: [
-                backup.task,
-                backup.lastSuccessAt
-                    ? "Last successful backup"
-                    : "No successful backup reported",
-            ].join(" · "),
+            title: `${resourceLabel(name)} ${operation} ${backup.state}`,
+            detail:
+                operation === "verification"
+                    ? lastSuccess
+                    : `${backup.task} · ${lastSuccess}`,
             time: backup.lastSuccessAt ?? undefined,
             to: "/backups",
             hash: "protection",
             search: { backup: backup.id },
-            action: "Inspect backup",
+            action: `Inspect ${operation}`,
         });
     }
     if (backup && !urgent && r.active > 0) problems.reverse();
