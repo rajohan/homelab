@@ -1,5 +1,5 @@
 import { SyntaxTokens, Virtualizer } from "@homelab/ui";
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { diffSyntax } from "./diffSyntax";
 import type { DiffFile } from "./unifiedDiff";
@@ -30,17 +30,28 @@ export function ChatDiffLines({
     // Keep small patches selectable. Four lines approximate one measured list row.
     const groupSize = rows.length <= 180 ? Math.max(rows.length, 1) : 4;
     const count = Math.ceil(rows.length / groupSize);
+    // Remember actual overflow, including the gutter, tabs and wide glyphs.
+    // A shorter group must not clamp scrollLeft when a wide row scrolls out.
+    useLayoutEffect(() => {
+        const pre = listRef.current;
+        const viewport = pre?.parentElement;
+        if (!pre || !viewport || count <= 1) return;
+        let widest = 0;
+        const observer = new ResizeObserver(() => {
+            const width = pre.scrollWidth;
+            if (width <= viewport.clientWidth || width <= widest) return;
+            widest = width;
+            pre.style.minWidth = `max(100%, ${width}px)`;
+        });
+        observer.observe(pre);
+        observer.observe(viewport);
+        return () => {
+            observer.disconnect();
+            pre.style.removeProperty("min-width");
+        };
+    }, [count, file.patch]);
     let largest = 10;
-    let widest = 0;
-    let columns = 0;
-    for (const [i, row] of rows.entries()) {
-        largest = Math.max(largest, row.before ?? 0, row.after ?? 0);
-        const length = row.text.replaceAll("\t", "    ").length;
-        if (length > columns) {
-            columns = length;
-            widest = Math.floor(i / groupSize);
-        }
-    }
+    for (const row of rows) largest = Math.max(largest, row.before ?? 0, row.after ?? 0);
     const width = String(largest).length + "ch";
     function group(index: number) {
         const start = index * groupSize;
@@ -78,15 +89,6 @@ export function ChatDiffLines({
                     style={{ paddingTop: before, paddingBottom: after }}
                     className="markdown-code-lines markdown-patch m-0 w-max min-w-full"
                 >
-                    {/* Keep the horizontal scroll range when a wide row leaves the window. */}
-                    {count > 1 && !items.some(({ index }) => index === widest) && (
-                        <span
-                            aria-hidden="true"
-                            className="invisible block h-0 overflow-hidden select-none"
-                        >
-                            {group(widest)}
-                        </span>
-                    )}
                     <code>
                         {items.map(({ key, index }) => (
                             <span
