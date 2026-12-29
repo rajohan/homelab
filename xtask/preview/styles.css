@@ -2,6 +2,11 @@
 @source "../../apps/auth/src/browser";
 @source "./";
 
+/* The toolbar is outside the example's iframe. */
+body:has(#main-content) {
+    --spacing-shell-header: 0px;
+}
+
 .preview-bar select {
     min-height: 2.5rem;
     max-width: 100%;

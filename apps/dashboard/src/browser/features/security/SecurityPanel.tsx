@@ -78,9 +78,15 @@ const lists = {
 } as const;
 
 /** Follow what CrowdSec detects on the public apps and what Edge does about it.
+ * @param props - An optional row prefix when several panels share the same document.
  * @returns The mode with its controls, what is still to set up, the connection to external lists, hourly traffic, and searchable lists of detections, blocks, list hits, exemptions, changes and data coverage.
  */
-export function SecurityPanel() {
+export function SecurityPanel({
+    triggerPrefix = "security",
+}: {
+    readonly triggerPrefix?: string;
+}) {
+    const triggerId = (key: string) => triggerPrefix + "-" + key;
     const [search, setSearch] = useState("");
     const [requested, setList] = useState<SecurityView>("detections");
     const [selection, select] = useInspectorSelection<string>();
@@ -279,7 +285,7 @@ export function SecurityPanel() {
             {rows.length > 0 ? (
                 <ScrollList
                     key={view}
-                    triggerPrefix="security"
+                    triggerPrefix={triggerPrefix}
                     label={title(view)}
                     framed
                     className="rounded-none border-0 bg-transparent"
@@ -287,6 +293,7 @@ export function SecurityPanel() {
                     getKey={(row) => row.id}
                     renderItem={(row) => (
                         <SecurityLine
+                            triggerId={triggerId(row.id)}
                             row={row}
                             selected={row.id === selection}
                             onOpen={() => select(row.id)}
@@ -306,6 +313,7 @@ export function SecurityPanel() {
             {selected && checkedAt && (
                 <SecurityDetail
                     key={selected.id}
+                    triggerId={triggerId(selected.id)}
                     row={selected}
                     checkedAt={checkedAt}
                     unavailable={stale}

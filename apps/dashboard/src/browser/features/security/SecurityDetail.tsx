@@ -54,16 +54,18 @@ const actions = {
 } as const;
 
 /** Inspect one record with its operator action in the standard detail footer.
- * @param props - The selected record, whether changes are possible and the close action.
+ * @param props - The selected record, its return focus target, whether changes are possible and the close action.
  * @returns Recorded facts and a separate confirmation for the selected address.
  */
 export function SecurityDetail({
+    triggerId,
     row,
     checkedAt,
     unavailable,
     controls,
     onClose,
 }: {
+    readonly triggerId: string;
     readonly row: SecurityRow;
     readonly checkedAt: string;
     readonly unavailable: boolean;
@@ -77,7 +79,7 @@ export function SecurityDetail({
             compactTitle={row.router ? "UniFi" : row.heading}
             title={row.title}
             icon={row.icon}
-            triggerId={"security-" + row.id}
+            triggerId={triggerId}
             returnTo="security"
             navigation={
                 <AskMira

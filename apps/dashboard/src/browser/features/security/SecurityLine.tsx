@@ -3,14 +3,16 @@ import { Badge, BreakableName, OpenArrow, Timestamp } from "@homelab/ui";
 import type { SecurityRow } from "./securityRows";
 
 /** Open one detection, block, exemption, change or data source from any of the security lists.
- * @param props - The row, whether its detail is open, and the action that opens it.
+ * @param props - The row, its focus target, whether its detail is open, and the action that opens it.
  * @returns A full-width button with the client or rule, its time, its measure and its state.
  */
 export function SecurityLine({
+    triggerId,
     row,
     selected,
     onOpen,
 }: {
+    readonly triggerId: string;
     readonly row: SecurityRow;
     readonly selected: boolean;
     readonly onOpen: () => void;
@@ -18,7 +20,7 @@ export function SecurityLine({
     return (
         <button
             type="button"
-            id={"security-" + row.id}
+            id={triggerId}
             className="incident-line security-line"
             aria-pressed={selected}
             onClick={onOpen}
