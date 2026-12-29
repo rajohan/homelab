@@ -1,3 +1,4 @@
+import { SectionContent } from "@homelab/ui";
 import { IdentityClient } from "@homelab/ui/identity/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -36,7 +37,9 @@ export function SecurityExample({ state }: { readonly state: SecurityState }) {
     return (
         <QueryClientProvider client={queries}>
             <IdentityClientContext value={identity}>
-                <RouterProvider router={router} />
+                <SectionContent label="Security">
+                    <RouterProvider router={router} />
+                </SectionContent>
             </IdentityClientContext>
         </QueryClientProvider>
     );
