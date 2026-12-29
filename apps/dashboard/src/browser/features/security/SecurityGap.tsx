@@ -22,6 +22,7 @@ export function SecurityGap({
                 <p className="mt-1">
                     Edge turns blocking back on by itself with the confirmed terms once
                     every check passes. Blocks that ran out meanwhile do not come back.
+                    Choose Stay in Observe to keep blocking off.
                 </p>
             ) : (
                 <p className="mt-1">

@@ -148,7 +148,9 @@ without a global IPv6 address keeps the networks of the reading before it.
 
 Edge keeps what an operator confirmed, which is the names, the detections, the lists and the
 block time, apart from what Traefik enforces right now. The page shows both, as **Wanted** and
-**Enforced now**, with the confirmed terms.
+**Enforced now**, with the confirmed terms. **Enforced now** names what Traefik can refuse:
+while a route file is written or removed it says Block, a few seconds before the first refusal
+and until Traefik has confirmed that it refuses nothing.
 
 A block route never survives a start of Traefik: its unit removes the file before every start.
 After an ordinary interruption Edge is therefore in Observe first. The agent then brings the
@@ -183,7 +185,9 @@ these:
 The emergency stop and an operator's return to Observe also end the wish to block. In every
 other case Block stays wanted. While the wanted and the enforced mode differ, the page shows the
 reason, since when, and either what Edge is waiting for or that a new trial is needed, and the
-alert `EdgeSecurityBlockNotEnforced` fires after ten minutes.
+alert `EdgeSecurityBlockNotEnforced` fires after ten minutes. While Edge waits to bring blocking
+back, **Stay in Observe** on the page withdraws the confirmed terms and drops the blocks Edge
+kept for them, so blocking does not come back by itself.
 
 ## Automatic return to Observe
 

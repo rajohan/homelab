@@ -65,6 +65,8 @@ export function SecurityMode({
     const [label, tone, meaning] = modes[status.actual];
     const { terms, policy, requested, returned, divergence, health } = status;
     const ready = overview.controls && !overview.busy;
+    // Confirmed terms while Edge is in Observe mean blocking comes back by itself.
+    const pending = status.actual === "observe" && Boolean(policy);
     const fresh = ready && !unavailable;
     const returnedLast =
         returned && (!requested || Date.parse(returned.at) >= Date.parse(requested.at));
@@ -111,7 +113,7 @@ export function SecurityMode({
                                     Keep blocking…
                                 </Button>
                             )}
-                            {status.actual !== "observe" && (
+                            {(status.actual !== "observe" || pending) && (
                                 <Button
                                     size="sm"
                                     icon={Undo2}
@@ -119,7 +121,7 @@ export function SecurityMode({
                                     disabled={!overview.controls}
                                     onClick={() => setDialog("observe")}
                                 >
-                                    Return to Observe…
+                                    {pending ? "Stay in Observe…" : "Return to Observe…"}
                                 </Button>
                             )}
                         </ActionGroup>
@@ -239,7 +241,7 @@ export function SecurityMode({
                 />
             )}
             {dialog === "observe" && (
-                <ObserveDialog onClose={() => setDialog(undefined)} />
+                <ObserveDialog pending={pending} onClose={() => setDialog(undefined)} />
             )}
         </div>
     );

@@ -110,6 +110,9 @@ fn leave(
     if state.mode == Mode::Observe && state.enforcement.is_none() && !removed {
         // Nothing was blocking. What ends the wish to block still ends it.
         if !resumable && state.policy.take().is_some() {
+            // The blocks that were kept to come back with the terms go with them.
+            let kept = state.blocks.len();
+            state.blocks.clear();
             state.revision += 1;
             state.returned = Some(returned(false, 0));
             state.note(
@@ -118,7 +121,9 @@ fn leave(
                 "withdraw",
                 "",
                 reason,
-                "The confirmed terms were withdrawn. Blocking stays off until an operator confirms it again.",
+                &format!(
+                    "The confirmed terms were withdrawn and {kept} blocks that were kept for them were dropped. Blocking stays off until an operator confirms it again."
+                ),
             );
         }
         return Ok(());
