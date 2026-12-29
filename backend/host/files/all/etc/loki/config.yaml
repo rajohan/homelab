@@ -60,7 +60,9 @@ limits_config:
   max_entries_limit_per_query: 5000
   max_query_length: 336h
   max_query_parallelism: 2
-  split_queries_by_interval: 1h
+  # One Loki serves both query slots. A limited page can finish while
+  # speculative time slices are still running, cancelling work in both.
+  split_queries_by_interval: 0s
   query_timeout: 30s
 
 ingester:
