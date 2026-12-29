@@ -96,11 +96,14 @@ export interface SecurityRow {
     readonly facts: readonly SecurityFact[];
     /** Detection threshold and scope, available on demand in the inspector. */
     readonly rule?: string;
-    /** The address an operator can change from this row: lift its block, drop the
-     * block Edge keeps for it, exempt it from the list that names it, or remove its
-     * exemption. */
-    readonly client?: string;
-    readonly action?: "unblock" | "drop" | "exempt" | "unexempt";
+    /** The current record, which can differ from the detection being inspected. */
+    readonly target?: {
+        readonly client: string;
+        readonly action: "unblock" | "drop" | "exempt" | "unexempt";
+        readonly source: string;
+        readonly since: string;
+        readonly until?: string | null;
+    };
 }
 
 const colors = {
@@ -183,7 +186,8 @@ export function securityCount(status: SecurityStatus, view: SecurityView) {
     }
 }
 
-function requests(count: number) {
+function requests(count: number, partial = false) {
+    if (partial) return count.toLocaleString("en") + "+ requests";
     return count === 1 ? "1 request" : count.toLocaleString("en") + " requests";
 }
 
@@ -265,6 +269,16 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
     const meaning = (name: string) =>
         status.scenarios.find((row) => row.name === name)?.description ?? "";
     const selected = status.terms?.hosts.join(", ");
+    const blockTarget = (
+        block: SecurityStatus["blocks"][number],
+        kept: boolean
+    ): NonNullable<SecurityRow["target"]> => ({
+        client: block.client,
+        action: kept ? "drop" : "unblock",
+        source: label(block.scenario) + " · CrowdSec #" + block.alert,
+        since: block.since,
+        until: block.until,
+    });
     if (view === "hits")
         return status.hits.map((row) => {
             const source = status.central.sources.find((item) => item.key === row.source);
@@ -281,10 +295,16 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 tone: row.refused ? "danger" : "warning",
                 state: row.refused ? "Refused" : "Served",
                 heading: "Listed address",
-                client: row.client,
                 ...(status.exemptions.some((item) => item.client === row.client)
                     ? {}
-                    : { action: "exempt" as const }),
+                    : {
+                          target: {
+                              action: "exempt" as const,
+                              client: row.client,
+                              source: source?.name ?? row.source,
+                              since: row.firstAt,
+                          },
+                      }),
                 facts: [
                     { label: "Address", value: row.client },
                     { label: "Last list", value: source?.name ?? row.source },
@@ -384,8 +404,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 state: kept ? "Kept" : "Blocked",
                 heading: kept ? "Kept block" : "Local block",
                 rule: meaning(row.scenario),
-                client: row.client,
-                action: kept ? "drop" : "unblock",
+                target: blockTarget(row, kept),
                 facts: [
                     { label: "Address", value: row.client },
                     {
@@ -432,8 +451,13 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
             tone: "info",
             state: "Exempt",
             heading: "Exemption",
-            client: row.client,
-            action: "unexempt",
+            target: {
+                client: row.client,
+                action: "unexempt",
+                source: who(row.actor),
+                since: row.at,
+                until: row.until,
+            },
             facts: [
                 { label: "Address", value: row.client },
                 {
@@ -525,20 +549,27 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     (row.host || "Unknown app"),
                 whenLabel: "Detected",
                 when: row.at,
-                measure: requests(row.events),
+                // Several addresses can share one alert. Only attribute retained
+                // requests from this address to it, never the whole /64's total.
+                measure:
+                    client && row.counted
+                        ? requests(row.counted.sent, row.counted.kept < row.events)
+                        : requests(row.events),
                 tone,
                 state,
                 heading: "Detection",
                 rule: meaning(row.scenario),
-                ...(blocked ? { client: row.client, action: "unblock" as const } : {}),
-                ...(held ? { client: row.client, action: "drop" as const } : {}),
+                ...(current ? { target: blockTarget(current, !blocked) } : {}),
                 facts: [
                     ...(row.outcome === "no-single-address"
                         ? []
                         : [{ label: "Client", value: row.client || "Unknown" }]),
                     { label: "App", value: row.host || "Unknown" },
                     { label: "Source", value: "CrowdSec alert " + row.alert },
-                    { label: "Requests counted", value: String(row.events) },
+                    {
+                        label: row.counted ? "Alert total" : "Requests counted",
+                        value: String(row.events),
+                    },
                     ...countedFacts(row),
                     { label: "Detected", value: row.at, time: true },
                     {

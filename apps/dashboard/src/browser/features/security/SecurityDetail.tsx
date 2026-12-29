@@ -31,7 +31,7 @@ export function SecurityDetail({
     readonly onClose: () => void;
 }) {
     const [confirming, setConfirming] = useState(false);
-    const action = row.action && actions[row.action];
+    const action = row.target && actions[row.target.action];
     return (
         <Inspector
             compactTitle={row.heading}
