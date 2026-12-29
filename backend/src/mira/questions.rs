@@ -85,8 +85,9 @@ fn options_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema
 struct Request {
     #[schemars(length(min = 1, max = 3))]
     questions: Vec<Question>,
-    /// Short operator-visible facts needed after the answer, including values, units
-    /// and exit status. Summarize outcomes, never include credentials or transcripts.
+    /// Brief visible results, including units and exit status. If the operator
+    /// asked to defer the numbers, report only scope and outcome here.
+    /// Never include credentials or transcripts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 768))]
     findings: Option<String>,
@@ -169,7 +170,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Request>(
         "mira_request_user_input",
-        "Show one to three questions in the dashboard with up to six options each. After host, terminal, capacity or GitHub CLI checks include findings with concise operator-visible results to keep across turns. Never paste command logs or credentials. Continue independent work while awaiting answers. Use the relevant approval flow for actions.",
+        "Show one to three questions in the dashboard with up to six options each. Include concise findings when they help the operator choose. Respect requests to defer details. Never paste command logs or credentials. Continue independent work while awaiting answers. Use the relevant approval flow for actions.",
     ),
     Operation::operator::<Record>(
         "mira_proposals_list",
@@ -187,17 +188,6 @@ pub(super) async fn ask(pool: &PgPool, input: Value) -> Result<Value, Error> {
         .try_with(|id| *id)
         .map_err(|_| Error::forbidden("An active tool call is required."))?;
     let q = Request::normalize(input)?;
-    // A card can outlive the provider thread. Keep the answer self-contained
-    // without copying raw SSH, GitHub or terminal output into another model.
-    if principal.direct_chat() && q.findings.is_none()
-        && sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT FROM mira_tool_receipts WHERE run_id=$1
-             AND state='succeeded' AND tool IN ('mira_homelab_ssh','mira_homelab_terminal',
-             'mira_homelab_inspect','mira_homelab_diagnose','mira_github_cli','ops_infrastructure_capacity'))"
-        ).bind(principal.id()).fetch_one(pool).await?
-    {
-        return Err(Error::bad("No question was sent. Include findings with the brief results of completed checks, or say what could not be verified. Do not repeat the checks."));
-    }
     let mut tx = pool.begin().await?;
     proposals::lock_owner(&mut tx, principal.owner()).await?;
     let total:i64=sqlx::query_scalar("SELECT count(*) FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id WHERE r.owner=$1 AND r.conversation_id=$2 AND t.state='awaiting_approval' AND t.created_at>now()-interval '24 hours'").bind(principal.owner()).bind(principal.chat()).fetch_one(&mut *tx).await?;
@@ -401,11 +391,6 @@ pub(super) async fn answer(
     let name: String = row.try_get("asker")?;
     let mut text = format!("Answers to {name}'s questions:\n\n");
     let mut parts = Vec::new();
-    let readings = if request.findings.is_some() {
-        operations::measurements::for_answer(&mut tx, asker.run, q.id).await?
-    } else {
-        String::new()
-    };
     for (index, item) in request.questions.iter().enumerate() {
         let answer = q
             .answers
@@ -428,10 +413,6 @@ pub(super) async fn answer(
             {
                 text.push_str(findings);
                 text.push_str("\n\n");
-                if !readings.is_empty() {
-                    text.push_str(&readings);
-                    text.push_str("\n\n");
-                }
             }
             text.push_str(body);
             text.push_str("\n\n");

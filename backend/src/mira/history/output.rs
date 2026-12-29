@@ -113,6 +113,7 @@ pub(super) struct Detail {
 
 pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
+        "mira_work_results" => serialized_schema::<work::Page>(),
         "mira_conversation_history" => serialized_schema::<BrowsePage>(),
         "mira_history_search" => serialized_schema::<SearchPage>(),
         "mira_history_read" => serialized_schema::<Detail>(),

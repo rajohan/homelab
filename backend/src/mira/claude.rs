@@ -799,6 +799,11 @@ impl Runtime {
             items.push(Item::Text(
                 continuation::handoff(pool, claim, &written).await?,
             ));
+            if let Some(work) =
+                crate::mira::history::work::context(pool, principal).await?
+            {
+                items.push(Item::Text(work));
+            }
             items.push(Item::Text(continuation::Next::Visual.text().to_owned()));
             prompt = message(&items, &mut reply.unavailable).await?;
             progress.stage("working", None);

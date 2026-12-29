@@ -149,6 +149,7 @@ fn policy(op: &str) -> Policy {
         | "mira_improvement_status"
         | "mira_dependency_package"
         | "mira_conversation_history"
+        | "mira_work_results"
         | "mira_history_read"
         | "mira_history_search"
         | "mira_homelab_targets"
@@ -321,6 +322,7 @@ pub(in crate::mira) async fn call(
             .await
     };
     let note = note.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let mut visible = false;
     if !policy.transactional() || result.is_err() {
         let current = principal.refresh_for(pool, operation).await?;
         let allowed = current.allows(operation);
@@ -354,21 +356,23 @@ pub(in crate::mira) async fn call(
             })
             .and_then(|v| v["path"].as_str())
             .map(|path| json!({"path":path}));
-        let saved=sqlx::query("UPDATE mira_tool_receipts t SET state=$2,message=$3,file_change=$8,command_record=COALESCE(command_record,$5),proposal=COALESCE($7,proposal),finished_at=clock_timestamp()
+        let saved=sqlx::query_scalar::<_,bool>("UPDATE mira_tool_receipts t SET state=$2,message=$3,file_change=$8,command_record=COALESCE(command_record,$5),proposal=COALESCE($7,proposal),finished_at=clock_timestamp()
             FROM mira_runs r WHERE t.id=$1 AND t.run_id=r.id AND t.state='running' AND r.state='running'
-               AND NOT r.cancel_requested AND r.lease_token=$4 AND r.lease_expires_at>clock_timestamp() AND r.provider_turn=$6")
-            .bind(rid).bind(state).bind(message).bind(claim.token).bind(detail).bind(turn).bind(follow).bind(change).execute(pool).await?;
-        if saved.rows_affected() != 1 {
+               AND NOT r.cancel_requested AND r.lease_token=$4 AND r.lease_expires_at>clock_timestamp() AND r.provider_turn=$6
+            RETURNING (t.command_record->'withheld' = 'false'::jsonb) IS TRUE")
+            .bind(rid).bind(state).bind(message).bind(claim.token).bind(detail).bind(turn).bind(follow).bind(change).fetch_optional(pool).await?;
+        let Some(recorded) = saved else {
             if policy.may_settle_error()
                 && let Err(err) = result
             {
                 return Err(err);
             }
             return Err(Error::conflict("The run no longer owns this receipt."));
-        }
+        };
         if !allowed {
             return Err(Error::forbidden("Access to this result was withdrawn."));
         }
+        visible = recorded;
     }
     let result = result?;
     let mut content = if super::visual::observation(operation) {
@@ -384,6 +388,11 @@ pub(in crate::mira) async fn call(
             return Err(Error::bad(
                 "This result exceeds the tool response size. Narrow the query.",
             ));
+        }
+        if visible {
+            crate::mira::history::work::remember(
+                principal, rid, operation, &result, &text,
+            );
         }
         vec![Content::Text(text)]
     };

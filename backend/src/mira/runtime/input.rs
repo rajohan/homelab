@@ -654,6 +654,11 @@ pub(in crate::mira) async fn prepare(
     if let Some(handoff) = &claim.handoff {
         items.push(text(handoff.clone()));
     }
+    if (restore || claim.handoff.is_some())
+        && let Some(work) = history::work::context(pool, p).await?
+    {
+        items.push(text(work));
+    }
     if let Some(brief) = crate::mira::executor::collaboration::brief(claim.id) {
         items.push(text(brief));
     }

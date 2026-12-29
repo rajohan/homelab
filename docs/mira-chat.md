@@ -347,15 +347,25 @@ questions together. Each question accepts a written answer and up to six suggest
 choices. An answer clarifies the request. Actions that need a separate confirmation
 use their own controls.
 
-After a host, terminal, capacity or GitHub CLI check in direct chat, the agent
-includes a brief summary of the results in the card. The summary is visible
-before answering. It stays with the agent's question in the conversation,
-so a fallback model can use the findings without replaying commands. When you
-answer, the question can also include up to four timestamped readings from the
-same direct chat run. These are filesystem totals for common system paths and
-the combined size and count of non-template databases. Failed, hidden or
-truncated results are excluded. No transcript is copied into the answer.
-Only the selected or written answer is attributed to the operator.
+A question can include a short summary of the findings you need to choose.
+Only your selected or written answer counts as your instruction.
+
+When a model takes over, Mira supplies recent tool outcomes separately from
+your messages. The model can read older entries and page through longer results
+with `mira_work_results`. A private chat can continue its own earlier manual
+work. Tasks, channels and delegated chats only recover their own current run.
+Each read checks the
+current run and the original tool's permissions. Other chats use the separate
+history controls. History lookups must go through those controls again.
+A result never grants permission to act.
+
+Mira keeps up to 8 MiB of recent text results in process memory for up to two
+hours. The next model you select, including a configured fallback, can receive
+these results. After expiry, eviction or restart, the saved activity entry
+remains available. It can be an excerpt. The tool identifies the source and any
+omissions. Hidden output and screen images are excluded. No result is copied
+into the operator's answer.
+
 Transient provider checks stay behind questions and approvals. A sign-in
 in progress and a disconnected executor still take priority.
 
