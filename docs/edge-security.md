@@ -675,9 +675,9 @@ altogether. The other three need a run of the agent in the last ten minutes, so 
 on disk alert on nothing.
 
 The rules are a host file of Monitor. Applying Monitor's host files validates the file with
-`vmalert -dryRun` before it is written. vmalert reads its rules at start, so **Updates →
-Configuration** then lists `vmalert.service` under **Service restart required**: choose
-**Restart** there. The file on disk is not the evidence. Afterwards confirm that vmalert
+`vmalert -dryRun` before it is written. Automatic rule reloading is disabled on Monitor, so
+**Updates → Configuration** then lists `vmalert.service` under **Service restart required**:
+choose **Restart** there. The file on disk is not the evidence. Afterwards confirm that vmalert
 evaluates the group: **Incidents → Monitoring rules** lists the four rules above, and on Monitor
 `curl -s http://127.0.0.1:8880/api/v1/rules` names the group `homelab-edge-security` with four
 rules.
