@@ -538,7 +538,7 @@ export function BrowserInputLayer({
                         {(state === "disconnected" || state === "claiming") && (
                             <Button
                                 icon={Unplug}
-                                variant="secondary"
+                                variant="primary"
                                 busy={state === "claiming"}
                                 className="pointer-events-auto absolute inset-x-0 top-3 mx-auto w-fit shadow"
                                 onClick={() => {
@@ -547,7 +547,9 @@ export function BrowserInputLayer({
                                     setAttempt((value) => value + 1);
                                 }}
                             >
-                                Use controls here
+                                {state === "claiming"
+                                    ? "Connecting…"
+                                    : "Use controls here"}
                             </Button>
                         )}
                         {state === "connected" && (

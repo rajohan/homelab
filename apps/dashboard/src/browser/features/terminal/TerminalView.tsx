@@ -141,6 +141,7 @@ export function TerminalView({
                 <div
                     ref={container}
                     inert={status.phase === "locked"}
+                    data-terminal-live={status.phase === "live" || undefined}
                     className="absolute inset-2"
                 />
                 {status.phase === "locked" && (

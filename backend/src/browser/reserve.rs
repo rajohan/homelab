@@ -7,15 +7,55 @@ pub(super) fn checked_url(input: &str, scope: &str) -> Result<Url, Error> {
     })
 }
 
+pub(super) async fn check_capacity(
+    db: &mut PgConnection,
+    owner: &str,
+    replacing: Option<Uuid>,
+) -> Result<(), Error> {
+    let (open, recent): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER(WHERE state<>'closed' AND id IS DISTINCT FROM $2),
+                count(*) FILTER(WHERE created_at>clock_timestamp()-interval '1 hour')
+         FROM mira_browser_access WHERE owner=$1 AND (state<>'closed' OR created_at>clock_timestamp()-interval '1 hour')"
+    )
+    .bind(owner).bind(replacing).fetch_one(db).await?;
+    if open >= homelab_browser::SESSIONS || recent >= 20 {
+        return Err(Error::precondition(
+            "Finish another browser session or wait for the browser request limit.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn open(
     pool: &PgPool,
     owner: &str,
-    operator: Option<Open>,
+    mut operator: Option<Open>,
     run: Option<(Uuid, Uuid)>,
     request: Request,
 ) -> Result<Value, Error> {
     let entitled = grants::connected(owner);
-    let saved = request.profile != Some(Profile::Temporary);
+    let switch = operator.as_mut().and_then(|open| open.switch_to_pc.take());
+    let saved = if let Some(offer) = &switch {
+        let login = browser_login()?;
+        let open = operator
+            .as_ref()
+            .filter(|open| {
+                open.initial_settings.is_none()
+                    && open.channel_id.is_none()
+                    && open.resume_from.is_none()
+            })
+            .ok_or_else(|| Error::bad("Choose an existing browser to switch."))?;
+        if !entitled || run.is_some() {
+            return Err(Error::forbidden(
+                "Switching requires your connected browser.",
+            ));
+        }
+        let saved = handoff::prepare(pool, owner, open.conversation_id, offer).await?;
+        login.revalidate(false).await?;
+        saved
+    } else {
+        request.profile != Some(Profile::Temporary)
+    };
     let initial = request.initial_url.as_deref().unwrap_or("about:blank");
     let public_temporary = run.is_some()
         && !saved
@@ -29,6 +69,7 @@ pub(super) async fn open(
             initial_settings,
             channel_id,
             resume_from,
+            switch_to_pc: _,
         }) => {
             if let Some(raw) = initial_settings {
                 let settings = match channel_id {
@@ -67,6 +108,15 @@ pub(super) async fn open(
                 .bind(owner).bind(conversation_id).bind(run.map(|r|r.0)).bind(run.map(|r|r.1)).fetch_optional(&mut *tx).await?
                 .ok_or_else(||Error::precondition("Enable browser access and open an active chat."))?;
     let cid: Uuid = chat.try_get("id")?;
+    if let Some(offer) = &switch {
+        let unchanged: Option<bool> = sqlx::query_scalar(
+            "SELECT id=$3 AND state='closed' AND controls=$4 FROM mira_browser_access
+             WHERE owner=$1 AND conversation_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1"
+        ).bind(owner).bind(cid).bind(offer.id).bind(chat.try_get::<Value,_>("controls")?).fetch_optional(&mut *tx).await?;
+        if unchanged != Some(true) {
+            return Err(Error::conflict("The browser changed during the switch."));
+        }
+    }
     if let Some(previous) = resume {
         let former = grants::get(&mut tx, owner, previous)
             .await?
@@ -104,6 +154,9 @@ pub(super) async fn open(
         }
     }
     let id = if let Some(id) = live {
+        if switch.is_some() {
+            return Err(Error::conflict("A different browser has already opened."));
+        }
         let a = grants::get(&mut tx, owner, id)
             .await?
             .ok_or_else(|| Error::conflict("The browser is closing."))?;
@@ -173,13 +226,7 @@ pub(super) async fn open(
         }
         id
     } else {
-        let (open,recent):(i64,i64)=sqlx::query_as("SELECT count(*) FILTER(WHERE state<>'closed'),count(*) FILTER(WHERE created_at>clock_timestamp()-interval '1 hour')
-             FROM mira_browser_access WHERE owner=$1 AND (state<>'closed' OR created_at>clock_timestamp()-interval '1 hour')").bind(owner).fetch_one(&mut *tx).await?;
-        if open >= homelab_browser::SESSIONS || recent >= 20 {
-            return Err(Error::precondition(
-                "Finish another browser session or wait for the browser request limit.",
-            ));
-        }
+        check_capacity(&mut tx, owner, None).await?;
         // The operator's own chats reach the home network and the internet alike. A new
         // temporary public task runs in the isolated server guest, without the home network.
         let connected = entitled && !public_temporary;
@@ -198,6 +245,9 @@ pub(super) async fn open(
         if connected {
             policy["connected"] = json!(true);
             policy["networkVersion"] = json!(2);
+        }
+        if let Some(offer) = switch {
+            policy["switchToPc"] = json!(offer);
         }
         // The saved profile holds one browser at a time. A further session of the account
         // starts with temporary storage instead of waiting for it.

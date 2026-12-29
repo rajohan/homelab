@@ -4,7 +4,7 @@ import { hasDesktopBridge, requestDesktop } from "./desktopClient";
 export const stateKey = ["mira", "desktop"] as const;
 
 /** Share one local pairing and availability check across computer settings.
- * @param poll - Only the main desktop card schedules refreshes for the shared state.
+ * @param poll - Refresh while the current view needs the local computer identity.
  * @returns The native state query, disabled outside the Windows app.
  */
 export function useDesktopState(poll = false) {

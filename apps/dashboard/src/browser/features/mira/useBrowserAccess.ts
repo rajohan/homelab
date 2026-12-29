@@ -1,5 +1,8 @@
 import type { MiraChatSettings } from "@homelab/contracts/mira";
-import type { MiraBrowserAccessSummary } from "@homelab/contracts/miraBrowser";
+import type {
+    MiraBrowserAccessSummary,
+    MiraBrowserConsole,
+} from "@homelab/contracts/miraBrowser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -37,12 +40,14 @@ export function useOpenChatBrowser(
     draft?: { readonly initialSettings: MiraChatSettings; readonly channelId?: string }
 ) {
     const queries = useQueryClient();
-    return useOperation(async (resumeFrom: string | undefined, signal) => {
+    type Launch = string | MiraBrowserConsole["switchToPc"] | undefined;
+    return useOperation(async (source: Launch, signal) => {
         const grant = await api.mira.browser.open.mutate(
             {
                 conversationId: id,
-                ...(resumeFrom && { resumeFrom }),
-                ...draft,
+                ...(source && typeof source === "object"
+                    ? { switchToPc: source }
+                    : { ...draft, ...(source && { resumeFrom: source }) }),
             },
             { signal }
         );

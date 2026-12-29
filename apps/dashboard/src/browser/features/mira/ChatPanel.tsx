@@ -591,6 +591,7 @@ export function ChatPanel({
                 fitOnResize={fitBrowser}
                 focusOnOpen={!presented}
                 access={openBrowser}
+                switchToPc={launch.mutateAsync}
                 onClose={hideTabs}
                 addToChat={
                     conversation.archivedAt || asker

@@ -1,5 +1,5 @@
 /**
- * Explain why a clipboard line cannot be safely previewed as terminal text.
+ * Explain why a clipboard line cannot be inserted as terminal text.
  * @param value - The exact text offered for insertion.
  * @returns An issue for the operator, or undefined for plain single-line text.
  */

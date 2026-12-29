@@ -184,7 +184,7 @@ impl Devices {
             }
         }
     }
-    pub fn reserve(&self, owner: &str, access: Uuid) -> Option<Link> {
+    fn available(&self, owner: &str) -> Option<Arc<Device>> {
         let entries = self.0.lock().expect("desktop connections");
         let mut ready = entries.values().filter(|d| {
             let s = d.state.lock().expect("device state");
@@ -197,8 +197,23 @@ impl Devices {
         if ready.next().is_some() {
             return None;
         }
+        Some(device)
+    }
+    pub fn available_pc(&self, owner: &str) -> Option<Uuid> {
+        self.available(owner).map(|d| d.device)
+    }
+    pub fn reserve(
+        &self,
+        owner: &str,
+        access: Uuid,
+        target: Option<Uuid>,
+    ) -> Option<Link> {
+        let device = self.available(owner)?;
+        if target.is_some_and(|id| device.device != id) {
+            return None;
+        }
         let mut s = device.state.lock().expect("device state");
-        if !s.ready || s.session.is_some() {
+        if !s.ready || s.session.is_some() || s.seen.elapsed() >= Duration::from_secs(6) {
             return None;
         }
         s.session = Some(Session {

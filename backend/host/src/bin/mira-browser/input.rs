@@ -8,7 +8,7 @@ use super::{
 };
 use homelab_browser::page::ALT;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Number, Value, json};
 use std::{
     io,
     sync::Arc,
@@ -52,6 +52,12 @@ enum Phase {
     Down,
     Up,
 }
+// The combined Linux build enables serde_json's arbitrary_precision. Internally
+// tagged enums buffer decimals as JSON numbers that f64 cannot read directly.
+fn decimal(value: Number) -> io::Result<f64> {
+    value.as_f64().filter(|v| v.is_finite()).ok_or_else(invalid)
+}
+
 #[derive(Deserialize)]
 #[serde(
     tag = "type",
@@ -63,18 +69,18 @@ enum Event {
     /// A position is a fraction of the picture, so a scaled view needs no page size.
     Pointer {
         phase: Phase,
-        x: f64,
-        y: f64,
+        x: Number,
+        y: Number,
         button: u8,
         buttons: u8,
         count: u8,
         modifiers: u8,
     },
     Wheel {
-        x: f64,
-        y: f64,
-        delta_x: f64,
-        delta_y: f64,
+        x: Number,
+        y: Number,
+        delta_x: Number,
+        delta_y: Number,
         modifiers: u8,
     },
     Key {
@@ -102,8 +108,8 @@ enum Event {
     /// A secondary click whose page actions the viewer draws, unless the page handles it.
     Context {
         id: u64,
-        x: f64,
-        y: f64,
+        x: Number,
+        y: Number,
     },
 }
 
@@ -135,7 +141,8 @@ impl Operator {
             probed: None,
         }
     }
-    fn point(page: &Page, x: f64, y: f64) -> io::Result<(f64, f64)> {
+    fn point(page: &Page, x: Number, y: Number) -> io::Result<(f64, f64)> {
+        let (x, y) = (decimal(x)?, decimal(y)?);
         if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
             return Err(invalid());
         }
@@ -466,9 +473,10 @@ impl Operator {
                 modifiers,
             } => {
                 let (x, y) = Self::point(&page, x, y)?;
-                if modifiers > 15 || !delta_x.is_finite() || !delta_y.is_finite() {
+                if modifiers > 15 {
                     return Err(invalid());
                 }
+                let (delta_x, delta_y) = (decimal(delta_x)?, decimal(delta_y)?);
                 self.hub.cdp().post(
                     Some(&page.session),
                     "Input.dispatchMouseEvent",

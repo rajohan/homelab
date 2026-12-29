@@ -3663,6 +3663,19 @@ export interface Console {
         title: string;
         url: string;
     } | null;
+    switchToPc?: {
+        computerId: string;
+        epoch: string;
+        id: string;
+        tabs: {
+            selected: number;
+            /**
+             * @minItems 1
+             * @maxItems 8
+             */
+            urls: [string | null, ...(string | null)[]];
+        };
+    };
     tabs: {
         canGoBack?: boolean;
         canGoForward?: boolean;
@@ -3714,6 +3727,21 @@ export interface Open {
     conversationId: string;
     initialSettings?: unknown;
     resumeFrom?: string | null;
+    switchToPc?: BrowserPcSwitch | null;
+}
+export interface BrowserPcSwitch {
+    computerId: string;
+    epoch: string;
+    id: string;
+    tabs: SavedBrowserTabs;
+}
+export interface SavedBrowserTabs {
+    selected: number;
+    /**
+     * @minItems 1
+     * @maxItems 8
+     */
+    urls: [string | null, ...(string | null)[]];
 }
 export interface Grant {
     expiresAt: string | null;

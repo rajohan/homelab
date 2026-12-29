@@ -93,10 +93,11 @@ a shell opens, with the target and operator ID, and when it closes. It never rec
 output.
 
 Copy with **Ctrl+Shift+C** and paste with **Ctrl+Shift+V**, because **Ctrl+C** belongs to the
-shell. On touch screens, **Copy** uses the selection or visible output. **Paste**
-shows an editable preview. **Insert** sends a single line without pressing Enter.
-The preview and the terminal both reject line breaks, control characters and
-bidirectional formatting controls. Check the active tab and command before submitting.
+shell. On touch screens, tap to type, swipe to scroll history or hold a word to
+select output and use the device's **Copy** or **Paste** menu. Pasting sends
+one plain-text line to the active shell without pressing Enter. The terminal
+rejects line breaks, control characters and bidirectional formatting controls
+on touch paste. Check the active tab and command before submitting.
 
 ## Paired Windows access
 
