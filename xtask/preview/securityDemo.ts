@@ -309,7 +309,8 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                       id: "00000000-0000-7000-8000-000000000003",
                       action: "confirm",
                       at: at(-3),
-                      refused: "security_administration_unverified",
+                      refused:
+                          "Auth or the dashboard did not answer as itself through Edge. Edge is in Observe and nothing is blocked. The Security section names the answer that was wrong.",
                       measured: null,
                   }
                 : overview.change,
@@ -492,7 +493,16 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                     host: block.host,
                     outcome: "blocked" as const,
                     shield: null,
-                    counted: null,
+                    // An IPv6 client is counted by its /64. This sender made 24 of the
+                    // 26 requests and a neighbour the other two, so only it is blocked.
+                    counted: block.client.includes(":")
+                        ? {
+                              network: "2001:db8:77::/64",
+                              kept: 26,
+                              addresses: 2,
+                              sent: 24,
+                          }
+                        : null,
                 })),
                 ...status.detections.map((row) =>
                     row.outcome === "would-block"
