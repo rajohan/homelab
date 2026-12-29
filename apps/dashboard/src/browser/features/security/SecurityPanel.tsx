@@ -69,7 +69,7 @@ const lists = {
     blocks: ["Local blocks", Ban, "No address is blocked by a detection on Edge."],
     hits: ["List hits", ListX, "No list hits recorded."],
     exemptions: ["Exemptions", ShieldCheck, "No address is exempt."],
-    lists: ["Blocklists", ListChecks, "No external lists received."],
+    lists: ["Blocklists", ListChecks, "No active list entries on Edge."],
     history: ["History", History, "No change has been recorded."],
     coverage: ["Coverage", Eye, "Edge reported no data sources."],
 } as const;

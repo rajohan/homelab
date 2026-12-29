@@ -10808,12 +10808,12 @@ export interface Overview {
             sources: {
                 addresses: number;
                 /**
-                 * The operator confirmed blocking for this source.
+                 * The active trial or blocking policy includes this list.
                  */
                 confirmed: boolean;
                 /**
                  * Addresses Edge would refuse, addresses it never blocks and addresses beyond the
-                 * limit. Nothing when the trusted proxies or own addresses are not known.
+                 * limit. Absent for lists outside the active scope or when protections are unknown.
                  */
                 eligible: number | null;
                 key: string;

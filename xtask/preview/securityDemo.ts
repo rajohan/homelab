@@ -449,10 +449,17 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                 ...status.central,
                 enforced: trial ? 0 : 14_829,
                 publishedAt: trial ? null : at(-4),
-                sources: status.central.sources.map((row) => ({
-                    ...row,
-                    confirmed: !trial && lists.includes(row.key),
-                })),
+                sources: status.central.sources.map((row) =>
+                    !trial && lists.includes(row.key)
+                        ? { ...row, confirmed: true }
+                        : {
+                              ...row,
+                              confirmed: false,
+                              eligible: null,
+                              protected: null,
+                              over: null,
+                          }
+                ),
             },
             blocks,
             hits: status.hits.map((row, index) => {

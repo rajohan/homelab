@@ -394,23 +394,23 @@ Without a connection to CrowdSec's Central API Edge holds no list, CrowdSec's un
 loopback only, and nothing in this section applies. Everything else works the same with and
 without the connection.
 
-With the connection CrowdSec receives the community list and every list a Console account
-subscribes Edge to. It fetches them when it starts, unless its last fetch is less than ninety
-minutes old, and then about every two hours. After a disconnect, a connection made again within
-those ninety minutes therefore shows no list until CrowdSec's next regular fetch. A CrowdSec
-that was stopped in the middle of a fetch also starts without fetching, and catches up at its
-next regular fetch. Until then Edge keeps what it holds, and each entry still ends at its own
-expiry. CrowdSec's service decides what the community list holds: an installation that shares no
-detections, as Edge does, receives its Lite edition. Every five minutes the agent asks CrowdSec
-for the entries it holds and keeps, for each list, the single addresses that are banned and have
-not run out. Ranges and entries of other kinds are counted and never enforced. **External
-lists** on the page shows each list with its addresses, when CrowdSec last received it, and how
-many of its addresses could be refused, are protected or are left out by the limit.
+CrowdSec checks the community list and Console subscriptions about every two hours.
+On startup it can skip the download if the last fetch was less than 90 minutes ago or was
+interrupted. **Reconnect** restarts CrowdSec to sign in again. It cannot force a download.
+After disconnecting and reconnecting, lists can stay empty until the next scheduled fetch.
 
-A list refuses nothing by being received. In Observe, and in Block without the list, a request
-from a listed address is served and shown under **List hits**. An operator selects the lists to
-refuse when starting a trial, and they are confirmed together with the names. A list that
-appears later is not enforced until a new trial selects it.
+**External lists** shows when Edge last checked the local copy. Edge reads CrowdSec every five
+minutes. **Blocklists** shows sources with unexpired entries at that read. A subscription with
+no entries has no row. The community list is tailored to enabled scenarios and can be empty.
+Edge shares no detections and qualifies for the Lite edition. A list's update time reflects
+changes received by CrowdSec. Only bans for single addresses can take effect. Ranges and
+other entries are counted separately.
+
+**Observe only** lists can produce **List hits** on public apps without refusing requests.
+Protected and exempt addresses are excluded. **Would block** covers local detections.
+In Observe the eligibility counts assume all lists are selected. During a trial or in Block
+only lists marked **Block enabled** enter the calculation. A trial selects both the lists and
+the public apps they cover. New lists stay in observation until selected in a new trial.
 
 The addresses of the confirmed lists share one route in the block route file, beside the route
 for the addresses Edge blocked itself. The rule is a prefix tree over the addresses, so Traefik
@@ -470,7 +470,7 @@ CrowdSec does not start when it holds a registration and cannot sign in. So the 
 kept in a file of its own, and a step before every start of CrowdSec gives that start the
 registration only when the Central API accepts the sign-in. Otherwise CrowdSec starts without it
 and detects as usual. The agent starts CrowdSec again once the Central API accepts a connection:
-first after two minutes, then less often, up to once an hour. **Refresh connection** does the
+first after two minutes, then less often, up to once an hour. **Reconnect** does the
 same on request. A CrowdSec that stops by itself while it holds the registration is started
 without it at the agent's next run, also after systemd has given up starting it, and gets the
 registration back the same way. A CrowdSec an operator stopped stays stopped. The page shows
@@ -488,7 +488,7 @@ sudo /usr/local/libexec/homelab-host edge-security enroll
 ```
 
 CrowdSec's tool prints a link. Open it in a browser that is signed in to the Console, accept
-Edge there, and choose **Refresh** under **External lists** on the page. Every sharing option
+Edge there, and choose **Reconnect** under **External lists** on the page. Every sharing option
 stays off, so the Console receives no alert or decision of Edge: CrowdSec's tool writes its
 Console options to a copy that is thrown away, and the file CrowdSec reads stays as the release
 ships it. The command runs CrowdSec's tool as CrowdSec's own account, in a systemd unit of its

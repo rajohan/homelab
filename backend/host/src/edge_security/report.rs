@@ -101,7 +101,12 @@ fn central(site: &Site, state: &State, lists: &Lists, now: DateTime<Utc>) -> Val
         .iter()
         .enumerate()
         .map(|(at, source)| {
-            let tally = wanted.as_ref().and_then(|wanted| wanted.tally.get(at));
+            // Only lists in the calculation have counts. The zeroes in other
+            // slots are placeholders, not evidence that no address qualifies.
+            let tally = wanted
+                .as_ref()
+                .filter(|_| selected.contains(&source.key))
+                .and_then(|wanted| wanted.tally.get(at));
             json!({
                 "key": source.key,
                 "name": source.name,
