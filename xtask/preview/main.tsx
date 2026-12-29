@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 
 import { examples } from "./examples";
 import { Gallery } from "./Gallery";
+import { PreviewWorkspace } from "./PreviewWorkspace";
 import "./styles.css";
 
 const target = document.querySelector("#root");
@@ -16,7 +17,7 @@ function showExamples() {
     if (!Object.hasOwn(examples, component)) return;
     const selected = params.get("state");
     root.render(
-        <main key={++revision} className="grid gap-4 p-4">
+        <PreviewWorkspace key={++revision}>
             {Object.entries(examples[component] ?? {})
                 .filter(([name]) => !selected || name === selected)
                 .map(([label, example]) => (
@@ -29,7 +30,7 @@ function showExamples() {
                         {example}
                     </section>
                 ))}
-        </main>
+        </PreviewWorkspace>
     );
 }
 if (globalThis.frameElement) {

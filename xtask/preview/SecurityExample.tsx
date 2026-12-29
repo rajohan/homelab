@@ -7,7 +7,7 @@ import {
     createRouter,
     RouterProvider,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { SecurityPanel } from "../../apps/dashboard/src/browser/features/security/SecurityPanel";
 import {
@@ -23,6 +23,7 @@ import { routerDemo, securityDemo, type SecurityState } from "./securityDemo";
  * @returns The section as Incidents shows it.
  */
 export function SecurityExample({ state }: { readonly state: SecurityState }) {
+    const prefix = useId();
     const [queries] = useState(() => {
         const client = new QueryClient({
             defaultOptions: { queries: { enabled: false } },
@@ -34,7 +35,9 @@ export function SecurityExample({ state }: { readonly state: SecurityState }) {
     const [identity] = useState(() => new IdentityClient());
     const [router] = useState(() =>
         createRouter({
-            routeTree: createRootRoute({ component: SecurityPanel }),
+            routeTree: createRootRoute({
+                component: () => <SecurityPanel triggerPrefix={prefix} />,
+            }),
             history: createMemoryHistory(),
         })
     );
