@@ -52,7 +52,7 @@ function describe(slot: Slot) {
     );
 }
 
-/** Show served and refused requests for each of the last 24 hours, with an hour Edge did
+/** Show total and refused requests for each of the last 24 hours, with an hour Edge did
  * not read drawn as unread instead of as zero.
  * @param props - What Edge read from the access log of the public apps.
  * @returns Hourly bars with totals, or a statement that no hour was read.
@@ -74,62 +74,49 @@ export function SecurityActivity({
     if (read.length === 0)
         return (
             <div className="incident-activity text-xs text-primary-400">
-                Edge has not read the access log in the last 24 hours, so no hourly counts
-                exist.
+                No traffic data in the last 24 hours.
             </div>
         );
-    const current = slots[hovered ?? selected ?? -1];
+    const selectedIndex = slots.findIndex((slot) => slot.start === selected);
+    const current = slots[hovered ?? selectedIndex];
+    const missing = current && !current.read;
+    const listActivity = read.some((hour) => hour.listed > 0 || hour.matched > 0);
     const sum = (key: "requests" | "rejected" | "listed" | "matched" | "detections") =>
-        current?.read
-            ? current.read[key]
+        current
+            ? (current.read?.[key] ?? 0)
             : read.reduce((total, hour) => total + hour[key], 0);
-    const served = Math.max(1, ...read.map((hour) => hour.requests));
+    const value = (count: number) => (missing ? "—" : count.toLocaleString("en"));
+    const peak = Math.max(1, ...read.map((hour) => hour.requests));
     const refused = Math.max(1, ...read.map((hour) => hour.rejected + hour.listed));
     return (
-        <div className="incident-activity">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-primary-300 tabular-nums">
-                <span className="me-auto inline-flex items-center gap-1.5 font-medium text-primary-100">
+        <div className="incident-activity security-activity">
+            <div className="security-chart-heading">
+                <span className="inline-flex items-center gap-1.5 font-medium text-primary-100">
                     <ChartNoAxesColumn size={15} aria-hidden="true" />
-                    {current ? interval(current) : "Last 24h"}
+                    {current ? <Timestamp value={current.start} /> : "Last 24 hours"}
                 </span>
-                {current && !current.read ? (
-                    <span>Not read by Edge</span>
-                ) : (
-                    <>
-                        <span>
-                            Requests <strong>{sum("requests")}</strong>
-                        </span>
-                        <span>
-                            Refused <strong>{sum("rejected") + sum("listed")}</strong>
-                            {sum("listed") > 0 && " · " + sum("listed") + " by lists"}
-                        </span>
-                        {sum("matched") > 0 && (
-                            <span>
-                                Listed, served <strong>{sum("matched")}</strong>
-                            </span>
-                        )}
-                        <span>
-                            Detections <strong>{sum("detections")}</strong>
-                        </span>
-                    </>
+                {read.length < SPAN && (
+                    <span className="shrink-0">
+                        {missing ? "No data" : read.length + "/" + SPAN + " h"}
+                    </span>
                 )}
             </div>
             <IntervalTrack
                 className="incident-plot"
                 label="Requests on the public apps by hour"
                 items={slots}
-                selected={selected}
+                selected={selectedIndex === -1 ? null : selectedIndex}
                 hovered={hovered}
                 onPreview={setHovered}
-                onSelect={setSelected}
+                onSelect={(index) =>
+                    setSelected(index === null ? null : (slots[index]?.start ?? null))
+                }
                 describe={describe}
             >
                 {(slot) =>
                     slot.read ? (
                         <span aria-hidden="true" className="incident-hour security-hour">
-                            <span
-                                style={{ height: height(slot.read.requests, served) }}
-                            />
+                            <span style={{ height: height(slot.read.requests, peak) }} />
                             <span
                                 style={{
                                     height: height(
@@ -147,16 +134,28 @@ export function SecurityActivity({
                     )
                 }
             </IntervalTrack>
-            {read.length < SPAN && (
-                <p className="text-xs text-primary-400">
-                    Edge read {read.length} of the last {SPAN} hours. The hatched hours
-                    were not read, and the totals leave them out.
+            <div className="security-legend">
+                <span>
+                    <i className="bg-accent-400" />
+                    Requests <strong>{value(sum("requests"))}</strong>
+                </span>
+                <span>
+                    <i className="bg-rose-400" />
+                    Refused <strong>{value(sum("rejected") + sum("listed"))}</strong>
+                </span>
+                <span>
+                    Detections <strong>{value(sum("detections"))}</strong>
+                </span>
+            </div>
+            {listActivity && (
+                <p className="text-xs text-primary-400 tabular-nums">
+                    List hits · {value(sum("matched"))} served · {value(sum("listed"))}{" "}
+                    refused
                 </p>
             )}
-            {traffic.gapAt && (
-                <p className="text-xs text-primary-400">
-                    Log lines were skipped <Timestamp value={traffic.gapAt} />. Counts for
-                    that hour are a lower bound.
+            {traffic.gapAt && Date.parse(traffic.gapAt) >= newest - (SPAN - 1) * HOUR && (
+                <p className="text-xs text-amber-300">
+                    Incomplete logs · <Timestamp value={traffic.gapAt} />
                 </p>
             )}
         </div>

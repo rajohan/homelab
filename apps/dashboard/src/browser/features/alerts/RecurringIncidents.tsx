@@ -68,6 +68,7 @@ export function RecurringIncidents() {
                                 render={(props) => (
                                     <Link
                                         {...props}
+                                        className={`${props.className} ps-4 sm:ps-5`}
                                         {...detail({ kind: "incident", id: row.id })}
                                     />
                                 )}
@@ -75,7 +76,7 @@ export function RecurringIncidents() {
                                     <Badge tone="warning">{row.occurrences} times</Badge>
                                 }
                                 detail={
-                                    <span>
+                                    <span className="text-xs leading-5 text-primary-400">
                                         <span className="block">
                                             {scope || "No host or service reported"}
                                         </span>

@@ -14,6 +14,47 @@ import {
 
 import { formatJobActor } from "../jobs/jobPresentation";
 
+export const modeLabels = {
+    observe: "Observe",
+    trial: "Blocking trial",
+    block: "Blocking",
+} as const;
+
+export const modeTones = {
+    observe: "neutral",
+    trial: "warning",
+    block: "danger",
+} as const;
+
+/** Identify the last reported connection independently of the age of this observation.
+ * @param central - Local registration and the last Central API check.
+ * @returns The connection label and the tone shared by the overview and inspector.
+ */
+export function listConnection(
+    central: SecurityStatus["central"]
+): readonly [string, Tone] {
+    if (!central.registered) return ["Local only", "neutral"];
+    if (!central.connected || central.reached === false) return ["Offline", "warning"];
+    return central.reached ? ["Connected", "positive"] : ["Unknown", "neutral"];
+}
+
+/** Resolve the names actually selected, even when a subscription has disappeared.
+ * @param status - The Edge observation containing current list names.
+ * @param keys - Keys saved with the current or confirmed policy.
+ * @returns Names or the original key when the source is no longer available.
+ */
+export function listNames(status: SecurityStatus, keys: readonly string[]) {
+    return (
+        keys
+            .map(
+                (key) =>
+                    status.central.sources.find((source) => source.key === key)?.name ??
+                    key
+            )
+            .join(", ") || "None"
+    );
+}
+
 export const securityViews = [
     "detections",
     "candidates",
@@ -53,6 +94,8 @@ export interface SecurityRow {
     readonly state: string;
     readonly heading: string;
     readonly facts: readonly SecurityFact[];
+    /** Detection threshold and scope, available on demand in the inspector. */
+    readonly rule?: string;
     /** The address an operator can change from this row: lift its block, drop the
      * block Edge keeps for it, exempt it from the list that names it, or remove its
      * exemption. */
@@ -60,90 +103,100 @@ export interface SecurityRow {
     readonly action?: "unblock" | "drop" | "exempt" | "unexempt";
 }
 
+const colors = {
+    danger: "text-rose-400",
+    warning: "text-amber-300",
+    info: "text-accent-300",
+    neutral: "text-primary-400",
+    positive: "text-emerald-400",
+} as const;
+
 const outcomes: Readonly<Record<Detection["outcome"], readonly [Tone, string, string]>> =
     {
         "would-block": [
             "warning",
             "Would block",
-            "Nothing is refused in Observe. In Block this client would have been blocked.",
+            "Recorded in Observe. No block applied.",
         ],
-        blocked: [
-            "danger",
-            "Blocked",
-            "The client was blocked on the selected names for the confirmed time.",
-        ],
+        blocked: ["danger", "Blocked", "A local block started."],
         "already-blocked": [
             "danger",
             "Already blocked",
-            "The client was already blocked when this was detected.",
+            "The block predated this detection.",
         ],
-        shielded: ["neutral", "Never blocked", "This address is never blocked."],
-        exempt: [
-            "info",
-            "Exempt",
-            "An operator exempted this address, so the detection did not block it.",
-        ],
-        "unknown-client": [
-            "neutral",
-            "Unknown client",
-            "The log did not name one client, so nobody was blocked.",
-        ],
+        shielded: ["neutral", "Protected", "This address is protected."],
+        exempt: ["info", "Exempt", "An exemption prevented this block."],
+        "unknown-client": ["neutral", "Unknown", "No individual client identified."],
         "outside-scope": [
             "neutral",
-            "Outside scope",
-            "The name or the detection is not among those confirmed for blocking.",
+            "Out of scope",
+            "The app or rule was outside the blocking scope.",
         ],
-        "before-block": [
-            "neutral",
-            "Before blocking",
-            "Detected before blocking was confirmed. Such a detection never blocks later.",
-        ],
-        unverified: [
-            "neutral",
-            "Not verified",
-            "The trusted proxies or the homelab's own addresses were not known, so nobody was blocked.",
-        ],
-        full: [
-            "warning",
-            "List full",
-            "The block list was full, so the client was not blocked.",
-        ],
+        "before-block": ["neutral", "Earlier", "The detection predates blocking."],
+        unverified: ["neutral", "Unverified", "Protected addresses were unknown."],
+        full: ["warning", "List full", "The local block limit was reached."],
         "no-single-address": [
             "warning",
-            "Nobody blocked",
-            "The requests came from several addresses of one IPv6 /64 and no single address sent enough of them. A block names one address, so nobody was blocked.",
+            "No block",
+            "No single address met the threshold.",
         ],
         "report-only": [
             "info",
-            "Reported only",
-            "This rule reports and never blocks. Auth's own limits slow these sign-ins down.",
+            "Report only",
+            "This rule only records attempts. Auth still limits sign-ins.",
         ],
     };
 
-/** What a detection says about the /64 its requests were counted in.
- * @param row - The detection.
- * @returns The facts, or none for a client that is one IPv4 address. */
+function candidate(row: Detection, mode: SecurityStatus["actual"]) {
+    return mode === "observe"
+        ? row.outcome === "would-block"
+        : row.outcome === "blocked" || row.outcome === "already-blocked";
+}
+
+/** Count the records without building inspector details for all eight lists.
+ * @param status - One Edge observation.
+ * @param view - The tile to count.
+ * @returns A record count or a fraction of observed data sources.
+ */
+export function securityCount(status: SecurityStatus, view: SecurityView) {
+    switch (view) {
+        case "coverage": {
+            return (
+                status.coverage.filter((row) => row.available).length +
+                "/" +
+                status.coverage.length
+            );
+        }
+        case "blocks": {
+            return status.blocks.length + status.keptBlocks.length;
+        }
+        case "lists": {
+            return status.central.sources.length;
+        }
+        case "candidates": {
+            return status.detections.filter((row) => candidate(row, status.actual))
+                .length;
+        }
+        default: {
+            return status[view].length;
+        }
+    }
+}
+
+function requests(count: number) {
+    return count === 1 ? "1 request" : count.toLocaleString("en") + " requests";
+}
+
 function countedFacts(row: Detection): readonly SecurityFact[] {
     const counted = row.counted;
     if (!counted) return [];
     return [
-        {
-            label: "Counted in",
-            value: counted.network,
-            detail: "An IPv6 client is counted by its /64. A block names one address.",
-        },
-        {
-            label: "Sent by this address",
-            value:
-                counted.sent > 0
-                    ? counted.sent + " of the " + counted.kept + " requests kept"
-                    : "No single address sent enough",
-            detail:
-                "From " +
-                counted.addresses +
-                (counted.addresses === 1 ? " address" : " addresses") +
-                " of the /64. An address is blocked when it sent at least a quarter of them.",
-        },
+        { label: "IPv6 network", value: counted.network },
+        { label: "Addresses", value: String(counted.addresses) },
+        { label: "Retained requests", value: String(counted.kept) },
+        ...(row.client && row.outcome !== "no-single-address"
+            ? [{ label: "From this IP", value: String(counted.sent) }]
+            : []),
     ];
 }
 
@@ -217,39 +270,29 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
             const source = status.central.sources.find((item) => item.key === row.source);
             const enforced = status.terms?.lists.includes(row.source) ?? false;
             return {
-                id: "hit:" + row.client + ":" + row.host + ":" + row.source,
+                id: "hit:" + row.client,
                 icon: ListX,
                 color: row.refused ? "text-rose-400" : "text-amber-300",
                 title: row.client,
                 subtitle: (source?.name ?? row.source) + " · " + row.host,
                 whenLabel: "Last seen",
                 when: row.lastAt,
-                measure: row.refused
-                    ? row.refused + " refused"
-                    : row.requests + " served",
+                measure: requests(row.requests),
                 tone: row.refused ? "danger" : "warning",
-                state: row.refused ? "Refused" : "Listed, served",
+                state: row.refused ? "Refused" : "Served",
                 heading: "Listed address",
                 client: row.client,
-                action: "exempt",
+                ...(status.exemptions.some((item) => item.client === row.client)
+                    ? {}
+                    : { action: "exempt" as const }),
                 facts: [
                     { label: "Address", value: row.client },
+                    { label: "Last list", value: source?.name ?? row.source },
+                    { label: "Last app", value: row.host },
                     {
-                        label: "Source",
-                        value: source?.name ?? row.source,
-                        detail: "An external list CrowdSec received. Edge detected nothing about this address itself.",
+                        label: "List scope",
+                        value: enforced && selected ? selected : "Not selected",
                     },
-                    {
-                        label: "Effect",
-                        value:
-                            enforced && selected
-                                ? "Refused on " + selected
-                                : "Counted, not refused",
-                        detail: enforced
-                            ? "Administration paths, Auth and the dashboard are never refused."
-                            : "Edge is in Observe, or this list is not among those confirmed for blocking.",
-                    },
-                    { label: "Asked for", value: row.host },
                     { label: "First seen", value: row.firstAt, time: true },
                     { label: "Last seen", value: row.lastAt, time: true },
                     { label: "Requests", value: String(row.requests) },
@@ -259,7 +302,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
         });
     if (view === "lists")
         return status.central.sources.map((row) => {
-            const enforced = status.terms?.lists.includes(row.key) ?? false;
+            const enforced = row.confirmed;
             return {
                 id: "list:" + row.key,
                 icon: ListChecks,
@@ -268,51 +311,46 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 subtitle:
                     row.addresses +
                     " addresses" +
-                    (row.ranges ? " · " + row.ranges + " ranges never enforced" : ""),
+                    (row.ranges ? " · " + row.ranges + " ranges" : ""),
                 whenLabel: "Updated",
                 when: row.updatedAt ?? null,
-                measure: known(row.eligible) + " enforceable",
+                measure: row.eligible === null ? "Unknown" : row.eligible + " eligible",
                 tone: enforced ? "danger" : "neutral",
-                state: enforced ? "Enforced" : "Not enforced",
+                state: enforced ? "Selected" : "Not selected",
                 heading: "External list",
                 facts: [
                     { label: "List", value: row.name },
                     {
-                        label: "Effect",
-                        value:
-                            enforced && selected
-                                ? "Its addresses are refused on " + selected
-                                : "Nothing is refused for this list",
-                        detail: "A list is enforced only after an operator selected it in a blocking trial and confirmed it.",
+                        label: "List scope",
+                        value: enforced && selected ? selected : "Not selected",
                     },
                     { label: "Single addresses", value: String(row.addresses) },
                     {
                         label: "Ranges",
                         value: String(row.ranges),
-                        detail: "Edge refuses single addresses only. A range on a list is never enforced.",
+                        detail: "Ranges are never blocked.",
                     },
                     {
                         label: "Other entries",
                         value: String(row.other),
-                        detail: "Entries that are not a ban. They are never enforced.",
+                        detail: "Informational only.",
                     },
                     {
-                        label: "Would be refused",
+                        label: "Eligible",
                         value: known(row.eligible),
-                        detail: "Single addresses left after the ones Edge never blocks and the ones over the limit.",
                     },
                     {
                         label: "Never blocked",
                         value: known(row.protected),
-                        detail: "The homelab's own addresses, private networks, trusted proxies and exempt addresses.",
+                        detail: "Own, private, trusted or exempt addresses.",
                     },
                     {
                         label: "Over the limit",
                         value: known(row.over),
                         detail:
-                            "Edge refuses at most " +
-                            status.limits.listed +
-                            " listed addresses.",
+                            "Limit · " +
+                            status.limits.listed.toLocaleString("en") +
+                            " addresses",
                     },
                     ...(row.updatedAt
                         ? [{ label: "Updated", value: row.updatedAt, time: true }]
@@ -320,10 +358,9 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     ...(row.until
                         ? [
                               {
-                                  label: "Last entry runs out",
+                                  label: "Last expiry",
                                   value: row.until,
                                   time: true,
-                                  detail: "Unless CrowdSec receives the list again before then.",
                               },
                           ]
                         : []),
@@ -346,6 +383,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 tone: kept ? "warning" : "danger",
                 state: kept ? "Kept" : "Blocked",
                 heading: kept ? "Kept block" : "Local block",
+                rule: meaning(row.scenario),
                 client: row.client,
                 action: kept ? "drop" : "unblock",
                 facts: [
@@ -353,23 +391,17 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     {
                         label: "Source",
                         value: "CrowdSec alert " + row.alert,
-                        detail: "Detected by CrowdSec on Edge from Edge's own traffic. No external list is involved.",
                     },
-                    {
-                        label: "Rule",
-                        value: label(row.scenario),
-                        detail: meaning(row.scenario),
-                    },
+                    { label: "Rule", value: label(row.scenario) },
                     kept
                         ? {
                               label: "Effect",
                               value: "Not refused now",
-                              detail: "Edge is in Observe. The block comes back with the confirmed terms once every check passes, until the expiry it had.",
+                              detail: "Resumes with blocking unless it expires first.",
                           }
                         : {
                               label: "Effect",
                               value: "Refused on " + (selected ?? row.host),
-                              detail: "Administration paths, Auth and the dashboard are never refused.",
                           },
                     { label: "Detected on", value: row.host },
                     {
@@ -393,9 +425,9 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
             color: "text-accent-300",
             title: row.client,
             subtitle: row.reason,
-            whenLabel: "Until",
+            whenLabel: "Expires",
             when: row.until ?? null,
-            whenText: "Removed by an operator",
+            whenText: "No expiry",
             measure: who(row.actor, true),
             tone: "info",
             state: "Exempt",
@@ -406,8 +438,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 { label: "Address", value: row.client },
                 {
                     label: "Effect",
-                    value: "Detections and list entries are recorded but do not block",
-                    detail: "An exemption opens nothing. Sign-in, source limits and rate limits apply as before.",
+                    value: "Local and list blocks bypassed",
                 },
                 { label: "Reason", value: row.reason },
                 { label: "Granted by", value: who(row.actor) },
@@ -417,22 +448,28 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     : {
                           label: "Until",
                           value: "An operator removes it",
-                          detail: "A lasting exemption survives every new reading of the lists and a restart of Edge.",
                       },
             ],
         }));
     if (view === "history")
-        return status.history.map((row, index) => ({
-            id: "history:" + index + ":" + row.at,
+        return status.history.map((row) => ({
+            // New entries are prepended. Keep the inspector on the same event.
+            id:
+                "history:" +
+                row.at +
+                ":" +
+                row.action +
+                ":" +
+                encodeURIComponent(row.target),
             icon: History,
             color: "text-primary-400",
             title: actions[row.action] ?? row.action,
-            subtitle: row.outcome,
+            subtitle: [row.target, row.outcome].filter(Boolean).join(" · "),
             whenLabel: "At",
             when: row.at,
             measure: who(row.actor, true),
             tone: "neutral",
-            state: row.target || "Mode",
+            state: row.target ? "Change" : "Mode",
             heading: "Recorded change",
             facts: [
                 { label: "Change", value: actions[row.action] ?? row.action },
@@ -465,52 +502,59 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     : []),
             ],
         }));
-    // One list answers one question: in Observe who would be blocked, otherwise who was.
-    // The other detections of the day stay in the list of all detections.
-    const kept: readonly Detection["outcome"][] =
-        status.actual === "observe" ? ["would-block"] : ["blocked", "already-blocked"];
+    // The journal is bounded by record count. Only the traffic chart has a time window.
     return status.detections
-        .filter((row) => view === "detections" || kept.includes(row.outcome))
+        .filter((row) => view === "detections" || candidate(row, status.actual))
         .map((row) => {
             const [tone, state, explanation] = outcomes[row.outcome];
-            const blocked = status.blocks.some((block) => block.client === row.client);
-            const held = status.keptBlocks.some((block) => block.client === row.client);
+            // A network can identify an alert, never an address to unblock.
+            const client = row.outcome === "no-single-address" ? null : row.client;
+            const blocked = status.blocks.find((block) => block.client === client);
+            const held = status.keptBlocks.find((block) => block.client === client);
+            const current = blocked ?? held;
             return {
                 // Alert numbers start over when CrowdSec's database is replaced.
                 // One alert can name several addresses of a /64.
                 id: "detection:" + row.alert + ":" + row.at + ":" + row.client,
-                icon: row.outcome === "unknown-client" ? ShieldQuestion : ShieldAlert,
-                color: tone === "neutral" ? "text-primary-400" : "text-amber-300",
+                icon: client ? ShieldAlert : ShieldQuestion,
+                color: colors[tone],
                 title: label(row.scenario),
                 subtitle:
-                    (row.client || "Client not named") +
+                    (row.client || row.counted?.network || "Client not named") +
                     " · " +
-                    (row.host || "Name not reported"),
+                    (row.host || "Unknown app"),
                 whenLabel: "Detected",
                 when: row.at,
-                measure: row.events + " requests",
+                measure: requests(row.events),
                 tone,
                 state,
                 heading: "Detection",
+                rule: meaning(row.scenario),
                 ...(blocked ? { client: row.client, action: "unblock" as const } : {}),
                 ...(held ? { client: row.client, action: "drop" as const } : {}),
                 facts: [
-                    { label: "Client", value: row.client || "Not named in the log" },
-                    { label: "Name", value: row.host || "Not reported" },
-                    {
-                        label: "Rule",
-                        value: label(row.scenario),
-                        detail: meaning(row.scenario),
-                    },
+                    ...(row.outcome === "no-single-address"
+                        ? []
+                        : [{ label: "Client", value: row.client || "Unknown" }]),
+                    { label: "App", value: row.host || "Unknown" },
                     { label: "Source", value: "CrowdSec alert " + row.alert },
                     { label: "Requests counted", value: String(row.events) },
                     ...countedFacts(row),
                     { label: "Detected", value: row.at, time: true },
                     {
-                        label: "Result",
+                        label: "At detection",
                         value: state,
                         detail: row.shield ? shields[row.shield] : explanation,
                     },
+                    ...(current
+                        ? [
+                              {
+                                  label: blocked ? "Blocked until" : "Kept until",
+                                  value: current.until,
+                                  time: true,
+                              },
+                          ]
+                        : []),
                 ],
             };
         });

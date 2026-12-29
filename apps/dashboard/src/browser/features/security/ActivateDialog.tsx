@@ -22,9 +22,11 @@ type Minutes = (typeof durations)[number];
  */
 export function ActivateDialog({
     status,
+    disabled,
     kept,
     onClose,
 }: {
+    readonly disabled: boolean;
     readonly status: SecurityStatus;
     readonly kept?: NonNullable<SecurityOverview["kept"]> | undefined;
     readonly onClose: () => void;
@@ -41,18 +43,30 @@ export function ActivateDialog({
     const [minutes, setMinutes] = useState<Minutes>(
         () => durations.find((value) => Number(value) === kept?.banMinutes) ?? "15"
     );
-    const remembered = Boolean(kept && kept.hosts.length > 0);
+    const [reviewed] = useState({
+        installation: status.installation,
+        revision: status.revision,
+        stop: status.emergencyStopAt,
+    });
     const [reason, setReason] = useState("");
     const [acknowledged, setAcknowledged] = useState(false);
     const change = useSecurityChange();
+    const changed =
+        reviewed.installation !== status.installation ||
+        reviewed.revision !== status.revision ||
+        reviewed.stop !== status.emergencyStopAt ||
+        hosts.some((host) => !status.eligibleHosts.includes(host)) ||
+        lists.some((key) => !sources.some((source) => source.key === key));
     const valid =
+        !disabled &&
+        !changed &&
         hosts.length > 0 &&
         reason.trim().length > 0 &&
         (!status.emergencyStop || acknowledged);
     return (
         <ConfirmDialog
             title="Start a blocking trial?"
-            description="Edge blocks for five minutes on trial and returns to Observe by itself unless you confirm. Only new detections block. Nothing detected before now is applied."
+            description="Blocking starts immediately, including any lists you select. Confirm within five minutes to keep it on."
             confirmLabel="Start trial"
             variant="danger"
             confirmDisabled={!valid}
@@ -71,7 +85,7 @@ export function ActivateDialog({
                             ...(lists.length > 0 ? { lists: [...lists] } : {}),
                             banMinutes: Number(minutes),
                             ...(status.emergencyStop
-                                ? { emergencyAcknowledged: status.emergencyStopAt ?? "" }
+                                ? { emergencyAcknowledged: reviewed.stop ?? "" }
                                 : {}),
                         },
                     })
@@ -79,10 +93,7 @@ export function ActivateDialog({
                 onClose();
             }}
         >
-            <Fieldset
-                legend="Public names to block on"
-                description="Administration paths, Auth, the dashboard, SSH, DNS and internal traffic are never blocked."
-            >
+            <Fieldset legend="Public apps">
                 {status.eligibleHosts.map((name) => (
                     <Checkbox
                         key={name}
@@ -96,14 +107,14 @@ export function ActivateDialog({
                             )
                         }
                     >
-                        {name}
+                        <span className="min-w-0 wrap-anywhere">{name}</span>
                     </Checkbox>
                 ))}
             </Fieldset>
             {sources.length > 0 && (
                 <Fieldset
-                    legend="External lists to refuse"
-                    description="An address on a selected list is refused on the selected names for as long as the list names it. Ranges on a list are never refused. Without a selection, lists are only counted."
+                    legend="External lists"
+                    description="Listed IPs stay blocked until removed or expired."
                 >
                     {sources.map((row) => (
                         <Checkbox
@@ -118,15 +129,20 @@ export function ActivateDialog({
                                 )
                             }
                         >
-                            {row.name} · {row.eligible ?? row.addresses} addresses
+                            <span className="min-w-0 wrap-anywhere">
+                                {row.name}
+                                {row.eligible !== null && (
+                                    <span className="block text-xs text-primary-400">
+                                        {row.eligible.toLocaleString("en")} eligible
+                                        addresses
+                                    </span>
+                                )}
+                            </span>
                         </Checkbox>
                     ))}
                 </Fieldset>
             )}
-            <FormField
-                label="Block one address for"
-                description="Each block from a detection expires by itself. No range and no permanent block exists."
-            >
+            <FormField label="Local block duration">
                 <Select
                     value={minutes}
                     onChange={setMinutes}
@@ -136,25 +152,21 @@ export function ActivateDialog({
                     }))}
                 />
             </FormField>
-            <ReasonField value={reason} onChange={setReason} />
             {status.emergencyStop && (
                 <Checkbox
                     label="Turn blocking on again after the emergency stop"
                     checked={acknowledged}
                     onChange={setAcknowledged}
                 >
-                    The emergency stop was used on Edge. Turn blocking on again.
+                    Override the emergency stop.
                 </Checkbox>
             )}
-            {remembered && (
-                <Notice tone="neutral">
-                    Filled in from the terms last confirmed. Change them as needed.
+            <ReasonField value={reason} onChange={setReason} />
+            {changed && (
+                <Notice tone="warning">
+                    The scope changed. Close and review it again.
                 </Notice>
             )}
-            <Notice tone="neutral">
-                Edge first checks that Auth and the dashboard still answer. Activation can
-                take up to a minute and a half.
-            </Notice>
         </ConfirmDialog>
     );
 }

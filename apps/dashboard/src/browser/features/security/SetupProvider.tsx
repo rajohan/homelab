@@ -13,15 +13,14 @@ export function SetupProvider({
     if (step.action === "host-files")
         return (
             <Link className="record-link font-medium" to="/updates" hash="configuration">
-                Apply Edge&apos;s host files
+                Open configuration
             </Link>
         );
     if (step.action === "updates")
         return (
             <Link className="record-link font-medium" to="/updates" hash="software">
-                Update it on the Updates page
+                Open updates
             </Link>
         );
-    if (step.action === "setup") return <span>The setup here does this.</span>;
-    return <span>Nothing to do. Edge reports this by itself within a few minutes.</span>;
+    return null;
 }

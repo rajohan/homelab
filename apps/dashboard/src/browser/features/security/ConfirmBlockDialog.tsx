@@ -3,41 +3,68 @@ import { Checkbox, ConfirmDialog, DetailFacts, Notice, Timestamp } from "@homela
 import { useState } from "react";
 
 import { ReasonField } from "./ReasonField";
+import { listNames } from "./securityRows";
 import { useRequest } from "./useRequest";
 import { useSecurityChange } from "./useSecurityChange";
 
-/** Keep blocking after the trial, once administration and real traffic were checked.
- * @param props - The status of the running trial and the action that closes the dialog.
- * @returns A confirmation showing, for each selected name, what Traefik answered to requests from outside the homelab.
+/** Confirm the trial actually reviewed, including any selected apps without public evidence.
+ * @param props - The latest trial, whether new actions are locked and the close action.
+ * @returns The blocking scope and the outside requests reported for each app.
  */
 export function ConfirmBlockDialog({
     status,
+    disabled,
+    ended,
     onClose,
 }: {
     readonly status: SecurityStatus;
+    readonly disabled: boolean;
+    readonly ended: boolean;
     readonly onClose: () => void;
 }) {
     const request = useRequest();
     const [reason, setReason] = useState("");
-    const [acknowledged, setAcknowledged] = useState(false);
+    const [{ revision, installation }] = useState({
+        revision: status.revision,
+        installation: status.installation,
+    });
+    const [acknowledged, setAcknowledged] = useState<string>();
     const change = useSecurityChange();
-    const terms = status.terms;
+    const { terms, administration } = status;
+    const started = Date.parse(terms?.since ?? "");
+    const route = terms?.routeConfirmedAt;
+    const routeConfirmed = route && Date.parse(route) >= started;
+    const reachable =
+        administration &&
+        administration.failure === null &&
+        Date.parse(administration.checkedAt) >= started;
     const tried = terms?.tried ?? [];
+    const complete =
+        terms &&
+        terms.hosts.length === tried.length &&
+        terms.hosts.every((host) => tried.some((row) => row.host === host));
     const untried = tried
         .filter((row) => row.answered + row.redirected === 0)
         .map((row) => row.host);
-    const proven = tried.length - untried.length;
+    const proven = tried.length > untried.length;
+    const changed =
+        installation !== status.installation || revision !== status.revision || ended;
+    const untested = untried.join(", ");
     return (
         <ConfirmDialog
             title="Keep blocking?"
-            description="Confirm only after you have opened the dashboard and the public apps from outside the homelab, for example on mobile data. Edge counts what Traefik answered on each selected name. A request from inside the homelab, a refused request and an error are no evidence."
+            description="Confirm only after testing the dashboard and selected apps from outside your network."
             confirmLabel="Keep blocking"
             variant="danger"
             confirmDisabled={
-                !terms ||
-                reason.trim().length === 0 ||
-                proven === 0 ||
-                (untried.length > 0 && !acknowledged)
+                changed ||
+                disabled ||
+                !complete ||
+                !routeConfirmed ||
+                !reachable ||
+                !reason.trim() ||
+                !proven ||
+                (untried.length > 0 && acknowledged !== untested)
             }
             onClose={onClose}
             onConfirm={async () => {
@@ -47,7 +74,7 @@ export function ConfirmBlockDialog({
                         change: {
                             action: "confirm",
                             reason: reason.trim(),
-                            revision: status.revision,
+                            revision,
                             untried,
                         },
                     })
@@ -55,65 +82,101 @@ export function ConfirmBlockDialog({
                 onClose();
             }}
         >
-            {terms && (
-                <DetailFacts
-                    layout="row"
-                    items={[
-                        ...tried.map((row) => ({
-                            label: row.host,
-                            value:
-                                row.answered + row.redirected === 0
-                                    ? "Not asked for from outside"
-                                    : row.answered +
-                                      " answered from outside" +
-                                      (row.redirected
-                                          ? " · " + row.redirected + " redirected"
-                                          : ""),
-                            detail:
-                                row.inside +
-                                " from inside the homelab, which do not count",
-                        })),
-                        {
-                            label: "One address stays blocked",
-                            value: terms.banMinutes + " minutes",
-                        },
-                        {
-                            label: "Trial ends",
-                            value: terms.deadline ? (
-                                <Timestamp value={terms.deadline} />
-                            ) : (
-                                "Not reported"
-                            ),
-                        },
-                        {
-                            label: "Block route last confirmed",
-                            value: terms.routeConfirmedAt ? (
-                                <Timestamp value={terms.routeConfirmedAt} />
-                            ) : (
-                                "Not confirmed"
-                            ),
-                        },
-                    ]}
-                />
-            )}
-            {proven === 0 && (
+            {changed || !complete ? (
                 <Notice tone="warning">
-                    Nobody outside the homelab has asked for a selected name during the
-                    trial yet. Open one of the apps from outside, then confirm before the
-                    trial ends.
+                    {changed
+                        ? "This trial has ended or changed. Check the current mode."
+                        : "Waiting for Edge to report all selected apps."}
                 </Notice>
+            ) : (
+                <>
+                    <DetailFacts
+                        layout="list"
+                        items={[
+                            {
+                                label: "Trial ends",
+                                value: terms.deadline ? (
+                                    <Timestamp value={terms.deadline} />
+                                ) : (
+                                    "Unknown"
+                                ),
+                            },
+                            {
+                                label: "External lists",
+                                value: listNames(status, terms.lists),
+                                ...(terms.lists.length > 0
+                                    ? {
+                                          detail: "Entries remain blocked until removed or expired.",
+                                      }
+                                    : {}),
+                            },
+                            {
+                                label: "Local blocks",
+                                value: terms.banMinutes + " min per address",
+                            },
+                            {
+                                label: "Block route",
+                                value: routeConfirmed ? (
+                                    <Timestamp value={route} />
+                                ) : (
+                                    "Not confirmed"
+                                ),
+                            },
+                            {
+                                label: "Auth and Dashboard routes",
+                                value: reachable ? (
+                                    <Timestamp value={administration.checkedAt} />
+                                ) : (
+                                    "Not verified"
+                                ),
+                            },
+                        ]}
+                    />
+                    <div className="space-y-2">
+                        <h3 className="text-sm font-medium">External traffic by app</h3>
+                        <ul className="divide-y divide-primary-700 rounded-xl border border-primary-700 bg-surface-card text-sm">
+                            {tried.map((row) => (
+                                <li key={row.host} className="space-y-1 px-3 py-2">
+                                    <span className="font-medium">{row.host}</span>
+                                    <p
+                                        className={
+                                            row.answered + row.redirected
+                                                ? "text-xs text-primary-300"
+                                                : "text-xs text-amber-300"
+                                        }
+                                    >
+                                        {row.answered + row.redirected
+                                            ? row.answered +
+                                              " answered · " +
+                                              row.redirected +
+                                              " redirected"
+                                            : "No external response"}
+                                        {row.inside > 0 &&
+                                            " · " + row.inside + " internal"}
+                                    </p>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                    {!proven && (
+                        <Notice tone="warning">
+                            At least one selected app must respond to an external request.
+                        </Notice>
+                    )}
+                    {proven && untried.length > 0 && (
+                        <Checkbox
+                            label={"Keep blocking on untested apps: " + untested}
+                            checked={acknowledged === untested}
+                            onChange={(checked) =>
+                                setAcknowledged(checked ? untested : undefined)
+                            }
+                        >
+                            Keep blocking on untested apps ({untested}).
+                        </Checkbox>
+                    )}
+                    <ReasonField value={reason} onChange={setReason} />
+                </>
             )}
-            {proven > 0 && untried.length > 0 && (
-                <Checkbox
-                    label="Keep blocking on the names nobody asked for from outside"
-                    checked={acknowledged}
-                    onChange={setAcknowledged}
-                >
-                    Nobody outside the homelab asked for {untried.join(", ")} during the
-                    trial. Keep blocking there without that check.
-                </Checkbox>
-            )}
-            <ReasonField value={reason} onChange={setReason} />
         </ConfirmDialog>
     );
 }

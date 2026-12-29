@@ -1,5 +1,5 @@
 import type { SecurityStatus } from "@homelab/contracts/security";
-import { Button, DetailSection, Notice } from "@homelab/ui";
+import { Button, DetailSection } from "@homelab/ui";
 import { CircleCheck, CircleDashed, ListChecks, Wrench } from "lucide-react";
 import { useState } from "react";
 
@@ -19,15 +19,16 @@ export function SecuritySetup({
 }) {
     const [confirming, setConfirming] = useState(false);
     const open = setup.steps.filter((step) => !step.done);
+    const passed = setup.steps.filter((step) => step.done);
     // The setup needs the release's files first, and refuses without them.
     const runnable =
         open.some((step) => step.action === "setup") &&
         open.every((step) => step.key !== "files");
     return (
-        <div className="space-y-3 px-4 pb-4 sm:px-5 sm:pb-5">
+        <div className="border-b border-primary-700 p-4 sm:p-5">
             <DetailSection
                 icon={ListChecks}
-                title="Setup on Edge"
+                title="Setup"
                 count={open.length}
                 actions={
                     <Button
@@ -36,61 +37,56 @@ export function SecuritySetup({
                         disabled={!controls || !runnable}
                         onClick={() => setConfirming(true)}
                     >
-                        Run setup…
+                        Run setup
                     </Button>
                 }
             >
-                <ul className="space-y-2 text-sm">
-                    {setup.steps.map((step) => (
+                <ul className="space-y-3 text-sm">
+                    {open.map((step) => (
                         <li key={step.key} className="flex gap-2">
-                            {step.done ? (
-                                <CircleCheck
-                                    size={16}
-                                    aria-hidden="true"
-                                    className="mt-0.5 flex-none text-emerald-300"
-                                />
-                            ) : (
-                                <CircleDashed
-                                    size={16}
-                                    aria-hidden="true"
-                                    className="mt-0.5 flex-none text-amber-300"
-                                />
-                            )}
-                            <span className="min-w-0">
-                                <span className="font-medium text-primary-100">
-                                    {step.label}
-                                </span>
-                                <span className="sr-only">
-                                    {step.done ? " (done)" : " (open)"}
-                                </span>
-                                {!step.done && (
-                                    <span className="block text-xs wrap-anywhere text-primary-300">
-                                        {step.detail} <SetupProvider step={step} />
-                                    </span>
-                                )}
+                            <CircleDashed
+                                size={16}
+                                aria-hidden="true"
+                                className="mt-0.5 flex-none text-amber-300"
+                            />
+                            <span className="min-w-0 wrap-anywhere text-primary-200">
+                                {step.detail || step.label} <SetupProvider step={step} />
                             </span>
                         </li>
                     ))}
                 </ul>
+                {passed.length > 0 && (
+                    <details className="text-sm">
+                        <summary className="cursor-pointer text-primary-300">
+                            {passed.length === 1
+                                ? "1 check passed"
+                                : passed.length + " checks passed"}
+                        </summary>
+                        <ul className="mt-2 space-y-2">
+                            {passed.map((step) => (
+                                <li key={step.key} className="flex gap-2">
+                                    <CircleCheck
+                                        size={16}
+                                        aria-hidden="true"
+                                        className="mt-0.5 flex-none text-emerald-300"
+                                    />
+                                    {step.label}
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
+                )}
             </DetailSection>
-            <Notice tone="neutral">
-                Edge stays in Observe until this list is done and a blocking trial is
-                confirmed. Nothing is refused for this feature meanwhile.
-            </Notice>
+
             {confirming && (
                 <ChangeDialog
+                    disabled={!controls || !runnable}
                     title="Set up detection on Edge?"
-                    description="Edge installs CrowdSec and its command line tool if they are missing, has systemd read this release's units, and starts detection with its two timers. Edge stays in Observe, so nothing is refused. Running the setup again is safe."
+                    description="Install missing CrowdSec tools and start detection and safety timers. Edge stays in Observe."
                     confirmLabel="Run setup"
                     change={{ action: "setup" }}
                     onClose={() => setConfirming(false)}
-                >
-                    <Notice tone="neutral">
-                        A missing program is downloaded from CrowdSec&apos;s releases on
-                        GitHub and checked against its published digest. This can take a
-                        few minutes.
-                    </Notice>
-                </ChangeDialog>
+                />
             )}
         </div>
     );

@@ -1,6 +1,7 @@
 import { ConfirmDialog, Notice } from "@homelab/ui";
 import { useState } from "react";
 
+import { EdgeCommand } from "./EdgeCommand";
 import { ReasonField } from "./ReasonField";
 import { useRequest } from "./useRequest";
 import { useSecurityObserve } from "./useSecurityChange";
@@ -24,8 +25,8 @@ export function ObserveDialog({
             title={pending ? "Stay in Observe?" : "Return to Observe?"}
             description={
                 pending
-                    ? "Edge withdraws the confirmed terms and drops the blocks it kept for them, so blocking does not come back by itself. Detections continue. Sign-in, source limits and rate limits are unchanged."
-                    : "Edge removes the block route and lifts every block. Detections continue. Sign-in, source limits and rate limits are unchanged."
+                    ? "Discard saved blocks and prevent automatic resumption. Detection continues."
+                    : "Lift local and list-based blocks. Detection and sign-in limits stay active."
             }
             confirmLabel={pending ? "Stay in Observe" : "Return to Observe"}
             variant="primary"
@@ -43,9 +44,8 @@ export function ObserveDialog({
         >
             <ReasonField value={reason} onChange={setReason} />
             <Notice tone="neutral">
-                Without the dashboard, run{" "}
-                <code>sudo /usr/local/libexec/homelab-host edge-security off</code> on the
-                Edge console.
+                Emergency stop on Edge
+                <EdgeCommand action="off" />
             </Notice>
         </ConfirmDialog>
     );

@@ -1,4 +1,4 @@
-import { ConfirmDialog, DetailFacts, FormField, Select, Timestamp } from "@homelab/ui";
+import { ConfirmDialog, DetailFacts, FormField, Select } from "@homelab/ui";
 import { useState } from "react";
 
 import { ReasonField } from "./ReasonField";
@@ -11,29 +11,29 @@ const exemptions = [
     ["60", "1 hour"],
     ["360", "6 hours"],
     ["1440", "24 hours"],
-    ["lasting", "Until an operator removes it"],
+    ["lasting", "Until removed"],
 ] as const;
 type Exemption = (typeof exemptions)[number][0];
 
 const texts = {
     unblock: [
         "Lift this block?",
-        "Edge rewrites the block route without this address and asks Traefik which route it uses. Success is reported only when Traefik confirmed it.",
+        "New detections or list entries can block this IP again unless you grant an exemption.",
         "Lift block",
     ],
     drop: [
         "Drop this kept block?",
-        "Edge is in Observe and keeps this block to bring it back with blocking. Edge drops it, so it does not come back, and asks Traefik whether anything is still refused. Success is reported only when Traefik confirmed it.",
+        "Discard this saved block before blocking resumes.",
         "Drop block",
     ],
     exempt: [
         "Exempt this address?",
-        "A list names an address again at every reading, so only an exemption keeps it from being refused. Edge rewrites the route without this address and asks Traefik which route it uses.",
+        "This IP will bypass local and list-based blocks. Sign-in requirements still apply.",
         "Exempt address",
     ],
     unexempt: [
         "Remove this exemption?",
-        "New detections of this address, and a list that names it, can block it again while Block is on.",
+        "This IP can be blocked again by local detections or an active list.",
         "Remove exemption",
     ],
 } as const;
@@ -44,19 +44,22 @@ const texts = {
  */
 export function ClientDialog({
     row,
+    disabled,
     onClose,
 }: {
+    readonly disabled: boolean;
     readonly row: SecurityRow;
     readonly onClose: () => void;
 }) {
     const request = useRequest();
     const [reason, setReason] = useState("");
-    const action = row.action ?? "unblock";
+    const [action] = useState(row.action);
     const [exemption, setExemption] = useState<Exemption>(
         action === "exempt" ? "1440" : "0"
     );
     const change = useSecurityChange();
     const lift = action !== "unexempt";
+    if (!action) return null;
     const client = row.client ?? "";
     const [title, description, confirmLabel] = texts[action];
     return (
@@ -65,7 +68,9 @@ export function ClientDialog({
             description={description}
             confirmLabel={confirmLabel}
             variant="primary"
-            confirmDisabled={!client || reason.trim().length === 0}
+            confirmDisabled={
+                disabled || action !== row.action || !client || reason.trim().length === 0
+            }
             onClose={onClose}
             onConfirm={async () => {
                 await request.run(() =>
@@ -86,19 +91,9 @@ export function ClientDialog({
                 onClose();
             }}
         >
-            <DetailFacts
-                layout="row"
-                items={row.facts.map((fact) => ({
-                    label: fact.label,
-                    value: fact.time ? <Timestamp value={fact.value} /> : fact.value,
-                    ...(fact.detail ? { detail: fact.detail } : {}),
-                }))}
-            />
+            <DetailFacts layout="row" items={[{ label: "Address", value: client }]} />
             {lift && (
-                <FormField
-                    label={action === "exempt" ? "Exempt for" : "Exemption afterwards"}
-                    description="An exempt address is still detected but not blocked, by a detection or by a list. An exemption opens nothing that sign-in or source limits protect."
-                >
+                <FormField label="Exemption">
                     <Select
                         value={exemption}
                         onChange={setExemption}

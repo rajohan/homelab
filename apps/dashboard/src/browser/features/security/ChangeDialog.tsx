@@ -11,6 +11,7 @@ import { useSecurityChange } from "./useSecurityChange";
  * @returns A confirmation that stays open until Edge has answered the change.
  */
 export function ChangeDialog({
+    disabled,
     title,
     description,
     confirmLabel,
@@ -18,6 +19,7 @@ export function ChangeDialog({
     children,
     onClose,
 }: {
+    readonly disabled: boolean;
     readonly title: string;
     readonly description: string;
     readonly confirmLabel: string;
@@ -34,7 +36,7 @@ export function ChangeDialog({
             description={description}
             confirmLabel={confirmLabel}
             variant="primary"
-            confirmDisabled={reason.trim().length === 0}
+            confirmDisabled={disabled || reason.trim().length === 0}
             onClose={onClose}
             onConfirm={async () => {
                 await request.run(() =>

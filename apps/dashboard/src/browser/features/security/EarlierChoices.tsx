@@ -1,5 +1,6 @@
 import type { SecurityOverview } from "@homelab/contracts/security";
 import { ActionGroup, Button, Notice, Timestamp } from "@homelab/ui";
+import { RotateCcw, X } from "lucide-react";
 import { useState } from "react";
 
 import { ChangeDialog } from "./ChangeDialog";
@@ -20,43 +21,44 @@ export function EarlierChoices({
     return (
         <Notice tone="neutral">
             <p>
-                <strong className="font-semibold">Edge was set up again.</strong> The
-                dashboard kept {count} {count === 1 ? "exemption" : "exemptions"} of the
-                earlier installation, last seen <Timestamp value={kept.keptAt} />. This
-                installation started in Observe with none of them. No block and no mode is
-                ever restored.
+                Edge was reinstalled. {count} saved{" "}
+                {count === 1 ? "exemption" : "exemptions"} from{" "}
+                <Timestamp value={kept.keptAt} />.
             </p>
-            <ActionGroup stretch={false}>
+            <ActionGroup className="mt-3">
                 <Button
                     size="sm"
                     variant="secondary"
                     disabled={!controls}
+                    icon={RotateCcw}
                     onClick={() => setRestoring(true)}
                 >
-                    Restore exemptions…
+                    Restore
                 </Button>
                 <Button
                     size="sm"
                     variant="secondary"
                     disabled={!controls}
+                    icon={X}
                     onClick={() => setRestoring(false)}
                 >
-                    Start without them…
+                    Discard
                 </Button>
             </ActionGroup>
             {restoring !== undefined && (
                 <ChangeDialog
+                    disabled={!controls}
                     title={
                         restoring
                             ? "Restore the earlier exemptions?"
-                            : "Start without the earlier exemptions?"
+                            : "Discard saved exemptions?"
                     }
                     description={
                         restoring
-                            ? "Edge takes over the kept exemptions that have not run out. An exempt address is still detected but not blocked. Edge stays in the mode it is in, and blocking still needs a new trial that you confirm."
-                            : "The dashboard forgets the exemptions it kept from the earlier installation. This Edge keeps the ones it has."
+                            ? "Restore unexpired exemptions only. This can lift existing blocks. The mode stays unchanged."
+                            : "Discard only the previous installation’s exemptions."
                     }
-                    confirmLabel={restoring ? "Restore exemptions" : "Start without them"}
+                    confirmLabel={restoring ? "Restore exemptions" : "Discard"}
                     change={{ action: "restore", exemptions: restoring }}
                     onClose={() => setRestoring(undefined)}
                 >
@@ -67,7 +69,12 @@ export function EarlierChoices({
                                     <span className="font-medium text-primary-100">
                                         {row.client}
                                     </span>{" "}
-                                    · {row.reason}
+                                    · {row.reason} ·{" "}
+                                    {row.until ? (
+                                        <Timestamp value={row.until} />
+                                    ) : (
+                                        "Until removed"
+                                    )}
                                 </li>
                             ))}
                         </ul>

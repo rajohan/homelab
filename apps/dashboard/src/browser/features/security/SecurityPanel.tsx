@@ -31,9 +31,13 @@ import { SecurityActivity } from "./SecurityActivity";
 import { SecurityDetail } from "./SecurityDetail";
 import { SecurityLine } from "./SecurityLine";
 import { SecurityMode } from "./SecurityMode";
-import { SecurityNetwork } from "./SecurityNetwork";
 import { securityOverview } from "./securityQuery";
-import { securityRows, type SecurityView, securityViews } from "./securityRows";
+import {
+    securityCount,
+    securityRows,
+    type SecurityView,
+    securityViews,
+} from "./securityRows";
 import { SecuritySetup } from "./SecuritySetup";
 
 /** Say why no security status is shown yet.
@@ -43,37 +47,29 @@ import { SecuritySetup } from "./SecuritySetup";
 function waiting(data: SecurityOverview | undefined) {
     if (!data?.configured)
         return {
-            title: "Edge security is not available",
-            description:
-                "No connected worker has a connection to Edge, so nothing is known and nothing is blocked by this feature.",
+            title: "Security status unknown",
+            description: "No worker is connected to Edge.",
         };
-    if (data.answered === false)
+    if (data.setupHint)
+        return { title: "Set up Edge security", description: data.setupHint };
+    if (data.answered === false || data.capturedAt)
         return {
-            title: "Edge did not answer the security status",
-            description:
-                "Either Edge cannot be reached, or it does not have this release's host tool, its host files and the sudo rule that lets the dashboard read the status. Apply Edge's host files and approve the guarded sudo rule. The checklist here then shows what is left.",
+            title: "Security status unknown",
+            description: "Check the worker connection and Edge configuration.",
         };
     return {
-        title: "Waiting for the first security status from Edge",
-        description: "The worker reads it once a minute.",
+        title: "Waiting for Edge",
+        description: "The first check runs within a minute.",
     };
 }
 
 const lists = {
-    detections: ["Detections", ShieldAlert, "No detections in the last day."],
-    candidates: [
-        "Would block",
-        Siren,
-        "No client would have been blocked in the last day.",
-    ],
+    detections: ["Detections", ShieldAlert, "No detections recorded."],
+    candidates: ["Would block", Siren, "No potential blocks recorded."],
     blocks: ["Local blocks", Ban, "No address is blocked by a detection on Edge."],
-    hits: ["List hits", ListX, "No listed address has asked for a public app."],
+    hits: ["List hits", ListX, "No list hits recorded."],
     exemptions: ["Exemptions", ShieldCheck, "No address is exempt."],
-    lists: [
-        "Lists",
-        ListChecks,
-        "CrowdSec holds no external list. Connect it under External lists to receive the community list.",
-    ],
+    lists: ["Blocklists", ListChecks, "No external lists received."],
     history: ["History", History, "No change has been recorded."],
     coverage: ["Coverage", Eye, "Edge reported no data sources."],
 } as const;
@@ -83,25 +79,38 @@ const lists = {
  */
 export function SecurityPanel() {
     const [search, setSearch] = useState("");
-    const [view, setView] = useState<SecurityView>("detections");
+    const [view, setList] = useState<SecurityView>("detections");
     const [selection, select] = useInspectorSelection<string>();
+    function setView(next: SecurityView) {
+        select(undefined);
+        setList(next);
+    }
     const query = useQuery(securityOverview);
     const data = query.data;
     const status = data?.status;
     const expired = useExpired(
         Math.min(Date.parse(data?.capturedAt ?? ""), query.dataUpdatedAt) + 180_000
     );
+    const deadlinePassed = useExpired(Date.parse(status?.terms?.deadline ?? ""));
+    const trialExpired = status?.actual === "trial" && deadlinePassed;
     const unavailable =
-        !data?.configured || query.isError || data.stale || expired || !status;
+        !data?.configured ||
+        query.isError ||
+        data.answered === false ||
+        data.stale ||
+        expired ||
+        !status;
     const all = status ? securityRows(status, view) : [];
     const needle = search.trim().toLowerCase();
     const rows = all.filter((row) =>
         `${row.title} ${row.subtitle} ${row.state}`.toLowerCase().includes(needle)
     );
+    const expiring = view === "blocks" || view === "exemptions";
     const { ordered, control } = useInventorySort(rows, [
         {
-            label: "Most recent",
-            value: (row) => (row.when ? -Date.parse(row.when) : null),
+            label: expiring ? "Expiry" : "Most recent",
+            value: (row) =>
+                row.when ? (expiring ? 1 : -1) * Date.parse(row.when) : null,
         },
         { label: "Name", value: (row) => row.title },
         { label: "Status", value: (row) => row.state },
@@ -115,13 +124,15 @@ export function SecurityPanel() {
                         icon={Shield}
                         {...waiting(data)}
                         action={
-                            data?.answered === false && (
+                            (data?.setupHint ||
+                                data?.answered === false ||
+                                data?.capturedAt) && (
                                 <Link
                                     className="record-link font-medium"
                                     to="/updates"
                                     hash="configuration"
                                 >
-                                    Open Edge&apos;s host files
+                                    Open configuration
                                 </Link>
                             )
                         }
@@ -130,14 +141,7 @@ export function SecurityPanel() {
             </div>
         );
     const blocking = status.actual !== "observe";
-    const controls = data.controls && !data.busy && !unavailable;
-    const clients = new Set(status.detections.map((row) => row.client).filter(Boolean))
-        .size;
-    const covered = status.coverage.filter((row) => row.available).length;
-    const amount = (key: SecurityView) =>
-        key === "coverage"
-            ? covered + "/" + status.coverage.length
-            : securityRows(status, key).length;
+    const controls = data.controls && !data.busy && !unavailable && !trialExpired;
     const title = (key: SecurityView) => {
         if (key === "candidates" && blocking) return "Blocked";
         // In Observe the only blocks on record are the ones Edge keeps to come back.
@@ -146,45 +150,45 @@ export function SecurityPanel() {
     };
     const selected = ordered.find((row) => row.id === selection);
     const [, Icon, none] = lists[view];
-    const empty =
-        view === "candidates" && blocking
-            ? "No client was blocked in the last day."
-            : none;
+    const empty = view === "candidates" && blocking ? "No blocks recorded." : none;
     return (
         <div className="incident-workspace">
-            <SecurityMode overview={data} unavailable={unavailable} />
+            <SecurityMode
+                overview={data}
+                unavailable={unavailable}
+                trialExpired={trialExpired}
+                controls={controls}
+            />
             {!status.setup.complete && (
                 <SecuritySetup setup={status.setup} controls={controls} />
             )}
-            <SecurityNetwork central={status.central} controls={controls} />
-            <div className="incident-overview">
+
+            <div className="incident-overview security-overview">
                 <fieldset
                     className="incident-counts security-counts"
                     aria-label="Security lists"
                 >
                     {securityViews.map((key) => {
                         const TileIcon = lists[key][1];
+                        const count = securityCount(status, key);
                         const warn =
                             (key === "candidates" ||
                                 key === "blocks" ||
                                 key === "hits") &&
-                            amount(key) !== 0;
+                            count !== 0;
                         return (
                             <button
                                 type="button"
                                 key={key}
                                 aria-pressed={view === key}
-                                onClick={() => {
-                                    select(undefined);
-                                    setView(key);
-                                }}
+                                onClick={() => setView(key)}
                             >
                                 <span>
                                     <TileIcon aria-hidden="true" size={15} />
                                     {title(key)}
                                 </span>
                                 <strong className={warn ? "text-amber-300" : undefined}>
-                                    {amount(key)}
+                                    {count}
                                 </strong>
                             </button>
                         );
@@ -196,19 +200,11 @@ export function SecurityPanel() {
                 icon={Icon}
                 title={title(view)}
                 badge={
-                    <>
-                        <ObservationBadge
-                            configured={data.configured}
-                            available
-                            stale={unavailable}
-                        />
-                        {view === "detections" && (
-                            <span className="text-xs text-primary-400 tabular-nums">
-                                {status.detections.length} detections from {clients}{" "}
-                                clients
-                            </span>
-                        )}
-                    </>
+                    <ObservationBadge
+                        configured={data.configured}
+                        available
+                        stale={unavailable || trialExpired}
+                    />
                 }
                 order={<SortControl label="security records" {...control} />}
                 search={
@@ -219,7 +215,7 @@ export function SecurityPanel() {
                             choices: { list: choice(view, securityViews, setView) },
                         }}
                         label="Search security records"
-                        placeholder="Address, name or rule…"
+                        placeholder="Search records…"
                         clearLabel="Clear security search"
                         value={search}
                         onChange={setSearch}
@@ -228,6 +224,8 @@ export function SecurityPanel() {
             />
             {rows.length > 0 ? (
                 <ScrollList
+                    key={view}
+                    triggerPrefix="security"
                     label={title(view)}
                     framed
                     className="rounded-none border-0 bg-transparent"
@@ -253,6 +251,8 @@ export function SecurityPanel() {
                 <SecurityDetail
                     key={selected.id}
                     row={selected}
+                    checkedAt={status.checkedAt}
+                    unavailable={unavailable || trialExpired}
                     controls={controls}
                     onClose={() => select(undefined)}
                 />

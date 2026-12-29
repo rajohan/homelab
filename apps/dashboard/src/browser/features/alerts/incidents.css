@@ -10,6 +10,10 @@
 .incident-overview:not(:has(.incident-activity)) {
     grid-template-columns: 1fr;
 }
+.security-overview,
+.security-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .incident-counts {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -74,11 +78,6 @@ a.incident-line:focus-visible {
 .rule-counts,
 .security-counts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-/* Four tiles share a narrow row, where a label can take two lines. The numbers of a
-   row stay on one line. */
-.security-counts > button {
-    justify-content: space-between;
 }
 .incident-activity {
     display: grid;
@@ -196,7 +195,7 @@ button.incident-line:focus-visible {
     outline: 2px solid var(--color-accent-300);
     outline-offset: -2px;
 }
-/* Served requests above the line and refused ones below it. */
+/* Total requests above the line and refused ones below it. */
 .security-hour > span:first-child {
     background: #5ca1ff;
 }
@@ -330,7 +329,7 @@ button.incident-line[aria-pressed="true"] {
     }
 }
 @container incidents (width < 23rem) {
-    .incident-activity > div:first-child > span:first-child {
+    .incident-activity:not(.security-activity) > div:first-child > span:first-child {
         width: 100%;
     }
 }
@@ -347,7 +346,7 @@ button.incident-line[aria-pressed="true"] {
         padding-inline: 0.75rem;
         column-gap: 0.45rem;
     }
-    .incident-state {
+    .incident-line:not(.security-line) .incident-state {
         max-width: 5.5rem;
     }
 }
@@ -375,5 +374,230 @@ button.incident-line[aria-pressed="true"] {
     }
     .incident-plot {
         height: 2.25rem;
+    }
+}
+
+/* Security can be full width or share its column with an inspector. */
+@container incidents (width < 31rem) {
+    .security-actions {
+        width: 100%;
+    }
+    .security-actions > button {
+        flex: 1 1 max-content;
+    }
+}
+.security-links {
+    display: grid;
+    border-block: 1px solid var(--color-primary-700);
+}
+.security-links > button {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 0.75rem;
+    padding: 0.75rem 1.25rem;
+    min-height: 3.25rem;
+    text-align: start;
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+.security-links > button + button {
+    border-inline-start: 1px solid var(--color-primary-700);
+}
+.security-links svg {
+    flex: none;
+    color: var(--color-primary-400);
+}
+.security-links [data-ui="open-arrow"] {
+    margin-inline-start: auto;
+}
+.security-links > button:focus-visible {
+    outline: 2px solid var(--color-accent-300);
+    outline-offset: -2px;
+}
+.security-links > button:hover {
+    background: #ffffff08;
+}
+.security-links > button[aria-pressed="true"] {
+    background: #60a5fa12;
+    box-shadow: inset 3px 0 var(--color-accent-400);
+}
+.security-counts > button {
+    justify-content: space-between;
+    padding-inline: 0.6rem;
+}
+.security-activity {
+    gap: 0.65rem;
+    min-width: 0;
+}
+.security-chart-heading,
+.security-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 0.625rem;
+    font-size: 0.75rem;
+    color: var(--color-primary-300);
+    font-variant-numeric: tabular-nums;
+}
+.security-legend > span {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+.security-legend i {
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 50%;
+}
+.security-legend strong {
+    font-weight: 600;
+    color: var(--color-primary-50);
+}
+.security-line {
+    grid-template-columns: 1.25rem minmax(0, 1fr) 11.5rem 7.5rem 7rem 1rem;
+    grid-template-areas:
+        "icon name time duration status arrow"
+        ".    note time duration status arrow";
+    row-gap: 0.2rem;
+    column-gap: 0.75rem;
+    padding-inline: 1.25rem;
+}
+.security-line > svg:first-child {
+    justify-self: center;
+}
+.security-line > svg:last-child {
+    align-self: center;
+}
+.security-note {
+    grid-area: note;
+    min-width: 0;
+}
+.security-line .incident-elapsed {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .security-links > button,
+    button.security-line {
+        transition: background-color 150ms;
+    }
+}
+@container incidents (width < 36rem) or (56rem <= width < 71rem) {
+    .security-counts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: clamp(0.625rem, 4cqi, 1.25rem);
+    }
+    .security-counts > button {
+        flex-direction: row;
+        align-items: center;
+        min-height: 2.5rem;
+        padding-block: 0.375rem;
+    }
+    .security-counts strong {
+        font-size: 1rem;
+    }
+}
+@container incidents (width < 56rem) {
+    .security-line {
+        grid-template-columns: 1.25rem minmax(0, 1fr) 10.5rem 6.25rem 1rem;
+        grid-template-areas:
+            "icon name metrics status arrow"
+            ".    note metrics status arrow";
+        row-gap: 0.25rem;
+    }
+    .security-line .incident-state {
+        align-self: center;
+    }
+    .security-metrics {
+        grid-area: metrics;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 0.25rem;
+    }
+    .security-time-label {
+        display: none;
+    }
+}
+@container incidents (36rem <= width < 56rem) {
+    .security-line .incident-when {
+        justify-content: end;
+    }
+    .security-line .incident-elapsed {
+        order: -1;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        color: var(--color-primary-100);
+    }
+}
+@container incidents (width < 36rem) {
+    .security-links {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .security-links > button {
+        min-height: 2.875rem;
+        padding-block: 0.625rem;
+    }
+    .security-links > button + button {
+        border-inline-start: 0;
+        border-top: 1px solid #ffffff12;
+    }
+    .security-line {
+        grid-template-columns: 1.25rem minmax(0, 1fr) fit-content(50%) 1rem;
+        grid-template-areas:
+            "icon name    status  arrow"
+            ".    note    note    note"
+            ".    metrics metrics metrics";
+        align-items: start;
+    }
+    .security-line .incident-state {
+        align-self: start;
+    }
+    .security-line > svg:last-child {
+        align-self: start;
+        margin-block-start: 0.1875rem;
+    }
+    .security-metrics {
+        flex-flow: row wrap;
+        justify-content: space-between;
+        align-items: center;
+        column-gap: 0.5rem;
+    }
+}
+@media (width < 40rem) {
+    .security-links > button,
+    .security-line {
+        padding-inline: 1rem;
+    }
+}
+@container incidents (width < 26rem) {
+    .security-links time {
+        display: none;
+    }
+    .security-legend > span {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        row-gap: 0;
+    }
+    .security-legend strong {
+        grid-column: 1 / -1;
+        font-size: 0.875rem;
+    }
+}
+@container incidents (width < 21rem) {
+    .security-counts > button {
+        padding-inline: 0.375rem;
+    }
+    .security-line {
+        column-gap: 0.5rem;
+    }
+}
+@container incidents (width < 18rem) {
+    .security-line {
+        column-gap: 0.375rem;
+        font-size: 0.8125rem;
+        padding-inline: 1rem 0.5rem;
     }
 }

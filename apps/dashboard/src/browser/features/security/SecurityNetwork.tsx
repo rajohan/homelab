@@ -5,192 +5,198 @@ import {
     Button,
     DetailFacts,
     DetailSection,
+    Inspector,
     Notice,
     Timestamp,
 } from "@homelab/ui";
-import { Globe, Plug, RefreshCw, Unplug } from "lucide-react";
+import { Globe, ListChecks, Plug, RefreshCw, Unplug } from "lucide-react";
 import { useState } from "react";
 
+import { AskMira } from "../operator/AskMira";
 import { ChangeDialog } from "./ChangeDialog";
+import { EdgeCommand } from "./EdgeCommand";
+import { listConnection } from "./securityRows";
 
 const dialogs = {
     connect: {
-        title: "Connect CrowdSec to its Central API?",
+        title: "Connect to CrowdSec?",
         description:
-            "CrowdSec on Edge registers as a machine with CrowdSec's Central API at api.crowdsec.net and then receives the free community list. No Console account and no payment is needed.",
+            "Register Edge with the Central API to receive the free community list. Connecting alone does not enable blocking.",
         confirmLabel: "Connect",
     },
     refresh: {
-        title: "Refresh the connection?",
+        title: "Refresh connection?",
         description:
-            "Edge starts CrowdSec again so that it signs in to the Central API anew and learns what the Console says about it. Detection pauses for a few seconds. Blocking does not depend on CrowdSec running.",
-        confirmLabel: "Refresh connection",
+            "Restart CrowdSec to refresh sign-in and subscriptions. Detection pauses briefly.",
+        confirmLabel: "Refresh",
     },
     disconnect: {
-        title: "Disconnect from the Central API?",
+        title: "Disconnect from CrowdSec?",
         description:
-            "Edge removes the registration, forgets every listed address and closes CrowdSec to the network again. Lists stop being refused at once. Blocks from Edge's own detections stay.",
+            "Remove the local registration and stop list-based blocking. Local detections and blocks stay active.",
         confirmLabel: "Disconnect",
     },
 } as const;
 
-/** Say how CrowdSec stands with its Central API in one word and one sentence.
- * @param central - The connection as Edge reported it.
- * @returns A badge tone, a label and what it means.
- */
-function connection(central: SecurityStatus["central"]) {
-    if (!central.registered)
-        return [
-            "neutral",
-            "Local only",
-            "CrowdSec reaches nothing outside Edge and receives no list.",
-        ] as const;
-    if (central.connected && central.reached !== false)
-        return [
-            "positive",
-            "Signed in",
-            "CrowdSec receives the community list and the lists its Console account subscribes to.",
-        ] as const;
-    return [
-        "warning",
-        "Not signed in",
-        "CrowdSec could not sign in to the Central API when it last started. Detection runs without the lists, and Edge tries again by itself.",
-    ] as const;
-}
-
-/** The optional connection to CrowdSec's Central API: what is connected, what it shares and what it brought.
- * @param props - The connection Edge reported and whether a change can be sent right now.
- * @returns The connection with the controls to connect, refresh and disconnect it.
+/** Manage Edge's optional connection to the Central API separately from blocking.
+ * @param props - The reported registration, access and freshness, and the panel's close action.
+ * @returns List totals, sharing status, and the actions for this registration.
  */
 export function SecurityNetwork({
     central,
+    checkedAt,
     controls,
+    unavailable,
+    onClose,
 }: {
     readonly central: SecurityStatus["central"];
+    readonly checkedAt: string;
     readonly controls: boolean;
+    readonly unavailable: boolean;
+    readonly onClose: () => void;
 }) {
     const [dialog, setDialog] = useState<keyof typeof dialogs>();
-    const [tone, label, meaning] = connection(central);
-    const addresses = central.sources.reduce((sum, row) => sum + row.addresses, 0);
-    const shared = central.sharingOff === false;
-    const account = central.enrolled
-        ? ["Enrolled", central.plan].filter(Boolean).join(" · ")
-        : "Not enrolled";
+    const [connection] = listConnection(central);
+    const sharingProblem = central.sharingOff === false ? "Check settings" : "Unknown";
+    const account = central.enrolled ? central.plan || "Enrolled" : "Not enrolled";
     return (
-        <div className="space-y-3 px-4 pb-4 sm:px-5 sm:pb-5">
-            <DetailSection
-                icon={Globe}
-                title="External lists"
-                actions={
-                    <>
-                        <Badge tone={tone}>{label}</Badge>
-                        <ActionGroup stretch={false}>
-                            {central.registered ? (
-                                <>
-                                    <Button
-                                        size="sm"
-                                        icon={RefreshCw}
-                                        variant="secondary"
-                                        disabled={!controls}
-                                        onClick={() => setDialog("refresh")}
-                                    >
-                                        Refresh connection…
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        icon={Unplug}
-                                        variant="secondary"
-                                        disabled={!controls}
-                                        onClick={() => setDialog("disconnect")}
-                                    >
-                                        Disconnect…
-                                    </Button>
-                                </>
-                            ) : (
-                                <Button
-                                    size="sm"
-                                    icon={Plug}
-                                    variant="secondary"
-                                    disabled={!controls}
-                                    onClick={() => setDialog("connect")}
-                                >
-                                    Connect…
-                                </Button>
-                            )}
-                        </ActionGroup>
-                    </>
-                }
-            >
-                <DetailFacts
-                    items={[
-                        { label: "CrowdSec Central API", value: label, detail: meaning },
-                        ...(central.registered
-                            ? [
-                                  {
-                                      label: "Console account",
-                                      value: account,
-                                      detail: central.enrolled
-                                          ? "Lists the account subscribes to arrive with the community list."
-                                          : "The community list needs no account. Subscribed lists do.",
-                                  },
-                                  {
-                                      label: "Lists last read",
-                                      value: central.readAt ? (
-                                          <Timestamp value={central.readAt} />
-                                      ) : (
-                                          "Not read yet"
-                                      ),
-                                      detail:
-                                          central.sources.length +
-                                          " sources with " +
-                                          addresses +
-                                          " single addresses",
-                                  },
-                                  {
-                                      label: "Refused now",
-                                      value: central.enforced + " listed addresses",
-                                      detail:
-                                          "At most " +
-                                          central.limit +
-                                          ". A list is refused only after you select it in a blocking trial and confirm it.",
-                                  },
-                              ]
-                            : []),
-                        {
-                            label: "Shared by Edge",
-                            value: shared ? "Not as shipped" : "Nothing",
-                            detail: central.registered
-                                ? "No event, client address or log line leaves Edge. CrowdSec sends its machine name, version and rule names when it signs in."
-                                : "Edge contacts nothing outside itself for this feature.",
-                        },
-                    ]}
+        <Inspector
+            title="External lists"
+            icon={Globe}
+            returnTo="security"
+            navigation={
+                <AskMira
+                    subject={{
+                        kind: "security check",
+                        name: "External lists",
+                        host: "edge",
+                        service: "CrowdSec",
+                        at: checkedAt,
+                        status: unavailable ? "Unknown" : connection,
+                    }}
                 />
-            </DetailSection>
-            {central.registered && central.failedAt && (
-                <Notice tone="warning">
-                    Edge could not read the lists from CrowdSec{" "}
-                    <Timestamp value={central.failedAt} />. It keeps what it read before
-                    until those entries run out, and reads again every five minutes.
-                </Notice>
-            )}
-            {shared && (
-                <Notice tone="danger">
-                    CrowdSec&apos;s Console options on Edge are not the ones this release
-                    ships, so a sharing option may be on. Apply Edge&apos;s host files to
-                    put them back.
-                </Notice>
-            )}
-            {central.registered && !central.enrolled && (
-                <Notice tone="neutral">
-                    To use lists from a CrowdSec Console account, run{" "}
-                    <code>sudo /usr/local/libexec/homelab-host edge-security enroll</code>{" "}
-                    on the Edge console, open the link it prints while signed in to the
-                    Console, accept Edge there, then refresh the connection here.
-                </Notice>
-            )}
+            }
+            titleAccessory={
+                unavailable ? <Badge tone="warning">Last known</Badge> : undefined
+            }
+            onClose={onClose}
+            footer={
+                <ActionGroup>
+                    {central.registered ? (
+                        <>
+                            <Button
+                                icon={Unplug}
+                                variant="secondary"
+                                disabled={!controls}
+                                onClick={() => setDialog("disconnect")}
+                            >
+                                Disconnect
+                            </Button>
+                            <Button
+                                icon={RefreshCw}
+                                variant="secondary"
+                                disabled={!controls}
+                                onClick={() => setDialog("refresh")}
+                            >
+                                Refresh
+                            </Button>
+                        </>
+                    ) : (
+                        <Button
+                            icon={Plug}
+                            disabled={!controls}
+                            onClick={() => setDialog("connect")}
+                        >
+                            Connect
+                        </Button>
+                    )}
+                </ActionGroup>
+            }
+        >
+            <div className="space-y-4 wrap-anywhere">
+                <DetailSection icon={Globe} title="CrowdSec" framed={false}>
+                    {central.registered ? (
+                        <DetailFacts
+                            layout="list"
+                            items={[
+                                { label: "Central API", value: connection },
+                                { label: "Console", value: account },
+                                {
+                                    label: "Signal sharing",
+                                    value:
+                                        central.sharingOff === true
+                                            ? "Off"
+                                            : sharingProblem,
+                                },
+                            ]}
+                        />
+                    ) : (
+                        <p className="text-sm text-primary-300">
+                            Local detection only. Connect to receive the free community
+                            list.
+                        </p>
+                    )}
+                </DetailSection>
+                {connection === "Offline" && !unavailable && (
+                    <Notice tone="warning">
+                        CrowdSec will retry the connection automatically.
+                    </Notice>
+                )}
+                {central.sharingOff !== true && central.registered && (
+                    <Notice tone="warning">
+                        Signal sharing is unverified. Check the host files on Edge.
+                    </Notice>
+                )}
+                {central.registered && (
+                    <DetailSection icon={ListChecks} title="List updates">
+                        <DetailFacts
+                            layout="list"
+                            items={[
+                                {
+                                    label: "Last read",
+                                    value: central.readAt ? (
+                                        <Timestamp value={central.readAt} />
+                                    ) : (
+                                        "Not yet read"
+                                    ),
+                                },
+                                { label: "Sources", value: central.sources.length },
+                                {
+                                    label: "Addresses",
+                                    value: central.sources
+                                        .reduce((sum, row) => sum + row.addresses, 0)
+                                        .toLocaleString("en"),
+                                },
+                                {
+                                    label: "Blocking",
+                                    value:
+                                        central.enforced.toLocaleString("en") +
+                                        " / " +
+                                        central.limit.toLocaleString("en"),
+                                },
+                            ]}
+                        />
+                    </DetailSection>
+                )}
+                {central.registered && !central.enrolled && (
+                    <details className="group rounded-xl border border-primary-700 bg-surface-card text-sm">
+                        <summary className="cursor-pointer p-3 font-medium">
+                            Add Console subscriptions
+                        </summary>
+                        <div className="space-y-2 px-3 pb-3 text-primary-300">
+                            <p>
+                                Run on Edge, accept the link in CrowdSec Console, then
+                                refresh here.
+                            </p>
+                            <EdgeCommand action="enroll" />
+                        </div>
+                    </details>
+                )}
+            </div>
             {dialog && (
                 <ChangeDialog
                     {...dialogs[dialog]}
+                    disabled={!controls || (dialog === "connect") === central.registered}
                     change={{
                         action: dialog === "disconnect" ? "disconnect" : "connect",
                     }}
@@ -198,22 +204,17 @@ export function SecurityNetwork({
                 >
                     {dialog === "connect" && (
                         <Notice tone="neutral">
-                            What leaves Edge: a machine name and password CrowdSec makes
-                            up, its version, the names of its detection rules, and
-                            Edge&apos;s public address as the sender. Sharing of signals
-                            is off and stays off, so no event, client address or log line
-                            is sent. Nothing is refused because of a list until you select
-                            it in a blocking trial and confirm it.
+                            CrowdSec receives Edge’s registration credentials, public IP,
+                            version and rule names. Client events and logs stay on Edge.
                         </Notice>
                     )}
                     {dialog === "disconnect" && (
                         <Notice tone="neutral">
-                            The machine stays listed at CrowdSec until it is removed in
-                            the Console or runs out there. Edge keeps no password for it.
+                            The device may remain in CrowdSec Console.
                         </Notice>
                     )}
                 </ChangeDialog>
             )}
-        </div>
+        </Inspector>
     );
 }

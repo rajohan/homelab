@@ -18,7 +18,8 @@ export function SecurityLine({
     return (
         <button
             type="button"
-            className="incident-line"
+            id={"security-" + row.id}
+            className="incident-line security-line"
             aria-pressed={selected}
             onClick={onOpen}
         >
@@ -27,21 +28,33 @@ export function SecurityLine({
                 <span className="line-clamp-2 font-medium wrap-anywhere">
                     <BreakableName>{row.title}</BreakableName>
                 </span>
-                <span className="line-clamp-2 text-xs wrap-anywhere text-primary-400">
-                    {row.subtitle}
+            </span>
+            <Badge className="incident-state" tone={row.tone}>
+                {row.state}
+            </Badge>
+            <span className="security-note line-clamp-2 text-xs wrap-anywhere text-primary-400">
+                {row.subtitle}
+            </span>
+            <span className="security-metrics contents">
+                <span className="incident-when">
+                    {row.when && (
+                        <span
+                            className={
+                                row.whenLabel === "Expires"
+                                    ? undefined
+                                    : "security-time-label"
+                            }
+                        >
+                            {row.whenLabel}
+                        </span>
+                    )}
+                    {row.when ? (
+                        <Timestamp value={row.when} />
+                    ) : (
+                        (row.whenText ?? "Not reported")
+                    )}
                 </span>
-            </span>
-            <span className="incident-when">
-                <span>{row.whenLabel}</span>
-                {row.when ? (
-                    <Timestamp value={row.when} />
-                ) : (
-                    (row.whenText ?? "Not reported")
-                )}
-            </span>
-            <span className="incident-elapsed">{row.measure}</span>
-            <span className="incident-state">
-                <Badge tone={row.tone}>{row.state}</Badge>
+                {row.measure && <span className="incident-elapsed">{row.measure}</span>}
             </span>
             <OpenArrow />
         </button>

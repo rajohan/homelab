@@ -1,73 +1,59 @@
 import type { SecurityOverview } from "@homelab/contracts/security";
+import { Badge, Button, Notice, OpenArrow, SectionHeader, Timestamp } from "@homelab/ui";
 import {
-    ActionGroup,
-    Badge,
-    Button,
-    DetailFacts,
-    DetailSection,
-    Notice,
-    Timestamp,
-} from "@homelab/ui";
-import { Check, Shield, ShieldAlert, Undo2 } from "lucide-react";
+    Check,
+    Globe,
+    Shield,
+    ShieldAlert,
+    SlidersHorizontal,
+    Undo2,
+} from "lucide-react";
 import { useState } from "react";
 
+import { useInspectorSelection } from "../../layout/useInspectorSelection";
+import { AskMira } from "../operator/AskMira";
 import { ActivateDialog } from "./ActivateDialog";
 import { ConfirmBlockDialog } from "./ConfirmBlockDialog";
 import { EarlierChoices } from "./EarlierChoices";
+import { EdgeCommand } from "./EdgeCommand";
 import { LastChange } from "./LastChange";
 import { ObserveDialog } from "./ObserveDialog";
+import { ProtectionDetails } from "./ProtectionDetails";
 import { SecurityGap } from "./SecurityGap";
-import { who } from "./securityRows";
+import { SecurityNetwork } from "./SecurityNetwork";
+import { listConnection, modeLabels, modeTones } from "./securityRows";
 
-const modes = {
-    observe: ["Observe", "neutral", "Detections are recorded. Nothing is refused."],
-    trial: [
-        "Blocking on trial",
-        "warning",
-        "New detections block on the selected names until the trial ends.",
-    ],
-    block: ["Blocking", "danger", "New detections block on the selected names."],
-} as const;
-
-/** Put terms of blocking in one line.
- * @param terms - The names, lists and time per address.
- * @returns The names, how many lists, and the minutes one address stays blocked.
- */
-function scope(terms: {
-    readonly hosts: readonly string[];
-    readonly lists: readonly string[];
-    readonly banMinutes: number;
-}) {
-    const lists = terms.lists.length;
-    return (
-        terms.hosts.join(", ") +
-        (lists ? " · " + lists + (lists === 1 ? " list" : " lists") : "") +
-        " · " +
-        terms.banMinutes +
-        " minutes per address"
-    );
-}
-
-/** The one place where the mode is shown and changed.
- * @param props - The stored overview and whether it is too old to act on.
- * @returns What Traefik enforces now apart from what was asked for, the last contact, and the controls the mode allows.
+/** Keep the reported mode and a way back to Observe visible even when a check fails.
+ * @param props - Worker status and whether the last observation is trustworthy.
+ * @returns Mode controls, exceptions and links to the two detail panels.
  */
 export function SecurityMode({
     overview,
     unavailable,
+    trialExpired,
+    controls,
 }: {
     readonly overview: SecurityOverview;
     readonly unavailable: boolean;
+    readonly trialExpired: boolean;
+    readonly controls: boolean;
 }) {
     const [dialog, setDialog] = useState<"activate" | "confirm" | "observe">();
+    const [panel, open] = useInspectorSelection<"mode" | "network">();
     const status = overview.status;
     if (!status) return null;
-    const [label, tone, meaning] = modes[status.actual];
-    const { terms, policy, requested, returned, divergence, health } = status;
-    const ready = overview.controls && !overview.busy;
-    // Confirmed terms while Edge is in Observe mean blocking comes back by itself.
-    const pending = status.actual === "observe" && Boolean(policy);
-    const fresh = ready && !unavailable;
+    const { actual, terms, policy, requested, returned, divergence, health, central } =
+        status;
+    const label = modeLabels[actual];
+    const pending = actual === "observe" && Boolean(policy);
+    const canStop = actual !== "observe" || pending || Boolean(health.lingeringSince);
+    const offerTrial =
+        actual === "observe" && status.setup.complete && !health.lingeringSince;
+    const canStart =
+        offerTrial &&
+        controls &&
+        health.missing.length === 0 &&
+        !divergence?.waiting.length;
     const returnedLast =
         returned && (!requested || Date.parse(returned.at) >= Date.parse(requested.at));
     const earlier =
@@ -76,173 +62,217 @@ export function SecurityMode({
         overview.kept.installation !== status.installation
             ? overview.kept
             : undefined;
+    const uncertain = unavailable || trialExpired || Boolean(health.lingeringSince);
+    const mode =
+        actual === "observe" && !status.setup.complete ? "Setup required" : label;
+    const [connection, connectionTone] = listConnection(central);
+    const issue =
+        overview.answered === false ? "Edge did not respond." : "Status is stale.";
+    const failed =
+        overview.change?.refused ||
+        overview.change?.measured?.checks?.some((check) => !check.ok);
+    const showMissing =
+        actual === "observe" &&
+        status.setup.complete &&
+        !divergence &&
+        !status.emergencyStop &&
+        health.missing.length > 0;
     return (
-        <div className="space-y-3 p-4 sm:p-5">
-            <DetailSection
-                icon={Shield}
-                title="Edge security"
-                framed={false}
-                actions={
-                    <>
-                        <Badge tone={unavailable ? "neutral" : tone}>
-                            {unavailable ? "Last known: " + label : label}
-                        </Badge>
-                        <ActionGroup stretch={false}>
-                            {status.actual === "observe" && (
+        <>
+            <div className="space-y-3 p-4 sm:px-5">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                    <div className="grid min-h-11 min-w-[min(100%,16rem)] flex-1 content-center">
+                        <SectionHeader
+                            icon={Shield}
+                            title="Edge security"
+                            order={
+                                <div className="flex h-6 shrink-0 items-center self-start">
+                                    <AskMira
+                                        subject={{
+                                            kind: "security check",
+                                            name: "Edge security",
+                                            service: "CrowdSec",
+                                            host: "edge",
+                                            status: uncertain ? "Unknown" : mode,
+                                            at: status.checkedAt,
+                                        }}
+                                    />
+                                </div>
+                            }
+                            badge={
+                                <Badge tone={uncertain ? "warning" : modeTones[actual]}>
+                                    {uncertain ? "Unknown" : mode}
+                                </Badge>
+                            }
+                        />
+                    </div>
+                    {(canStop || status.setup.complete) && (
+                        <div className="security-actions flex flex-wrap justify-end gap-2">
+                            {canStop && (
                                 <Button
-                                    size="sm"
-                                    icon={ShieldAlert}
-                                    variant="secondary"
-                                    disabled={
-                                        !fresh ||
-                                        health.missing.length > 0 ||
-                                        !status.setup.complete
-                                    }
-                                    onClick={() => setDialog("activate")}
-                                >
-                                    Start blocking trial…
-                                </Button>
-                            )}
-                            {status.actual === "trial" && (
-                                <Button
-                                    size="sm"
-                                    icon={Check}
-                                    disabled={!fresh}
-                                    onClick={() => setDialog("confirm")}
-                                >
-                                    Keep blocking…
-                                </Button>
-                            )}
-                            {(status.actual !== "observe" || pending) && (
-                                <Button
-                                    size="sm"
+                                    size="field"
                                     icon={Undo2}
                                     variant="secondary"
                                     disabled={!overview.controls}
                                     onClick={() => setDialog("observe")}
                                 >
-                                    {pending ? "Stay in Observe…" : "Return to Observe…"}
+                                    {pending ? "Stay in Observe" : "Return to Observe"}
                                 </Button>
                             )}
-                        </ActionGroup>
-                    </>
-                }
-            >
-                <DetailFacts
-                    items={[
-                        { label: "Enforced now", value: label, detail: meaning },
-                        {
-                            label: "Wanted",
-                            value: requested ? (
-                                <>
-                                    {modes[requested.mode][0]} ·{" "}
-                                    <Timestamp value={requested.at} />
-                                </>
-                            ) : (
-                                "Nothing requested"
-                            ),
-                            ...(requested ? { detail: who(requested.actor, true) } : {}),
-                        },
-                        {
-                            label: "Confirmed terms",
-                            value: policy ? scope(policy) : "None",
-                            detail: policy
-                                ? "Confirmed by " +
-                                  who(policy.actor, true) +
-                                  ". Edge resumes them by itself after an ordinary restart."
-                                : "Blocking never comes back by itself without terms an operator confirmed after a trial.",
-                        },
-                        {
-                            label: "Scope now",
-                            value: terms ? scope(terms) : "No name is blocked",
-                            detail: "Administration, Auth, the dashboard, SSH, DNS and internal traffic are never blocked.",
-                        },
-                        {
-                            label: "Last contact with Edge",
-                            value: <Timestamp value={status.checkedAt} />,
-                            detail: "Edge returns to Observe after five minutes without contact and resumes confirmed terms when contact is back.",
-                        },
-                    ]}
-                />
-            </DetailSection>
-            {!overview.configured && (
-                <Notice tone="warning">
-                    No connected worker reads Edge security. This is the last stored
-                    status, and controls are off.
-                </Notice>
-            )}
-            {overview.configured && unavailable && (
-                <Notice tone="warning">
-                    The status is out of date. Edge returns to Observe by itself after
-                    five minutes without contact.
-                    {overview.answered === false &&
-                        " Edge did not answer the newest read."}
-                </Notice>
-            )}
-            {divergence && <SecurityGap gap={divergence} />}
-            {health.lingeringSince && (
-                <Notice tone="danger">
-                    Edge removed the block route, but Traefik has not confirmed that it
-                    stopped refusing. On the Edge console run{" "}
-                    <code>sudo /usr/local/libexec/homelab-host edge-security off</code>{" "}
-                    and follow what it prints.
-                </Notice>
-            )}
-            {status.emergencyStop && (
-                <Notice tone="warning">
-                    The emergency stop was used on Edge. Blocking stays off until you turn
-                    it on again here.
-                </Notice>
-            )}
-            {status.actual === "trial" && terms?.deadline && (
-                <Notice tone="warning">
-                    The trial ends <Timestamp value={terms.deadline} />. Open the
-                    dashboard and one public app from outside, then keep blocking. Without
-                    that, Edge returns to Observe.
-                </Notice>
-            )}
-            {status.actual === "observe" && returned && returnedLast && !divergence && (
-                <Notice tone="neutral">
-                    Edge returned to Observe <Timestamp value={returned.at} />:{" "}
-                    {returned.reason}
-                </Notice>
-            )}
-            {status.actual === "observe" && health.missing.length > 0 && (
-                <Notice tone="neutral">
-                    Blocking cannot start yet:
-                    <ul className="mt-1 list-disc space-y-1 ps-5">
+                            {offerTrial && (
+                                <Button
+                                    size="field"
+                                    icon={ShieldAlert}
+                                    variant="secondary"
+                                    disabled={!canStart}
+                                    onClick={() => setDialog("activate")}
+                                >
+                                    Start blocking trial
+                                </Button>
+                            )}
+                            {actual === "trial" && (
+                                <Button
+                                    size="field"
+                                    icon={Check}
+                                    disabled={!controls}
+                                    onClick={() => setDialog("confirm")}
+                                >
+                                    Keep blocking
+                                </Button>
+                            )}
+                        </div>
+                    )}
+                </div>
+                {unavailable && (
+                    <Notice tone="warning">
+                        {overview.configured ? issue : "Worker offline."} Last reported{" "}
+                        {label} <Timestamp value={status.checkedAt} />.
+                    </Notice>
+                )}
+                {health.lingeringSince && (
+                    <Notice tone="danger">
+                        Traefik may still be blocking. Run on Edge to stop it.
+                        <EdgeCommand action="off" />
+                    </Notice>
+                )}
+                {divergence && <SecurityGap gap={divergence} />}
+                {status.emergencyStop && (
+                    <Notice tone="warning">
+                        Emergency stop active. A new trial is required.
+                    </Notice>
+                )}
+                {trialExpired && !unavailable && (
+                    <Notice tone="warning">
+                        Trial ended. Waiting for Edge to confirm the mode.
+                    </Notice>
+                )}
+                {actual === "trial" &&
+                    terms?.deadline &&
+                    !unavailable &&
+                    !trialExpired && (
+                        <Notice tone="warning">
+                            Trial ends <Timestamp value={terms.deadline} />. Test the
+                            dashboard and a selected app from outside your network.
+                        </Notice>
+                    )}
+                {actual === "observe" &&
+                    returned &&
+                    returnedLast &&
+                    !divergence &&
+                    !status.emergencyStop && (
+                        <Notice tone="neutral">
+                            Returned to Observe <Timestamp value={returned.at} />.{" "}
+                            {returned.reason}
+                        </Notice>
+                    )}
+                {showMissing && (
+                    <Notice tone="warning">
                         {health.missing.map((item) => (
-                            <li key={item}>{item}</li>
+                            <p key={item}>{item}</p>
                         ))}
-                    </ul>
-                </Notice>
+                    </Notice>
+                )}
+                {overview.busy && <Notice tone="neutral">Applying changes…</Notice>}
+                {earlier && status.setup.complete && (
+                    <EarlierChoices kept={earlier} controls={controls} />
+                )}
+                {failed && overview.change && <LastChange change={overview.change} />}
+                {central.sharingOff === false && (
+                    <Notice tone="danger">
+                        CrowdSec sharing settings changed. Check the configuration on
+                        Edge.
+                    </Notice>
+                )}
+                {central.registered && central.failedAt && (
+                    <Notice tone="warning">
+                        List refresh failed <Timestamp value={central.failedAt} />.
+                        Existing entries remain until expiry.
+                    </Notice>
+                )}
+            </div>
+            <div className="security-links">
+                <button
+                    type="button"
+                    aria-pressed={panel === "mode"}
+                    onClick={() => open("mode")}
+                >
+                    <SlidersHorizontal size={20} aria-hidden="true" />
+                    <span>Mode details</span>
+                    <Timestamp
+                        className="text-xs text-primary-400"
+                        value={status.checkedAt}
+                    />
+                    <OpenArrow />
+                </button>
+                <button
+                    type="button"
+                    aria-pressed={panel === "network"}
+                    onClick={() => open("network")}
+                >
+                    <Globe size={20} aria-hidden="true" />
+                    <span>External lists</span>
+                    <Badge tone={unavailable ? "neutral" : connectionTone}>
+                        {unavailable ? "Unknown" : connection}
+                    </Badge>
+                    <OpenArrow />
+                </button>
+            </div>
+            {panel === "mode" && (
+                <ProtectionDetails
+                    status={status}
+                    change={overview.change}
+                    unavailable={uncertain}
+                    onClose={() => open(undefined)}
+                />
             )}
-            {overview.busy && (
-                <Notice tone="neutral">
-                    A security change is in progress. A return to Observe is accepted
-                    meanwhile and carried out as soon as that change ends.
-                </Notice>
+            {panel === "network" && (
+                <SecurityNetwork
+                    central={central}
+                    checkedAt={status.checkedAt}
+                    controls={controls}
+                    unavailable={unavailable}
+                    onClose={() => open(undefined)}
+                />
             )}
-            {earlier && status.setup.complete && (
-                <EarlierChoices kept={earlier} controls={fresh} />
-            )}
-            {overview.change && <LastChange change={overview.change} />}
             {dialog === "activate" && (
                 <ActivateDialog
                     status={status}
                     kept={overview.kept ?? undefined}
+                    disabled={!canStart}
                     onClose={() => setDialog(undefined)}
                 />
             )}
             {dialog === "confirm" && (
                 <ConfirmBlockDialog
                     status={status}
+                    disabled={!controls}
+                    ended={trialExpired || actual !== "trial"}
                     onClose={() => setDialog(undefined)}
                 />
             )}
             {dialog === "observe" && (
                 <ObserveDialog pending={pending} onClose={() => setDialog(undefined)} />
             )}
-        </div>
+        </>
     );
 }

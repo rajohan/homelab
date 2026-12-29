@@ -12,10 +12,7 @@ export function ReasonField({
     readonly onChange: (value: string) => void;
 }) {
     return (
-        <FormField
-            label="Reason"
-            description="Recorded with your account in the security history."
-        >
+        <FormField label="Reason">
             <Input
                 value={value}
                 maxLength={500}
