@@ -75,9 +75,10 @@ For an IPv6 client, whose bucket is its /64, Edge reads those and blocks an addr
 sent at least a quarter of them, and never for fewer than three. The address that made the burst
 is blocked. A neighbour in the same /64 that made a mistake or two meanwhile is not, and each of
 several senders is judged by its own share. When the burst was spread so thin that no address
-sent a quarter of it, the detection is listed with the /64 and the result **Nobody blocked**,
-and Edge blocks no one: it does not guess. A detection shows the /64, how many requests are
-kept, how many addresses they came from and how many this address sent.
+sent a quarter of it, the detection is listed with the /64 and the result **No block**, and Edge
+blocks no one: it does not guess. A detection's row shows the requests of its one address, with
+a plus when CrowdSec kept only part of the burst. Its details show the whole alert: the /64, how
+many requests are kept, how many addresses they came from and how many this address sent.
 
 Auth answers a sign-in with status 401 when it refuses the username and password. Traefik logs
 that answer on the route `homelab-auth-signin`, which matches `POST /api/login` on Auth's name
@@ -91,7 +92,7 @@ answer it.
 
 Guessing at one account therefore ends at Auth's limit after ten refusals, below the 12 that can
 block. The lower limit reports it: more than 5 refusals faster than one a minute are listed as
-**Reported only**. No block is ever made for that detection, because a handful of mistyped
+**Report only**. No block is ever made for that detection, because a handful of mistyped
 passwords from a shared address must not keep anyone from the public apps. The limit that can
 block is reached by a client that tries several accounts, and by guessing at one account that
 falls on both sides of the end of Auth's five-minute window. Its detection then takes the place
@@ -160,22 +161,30 @@ Edge measures three things, and each has its own time on the page. None stands i
 - **Block route.** Traefik refuses a request that carries the probe value of the current route
   file, on every selected name and on IPv4 and IPv6. The agent asks again about once a minute
   while Edge blocks. This says which file Traefik uses, and nothing about Auth or the dashboard.
-- **Administration.** Auth and the dashboard are each asked through Traefik, on IPv4 and IPv6,
-  with the probe values of the route file. Each has to answer its health check `/health/ready`
-  with status 200, its own service name and `ok`, which is what Monitor's probes of the same
-  addresses require. Auth's entry `/dashboard` has to lead to the dashboard's sign-in page, and
-  that page has to lead to Auth. An error status such as 500 or 503, a page that is no health
-  answer, another service on the name, any other redirect, a refusal by a route of this feature
-  and no answer on one address family all fail the check. It runs before and after an
-  activation, at **Keep blocking** and before blocking comes back by itself. The page shows when
-  it last ran and the first answer that was wrong. Nobody signs in for it, so it shows that both
-  services are up and reachable past the block route, and not that a sign-in succeeds.
+- **Auth and Dashboard routes**, the administration check. Auth and the dashboard are each asked
+  through Traefik, on IPv4 and IPv6, with the probe values of the route file. Each has to answer
+  its health check `/health/ready` with status 200, its own service name and `ok`, which is what
+  Monitor's probes of the same addresses require. Auth's entry `/dashboard` has to lead to the
+  dashboard's sign-in page, and that page has to lead to Auth. An error status such as 500 or
+  503, a page that is no health answer, another service on the name, any other redirect, a
+  refusal by a route of this feature and no answer on one address family all fail the check. It
+  runs before and after an activation, at **Keep blocking**, and before and after blocking comes
+  back by itself. Nothing else sets its time, and a request to a public app never does. The page
+  shows when it last ran and the first answer that was wrong. Nobody signs in for it, so it
+  shows that both services are up and reachable past the block route, and not that a sign-in
+  succeeds.
 - **Outside traffic.** What Traefik served on each selected name to clients outside the homelab
   during the trial, as described under **Block** above.
 
-A failed administration check before an activation leaves Edge in Observe. After the route file
-is live, at **Keep blocking** and before blocking comes back, it returns Edge to Observe or
-keeps it there, and the history names the answer.
+A failed administration check before an activation leaves Edge in Observe, and one before
+blocking comes back keeps Edge waiting until it passes. Once the route file is live, and at
+**Keep blocking**, a failure returns Edge to Observe, blocking does not come back by itself, and
+the history names the answer.
+
+Three durations are separate. **Block** as a mode has no end: it lasts until an operator returns
+to Observe, the emergency command is used or a check fails. A block of one address that a
+detection caused lasts the block time of the terms, 5 to 60 minutes. An address on a selected
+external list is refused for as long as the list names it.
 
 A block names one address, never a range, and always expires. Traefik matches the address as the
 connecting peer and, behind Cloudflare, as the last entry of `X-Forwarded-For` in every way that
@@ -204,10 +213,13 @@ without a global IPv6 address keeps the networks of the reading before it.
 ## Wanted and enforced
 
 Edge keeps what an operator confirmed, which is the names, the detections, the lists and the
-block time, apart from what Traefik enforces right now. The page shows both, as **Wanted** and
-**Enforced now**, with the confirmed terms. **Enforced now** names what Traefik can refuse:
-while a route file is written or removed it says Block, a few seconds before the first refusal
-and until Traefik has confirmed that it refuses nothing.
+block time, apart from what Traefik enforces right now. The page shows the mode Traefik enforces
+right now at its top, and **Mode details** shows what was requested, by whom and when, whether
+blocking comes back by itself, and the confirmed terms. The mode at the top names what Traefik
+can refuse: while a route file is written or removed it says Block, a few seconds before the
+first refusal and until Traefik has confirmed that it refuses nothing. When Edge does not
+answer, the page says **Unknown** and shows the last status it has with its time, which is no
+evidence that nothing is blocked.
 
 A block route never survives a start of Traefik: its unit removes the file before every start.
 After an ordinary interruption Edge is therefore in Observe first. The agent then brings the
@@ -335,12 +347,14 @@ rm -f /etc/homelab-edge/dynamic/homelab-security-block.yml
 
 ## Lifting a block and exemptions
 
-Open the block under **Active blocks**. The dialog shows the address, the CrowdSec alert, the
-detection and where it is refused. Lifting needs a security verification from the last five
-minutes and a reason, and it can add an exemption for that address: for up to 24 hours, or until
-an operator removes it. Edge holds at most 50 exemptions that are in force. A further one is
-refused, and nothing is changed, until one runs out or is removed. A block can still be lifted
-without an exemption.
+Open the block under **Local blocks**. The dialog shows the address, the detection and alert
+behind the block, when it runs out and where it is refused. It acts on that block only: when
+another block has taken over the address or the block has run out meanwhile, the dialog says so
+and cannot be sent. Lifting needs a security verification from the last five minutes and a
+reason, and it can add an exemption for that address: for up to 24 hours, or until an operator
+removes it. Edge holds at most 50 exemptions that are in force. A further one is refused, and
+nothing is changed, until one runs out or is removed. A block can still be lifted without an
+exemption.
 
 A list names its addresses again at every reading, so an address on an enforced list is lifted
 with an exemption and never without one. Open it under **List hits** and choose **Exempt**. The
@@ -414,17 +428,19 @@ as root is written beside its place and renamed over it, and what it reads there
 never a link or a pipe, so a CrowdSec that was taken over can neither point root at another file
 nor keep it waiting. No CrowdSec account is needed, and nothing is paid for.
 
-The host tool never runs CrowdSec's own tool as root. Each call, for alerts, list entries, the
-health check and the registration, runs as the account of the CrowdSec that is running, in a
-directory under `/run/homelab-security` that root makes for that call and removes after it. The
-directory holds this release's configuration and a sign-in to CrowdSec's local API. The name and
-password in it come from the file CrowdSec writes at each start. The address does not: it is
-always `http://127.0.0.1:8743`. When CrowdSec's file names another address, nothing is run,
-detection is shown as unavailable, and the step **CrowdSec answers its command line tool** under
-**Setup on Edge** says so. **Run setup** starts CrowdSec again, which writes the file anew. So
-nothing CrowdSec's account writes can send a local call to another address or have root run a
-program on its files. Only **Connect** and the Console enrolment reach outside Edge, and each is
-an action an operator starts.
+The host tool never runs CrowdSec's own tool as root to ask CrowdSec anything or to read its
+state. Each such call, for alerts, list entries, the health check and the registration, runs as
+the account of the CrowdSec that is running, in a directory under `/run/homelab-security` that
+root makes for that call and removes after it. The directory holds this release's configuration
+and a sign-in to CrowdSec's local API. The name and password in it come from the file CrowdSec
+writes at each start. The address does not: it is always `http://127.0.0.1:8743`. When
+CrowdSec's file names another address, nothing is run, detection is shown as unavailable, and
+the step **CrowdSec answers its command line tool** under **Setup** says so. **Run setup**
+starts CrowdSec again, which writes the file anew. So nothing CrowdSec's account writes can send
+a local call to another address or have root run a program on its files. Only **Connect** and
+the Console enrolment reach outside Edge, and each is an action an operator starts. One thing
+root does with the two programs, as with every native application: the inventory, the setup and
+an update ask each for its version. That opens nothing in `/var/lib/crowdsec` and no connection.
 
 While connected CrowdSec sends this to the Central API, and nothing else:
 
@@ -458,13 +474,13 @@ sudo /usr/local/libexec/homelab-host edge-security enroll
 ```
 
 CrowdSec's tool prints a link. Open it in a browser that is signed in to the Console, accept
-Edge there, and choose **Refresh connection** on the page. Every sharing option stays off, so
-the Console receives no alert or decision of Edge: CrowdSec's tool writes its Console options to
-a copy that is thrown away, and the file CrowdSec reads stays as the release ships it. The
-command runs CrowdSec's tool as CrowdSec's own account, in a systemd unit of its own with the
-limits of CrowdSec's unit, and never as root. A link in `/var/lib/crowdsec` therefore leads the
-tool nowhere that account could not go itself. Lists are subscribed to in the Console and arrive
-at CrowdSec's next reading.
+Edge there, and choose **Refresh** under **External lists** on the page. Every sharing option
+stays off, so the Console receives no alert or decision of Edge: CrowdSec's tool writes its
+Console options to a copy that is thrown away, and the file CrowdSec reads stays as the release
+ships it. The command runs CrowdSec's tool as CrowdSec's own account, in a systemd unit of its
+own with the limits of CrowdSec's unit, and never as root. A link in `/var/lib/crowdsec`
+therefore leads the tool nowhere that account could not go itself. Lists are subscribed to in
+the Console and arrive at CrowdSec's next reading.
 
 ### Disconnecting
 
@@ -503,37 +519,61 @@ runs as `security.control` and succeeds only when Edge measured its effect.
 
 ## Installation
 
-The release contains everything, and no file is edited by hand. Three approvals in the dashboard
-set the feature up on a new Edge, and each can be repeated.
+The release contains everything, and no file is edited by hand. The approvals below set the
+feature up on a new Edge, and each can be repeated.
 
 1. Update the dashboard and the host tool on Edge as for every release.
-2. Under **Updates → Configuration**, apply Edge's host files. They contain CrowdSec's
-   configuration, the units, the drop-in for Traefik and the route that logs Auth's answer to a
-   sign-in. Applying them starts nothing: `crowdsec.service`, `homelab-security-guard.timer` and
-   `homelab-security-sync.timer` are staged.
-3. In the same place, review and apply the guarded sudo rules. They allow the updater account
-   the two verbs `edge-security-status` and `edge-security-control`.
+2. Under **Updates → Configuration**, check Edge and apply its host files. They contain
+   CrowdSec's configuration, the units, the drop-in for Traefik and the route that logs Auth's
+   answer to a sign-in. Applying them starts nothing: `crowdsec.service`,
+   `homelab-security-guard.timer` and `homelab-security-sync.timer` are staged.
+3. In the same place, review the sudo rule of the updater account under **Manual approval
+   required** and choose **Approve and install**. It allows the two verbs `edge-security-status`
+   and `edge-security-control`.
 4. Open **Incidents → Security** and choose **Run setup**, which needs a security verification
    and a reason.
+5. Check Monitor under **Updates → Configuration**, apply its host files and load the alert
+   rules as described under [Alerts](#alerts).
 
-Until step 3 the page says that Edge did not answer and links to the configuration. From then on
-it shows **Setup on Edge**: a list of what the feature needs, what is in place and who can
-provide the rest. **Run setup** is offered once the host files are in place. The setup installs
-`crowdsec` and `cscli` from the newest release on GitHub when neither is installed, or brings a
-missing one to the version of the other. It has systemd read the units, enables and starts the
-three units and waits until CrowdSec answers its tool. It does only what is missing, so it can
-be run again after an interruption and on a host that is half set up, and it never turns
-blocking on. It starts CrowdSec also after systemd has given up starting it, and it takes back
-an update of the two programs that was cut short. A setup that was interrupted while it fetched
-the release leaves nothing in the way: the next run removes what was staged and installs a
-program whose file or link is missing.
+Until step 3 is done the page says **Set up Edge security** and names the step that is missing.
+This is an ordinary state and not a failure. The dashboard does not ask Edge for its status
+before the configuration it last read for Edge is at most two hours old, comes from this
+release's host tool and shows the sudo rule as applied. So an Edge that is not prepared yet
+causes no failed job and no alert. Once those hold, the status is read every minute without
+anything to turn on. After Edge has answered once, a reading that fails is a failed job as on
+every other host, and `HomelabWorkerJobFailed` covers it.
 
-The drop-in for Traefik applies from Traefik's next start, which is the only moment it acts.
-Host files list `traefik-edge.service` as waiting for a restart until then.
+From its first answer the page shows **Setup**: a list of what the feature needs, what is in
+place and who can provide the rest. **Run setup** is offered once the host files are in place.
+The setup installs `crowdsec` and `cscli` from the newest release on GitHub when neither is
+installed, or brings a missing one to the version of the other. It has systemd read the units,
+enables and starts the three units and waits until CrowdSec answers its tool. It does only what
+is missing, so it can be run again after an interruption and on a host that is half set up, and
+it never turns blocking on. It starts CrowdSec also after systemd has given up starting it, and
+it takes back an update of the two programs that was cut short. A setup that was interrupted
+while it fetched the release leaves nothing in the way: the next run removes what was staged and
+installs a program whose file or link is missing.
+
+The drop-in for Traefik applies from Traefik's next start, which is the only moment it acts. The
+same page lists `traefik-edge.service` under **Service restart required** until then.
+
+### What takes effect when
+
+| Step                                 | Takes effect                                                                                                                                                     | To take it back                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Release of the dashboard             | The **Security** section exists and names the step that is missing. Nothing runs on Edge.                                                                        | Nothing to take back.                                                |
+| Host tool on Edge                    | The tool knows the verbs. Nothing calls them yet.                                                                                                                | Nothing to take back.                                                |
+| Edge's host files                    | Configuration and units are on disk and staged. The route that logs Auth's sign-in answers is live at once. Traefik's drop-in applies from Traefik's next start. | Host files of the earlier release.                                   |
+| The updater's sudo rule              | The dashboard can read the status and send changes. It starts reading within a minute.                                                                           | **Restore previous** for the rule under **Updates → Configuration**. |
+| **Run setup**                        | CrowdSec, the agent and the guard run. Edge detects in Observe and refuses nothing.                                                                              | The `systemctl disable --now` line below.                            |
+| Monitor's host files and vmalert     | The four alert rules are evaluated.                                                                                                                              | Host files of the earlier release, and vmalert started again.        |
+| A trial, then **Keep blocking**      | Traefik refuses blocked and selected listed addresses on the selected names, from the start of the trial.                                                        | **Return to Observe**, or `edge-security off` on the Edge console.   |
+| **Connect** under **External lists** | CrowdSec may reach the Central API and receives lists. Nothing is refused for a list until a trial selects it.                                                   | **Disconnect**.                                                      |
 
 To turn the feature off, return to Observe, disconnect the Central API if it is connected, and
 run `sudo systemctl disable --now homelab-security-sync.timer homelab-security-guard.timer
-crowdsec.service` on Edge. The page then shows the setup as open.
+crowdsec.service` on Edge. The page then shows the setup as open, and the alert rules count the
+feature as turned off, not as failing.
 
 ## Replacing Edge or Main
 
@@ -551,14 +591,14 @@ two places.
 
 **A new, empty Edge.** Follow [Installation](#installation). The new installation starts in
 Observe. The page shows that the dashboard holds choices of an earlier installation and asks
-once what to do with its exemptions: **Restore exemptions** hands Edge those that have not run
-out, with their expiry and reason, and **Start without them** puts them aside. A restored
-exemption counts at once. If Edge already blocks, a block on a restored address is lifted and
-the route file is written again without it, and the restore is reported as successful only when
-Traefik confirmed that file. If Traefik does not confirm it, Edge returns to Observe. The
-earlier names, lists and block time are filled in when a trial is started, and blocking still
-needs the trial and its confirmation. No block is replayed. The Central API is connected again
-from the page, which registers a new machine. The earlier one can be removed in the Console.
+once what to do with its exemptions: **Restore** hands Edge those that have not run out, with
+their expiry and reason, and **Discard** puts them aside. A restored exemption counts at once.
+If Edge already blocks, a block on a restored address is lifted and the route file is written
+again without it, and the restore is reported as successful only when Traefik confirmed that
+file. If Traefik does not confirm it, Edge returns to Observe. The earlier names, lists and
+block time are filled in when a trial is started, and blocking still needs the trial and its
+confirmation. No block is replayed. The Central API is connected again from the page, which
+registers a new machine. The earlier one can be removed in the Console.
 
 **An Edge restored from a backup.** The saved state comes back with the exemptions, the history
 and the registration. Its last run is more than 15 minutes old, so Edge is in Observe without
@@ -570,9 +610,10 @@ read Edge for five minutes, Edge returns to Observe. Blocking comes back by itse
 worker reads Edge again within 30 minutes and every check passes. After that it needs a new
 trial. If the database lost the record, the next reading of Edge writes it again.
 
-These steps need a person every time: applying the host files and the guarded sudo rules,
-running the setup, deciding about earlier exemptions, starting and confirming a trial, and, for
-lists, connecting the Central API and accepting Edge in a Console account.
+These steps need a person every time: applying the host files of Edge and Monitor and the
+guarded sudo rule, restarting vmalert, running the setup, deciding about earlier exemptions,
+starting and confirming a trial, and, for lists, connecting the Central API and accepting Edge
+in a Console account.
 
 ## Updates, compatibility and data sharing
 
@@ -586,9 +627,9 @@ lists, connecting the Central API and accepting Edge in a Console account.
   started with those. A program that cannot be returned, for example on a full disk, keeps the
   new version its stable path leads to, so the path never leads nowhere. Such an update, and one
   that is cut short before the check, for example by a restart of Edge, leaves a record beside
-  the programs. The page then shows it under **Setup on Edge**, and the setup or the next update
-  first returns both programs to the versions they had. An update that would take the other
-  program back to an older release is refused.
+  the programs. The page then shows it under **Setup**, and the setup or the next update first
+  returns both programs to the versions they had. An update that would take the other program
+  back to an older release is refused.
 - Without a connection to the Central API no event, address or log leaves Edge, and CrowdSec's
   unit allows loopback traffic only. What a connection sends is listed under
   [Connecting](#connecting). No hub collection is installed, and nothing paid is used.
@@ -601,16 +642,32 @@ lists, connecting the Central API and accepting Edge in a Console account.
 
 ## Alerts
 
-Edge publishes the state of the feature through the node exporter, and `edge-security-rules.yml`
-alerts on it:
+Edge publishes the state of the feature through the node exporter, and the rule group
+`homelab-edge-security` in `edge-security-rules.yml` on Monitor alerts on it:
 
 - `EdgeSecurityBlockNotEnforced`: Block was confirmed and Edge has been in Observe for ten
   minutes.
-- `EdgeSecurityAgentStale`: the agent has not run for ten minutes.
+- `EdgeSecurityAgentStale`: a timer of the feature is on and the agent has not run, or its
+  numbers have not reached Monitor, for about ten minutes: one minute for collection and nine of
+  waiting. It ends by itself once the agent runs again.
 - `EdgeSecurityDetectorUnavailable`: Edge has not been able to read CrowdSec's detections for 15
   minutes.
 - `EdgeSecurityListsUnavailable`: CrowdSec is registered and has run without the connection, or
   its lists could not be read, for an hour.
+
+An Edge where the feature is not set up, or where both timers were stopped as described under
+[Installation](#installation), alerts on none of them. A timer that is on, or that failed, with
+no run of the agent is the failure the second rule is for, also when Edge's numbers are missing
+altogether. The other three need a run of the agent in the last ten minutes, so old numbers left
+on disk alert on nothing.
+
+The rules are a host file of Monitor. Applying Monitor's host files validates the file with
+`vmalert -dryRun` before it is written. vmalert reads its rules at start, so **Updates →
+Configuration** then lists `vmalert.service` under **Service restart required**: choose
+**Restart** there. The file on disk is not the evidence. Afterwards confirm that vmalert
+evaluates the group: **Incidents → Monitoring rules** lists the four rules above, and on Monitor
+`curl -s http://127.0.0.1:8880/api/v1/rules` names the group `homelab-edge-security` with four
+rules.
 
 ## Limits
 
@@ -623,7 +680,16 @@ alerts on it:
   not read. Hours are left without a record when the log was replaced or held more than one run
   reads, and while Edge could not read it.
 - Every change waits until Traefik has confirmed it, which takes a few seconds. The setup can
-  take a few minutes, and **Connect** and **Disconnect** up to three.
+  take a few minutes, and **Connect** and **Disconnect** up to three. While such a step runs,
+  the dashboard reads no status, and Edge counts it as present for as long as the dashboard
+  waits for that step: eight minutes for the setup and five for **Connect** and **Disconnect**.
+  If the dashboard is lost during such a step while Edge blocks, Edge therefore returns to
+  Observe five minutes after the step's last minute and not five minutes after the loss, which
+  is up to 12 minutes for the setup and 9 for a connection change. A trial still ends at its own
+  time, and the emergency stop does not wait for anything. When Edge cannot record how such a
+  step ended, because another change held its record for a minute, the page says that the result
+  was not recorded. The step itself has run, and the setup list and the connection show what is
+  in place.
 - One run reads the 300 newest alerts of the past day.
 - Deadlines are times of day. A clock set back by less than two minutes can extend a trial or a
   block by that much.
