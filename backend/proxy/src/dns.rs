@@ -23,14 +23,39 @@ const LOOKUP: Duration = Duration::from_secs(2);
 // Longer than the maximum grant plus the proxy's address cache lifetime.
 const PIN_TTL: Duration = Duration::from_secs(86700);
 
+// A CDN may replace every address between lookups. Only a name that started
+// entirely public may rotate, and it must stay public across both families.
+enum Pin {
+    Public,
+    Fixed(HashSet<IpAddr>),
+}
+
 #[derive(Default)]
-struct Pins(HashMap<Name, (HashSet<IpAddr>, Instant)>);
+struct Pins(HashMap<Name, (Pin, Instant)>);
 impl Pins {
-    fn accept(&mut self, name: Name, addresses: &[IpAddr], now: Instant) -> bool {
+    fn accept(
+        &mut self,
+        name: Name,
+        addresses: &[IpAddr],
+        dest: &Destinations,
+        now: Instant,
+    ) -> bool {
+        let mut public = true;
+        for &ip in addresses {
+            if dest.home(ip) {
+                public = false;
+            } else if !dest.public(ip) {
+                return false;
+            }
+        }
         if let Some((original, until)) = self.0.get_mut(&name)
             && now < *until
         {
-            if !addresses.iter().all(|ip| original.contains(ip)) {
+            let accepted = match original {
+                Pin::Public => public,
+                Pin::Fixed(allowed) => addresses.iter().all(|ip| allowed.contains(ip)),
+            };
+            if !accepted {
                 return false;
             }
             *until = now + PIN_TTL;
@@ -42,8 +67,12 @@ impl Pins {
                 return false;
             }
         }
-        self.0
-            .insert(name, (addresses.iter().copied().collect(), now + PIN_TTL));
+        let pin = if public {
+            Pin::Public
+        } else {
+            Pin::Fixed(addresses.iter().copied().collect())
+        };
+        self.0.insert(name, (pin, now + PIN_TTL));
         true
     }
 }
@@ -109,12 +138,11 @@ impl Resolver {
         if addresses.is_empty() {
             return Ok(vec![]);
         }
-        if !addresses.iter().all(|ip| self.dest.allows(*ip))
-            || !self
-                .pins
-                .lock()
-                .map_err(|_| ResponseCode::ServFail)?
-                .accept(name, &addresses, Instant::now())
+        if !self
+            .pins
+            .lock()
+            .map_err(|_| ResponseCode::ServFail)?
+            .accept(name, &addresses, &self.dest, Instant::now())
         {
             return Err(ResponseCode::Refused);
         }
