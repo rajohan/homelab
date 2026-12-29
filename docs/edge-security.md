@@ -346,7 +346,10 @@ nor a browser. A connection that could not be made leaves no registration and no
 `/var/lib/crowdsec` belongs to the account CrowdSec runs as. Whatever the host tool puts there
 as root is written beside its place and renamed over it, and what it reads there as root is
 never a link or a pipe, so a CrowdSec that was taken over can neither point root at another file
-nor keep it waiting. No CrowdSec account is needed, and nothing is paid for.
+nor keep it waiting. CrowdSec's own tool, which the host tool runs as root to ask CrowdSec for
+its alerts and list entries, opens nothing for writing there. It reads CrowdSec's sign-in to its
+local API in that directory and asks the address that file names. No CrowdSec account is needed,
+and nothing is paid for.
 
 While connected CrowdSec sends this to the Central API, and nothing else:
 
@@ -380,13 +383,13 @@ sudo /usr/local/libexec/homelab-host edge-security enroll
 ```
 
 CrowdSec's tool prints a link. Open it in a browser that is signed in to the Console, accept
-Edge there, and choose **Refresh connection** on the page. The command turns every sharing
-option off again, so the Console receives no alert or decision of Edge. It runs CrowdSec's tool
-as root on CrowdSec's own files. It refuses when `/var/lib/crowdsec` holds a link at that
-moment, and afterwards hands what root made there back to CrowdSec's account through the
-directory it opened, never through a path. What CrowdSec's own tool does with a link that
-appears while it runs is outside the host tool's control, so run the command only on an Edge you
-trust. Lists are subscribed to in the Console and arrive at CrowdSec's next reading.
+Edge there, and choose **Refresh connection** on the page. Every sharing option stays off, so
+the Console receives no alert or decision of Edge: CrowdSec's tool writes its Console options to
+a copy that is thrown away, and the file CrowdSec reads stays as the release ships it. The
+command runs CrowdSec's tool as CrowdSec's own account, in a systemd unit of its own with the
+limits of CrowdSec's unit, and never as root. A link in `/var/lib/crowdsec` therefore leads the
+tool nowhere that account could not go itself. Lists are subscribed to in the Console and arrive
+at CrowdSec's next reading.
 
 ### Disconnecting
 

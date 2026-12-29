@@ -14,7 +14,8 @@
 //! CrowdSec's state directory belongs to the account CrowdSec runs as. Whatever root
 //! puts there is written beside its place and renamed over it, and what root reads
 //! there is never a link, so a detector that was taken over cannot point root at
-//! another file.
+//! another file. CrowdSec's own tool writes there at the enrolment, and for that it
+//! runs as CrowdSec's account, never as root.
 #[cfg(target_os = "linux")]
 use super::state;
 use super::{
@@ -340,6 +341,7 @@ mod unit {
     use std::{io::ErrorKind, os::unix::fs::MetadataExt};
 
     const UNIT: &str = "crowdsec.service";
+    const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
     /// Opens CrowdSec's unit to the network. It exists only while Edge is registered,
     /// so a CrowdSec without a registration provably reaches loopback only.
     const OPENING: &str = "/etc/systemd/system/crowdsec.service.d/central.conf";
@@ -375,81 +377,28 @@ mod unit {
         Ok(())
     }
 
-    /// Give back to that account everything root made below its directory. Each entry
-    /// is opened by its name in the directory that is open, without following a link,
-    /// and is then looked at and handed over through that one descriptor. So what is
-    /// handed over is what was looked at, whatever the name stands for a moment later.
-    fn hand_back(directory: &Path, owner: (u32, u32)) {
-        use std::os::{
-            fd::{AsRawFd, FromRawFd, OwnedFd},
-            unix::ffi::OsStrExt,
-        };
-        fn walk(directory: &OwnedFd, owner: (u32, u32), depth: u8) {
-            // The entries of the directory that is open, whatever its path names now.
-            let listed = fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()));
-            for entry in listed.into_iter().flatten().flatten() {
-                let Ok(name) = std::ffi::CString::new(entry.file_name().as_bytes())
-                else {
-                    continue;
-                };
-                // SAFETY: the descriptor is open and the name ends in a null byte. The
-                // flags open the entry itself, link or not, without reading it.
-                let opened = unsafe {
-                    libc::openat(
-                        directory.as_raw_fd(),
-                        name.as_ptr(),
-                        libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                    )
-                };
-                if opened < 0 {
-                    continue;
-                }
-                // SAFETY: `openat` returned a descriptor nothing else owns.
-                let entry = unsafe { OwnedFd::from_raw_fd(opened) };
-                let mut found = std::mem::MaybeUninit::<libc::stat>::uninit();
-                // SAFETY: the descriptor is open and `found` has room for one `stat`.
-                if unsafe { libc::fstat(entry.as_raw_fd(), found.as_mut_ptr()) } != 0 {
-                    continue;
-                }
-                // SAFETY: `fstat` returned 0, so it filled `found`.
-                let found = unsafe { found.assume_init() };
-                let inner = found.st_mode & libc::S_IFMT == libc::S_IFDIR;
-                // A file with a second name is not one root just made here.
-                if found.st_uid == 0 && (inner || found.st_nlink == 1) {
-                    // SAFETY: the descriptor is open and the path is an empty string
-                    // that ends in a null byte, which names the descriptor's own entry.
-                    unsafe {
-                        libc::fchownat(
-                            entry.as_raw_fd(),
-                            c"".as_ptr(),
-                            owner.0,
-                            owner.1,
-                            libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW,
-                        );
-                    }
-                }
-                if inner && depth > 0 {
-                    walk(&entry, owner, depth - 1);
-                }
-            }
-        }
-        if let Ok(top) = fs::File::open(directory) {
-            walk(&OwnedFd::from(top), owner, 8);
-        }
-    }
-
-    /// Whether CrowdSec's state directory holds a link, which its tool would follow.
-    fn linked(directory: &Path) -> bool {
-        fs::read_dir(directory)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|entry| {
-                entry.metadata().is_ok_and(|found| {
-                    found.is_symlink() || found.is_dir() && linked(&entry.path())
-                })
-            })
-    }
+    /// What the unit of CrowdSec's tool is given: the account and the state directory
+    /// of CrowdSec's unit, with the same limits and no privilege.
+    const TOOL: [&str; 18] = [
+        "DynamicUser=yes",
+        "StateDirectory=crowdsec",
+        "StateDirectoryMode=0750",
+        "UMask=0027",
+        "NoNewPrivileges=yes",
+        "PrivateTmp=yes",
+        "PrivateDevices=yes",
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+        "ProtectKernelTunables=yes",
+        "ProtectKernelModules=yes",
+        "ProtectKernelLogs=yes",
+        "ProtectControlGroups=yes",
+        "RestrictSUIDSGID=yes",
+        "LockPersonality=yes",
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+        "CapabilityBoundingSet=",
+        "AmbientCapabilities=",
+    ];
 
     impl Site {
         /// Whether CrowdSec stopped by itself: systemd is about to start it again, or
@@ -630,16 +579,44 @@ mod unit {
         // The tool waits for the Console, which can take a while. The agent and the
         // guard keep running meanwhile; only another change to the connection waits.
         let _works = site.hold("works", Duration::from_secs(20))?;
-        let directory = site.central.parent().ok_or(FAILED)?;
-        let owner = owner(site).map_err(|_| FAILED)?;
-        if linked(directory) {
-            eprintln!(
-                "CrowdSec's state directory holds a link, which CrowdSec's tool would follow as root. Nothing was asked for."
-            );
+        // The account of CrowdSec's unit, as systemd names it. A unit that names the
+        // same account shares it, so the tool runs as the account CrowdSec runs as.
+        let account = setup::shown(UNIT, "User").await;
+        if account.is_empty() {
+            eprintln!("CrowdSec's unit names no account to run its tool as.");
             return Err(FAILED);
         }
-        let enrolled = tokio::process::Command::new(CSCLI)
+        // The tool writes its Console options whatever they were. It gets a copy to
+        // write in the place of the file CrowdSec reads, which stays as the release
+        // ships it: nothing is shared. Which number the tool's account has is not known
+        // before its unit starts, so the copy is writable for any account, and lies in
+        // a directory only root can enter: no other account reaches it by a path.
+        let scratch = tempfile::Builder::new()
+            .prefix(".homelab-security-")
+            .tempdir_in(&site.data)
+            .map_err(|_| FAILED)?;
+        let options = scratch.path().join("console.yaml");
+        fs::write(&options, CONSOLE)
+            .and_then(|()| {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&options, fs::Permissions::from_mode(0o666))
+            })
+            .map_err(|_| FAILED)?;
+        let (Some(options), Some(console)) = (options.to_str(), site.console.to_str())
+        else {
+            return Err(FAILED);
+        };
+        // CrowdSec's tool runs in a unit of its own as CrowdSec's account, with what
+        // that account can reach and nothing more. A link a taken-over detector put
+        // into its state directory then leads the tool nowhere the detector could not
+        // go itself.
+        let enrolled = tokio::process::Command::new(SYSTEMD_RUN)
+            .args(["--quiet", "--wait", "--collect", "--pipe"])
+            .args(TOOL.map(|property| format!("--property={property}")))
+            .arg(format!("--property=User={account}"))
+            .arg(format!("--property=BindPaths={options}:{console}"))
             .args([
+                CSCLI,
                 "--config",
                 CONFIG,
                 "console",
@@ -655,10 +632,6 @@ mod unit {
             .status()
             .await
             .is_ok_and(|status| status.success());
-        // The tool works on CrowdSec's database as root, and it writes its Console
-        // options again whatever they were. Both are put back as they were.
-        hand_back(directory, owner);
-        state::replace(&site.console, CONSOLE, false)?;
         if !enrolled {
             eprintln!("CrowdSec's tool could not ask the Console for a link.");
             return Err(FAILED);
