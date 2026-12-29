@@ -136,7 +136,8 @@ impl Session {
         let id = Uuid::now_v7();
         let evidence = json!({"action":"open","sessionId":id,"command":command,"tty":size.is_some(),"dimensions":size});
         let route = Route::choose(&host.target.id, isolated, None)?;
-        host.authorize(&evidence.to_string(), &command, None, &route)
+        let route = host
+            .authorize(&evidence.to_string(), &command, None, route)
             .await?;
         let t = host.target;
         let client = if size.is_some() {
@@ -152,7 +153,7 @@ impl Session {
             &t.known_hosts_file,
         );
         ssh.arg(route.command(&command)?.as_ref());
-        let frame = route.isolated().then(|| Route::frame(&command));
+        let frame = route.isolated().then(|| route.frame(&command));
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let _priming = gate.lock().await;
         let session = {
@@ -231,13 +232,17 @@ impl Session {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .snapshot();
-        host.authorize(
-            &evidence.to_string(),
-            "Send terminal input",
-            Some(&context),
-            &self.route,
-        )
-        .await?;
+        let route = host
+            .authorize(
+                &evidence.to_string(),
+                "Send terminal input",
+                Some(&context),
+                self.route.clone(),
+            )
+            .await?;
+        if route != self.route {
+            return Err(changed());
+        }
         match self.process.send(input, finish).await {
             Ok(true) => {
                 self.context

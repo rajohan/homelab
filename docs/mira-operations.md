@@ -15,10 +15,20 @@ that command with sudo checks the elevated identity instead.
 In manual chat, describe the problem, for example “What is using the space under /srv on Main?” Mira can select the host and run `mira_homelab_diagnose` for filesystem capacity, directory usage, service state, recent service logs or a package version. The query accepts the path, unit or package found during the investigation. Activity records the command, output and exit status.
 
 In direct chat, `mira_homelab_ssh` runs a noninteractive command on a configured
-target. [Approve for me](mira-permissions.md#approve-for-me) reviews routine
-read pipelines of up to 16 stages, such as `docker ps | grep -Fi nginx` or
+target. [Approve for me](mira-permissions.md#approve-for-me) reviews the
+requested work against your instructions. A validated read pipeline of up to
+16 stages can run directly, for example `docker ps | grep -Fi nginx` or
 `df -h /srv`. These command tools belong to the active direct chat. Scheduled
 work, tasks, channels and delegated work cannot use them.
+
+On managed Linux targets the reviewer can also approve other programs and
+options for analysis in an isolated service. A pipeline can start with one
+validated live diagnostic. Only its output and the analysis program enter
+the service. For example, `docker ps | awk 'NR > 1 {n++} END {print n+0}'`
+reads the container list on the host and counts rows in isolation.
+The service shares the root filesystem's capacity counters. Its directory
+contents, other mounts, processes and user identity do not describe the host.
+Check `isolated` in the result and the execution label in Activity.
 
 When the requested check needs elevated access, send one diagnostic on its own.
 The executor builds the exact command with absolute paths before independent
@@ -71,12 +81,11 @@ For later calls supply the same target and the returned `sessionId` inside `acti
 Use `close` only to stop a running session. A session reported as `exited`,
 `closed` or `disconnected` has already been removed.
 
-Opening a terminal uses the same review as a one-shot command. For a custom
-interactive analysis use `{"target":"main","action":{"kind":"open","command":"sh","isolated":true}}`.
-The session stays inside the same sandbox. Standard input to an isolated
-session or a single supported non-TTY data filter can pass independent review.
-For example, `cat` alone can echo the input of a non-TTY session. Adding
-an option or file name takes it outside this input rule.
+Opening a terminal uses the same review as a one-shot command. A program
+using standard streams can start in isolation automatically. To require
+isolation, use `{"target":"main","action":{"kind":"open","command":"sh","isolated":true}}`.
+The session stays in its initial environment. The reviewer can allow new
+input to an isolated program or to a single non-TTY data filter on the host.
 The reviewer considers the original command, input and output already seen
 and the next keystrokes. A full login shell, an uncertain prompt or missing
 context requires a one-use approval. If output changes, read it before
