@@ -24,11 +24,11 @@ const dialogs = {
             "Register Edge with the Central API to receive the free community list. Connecting alone does not enable blocking.",
         confirmLabel: "Connect",
     },
-    refresh: {
-        title: "Refresh connection?",
+    reconnect: {
+        title: "Reconnect to CrowdSec?",
         description:
-            "Restart CrowdSec to refresh sign-in and subscriptions. Detection pauses briefly.",
-        confirmLabel: "Refresh",
+            "CrowdSec restarts and detection pauses briefly. Lists may wait until the next sync.",
+        confirmLabel: "Reconnect",
     },
     disconnect: {
         title: "Disconnect from CrowdSec?",
@@ -96,9 +96,9 @@ export function SecurityNetwork({
                                 icon={RefreshCw}
                                 variant="secondary"
                                 disabled={!controls}
-                                onClick={() => setDialog("refresh")}
+                                onClick={() => setDialog("reconnect")}
                             >
-                                Refresh
+                                Reconnect
                             </Button>
                         </>
                     ) : (
@@ -153,16 +153,17 @@ export function SecurityNetwork({
                             layout="list"
                             items={[
                                 {
-                                    label: "Last read",
+                                    label: "Local check",
                                     value: central.readAt ? (
                                         <Timestamp value={central.readAt} />
                                     ) : (
                                         "Not yet read"
                                     ),
                                 },
-                                { label: "Sources", value: central.sources.length },
+                                { label: "List downloads", value: "About every 2 hours" },
+                                { label: "Lists on Edge", value: central.sources.length },
                                 {
-                                    label: "Addresses",
+                                    label: "IP entries",
                                     value: central.sources
                                         .reduce((sum, row) => sum + row.addresses, 0)
                                         .toLocaleString("en"),
@@ -186,7 +187,7 @@ export function SecurityNetwork({
                         <div className="space-y-2 px-3 pb-3 text-primary-300">
                             <p>
                                 Run on Edge, accept the link in CrowdSec Console, then
-                                refresh here.
+                                choose Reconnect here.
                             </p>
                             <EdgeCommand action="enroll" />
                         </div>

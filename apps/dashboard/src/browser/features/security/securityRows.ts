@@ -246,12 +246,12 @@ export function who(actor: string, compact = false) {
 }
 
 /**
- * A count Edge can only give while it knows which addresses it never blocks.
- * @param count - The count, or nothing when Edge could not work it out.
- * @returns The count as text.
+ * Format list counts without turning a missing measurement into zero.
+ * @param count - The last measurement, or null if Edge could not calculate it.
+ * @returns A grouped count or an explicit unknown value.
  */
 function known(count: number | null) {
-    return count === null ? "Not known" : String(count);
+    return count === null ? "Not known" : count.toLocaleString("en");
 }
 
 /** Build the rows of one list from the status Edge reported.
@@ -306,8 +306,8 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     { label: "Last list", value: source?.name ?? row.source },
                     { label: "Last app", value: row.host },
                     {
-                        label: "List scope",
-                        value: enforced && selected ? selected : "Not selected",
+                        label: "Blocking scope",
+                        value: enforced && selected ? selected : "None",
                     },
                     { label: "First seen", value: row.firstAt, time: true },
                     { label: "Last seen", value: row.lastAt, time: true },
@@ -319,9 +319,10 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
     if (view === "lists")
         return status.central.sources.map((row) => {
             const enforced = row.confirmed;
+            const evaluated = !status.terms || enforced;
             const addresses =
-                row.addresses === 1 ? "1 address" : row.addresses + " addresses";
-            const ranges = row.ranges === 1 ? "1 range" : row.ranges + " ranges";
+                row.addresses === 1 ? "1 address" : known(row.addresses) + " addresses";
+            const ranges = row.ranges === 1 ? "1 range" : known(row.ranges) + " ranges";
             return {
                 id: "list:" + row.key,
                 icon: ListChecks,
@@ -330,44 +331,51 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 subtitle: row.ranges ? addresses + " · " + ranges : addresses,
                 whenLabel: "Updated",
                 when: row.updatedAt ?? null,
-                measure: row.eligible === null ? "Unknown" : row.eligible + " eligible",
+                measure:
+                    evaluated && row.eligible !== null
+                        ? known(row.eligible) + " eligible"
+                        : "",
                 tone: enforced ? "danger" : "neutral",
-                state: enforced ? "Selected" : "Not selected",
+                state: enforced ? "Block enabled" : "Observe only",
                 heading: "External list",
                 facts: [
                     { label: "List", value: row.name },
                     {
-                        label: "List scope",
-                        value: enforced && selected ? selected : "Not selected",
+                        label: "Blocking scope",
+                        value: enforced && selected ? selected : "None",
                     },
-                    { label: "Single addresses", value: String(row.addresses) },
+                    { label: "Single addresses", value: known(row.addresses) },
                     {
                         label: "Ranges",
-                        value: String(row.ranges),
+                        value: known(row.ranges),
                         detail: "Ranges are never blocked.",
                     },
                     {
                         label: "Other entries",
-                        value: String(row.other),
+                        value: known(row.other),
                         detail: "Informational only.",
                     },
-                    {
-                        label: "Eligible",
-                        value: known(row.eligible),
-                    },
-                    {
-                        label: "Never blocked",
-                        value: known(row.protected),
-                        detail: "Own, private, trusted or exempt addresses.",
-                    },
-                    {
-                        label: "Over the limit",
-                        value: known(row.over),
-                        detail:
-                            "Limit · " +
-                            status.limits.listed.toLocaleString("en") +
-                            " addresses",
-                    },
+                    ...(evaluated
+                        ? [
+                              {
+                                  label: "Eligible",
+                                  value: known(row.eligible),
+                              },
+                              {
+                                  label: "Never blocked",
+                                  value: known(row.protected),
+                                  detail: "Own, private, trusted or exempt addresses.",
+                              },
+                              {
+                                  label: "Over the limit",
+                                  value: known(row.over),
+                                  detail:
+                                      "Limit · " +
+                                      status.limits.listed.toLocaleString("en") +
+                                      " addresses",
+                              },
+                          ]
+                        : []),
                     ...(row.updatedAt
                         ? [{ label: "Updated", value: row.updatedAt, time: true }]
                         : []),

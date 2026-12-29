@@ -160,10 +160,10 @@ struct Source {
     other: u64,
     updated_at: Option<DateTime<Utc>>,
     until: Option<DateTime<Utc>>,
-    /// The operator confirmed blocking for this source.
+    /// The active trial or blocking policy includes this list.
     confirmed: bool,
     /// Addresses Edge would refuse, addresses it never blocks and addresses beyond the
-    /// limit. Nothing when the trusted proxies or own addresses are not known.
+    /// limit. Absent for lists outside the active scope or when protections are unknown.
     eligible: Option<u64>,
     protected: Option<u64>,
     over: Option<u64>,
