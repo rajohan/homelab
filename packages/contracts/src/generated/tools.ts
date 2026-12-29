@@ -10713,6 +10713,10 @@ export interface Overview {
         [k: string]: unknown;
     } | null;
     /**
+     * The prerequisite for the first scheduled read, while it is still missing.
+     */
+    setupHint?: string | null;
+    /**
      * The status is older than three minutes. Edge returns to Observe by itself when
      * the reads stop for five.
      */

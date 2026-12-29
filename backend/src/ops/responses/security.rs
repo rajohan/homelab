@@ -526,6 +526,9 @@ pub(in crate::ops) struct Change {
 pub(in crate::ops) struct Overview {
     /// A connected worker reads Edge. Without one there is no status and no control.
     pub configured: bool,
+    /// The prerequisite for the first scheduled read, while it is still missing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup_hint: Option<&'static str>,
     /// A connected, unpaused worker accepts changes from a verified operator.
     pub controls: bool,
     /// A change is queued or running.

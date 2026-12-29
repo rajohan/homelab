@@ -15,7 +15,7 @@ use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use std::{collections::HashMap, time::Duration};
 use uuid::Uuid;
 
@@ -139,12 +139,12 @@ async fn save(
 /// Read the selected reports with a single timestamp and database snapshot.
 async fn stored<'c, 'a>(
     db: impl sqlx::Executor<'c, Database = Postgres>,
-    targets: impl Iterator<Item = &'a Target>,
+    sources: impl Iterator<Item = &'a str>,
 ) -> Result<HashMap<String, (Stored, DateTime<Utc>, bool)>, Error> {
-    let keys = targets
-        .map(|t| format!("configuration:{}", t.source))
+    let keys = sources
+        .map(|source| format!("configuration:{source}"))
         .collect::<Vec<_>>();
-    let rows = sqlx::query_as::<_, (String, sqlx::types::Json<Stored>, DateTime<Utc>, bool)>(
+    let rows = sqlx::query_as::<_, (String, Value, DateTime<Utc>, bool)>(
         "SELECT split_part(key,':',2),value,captured_at,captured_at>now()-interval '2 hours'
          FROM operation_snapshots WHERE key=ANY($1)",
     )
@@ -153,7 +153,15 @@ async fn stored<'c, 'a>(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(source, sqlx::types::Json(kept), at, fresh)| {
+        .map(|(source, value, at, fresh)| {
+            // An unreadable report must not stop the scheduler or authorize a change.
+            let kept =
+                serde_json::from_value::<Stored>(value).unwrap_or_else(|_| Stored {
+                    error: Some(
+                        "Check the host again. Its last report is unreadable.".into(),
+                    ),
+                    ..Stored::default()
+                });
             let current = fresh && kept.error.is_none() && kept.report.is_some();
             (source, (kept, at, current))
         })
@@ -167,6 +175,40 @@ pub(in crate::ops) fn catalog_match(source: &str, report: &HostFiles) -> Option<
         .find(|(host, _)| *host == source)
         .map(|(_, expected)| *expected == digest)
 }
+
+/// Before a new updater operation can run, the installed host tool must know it and
+/// the operator must have approved its sudo rule. Inspecting host files already checks
+/// both, including immediately after a guarded change.
+pub(in crate::ops) async fn updater_setup(
+    db: &mut PgConnection,
+    source: &str,
+) -> Result<Option<&'static str>, Error> {
+    let mut reports = stored(db, std::iter::once(source)).await?;
+    let Some((kept, _, current)) = reports.remove(source) else {
+        return Ok(Some("Check the host configuration first."));
+    };
+    if kept.error.is_some() {
+        return Ok(Some("The host configuration check failed. Try again."));
+    }
+    let Some(report) = kept.report.filter(|_| current) else {
+        return Ok(Some("Refresh the host configuration."));
+    };
+    if catalog_match(source, &report) != Some(true) {
+        return Ok(Some(
+            "Update the host tool and check the configuration again.",
+        ));
+    }
+    if report
+        .guarded
+        .iter()
+        .chain(&report.missing)
+        .any(|path| path == OWN_ACCESS)
+    {
+        return Ok(Some("Review and apply the updater's sudo rule."));
+    }
+    Ok(None)
+}
+
 pub(super) fn drift(source: &str, value: Value) -> Option<bool> {
     let r: HostFiles = serde_json::from_value(value).ok()?;
     Some(has_drift(source, &r))
@@ -185,7 +227,8 @@ pub(in crate::ops) fn has_drift(source: &str, r: &HostFiles) -> bool {
 
 pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {
     let plans = RestartPlans::load(&conf.targets)?;
-    let mut reports = stored(pool, hosts(&conf.targets)).await?;
+    let mut reports =
+        stored(pool, hosts(&conf.targets).map(|t| t.source.as_str())).await?;
     let mut rows = Vec::new();
     for target in hosts(&conf.targets) {
         let (kept, checked_at, current) = match reports.remove(&target.source) {
@@ -358,7 +401,9 @@ pub(super) async fn request(
     let peers = plans.peers(target);
     let mut reports = stored(
         &mut *tx,
-        std::iter::once(target).chain(peers.iter().copied()),
+        std::iter::once(target)
+            .chain(peers.iter().copied())
+            .map(|t| t.source.as_str()),
     )
     .await?;
     let report = reports

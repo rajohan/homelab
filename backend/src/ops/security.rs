@@ -48,6 +48,22 @@ fn edge() -> Result<Option<Target>, Error> {
     Ok(connection(&config::load()?.targets, "edge").cloned())
 }
 
+/// Only gate the very first read. Once Edge has answered, a release mismatch,
+/// missing permission or lost connection must never silence its checks.
+pub(super) async fn setup_hint(
+    db: &mut PgConnection,
+) -> Result<Option<&'static str>, Error> {
+    let started: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT FROM operation_snapshots WHERE key=$1)")
+            .bind(SNAPSHOT)
+            .fetch_one(&mut *db)
+            .await?;
+    if started {
+        return Ok(None);
+    }
+    super::updates::configuration::updater_setup(db, "edge").await
+}
+
 pub(super) fn register(entries: &mut Registry) -> Result<(), Error> {
     if edge()?.is_none() {
         return Ok(());
@@ -337,9 +353,15 @@ pub(super) async fn overview(pool: &PgPool, input: Value) -> Result<Value, Error
     .bind(STATUS)
     .fetch_optional(&mut *db)
     .await?;
+    let setup_hint = if configured && captured_at.is_none() {
+        setup_hint(&mut db).await?
+    } else {
+        None
+    };
     let kept = kept(&mut db).await?;
     Ok(json!(Overview {
         configured,
+        setup_hint,
         controls,
         busy,
         captured_at,

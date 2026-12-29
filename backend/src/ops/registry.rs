@@ -192,6 +192,11 @@ pub(super) async fn run(
             "This account does not have permission for this action.",
         ));
     }
+    if job.key == super::security::STATUS
+        && let Some(hint) = super::security::setup_hint(&mut tx).await?
+    {
+        return Err(Error::precondition(hint));
+    }
     let id = enqueue(
         &mut tx,
         &job,

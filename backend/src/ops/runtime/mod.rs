@@ -173,7 +173,12 @@ async fn schedule(
             {
                 continue;
             }
-            if !active {
+            // Advance the normal schedule without creating a job for an operation
+            // that the operator has not installed or approved on Edge yet.
+            if !active
+                && (def.key != super::security::STATUS
+                    || super::security::setup_hint(&mut tx).await?.is_none())
+            {
                 let key = format!(
                     "schedule:{id}:{}",
                     anchor.to_rfc3339_opts(SecondsFormat::Millis, true)
