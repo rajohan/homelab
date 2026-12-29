@@ -11,8 +11,7 @@ config_paths:
   data_dir: /var/lib/crowdsec/data/
   pattern_dir: /var/lib/crowdsec/patterns/
   simulation_path: /etc/crowdsec/simulation.yaml
-  # The hub is not used. The detections are the files under this directory, and the
-  # index is an empty list CrowdSec needs to start.
+  # The release ships the exact Hub entries it uses. Startup needs no Hub download.
   hub_dir: /etc/crowdsec/hub/
   index_path: /etc/crowdsec/hub/.index.json
 crowdsec_service:

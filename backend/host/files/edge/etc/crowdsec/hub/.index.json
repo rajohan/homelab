@@ -1,1 +1,27 @@
-{}
+{
+  "scenarios": {
+    "crowdsecurity/http-generic-bf": {
+      "path": "scenarios/crowdsecurity/http-generic-bf.yaml",
+      "author": "crowdsecurity",
+      "version": "1.1",
+      "description": "Detect generic http brute force",
+      "labels": {
+        "behavior": "http:bruteforce",
+        "classification": [
+          "attack.T1110"
+        ],
+        "confidence": 3,
+        "label": "HTTP Bruteforce",
+        "remediation": true,
+        "service": "http",
+        "spoofable": 0
+      },
+      "versions": {
+        "1.1": {
+          "deprecated": false,
+          "digest": "1c85426f8613c6e6cbe6cb42527abd0a8a9ac1282169b116549b091dcad91737"
+        }
+      }
+    }
+  }
+}

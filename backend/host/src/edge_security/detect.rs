@@ -2,7 +2,7 @@
 //! manual, imported or leftover decision cannot reach the route file. Only an alert that
 //! one of Edge's own detections raised counts.
 //!
-//! The detections count by a network of exactly one client's size: an IPv4 address
+//! Local detections count by a network of exactly one client's size: an IPv4 address
 //! with `/32`, or the `/64` an IPv6 address is in. That is what an alert names. A block
 //! names one address, so each alert is read with the events CrowdSec keeps of it, which
 //! say how many each address of that network sent.
@@ -17,14 +17,16 @@ use std::{cmp::Reverse, collections::BTreeMap, net::IpAddr, time::Duration};
 pub(super) const SIGNINS: &str = "homelab/auth-refused-signins";
 /// The same sign-ins with a lower limit. It reports, and no block is ever made for it.
 pub(super) const ATTEMPTS: &str = "homelab/auth-signin-attempts";
+/// The unmodified Hub rule counts fast failures at Auth by IP. Report only.
+pub(super) const HUB: &str = "crowdsecurity/http-generic-bf";
 
-/// The detections Edge ships, with their names for an operator. Two read the sign-ins
+/// The detections Edge ships, with their names for an operator. Three read the sign-ins
 /// Auth itself refused. Two read the fields Traefik's access log keeps, where a status
 /// alone says little: each needs a burst from one client on one name, and a redirect, a
 /// cancelled request, playback and a single refusal never count. Those two only report.
 /// Any page can make a visitor's browser ask a public name for addresses that answer
 /// 401, 403 or 404, so such a burst does not show who meant it.
-pub(super) const SCENARIOS: [(&str, &str, &str); 4] = [
+pub(super) const SCENARIOS: [(&str, &str, &str); 5] = [
     (
         SIGNINS,
         "Sign-in burst",
@@ -34,6 +36,11 @@ pub(super) const SCENARIOS: [(&str, &str, &str); 4] = [
         ATTEMPTS,
         "Failed sign-ins",
         "More than 5 sign-ins refused for one client, faster than one a minute. Reported only: it never blocks.",
+    ),
+    (
+        HUB,
+        "Rapid sign-in failures",
+        "CrowdSec Hub detected more than 5 refused sign-ins from one IP, faster than one every 10 seconds. Report only.",
     ),
     (
         "homelab/edge-denied-burst",
@@ -111,9 +118,9 @@ pub(super) struct Reading {
 
 /// Alerts newer than `cursor`. CrowdSec keeps a week of alerts; a day is far more than
 /// the time between two runs, and an alert older than the cursor is never returned.
-/// Only alerts about a network are asked for, which is how Edge's detections name what
-/// they counted by: a list somebody imported is one alert of any size, and it could
-/// never be a detection. `known` is what the last reading left.
+/// Ask for local scenario alerts of either scope in one reading. List imports can be
+/// arbitrarily large and never count. Filtering by decision origin would also lose
+/// real alerts because Edge deliberately creates no CrowdSec decisions.
 pub(super) async fn read(site: &Site, known: &Detector) -> Checked<Reading> {
     const FAILED: &str = "security_detection_unavailable";
     let (cursor, last) = (known.cursor, known.read_at);
@@ -121,7 +128,7 @@ pub(super) async fn read(site: &Site, known: &Detector) -> Checked<Reading> {
         .cscli(
             &[
                 "alerts", "list", "--output", "json", "--since", "24h", "--limit", "300",
-                "--scope", "range",
+                "--kind", "crowdsec",
             ],
             Duration::from_secs(20),
         )
@@ -194,8 +201,9 @@ fn detection(alert: Alert) -> Option<Seen> {
     let at = made(&alert)?;
     let scenario = alert.scenario?;
     let source = alert.source?;
+    let hub = scenario == HUB;
     if alert.kind.as_deref() != Some("crowdsec")
-        || source.scope.as_deref() != Some("Range")
+        || source.scope.as_deref() != Some(if hub { "Ip" } else { "Range" })
         || !SCENARIOS.iter().any(|(name, ..)| *name == scenario)
     {
         return None;
@@ -217,13 +225,26 @@ fn detection(alert: Alert) -> Option<Seen> {
             _ => {}
         }
     }
+    let mut counted = source.value?;
+    if hub {
+        // The Hub rule counts a single address. Match it to the same client's local
+        // bucket for deduplication, while retaining exactly who sent the requests.
+        let sender = address::single(&counted)?;
+        if senders.len() != 1 || !senders.contains_key(&sender) {
+            return None;
+        }
+        counted = match sender {
+            IpAddr::V4(ip) => ip.to_string(),
+            IpAddr::V6(ip) => address::Net::around(ip, 64).sixty_four()?,
+        };
+    }
     let mut senders = senders.into_iter().collect::<Vec<_>>();
     senders.sort_unstable_by_key(|(sender, sent)| (Reverse(*sent), *sender));
     Some(Seen {
         alert: alert.id,
         at,
         scenario,
-        counted: source.value?,
+        counted,
         events: alert.events_count.unwrap_or_default(),
         host: host.unwrap_or_default(),
         kept: events.len() as u64,

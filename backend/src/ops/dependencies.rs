@@ -17,7 +17,7 @@ mod webview2;
 
 pub(super) const DEFINITION: &str = concat!(
     r#"{"key":"homelab.dependencies","label":"Check source dependencies","#,
-    r#""description":"Check Windows tools and runtime versions.","#,
+    r#""description":"Check Windows tools, runtimes and packaged dependencies.","#,
     r#""capability":"updates:refresh","intervalSeconds":3600,"resourceClass":"network","resourceKeys":["snapshot:homelab.dependencies"],"#,
     r#""timeoutMs":30000,"attemptLimit":3,"retrySafe":true}"#
 );
@@ -65,6 +65,7 @@ fn build_pins() -> Result<Pins, Error> {
             "bun" => "Bun",
             "rust" => "Rust",
             "docker-seccomp" => "Docker seccomp profile",
+            "crowdsec-http-generic-bf" => "CrowdSec HTTP Generic BF",
             other => other,
         };
         entries.push(Dependency {
@@ -109,6 +110,18 @@ fn build_pins() -> Result<Pins, Error> {
                 tag_prefix: "seccomp/v".into(),
                 separator: ".".into(),
             },
+        },
+    )?;
+    add(
+        "security",
+        "crowdsec-http-generic-bf",
+        Pin {
+            version: source_pin::hub_release(&serde_json::from_str(
+                source_pin::HUB_INDEX,
+            )?)
+            .ok_or_else(failed)?
+            .0,
+            update: Source::CrowdsecHub,
         },
     )?;
     let fingerprint = hash_identity(&entries)?;
@@ -232,6 +245,7 @@ impl Dependency {
                 "https://developer.microsoft.com/microsoft-edge/webview2/".into()
             }
             Source::Bun => "https://www.npmjs.com/package/bun?activeTab=versions".into(),
+            Source::CrowdsecHub => "https://app.crowdsec.net/hub/author/crowdsecurity/scenarios/http-generic-bf".into(),
         };
         Item {
             id: self.id.clone(),
@@ -458,6 +472,16 @@ async fn latest(source: &Source) -> Result<String, Error> {
             catalog.versions
         }
         Source::Webview2Runtime => webview2::catalog().await?.into_keys().collect(),
+        Source::CrowdsecHub => {
+            let index = upstream(
+                "https://raw.githubusercontent.com/crowdsecurity/hub/master/.index.json",
+                8 * 1024 * 1024,
+            )
+            .await?;
+            return source_pin::hub_release(&index)
+                .map(|(version, _)| version)
+                .ok_or_else(failed);
+        }
         Source::Bun => {
             let (a, b) = tokio::try_join!(
                 upstream(

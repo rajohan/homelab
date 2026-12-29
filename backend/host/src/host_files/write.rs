@@ -29,6 +29,7 @@ const RETRY: &str = "homelab-host-files.timer";
 const RETRY_SERVICE: &str = "homelab-host-files.service";
 /// The retry service and timer.
 const RETRY_UNITS: &str = "/etc/systemd/system/homelab-host-files.";
+const SIGNINS_LINK: &str = "/etc/crowdsec/scenarios/http-generic-bf.yaml";
 
 fn pending(host: &str) -> Result<Vec<&'static str>> {
     let listed = match fs::read_to_string(PENDING) {
@@ -127,6 +128,22 @@ fn persist(temp: NamedTempFile, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// CrowdSec recognises a Hub item by both the digest and the installed link into
+/// the Hub. A local rule with the same name must never be silently replaced.
+fn hub_link_missing(apply: bool) -> Result<bool> {
+    let (rule, link) = (Path::new(table::HUB_SIGNINS), Path::new(SIGNINS_LINK));
+    if apply {
+        rooted(rule)?;
+        rooted(link)?;
+    }
+    match fs::read_link(link) {
+        Ok(target) if target == rule => Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        _ if !apply => Ok(true),
+        _ => Err("crowdsec_hub_link_conflict".into()),
+    }
+}
+
 async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
     let Some((program, args)) = check.split_first() else {
         return Ok(true);
@@ -181,6 +198,7 @@ pub(super) async fn sync(mode: Mode) -> Result<Value> {
     let mut stale = Vec::new();
     let mut guarded = Vec::new();
     let mut waiting = Vec::new();
+    let enable_signins = host == "edge" && hub_link_missing(apply)?;
     let proxy = if host == "main" {
         Some(nginx::inspect(apply, &mut waiting)?)
     } else {
@@ -201,8 +219,9 @@ pub(super) async fn sync(mode: Mode) -> Result<Value> {
         if checked_site && matches!(proxy, Some(nginx::Site::Waiting)) {
             continue;
         }
-        let link_missing = entry.path == table::COMPUTER_SITE
-            && matches!(proxy, Some(nginx::Site::Missing));
+        let link_missing = (entry.path == table::COMPUTER_SITE
+            && matches!(proxy, Some(nginx::Site::Missing)))
+            || (entry.path == table::HUB_SIGNINS && enable_signins);
         if matches(entry, gid)? && !link_missing {
             continue;
         }
@@ -344,6 +363,10 @@ pub(super) async fn sync(mode: Mode) -> Result<Value> {
         }
         for (temp, path) in staged {
             persist(temp, Path::new(path))?;
+        }
+        if enable_signins {
+            std::os::unix::fs::symlink(table::HUB_SIGNINS, SIGNINS_LINK)?;
+            fs::File::open("/etc/crowdsec/scenarios")?.sync_all()?;
         }
         match proxy {
             Some(nginx::Site::Waiting) if units.contains(&"nginx.service") => {

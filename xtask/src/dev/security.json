@@ -31,6 +31,12 @@
                 "blocks": false
             },
             {
+                "name": "crowdsecurity/http-generic-bf",
+                "label": "Rapid sign-in failures",
+                "description": "CrowdSec Hub detected more than 5 refused sign-ins from one IP, faster than one every 10 seconds. Report only.",
+                "blocks": false
+            },
+            {
                 "name": "homelab/edge-denied-burst",
                 "label": "Access denied",
                 "description": "More than 20 answers of 401 or 403 to one client on one name, faster than one in 20 seconds. Reported only: it never blocks.",
@@ -622,6 +628,7 @@
                 "alert": 29,
                 "at": "@m:-1100",
                 "scenario": "homelab/auth-signin-attempts",
+                "hub": 27,
                 "client": "203.0.113.77",
                 "events": 6,
                 "host": "auth.example.test",

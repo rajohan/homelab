@@ -241,6 +241,8 @@ pub(super) struct Counted {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Detection {
     pub alert: u64,
+    /// Independent, report-only Hub alert for the same sign-in burst.
+    pub hub: Option<u64>,
     pub at: DateTime<Utc>,
     pub scenario: String,
     /// The one address a block names. A detection without one has here what the alert

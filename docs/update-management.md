@@ -11,6 +11,11 @@ stale, and checks again after a partial result or failed run with a five-minute
 backoff. The worker respects queue pauses and the source-check schedule's enabled
 setting. Pending and unavailable upstream versions are shown individually.
 
+The CrowdSec HTTP Generic BF pin comes from the bundled Hub index and must match
+the SHA-256 of the packaged rule. Source dependencies checks the official Hub
+index for releases. The inventory shows a zero patch component for two-part Hub
+versions. Reviewed releases distribute the rule and index together.
+
 Overview and Updates share the same source observations. Overview keeps software
 and source dependency counts separate. Follow the source link to inspect each
 pin. Preparing changes requires confirmation and starts a task, optionally with a

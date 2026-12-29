@@ -1,6 +1,32 @@
 //! Source versions and update feeds validated by both the build and the inventory collector.
 use serde::{Deserialize, Serialize};
 
+pub(crate) const HUB_INDEX: &str =
+    include_str!("../../host/files/edge/etc/crowdsec/hub/.index.json");
+
+/// Resolve the installed or upstream Hub pin. The source inventory expects at
+/// least three numeric components, so Hub's major.minor gains a zero patch.
+pub(crate) fn hub_release(index: &serde_json::Value) -> Option<(String, &str)> {
+    let rule = &index["scenarios"]["crowdsecurity/http-generic-bf"];
+    let version = rule["version"].as_str()?;
+    let release = &rule["versions"][version];
+    let digest = release["digest"].as_str()?;
+    if rule["path"] != "scenarios/crowdsecurity/http-generic-bf.yaml"
+        || release["deprecated"] != false
+        || digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let version = if version.split('.').count() == 2 {
+        format!("{version}.0")
+    } else {
+        version.to_owned()
+    };
+    numeric(&version)?;
+    Some((version, digest))
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -18,6 +44,7 @@ pub(crate) enum Source {
         package: String,
     },
     Webview2Runtime,
+    CrowdsecHub,
     Bun,
 }
 fn dot() -> String {
