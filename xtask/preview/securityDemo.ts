@@ -1,4 +1,5 @@
 import type {
+    RouterReport,
     SecurityChange,
     SecurityOverview,
     SecurityStatus,
@@ -23,6 +24,73 @@ export const securityStates = [
 export type SecurityState = (typeof securityStates)[number];
 
 const actor = "human:00000000-0000-4000-8000-000000000001";
+
+/** A separate receiver can still report when Edge is unavailable.
+ * @param state - The conditions represented by this local example.
+ * @returns Synthetic incoming traffic with no real client addresses.
+ */
+export function routerDemo(state: SecurityState): RouterReport {
+    const now = Date.now();
+    const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+    const waiting = state === "Awaiting setup" || state === "Set up again";
+    const report: RouterReport = {
+        receiverAt:
+            state === "Not available" || state === "Awaiting setup"
+                ? null
+                : at(state === "Out of date" ? 30 : 1),
+        lastCef: null,
+        incomplete: state === "Administration failed",
+        truncated: false,
+        entries: [],
+    };
+    if (waiting || !report.receiverAt) return report;
+    report.lastCef = at(36);
+    const first = {
+        at: at(36),
+        client: "203.0.113.121",
+        country: "GB",
+        protocol: "TCP",
+        port: 443,
+        packets: 1,
+        replies: 0,
+        severity: 7,
+        signal: "cins",
+        signature: 123_456,
+        action: "allowed",
+    } as const;
+    if (state !== "Setup open")
+        report.entries = [
+            { id: "1", event: first },
+            {
+                id: "2",
+                event: {
+                    ...first,
+                    at: at(55),
+                    client: "2001:db8:7b:5::5",
+                    country: "NL",
+                    signal: "zmap",
+                    packets: 7,
+                    replies: 3,
+                    signature: 100_300,
+                },
+            },
+            {
+                id: "3",
+                event: {
+                    ...first,
+                    at: at(632),
+                    client: "198.51.100.21",
+                    country: null,
+                    signal: "other",
+                    action: "blocked",
+                    replies: null,
+                    packets: null,
+                    signature: null,
+                },
+            },
+        ];
+    return report;
+}
 
 /** Turn the placeholders of the shared synthetic status into times around now.
  * @param value - Any part of the seeded status.

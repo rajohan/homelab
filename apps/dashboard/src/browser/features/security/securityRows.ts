@@ -1,4 +1,4 @@
-import type { SecurityStatus } from "@homelab/contracts/security";
+import type { RouterReport, SecurityStatus } from "@homelab/contracts/security";
 import {
     Ban,
     Eye,
@@ -7,6 +7,7 @@ import {
     ListChecks,
     ListX,
     type LucideIcon,
+    Router,
     ShieldAlert,
     ShieldCheck,
     ShieldQuestion,
@@ -64,8 +65,10 @@ export const securityViews = [
     "lists",
     "history",
     "coverage",
+    "router",
 ] as const;
 export type SecurityView = (typeof securityViews)[number];
+type EdgeView = Exclude<SecurityView, "router">;
 
 type Tone = "neutral" | "info" | "positive" | "warning" | "danger";
 type Detection = SecurityStatus["detections"][number];
@@ -90,6 +93,7 @@ function countryFact(code?: string | null): SecurityFact[] {
 /** One line in any of the security lists, with everything its detail panel shows. */
 export interface SecurityRow {
     readonly id: string;
+    readonly router?: boolean;
     readonly icon: LucideIcon;
     readonly color: string;
     readonly title: string;
@@ -166,7 +170,7 @@ function candidate(row: Detection, mode: SecurityStatus["actual"]) {
  * @param view - The tile to count.
  * @returns A record count or a fraction of observed data sources.
  */
-export function securityCount(status: SecurityStatus, view: SecurityView) {
+export function securityCount(status: SecurityStatus, view: EdgeView) {
     switch (view) {
         case "coverage": {
             return (
@@ -263,12 +267,72 @@ function known(count: number | null) {
     return count === null ? "Not known" : count.toLocaleString("en");
 }
 
-/** Build the rows of one list from the status Edge reported.
- * @param status - The stored security status.
- * @param view - The list to show.
- * @returns Rows in the order Edge reported them, newest first where time applies.
+/** Translate a router observation without assigning an Edge block or a website to it.
+ * @param report - Recent incoming reports read independently from Monitor.
+ * @returns Read-only records with the router's packet counts and action.
  */
-export function securityRows(status: SecurityStatus, view: SecurityView): SecurityRow[] {
+function routerRows(report?: RouterReport): SecurityRow[] {
+    return (report?.entries ?? []).map(({ id, event }) => {
+        const title = {
+            cins: "CINS reputation",
+            dshield: "DShield reputation",
+            zmap: "ZMap scan",
+            scan: "Network scan",
+            other: "Inbound threat",
+        }[event.signal];
+        const state = { allowed: "Allowed", blocked: "Blocked", unknown: "Unknown" }[
+            event.action
+        ];
+        const tone = event.action === "allowed" ? "warning" : "neutral";
+        const destination = [event.protocol, event.port].filter(Boolean).join(" ");
+        const packets =
+            event.packets === null
+                ? ""
+                : known(event.packets) + (event.packets === 1 ? " packet" : " packets");
+        return {
+            id: "unifi:" + id,
+            router: true,
+            icon: Router,
+            color: colors[tone],
+            title,
+            subtitle: [event.client, destination].filter(Boolean).join(" · "),
+            heading: "UniFi · " + title + " · " + event.client,
+            when: event.at,
+            whenLabel: "Detected",
+            measure: packets,
+            tone,
+            state,
+            facts: [
+                { label: "Source IP", value: event.client },
+                ...countryFact(event.country),
+                ...(destination ? [{ label: "Destination", value: destination }] : []),
+                { label: "Router action", value: state },
+                { label: "Detected", value: event.at, time: true },
+                { label: "Packets", value: known(event.packets) },
+                { label: "Return packets", value: known(event.replies) },
+                { label: "Severity", value: event.severity + " / 10" },
+                ...(event.signature === null
+                    ? []
+                    : [{ label: "Signature ID", value: String(event.signature) }]),
+                { label: "Source", value: "UniFi IDS/IPS" },
+            ],
+        };
+    });
+}
+
+/** Build one list from the corresponding independent observation.
+ * @param view - The list to show.
+ * @param status - The stored Edge security status, if available.
+ * @param report - The separate UniFi reports from Monitor.
+ * @returns Records in source order, newest first where time applies.
+ */
+export function securityRows(
+    view: SecurityView,
+    status?: SecurityStatus | null,
+    report?: RouterReport
+): SecurityRow[] {
+    if (view === "router") return routerRows(report);
+    if (!status) return [];
     const label = (name: string) =>
         status.scenarios.find((row) => row.name === name)?.label ?? name;
     const meaning = (name: string) =>

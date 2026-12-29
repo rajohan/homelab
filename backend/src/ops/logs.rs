@@ -3,6 +3,8 @@
 //! Callers choose hosts, services, levels and identifiers; the query text is built here.
 //! Loki does not authorize readers, so nothing a caller sends is passed through as LogQL.
 
+pub(super) mod unifi;
+
 use super::{http, object, sha256};
 use crate::Error;
 use chrono::Utc;

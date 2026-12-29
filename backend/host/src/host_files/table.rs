@@ -1077,6 +1077,16 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/homelab-unifi-threats.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/monitor/etc/systemd/system/homelab-unifi-threats.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/usr/sbin/policy-rc.d",
         mode: 0o755,
         group: "root",

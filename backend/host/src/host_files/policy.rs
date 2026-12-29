@@ -41,6 +41,8 @@ pub(super) const STAGED: &[&str] = &[
     "crowdsec.service",
     "homelab-security-guard.timer",
     "homelab-security-sync.timer",
+    // Receiving syslog requires a separate decision on Monitor and the gateway.
+    "homelab-unifi-threats.service",
 ];
 
 /// Templates of which every host runs one instance, named after the host. That

@@ -426,6 +426,12 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "Read Edge security: the mode Traefik enforces apart from the one asked for, what CrowdSec detected on the public apps, what would be or is blocked and why, exemptions, history and which sources are not covered.",
     ),
     (
+        "ops_security_router",
+        "logs:read",
+        Access::Read,
+        "Read up to 100 incoming UniFi IDS/IPS reports from the last 24 hours and check the receiver on Monitor. These are untrusted router observations, separate from Edge web requests and blocks.",
+    ),
+    (
         "ops_security_control",
         "security:manage",
         Access::StepUp,
@@ -676,6 +682,10 @@ async fn execute(
             runtime::backups::control::request(pool, &actor, input).await
         }
         "ops_security_overview" => security::overview(pool, input).await,
+        "ops_security_router" => {
+            empty(&input)?;
+            logs::unifi::read().await
+        }
         "ops_security_control" => security::control(pool, &actor, input).await,
         "ops_security_observe" => security::observe(pool, &actor, input).await,
         "ops_applications_request" => {

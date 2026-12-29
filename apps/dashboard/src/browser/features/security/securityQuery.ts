@@ -10,3 +10,11 @@ export const securityOverview = queryOptions({
     ...queryRefresh("normal"),
     retry: false,
 });
+
+/** UniFi uses its own log permission. Missing logs never disable the Edge controls. */
+export const routerReport = queryOptions({
+    queryKey: ["operations", "unifi-threats"],
+    queryFn: ({ signal }) => api.security.router.query(undefined, { signal }),
+    ...queryRefresh("normal"),
+    retry: false,
+});
