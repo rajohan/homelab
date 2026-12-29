@@ -350,7 +350,11 @@ use their own controls.
 After a host, terminal, capacity or GitHub CLI check in direct chat, the agent
 includes a brief summary of the results in the card. The summary is visible
 before answering. It stays with the agent's question in the conversation,
-so a fallback model can use the findings without replaying commands.
+so a fallback model can use the findings without replaying commands. When you
+answer, the question can also include up to four timestamped readings from the
+same direct chat run. These are filesystem totals for common system paths and
+the combined size and count of non-template databases. Failed, hidden or
+truncated results are excluded. No transcript is copied into the answer.
 Only the selected or written answer is attributed to the operator.
 Transient provider checks stay behind questions and approvals. A sign-in
 in progress and a disconnected executor still take priority.

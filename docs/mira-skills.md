@@ -20,8 +20,10 @@ named SKILL.md comes with the message as its first 24,000 UTF-16 code units, pag
 message brings at most four files and lists any further skills it names. Unknown names
 and packages paused before the run select nothing.
 
-Resolve references relative to the current file. Use the package-relative
-file key and the exact package hash with `mira_skills_read`.
+Read the main instructions with `mira_skills_read` using only the skill ID
+and package hash. A request for `SKILL.md` also opens the main instructions
+unless a file with that name exists at the package root. Resolve references
+relative to the current file and use the exact package-relative path and hash.
 
 ## Operator controls and access
 
