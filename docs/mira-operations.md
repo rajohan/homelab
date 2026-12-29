@@ -72,6 +72,8 @@ Opening a terminal uses the same review as a one-shot command. For a custom
 interactive analysis use `{"target":"main","action":{"kind":"open","command":"sh","isolated":true}}`.
 The session stays inside the same sandbox. Standard input to an isolated
 session or a single supported non-TTY data filter can pass independent review.
+For example, `cat` alone can echo the input of a non-TTY session. Adding
+an option or file name takes it outside this input rule.
 The reviewer considers the original command, input and output already seen
 and the next keystrokes. A full login shell, an uncertain prompt or missing
 context requires a one-use approval. If output changes, read it before
