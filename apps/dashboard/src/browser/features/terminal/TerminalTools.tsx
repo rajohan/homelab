@@ -1,15 +1,14 @@
-import { Button, Modal } from "@homelab/ui";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 
 import type { TerminalController } from "./terminalController";
 import { terminalPasteIssue } from "./terminalPaste";
 
 /**
- * Offer clipboard actions on a long press and scroll local history on a swipe.
+ * Keep native touch selection and clipboard actions on the visible terminal.
  * @param props - Live terminal references.
  * @param props.controller - Controller for this shell.
  * @param props.container - Surface receiving touch gestures.
- * @returns The contextual clipboard menu while open.
+ * @returns Feedback for a rejected paste.
  */
 export function TerminalTools({
     controller,
@@ -18,158 +17,154 @@ export function TerminalTools({
     readonly controller: RefObject<TerminalController | null>;
     readonly container: RefObject<HTMLDivElement | null>;
 }) {
-    const [output, setOutput] = useState<string>();
-    const [paste, setPaste] = useState<string>();
-    const [manual, setManual] = useState(false);
-    const request = useRef(0);
-    const selection = useRef<HTMLTextAreaElement>(null);
+    const [issue, setIssue] = useState<string>();
     useEffect(() => {
         const element = container.current;
         if (!element) return;
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        const rows = element.querySelector<HTMLElement>(".xterm-rows");
+        const listeners = new AbortController();
+        const capture = { capture: true, signal: listeners.signal };
+        let touchMode = false;
         let origin: Touch | undefined;
+        let started = 0;
         let y = 0;
         let moved = false;
-        const cancel = () => {
-            clearTimeout(timer);
-            origin = undefined;
-        };
+        function selection() {
+            const range = document.getSelection();
+            return range && !range.isCollapsed && rows?.contains(range.anchorNode)
+                ? range
+                : undefined;
+        }
+        // Touch platforms offer Paste only on editable targets. Keep xterm's
+        // renderer in charge of the text, including while a menu is open.
+        function touch(active: boolean) {
+            if (active === touchMode) return;
+            touchMode = active;
+            if (!rows) return;
+            if (active) {
+                rows.removeAttribute("aria-hidden");
+                rows.setAttribute("aria-label", "Terminal output");
+                rows.tabIndex = -1;
+                rows.inputMode = "none";
+                rows.spellcheck = false;
+                rows.autocapitalize = "off";
+                rows.setAttribute("autocorrect", "off");
+                rows.setAttribute("contenteditable", "plaintext-only");
+            } else {
+                selection()?.removeAllRanges();
+                if (document.activeElement === rows) rows.blur();
+                for (const name of [
+                    "aria-label",
+                    "tabindex",
+                    "inputmode",
+                    "spellcheck",
+                    "autocapitalize",
+                    "autocorrect",
+                    "contenteditable",
+                ])
+                    rows.removeAttribute(name);
+                rows.setAttribute("aria-hidden", "true");
+            }
+        }
         const start = (event: TouchEvent) => {
-            cancel();
-            if (event.touches.length !== 1) return;
-            origin = event.touches.item(0) ?? undefined;
+            touch(true);
+            setIssue(undefined);
+            origin =
+                event.touches.length === 1
+                    ? (event.touches.item(0) ?? undefined)
+                    : undefined;
             if (!origin) return;
+            started = event.timeStamp;
             y = origin.clientY;
             moved = false;
-            timer = setTimeout(() => {
-                if (element.getClientRects().length > 0)
-                    setOutput(controller.current?.copyText());
-                cancel();
-            }, 500);
         };
         const move = (event: TouchEvent) => {
-            const touch = event.touches.item(0);
-            if (!origin || !touch || event.touches.length !== 1) return;
+            const point = event.touches.item(0);
+            if (!origin || !point || event.touches.length !== 1) return;
+            if (!moved && (selection() || event.timeStamp - started >= 400)) {
+                origin = undefined;
+                return;
+            }
             if (
                 !moved &&
                 Math.hypot(
-                    touch.clientX - origin.clientX,
-                    touch.clientY - origin.clientY
+                    point.clientX - origin.clientX,
+                    point.clientY - origin.clientY
                 ) < 9
             )
                 return;
-            clearTimeout(timer);
             moved = true;
             if (event.cancelable) event.preventDefault();
             event.stopPropagation();
-            const lines = Math.trunc((y - touch.clientY) / 18);
+            const lines = Math.trunc((y - point.clientY) / 18);
             if (lines) {
                 controller.current?.scroll(lines);
                 y -= lines * 18;
             }
         };
-        const menu = (event: MouseEvent) => {
-            if (
-                origin ||
-                (event instanceof PointerEvent && event.pointerType === "touch")
-            )
-                event.preventDefault();
+        const end = (event: TouchEvent) => {
+            if (origin && !moved && event.timeStamp - started < 400 && !selection()) {
+                if (event.cancelable) event.preventDefault();
+                controller.current?.focus();
+            }
+            origin = undefined;
         };
-        element.addEventListener("touchstart", start, true);
-        element.addEventListener("touchmove", move, { capture: true, passive: false });
-        element.addEventListener("touchend", cancel, true);
-        element.addEventListener("touchcancel", cancel, true);
-        element.addEventListener("contextmenu", menu, true);
+        const paste = (event: ClipboardEvent) => {
+            if (!touchMode && event.target !== rows) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const text = event.clipboardData?.getData("text/plain");
+            const error = text ? terminalPasteIssue(text) : "Paste plain text.";
+            setIssue(error);
+            if (text && !error) {
+                selection()?.removeAllRanges();
+                controller.current?.paste(text);
+            }
+        };
+        element.addEventListener(
+            "pointerdown",
+            (event) => touch(event.pointerType === "touch"),
+            capture
+        );
+        element.addEventListener("touchstart", start, capture);
+        element.addEventListener("touchmove", move, { ...capture, passive: false });
+        element.addEventListener("touchend", end, { ...capture, passive: false });
+        element.addEventListener(
+            "touchcancel",
+            () => {
+                origin = undefined;
+            },
+            capture
+        );
+        element.addEventListener(
+            "contextmenu",
+            (event) => {
+                if (touchMode) event.stopPropagation();
+            },
+            capture
+        );
+        element.addEventListener(
+            "copy",
+            (event) => {
+                if (selection()) event.stopPropagation();
+            },
+            capture
+        );
+        rows?.addEventListener("beforeinput", (event) => event.preventDefault(), capture);
+        rows?.addEventListener("drop", (event) => event.preventDefault(), capture);
+        element.addEventListener("paste", paste, capture);
         return () => {
-            cancel();
-            element.removeEventListener("touchstart", start, true);
-            element.removeEventListener("touchmove", move, true);
-            element.removeEventListener("touchend", cancel, true);
-            element.removeEventListener("touchcancel", cancel, true);
-            element.removeEventListener("contextmenu", menu, true);
+            listeners.abort();
+            touch(false);
         };
     }, [container, controller]);
-    if (output === undefined) return null;
-    const issue = paste && terminalPasteIssue(paste);
-    function close() {
-        request.current++;
-        setOutput(undefined);
-        setPaste(undefined);
-        setManual(false);
-    }
-    async function copyText(text: string) {
-        const id = ++request.current;
-        const field = selection.current;
-        const selected = field && text.slice(field.selectionStart, field.selectionEnd);
-        try {
-            await navigator.clipboard.writeText(selected || text);
-            if (request.current === id) close();
-        } catch {
-            if (request.current === id) setManual(true);
-        }
-    }
-    async function readText() {
-        const id = ++request.current;
-        try {
-            const value = await navigator.clipboard.readText();
-            if (request.current === id) setPaste(value);
-        } catch {
-            if (request.current === id) setPaste("");
-        }
-    }
+    if (!issue) return null;
     return (
-        <Modal title="Terminal" onClose={close}>
-            <div className="space-y-2">
-                {paste === undefined ? (
-                    <>
-                        <textarea
-                            ref={selection}
-                            aria-label="Terminal selection or visible output"
-                            className="w-full bg-primary-900 p-2 font-mono text-base"
-                            readOnly
-                            rows={4}
-                            value={output}
-                        />
-                        {manual && (
-                            <p>Select the text above and use your device’s Copy menu.</p>
-                        )}
-                        <div className="flex gap-2">
-                            <Button
-                                disabled={!output}
-                                onClick={() => void copyText(output)}
-                            >
-                                Copy
-                            </Button>
-                            <Button onClick={() => void readText()}>Paste</Button>
-                        </div>
-                    </>
-                ) : (
-                    <>
-                        <textarea
-                            aria-label="Paste one line"
-                            aria-invalid={Boolean(issue)}
-                            placeholder="Paste one line here"
-                            className="w-full bg-primary-900 p-2 font-mono text-base"
-                            rows={3}
-                            autoCapitalize="none"
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={paste}
-                            onChange={(event) => setPaste(event.currentTarget.value)}
-                        />
-                        {issue && <p role="alert">{issue}</p>}
-                        <Button
-                            disabled={!paste || Boolean(issue)}
-                            onClick={() => {
-                                controller.current?.paste(paste);
-                                close();
-                            }}
-                        >
-                            Insert
-                        </Button>
-                    </>
-                )}
-            </div>
-        </Modal>
+        <p
+            role="alert"
+            className="border-t border-primary-700 bg-primary-800 px-3 py-2 text-sm text-red-300"
+        >
+            {issue}
+        </p>
     );
 }
