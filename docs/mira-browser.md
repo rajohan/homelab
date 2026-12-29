@@ -89,6 +89,8 @@ Navigation invalidates observations. Input delivery remains `unverified`; it is 
 
 `homelab-backend browser-host` runs as a separate host process. It needs the product database and a canonical local Docker Unix socket. The agent, dashboard and browser container receive no socket or general Docker API. The host fixes the installed immutable image and all resource settings. A loopback endpoint serves health checks. The local viewer and Windows bridge use private Unix sockets. The database holds the command queue.
 
+Stop and switching to the PC can interrupt a session poll. After cleanup the host checks for the matching request before treating that interruption as a normal close. Lost access, transport failures and failed cleanup still produce warnings.
+
 The service checks the dashboard database component and revision before startup, performs startup/periodic recovery, runs at most three local sessions and drains owned sessions on SIGTERM/SIGINT. Each session independently polls its grant while idle, starting or executing. Authority queries have their own five-second ceilings; a healthy view query cannot extend a hung control query. Cancellation permanently retires the session.
 
 Grant consumption and process reservation commit in one transaction. A crash cannot leave a consumed grant without a recoverable process record. Unresolved cleanup counts against the same three-session limit. The one-shot `browser-host recover` command checks up to three expired local processes and reports failure if a cleanup remains uncertain. A stable host UUID, random process UUID/name/label, immutable image and fifteen-second controller lease bind every lifecycle mutation. No private token is exposed through Chat or human APIs.

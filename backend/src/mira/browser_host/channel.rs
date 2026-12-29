@@ -226,31 +226,18 @@ impl Channel {
             Self::Windows { .. } => 192 * 1024,
         }
     }
-    fn failure(&self, method: &str, error: io::Error) -> Error {
-        // Include the trusted operation name and OS error kind, never page data or native error text.
-        let host = match self {
-            Self::Windows { .. } => "Windows",
-            Self::Local(_) => "server",
-        };
-        Error::precondition(&format!(
-            "The {host} browser could not complete {method} ({:?}).",
-            error.kind()
-        ))
-    }
     pub async fn synchronize(&mut self) -> Result<bool, Error> {
         match self {
             Self::Local(_) => Ok(true),
             Self::Windows { .. } => self
                 .send("synchronize", json!({}), None)
                 .await
-                .map(|reply| reply.is_some())
-                .map_err(|e| self.failure("synchronize", e)),
+                .map(|reply| reply.is_some()),
         }
     }
     pub async fn request(&mut self, method: &str, params: Value) -> Result<Value, Error> {
         self.send(method, params, None)
-            .await
-            .map_err(|e| self.failure(method, e))?
+            .await?
             .ok_or_else(|| Error::conflict("The Windows browser declined the operation."))
     }
     /// A matched negative reply is a missed observation. A lost transport or grant still fences the session.
@@ -258,15 +245,12 @@ impl Channel {
         self.send("workspace", json!({}), None)
             .await
             .map(|v| v.filter(|strip| !strip.is_null()))
-            .map_err(|e| self.failure("workspace", e))
     }
     pub async fn file_gesture(
         &mut self,
         epoch: Option<uuid::Uuid>,
     ) -> Result<Option<Value>, Error> {
-        self.send("fileGesture", json!({"epoch":epoch}), None)
-            .await
-            .map_err(|e| self.failure("fileGesture", e))
+        self.send("fileGesture", json!({"epoch":epoch}), None).await
     }
     pub async fn apply(
         &mut self,
@@ -274,8 +258,7 @@ impl Channel {
         epoch: uuid::Uuid,
     ) -> Result<Value, Error> {
         self.send("act", params, Some(epoch))
-            .await
-            .map_err(|e| self.failure("act", e))?
+            .await?
             .ok_or_else(|| Error::conflict("The Windows browser declined the operation."))
     }
     async fn send(
@@ -283,9 +266,25 @@ impl Channel {
         method: &str,
         params: Value,
         action: Option<uuid::Uuid>,
-    ) -> io::Result<Option<Value>> {
+    ) -> Result<Option<Value>, Error> {
+        // Only transport errors describe a browser reply. Keep grant and database
+        // errors distinct, without including page data or native error text.
+        let host = match self {
+            Self::Windows { .. } => "Windows",
+            Self::Local(_) => "server",
+        };
+        let failure = |error: io::Error| {
+            Error::precondition(&format!(
+                "The {host} browser could not complete {method} ({:?}).",
+                error.kind()
+            ))
+        };
         match self {
-            Self::Local(local) => local.request(method, params).await.map(Some),
+            Self::Local(local) => local
+                .request(method, params)
+                .await
+                .map(Some)
+                .map_err(failure),
             Self::Windows {
                 link,
                 pool,
@@ -294,21 +293,16 @@ impl Channel {
             } => {
                 use sqlx::Row;
                 if !link.alive() {
-                    return Err(io::ErrorKind::NotConnected.into());
+                    return Err(failure(io::ErrorKind::NotConnected.into()));
                 }
-                if !link.ready()? {
+                if !link.ready().map_err(failure)? {
                     return Ok(None);
                 }
-                let mut tx = pool.begin().await.map_err(|_| invalid())?;
-                let row = lease.authority(&mut tx).await.map_err(|_| invalid())?;
-                let current = row
-                    .try_get::<String, _>("controller")
-                    .map_err(|_| invalid())?
-                    == "human";
-                let epoch = row
-                    .try_get::<uuid::Uuid, _>("epoch")
-                    .map_err(|_| invalid())?;
-                tx.commit().await.map_err(|_| invalid())?;
+                let mut tx = pool.begin().await?;
+                let row = lease.authority(&mut tx).await?;
+                let current = row.try_get::<&str, _>("controller")? == "human";
+                let epoch = row.try_get::<uuid::Uuid, _>("epoch")?;
+                tx.commit().await?;
                 // The companion allows its WebView2 worker twelve seconds per RPC. Include
                 // time for the matching poll to reach us after a cold window or capture.
                 let limit =
@@ -318,20 +312,20 @@ impl Channel {
                     let control = json!({"human":current,"epoch":epoch});
                     let reply = link
                         .send("control", control, limit)
-                        .await?
-                        .ok_or_else(invalid)?;
-                    if reply != json!({"ok":true}) {
-                        return Err(invalid());
+                        .await
+                        .map_err(failure)?;
+                    if reply != Some(json!({"ok":true})) {
+                        return Err(failure(invalid()));
                     }
                     *operator_epoch = next_operator;
                 }
                 if action.is_some_and(|bound| current || epoch != bound) {
-                    return Err(invalid());
+                    return Err(super::lost());
                 }
                 if method == "synchronize" {
                     return Ok(Some(Value::Null));
                 }
-                link.send(method, params, limit).await
+                link.send(method, params, limit).await.map_err(failure)
             }
         }
     }

@@ -1,6 +1,7 @@
 use super::{Cleanup, lost};
 use crate::{Error, browser::grants};
 
+use axum::http::StatusCode;
 use homelab_workspace::engine::Host;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction, postgres::PgRow};
@@ -179,9 +180,14 @@ impl Lease {
         let row = grants::get(tx, &self.owner, self.access)
             .await?
             .ok_or_else(lost)?;
-        if row.try_get::<String, _>("state")? != "active"
-            || !row.try_get::<bool, _>("available")?
-        {
+        let state = row.try_get::<&str, _>("state")?;
+        if state == "stopping" {
+            return Err(Error(
+                StatusCode::GONE,
+                "The browser session is stopping.".into(),
+            ));
+        }
+        if state != "active" || !row.try_get::<bool, _>("available")? {
             return Err(lost());
         }
         let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_browser_processes p JOIN mira_browser_access g ON g.id=p.access_id WHERE p.id=$1 AND p.host_id=$2 AND p.lease_token=$3 AND p.state='active' AND p.lease_expires_at>clock_timestamp() AND g.host_token=$4
@@ -191,6 +197,29 @@ impl Lease {
             return Err(lost());
         }
         Ok(row)
+    }
+    /// Only a recorded Stop or switch explains an interrupted poll. An expired
+    /// command can also put a session into stopping. Check after cleanup so
+    /// reporting never holds the account lock or delays fencing the device.
+    pub async fn outcome(
+        &self,
+        pool: &PgPool,
+        result: Result<(), Error>,
+    ) -> Result<(), Error> {
+        if matches!(result, Err(Error(StatusCode::GONE, _))) {
+            let requested: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT FROM mira_audit WHERE owner=$1 AND target=$2
+                 AND action IN ('browser.access_stopped','browser.switch_requested'))",
+            )
+            .bind(&self.owner)
+            .bind(self.access.to_string())
+            .fetch_one(pool)
+            .await?;
+            if requested {
+                return Ok(());
+            }
+        }
+        result
     }
     /// A run that is being stopped, or that lets its lease or its time run out, has lost
     /// Mira's authority over the browser. One the operator opened goes back to them here,
