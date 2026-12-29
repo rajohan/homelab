@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.0.0-alpha.20](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.19...v2.0.0-alpha.20) (2026-12-29)
+
+
+### Features
+
+* **dashboard:** display country flags in Edge and UniFi details ([#997](https://github.com/rajohan/homelab/issues/997)) ([5c7edcc](https://github.com/rajohan/homelab/commit/5c7edcce4dc5860675b0d75be77d36be59e10c16))
+* **ops:** report rapid Auth failures with a verified CrowdSec Hub rule ([#993](https://github.com/rajohan/homelab/issues/993)) ([05b39f3](https://github.com/rajohan/homelab/commit/05b39f370230431bb4ca720b734d25eac7a947a3))
+* **ops:** show incoming UniFi threats separately from Edge detections ([#996](https://github.com/rajohan/homelab/issues/996)) ([0c4e7ed](https://github.com/rajohan/homelab/commit/0c4e7edc9b948608e664775d56ebde066210285c))
+* **ops:** show local IP country estimates in Edge security ([#994](https://github.com/rajohan/homelab/issues/994)) ([8414b9e](https://github.com/rajohan/homelab/commit/8414b9e65d8eb4afdd3a083beea5f8e4f11bbaf3))
+
+
+### Bug Fixes
+
+* **chat:** preserve measured values across provider handoffs ([#987](https://github.com/rajohan/homelab/issues/987)) ([82599d5](https://github.com/rajohan/homelab/commit/82599d5c432b4e4a619ccf24989cd06acb61d1a8))
+* **dashboard:** record Edge security choices without a reason prompt ([#984](https://github.com/rajohan/homelab/issues/984)) ([8476ea4](https://github.com/rajohan/homelab/commit/8476ea4b598c47dce3b718ac90e66f472d772fac))
+* **files:** reach the last diff line on the first End keypress ([#988](https://github.com/rajohan/homelab/issues/988)) ([03381e0](https://github.com/rajohan/homelab/commit/03381e01dafb0f584467ab82f339939a3755b354))
+* **jobs:** let queued restart checks retry after guest startup ([#989](https://github.com/rajohan/homelab/issues/989)) ([1b1b659](https://github.com/rajohan/homelab/commit/1b1b659d27b1ed15205ff2199e20486acbc4edff))
+* **mira:** distinguish browser stops from transport errors ([#990](https://github.com/rajohan/homelab/issues/990)) ([f4e4e74](https://github.com/rajohan/homelab/commit/f4e4e742f6378bc142d4dc0c95b2b5cce11a3aa1))
+* **mira:** review argument-free cat as a non-TTY input filter ([#983](https://github.com/rajohan/homelab/issues/983)) ([8bc4c69](https://github.com/rajohan/homelab/commit/8bc4c69836eab6d41195c4679395528c579b8f66))
+* **ops:** distinguish observed blocklists from active blocking on Edge ([#985](https://github.com/rajohan/homelab/issues/985)) ([2396c41](https://github.com/rajohan/homelab/commit/2396c418a528121442f15f8aff2a3175217df456))
+* **overview:** distinguish PBS verification from backup creation ([#991](https://github.com/rajohan/homelab/issues/991)) ([664ad17](https://github.com/rajohan/homelab/commit/664ad17b1f0b71f12784ce1e2d891256e1f07bdf))
+* **preview:** open details in the dashboard inspector and restore row focus ([#998](https://github.com/rajohan/homelab/issues/998)) ([ca18c8d](https://github.com/rajohan/homelab/commit/ca18c8d0cd5bca77cf8e6655b2df1b62f2d70b40))
+
 ## [2.0.0-alpha.19](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.18...v2.0.0-alpha.19) (2026-12-29)
 
 
