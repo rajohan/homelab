@@ -79,6 +79,7 @@
         "@types/react-dom": "19.3.0",
         "ajv": "8.21.0",
         "ajv-formats": "3.0.1",
+        "country-flag-emoji-polyfill": "0.1.10",
         "eslint-plugin-jsdoc": "65.10.4",
         "eslint-plugin-react-you-might-not-need-an-effect": "1.4.1",
         "json-schema-to-typescript": "17.0.2",

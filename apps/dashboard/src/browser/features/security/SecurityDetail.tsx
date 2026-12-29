@@ -4,7 +4,47 @@ import { useState } from "react";
 
 import { AskMira } from "../operator/AskMira";
 import { ClientDialog } from "./ClientDialog";
-import type { SecurityRow } from "./securityRows";
+import "./country-flag.css";
+import type { SecurityFact, SecurityRow } from "./securityRows";
+
+function renderFact(fact: SecurityFact, router = false) {
+    if (fact.time) return <Timestamp value={fact.value} />;
+    if (!fact.countryCode) return fact.value;
+
+    // Map the two validated letters to regional indicators, starting at U+1F1E6 for A.
+    const offset = 0x1_f1_e6 - "A".codePointAt(0)!;
+    const pair = Array.from(
+        fact.countryCode,
+        (letter) => offset + letter.codePointAt(0)!
+    );
+    return (
+        <span className="flex items-start gap-1.5">
+            <span
+                className="w-5 flex-none font-['Homelab_flags'] text-lg/5 font-normal"
+                aria-hidden="true"
+            >
+                {String.fromCodePoint(...pair)}
+            </span>
+            <span>
+                {fact.value}
+                {!router && (
+                    <>
+                        {" · "}
+                        <a
+                            href="https://db-ip.com/"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-sm whitespace-nowrap"
+                            title="IP geolocation by DB-IP"
+                        >
+                            DB-IP
+                        </a>
+                    </>
+                )}
+            </span>
+        </span>
+    );
+}
 
 const actions = {
     unblock: ["Lift block", Unlock],
@@ -34,7 +74,7 @@ export function SecurityDetail({
     const action = row.target && actions[row.target.action];
     return (
         <Inspector
-            compactTitle={row.heading}
+            compactTitle={row.router ? "UniFi" : row.heading}
             title={row.title}
             icon={row.icon}
             triggerId={"security-" + row.id}
@@ -78,27 +118,7 @@ export function SecurityDetail({
                     layout="list"
                     items={row.facts.map((fact) => ({
                         label: fact.label,
-                        value: fact.time ? (
-                            <Timestamp value={fact.value} />
-                        ) : (
-                            <>
-                                {fact.value}
-                                {fact.countryCode && !row.router && (
-                                    <>
-                                        {" · "}
-                                        <a
-                                            href="https://db-ip.com/"
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="text-sm"
-                                            title="IP geolocation by DB-IP"
-                                        >
-                                            DB-IP
-                                        </a>
-                                    </>
-                                )}
-                            </>
-                        ),
+                        value: renderFact(fact, row.router),
                         ...(fact.detail ? { detail: fact.detail } : {}),
                     }))}
                 />

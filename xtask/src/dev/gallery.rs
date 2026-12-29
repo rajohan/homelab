@@ -6,7 +6,7 @@ use std::{fs, net::Ipv4Addr};
 use tokio::net::TcpListener;
 
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-    img-src 'self' data:; frame-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'";
+    img-src 'self' data:; font-src 'self'; frame-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'";
 
 pub(crate) fn run() -> Result<()> {
     crate::check_bun()?;
@@ -22,6 +22,11 @@ pub(crate) fn run() -> Result<()> {
     for (route, name, mime) in [
         ("/preview.js", "preview.js", "text/javascript"),
         ("/preview.css", "preview.css", "text/css"),
+        (
+            "/TwemojiCountryFlags.woff2",
+            "TwemojiCountryFlags.woff2",
+            "font/woff2",
+        ),
     ] {
         let data = Bytes::from(fs::read(output.path().join(name))?);
         app = app.route(

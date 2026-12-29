@@ -1,0 +1,7 @@
+/* Twemoji art by Twitter and contributors, CC BY 4.0. See docs/edge-security.md. */
+@font-face {
+    font-family: "Homelab flags";
+    src: url("country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2") format("woff2");
+    font-display: block;
+    unicode-range: U+1F1E6-1F1FF;
+}
