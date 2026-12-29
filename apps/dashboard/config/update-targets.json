@@ -1695,13 +1695,7 @@
                     "binary": "/usr/local/bin/crowdsec",
                     "service": "crowdsec.service"
                 },
-                "health": [
-                    "/usr/local/bin/cscli",
-                    "--config",
-                    "/etc/crowdsec/config.yaml",
-                    "lapi",
-                    "status"
-                ]
+                "health": ["/usr/local/libexec/homelab-host", "edge-security", "health"]
             }
         },
         {
@@ -1718,13 +1712,7 @@
                     "component": "cscli",
                     "binary": "/usr/local/bin/cscli"
                 },
-                "health": [
-                    "/usr/local/bin/cscli",
-                    "--config",
-                    "/etc/crowdsec/config.yaml",
-                    "lapi",
-                    "status"
-                ]
+                "health": ["/usr/local/libexec/homelab-host", "edge-security", "health"]
             }
         },
         {

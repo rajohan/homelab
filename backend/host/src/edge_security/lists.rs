@@ -12,7 +12,6 @@ use super::{
     address::{self, Shields},
     state::{self, State},
 };
-use crate::command;
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -165,24 +164,16 @@ impl Site {
 /// host command may return, so it goes to a private file that is removed again.
 pub(super) async fn read(site: &Site, now: DateTime<Utc>) -> Checked<Lists> {
     const FAILED: &str = "security_lists_unavailable";
-    let (program, fixed) = site.cscli.split_first().ok_or(FAILED)?;
-    let arguments = fixed.iter().map(String::as_str).chain([
-        "decisions",
-        "list",
-        "--all",
-        "--output",
-        "json",
-    ]);
     let output = tempfile::Builder::new()
         .prefix(".homelab-security-")
         .suffix(".lists")
         .tempfile_in(&site.data)
         .map_err(|_| FAILED)?;
-    let mut cscli =
-        command::prepared(program, arguments, false, None).map_err(|_| FAILED)?;
+    let (mut cscli, _scratch) = site
+        .tool(&["decisions", "list", "--all", "--output", "json"])
+        .await
+        .map_err(|_| FAILED)?;
     cscli.stdout(Stdio::from(output.reopen().map_err(|_| FAILED)?));
-    #[cfg(not(target_os = "linux"))]
-    site.workstation(&mut cscli);
     let status = tokio::time::timeout(Duration::from_secs(60), cscli.status())
         .await
         .map_err(|_| FAILED)?

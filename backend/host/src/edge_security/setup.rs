@@ -39,7 +39,7 @@ pub(super) async fn running() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) use host::{healthy, run, running, shown, steps, systemctl};
+pub(super) use host::{run, running, shown, steps, systemctl};
 
 #[cfg(target_os = "linux")]
 mod host {
@@ -102,34 +102,6 @@ mod host {
 
     pub(in crate::edge_security) async fn running() -> bool {
         started(DETECTOR).await
-    }
-
-    /// Whether CrowdSec's tool can sign in to CrowdSec, tried for up to `seconds`.
-    pub(in crate::edge_security) async fn healthy(seconds: u64) -> bool {
-        let Ok(check) = native::crowdsec_health() else {
-            return false;
-        };
-        let Some((program, arguments)) = check.split_first() else {
-            return false;
-        };
-        let asked = async {
-            loop {
-                let answer = command::capture_with_timeout(
-                    program,
-                    arguments,
-                    false,
-                    Duration::from_secs(10),
-                )
-                .await;
-                if answer.is_ok_and(|(status, _)| status.success()) {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        };
-        tokio::time::timeout(Duration::from_secs(seconds), asked)
-            .await
-            .is_ok()
     }
 
     fn absent() -> Vec<&'static str> {
@@ -215,7 +187,13 @@ mod host {
         });
         let answering = if idle.contains(&DETECTOR) {
             Some(("setup", "CrowdSec does not run yet.".to_owned()))
-        } else if healthy(1).await {
+        } else if site.elsewhere() {
+            Some((
+                "setup",
+                "The sign-in CrowdSec wrote for its command line tool names another address than CrowdSec's own local API. Edge asks nothing with it. The setup starts CrowdSec again, which writes that sign-in anew."
+                    .to_owned(),
+            ))
+        } else if site.healthy(1).await {
             None
         } else {
             Some((
@@ -342,9 +320,13 @@ mod host {
         // A start an operator asks for does not count against the unit's own limit on
         // repeated starts.
         let _ = systemctl(&["reset-failed", DETECTOR], 10).await;
-        let started = systemctl(&["daemon-reload"], 60).await
-            && systemctl(&["enable", "--now", DETECTOR, TIMERS[0], TIMERS[1]], 120).await
-            && healthy(60).await;
+        let mut started = systemctl(&["daemon-reload"], 60).await
+            && systemctl(&["enable", "--now", DETECTOR, TIMERS[0], TIMERS[1]], 120).await;
+        // Every start of CrowdSec writes the tool's sign-in anew.
+        if started && site.elsewhere() {
+            started = systemctl(&["restart", DETECTOR], 120).await;
+        }
+        let started = started && site.healthy(60).await;
         let steps = steps(site, Utc::now()).await;
         let complete = steps.iter().all(|step| step["done"] == true);
         let note = format!(

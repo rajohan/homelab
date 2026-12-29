@@ -263,12 +263,6 @@ pub(crate) async fn crowdsec_unfinished() -> bool {
         .unwrap_or(false)
 }
 
-/// The health command of the pair: the tool signs in to the service.
-#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
-pub(crate) fn crowdsec_health() -> Result<Vec<String>> {
-    Ok(pair()?[0].health.clone())
-}
-
 /// Wait for a newly started service to answer its own probe.
 async fn readiness(check: &[String], failure: &'static str) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(60), async {

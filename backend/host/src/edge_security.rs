@@ -64,7 +64,9 @@ struct Site {
     proxies: PathBuf,
     data: PathBuf,
     access_log: PathBuf,
-    /// The CrowdSec command with its fixed arguments.
+    /// The CrowdSec command with its fixed arguments. On Edge the tool is given a
+    /// configuration of its own for every call: see `central::Site::tool`.
+    #[cfg(not(target_os = "linux"))]
     cscli: Vec<String>,
     /// Edge's registration with CrowdSec's Central API, when it has one.
     registration: PathBuf,
@@ -116,6 +118,10 @@ mod edge {
     pub(super) const STORED: &str = "/var/lib/crowdsec/central-registration.yaml";
     pub(super) const LIVE: &str = "/var/lib/crowdsec/online_api_credentials.yaml";
     pub(super) const STATUS: &str = "/var/lib/crowdsec/central-status.json";
+    /// CrowdSec's own local API as this release configures it, and the file
+    /// CrowdSec's unit writes its tool's sign-in to that API into at every start.
+    pub(super) const LOCAL_API: &str = "http://127.0.0.1:8743";
+    pub(super) const SIGN_IN: &str = "/var/lib/crowdsec/local_api_credentials.yaml";
     /// While it exists, a start of CrowdSec goes without its registration. Only root
     /// can make it, in the directory the agent's unit brings, and it does not outlast
     /// a restart of Edge.
@@ -133,7 +139,6 @@ mod edge {
                 proxies: "/etc/homelab-edge/traefik.yml".into(),
                 data: "/var/lib/homelab-security".into(),
                 access_log: "/var/log/traefik-edge/access.log".into(),
-                cscli: [CSCLI, "--config", CONFIG].map(str::to_owned).to_vec(),
                 registration: STORED.into(),
                 central: LIVE.into(),
                 status: STATUS.into(),
@@ -522,6 +527,7 @@ pub(crate) async fn local(action: &str) -> crate::Result<()> {
         "guard" => engine::guard(&site).await?,
         "off" => engine::off(&site).await?,
         "enroll" => central::enroll(&site).await?,
+        "health" => central::health(&site).await?,
         _ => return Err("Unknown host operation".into()),
     }
     Ok(())

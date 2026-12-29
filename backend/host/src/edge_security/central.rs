@@ -14,8 +14,11 @@
 //! CrowdSec's state directory belongs to the account CrowdSec runs as. Whatever root
 //! puts there is written beside its place and renamed over it, and what root reads
 //! there is never a link, so a detector that was taken over cannot point root at
-//! another file. CrowdSec's own tool writes there at the enrolment, and for that it
-//! runs as CrowdSec's account, never as root.
+//! another file. CrowdSec's own tool never runs as root: every call runs as CrowdSec's
+//! account. A call to CrowdSec's own local API is given a sign-in whose address root
+//! checked, so nothing that account writes can send such a call anywhere else. Only
+//! the two actions an operator approves reach out: the registration with the Central
+//! API and the enrolment at the Console.
 #[cfg(target_os = "linux")]
 use super::state;
 use super::{
@@ -30,9 +33,24 @@ use crate::command;
 use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
 use std::{fs, io::Read, path::Path, time::Duration};
+use tokio::process::Command;
 
 /// The Central API is tried again this long after it could not be reached.
 const PROBE: TimeDelta = TimeDelta::minutes(2);
+
+/// What a call of CrowdSec's tool holds on to until it ends: on Edge, the directory
+/// with its configuration.
+pub(super) type Scratch = Option<tempfile::TempDir>;
+
+/// The check the Updates page runs after it started a new CrowdSec or installed a new
+/// tool: the tool signs in to CrowdSec's own local API.
+pub(super) async fn health(site: &Site) -> Checked<()> {
+    if site.healthy(1).await {
+        Ok(())
+    } else {
+        Err("security_detector_unhealthy")
+    }
+}
 
 /// A small file as it is, or nothing when it is missing, large or, on Edge, a link or
 /// anything else that is not a file: opening a pipe would wait for its other end.
@@ -83,6 +101,27 @@ impl Site {
         )
     }
 
+    /// CrowdSec's command line tool for one call, and what it needs while it runs.
+    /// On Edge that is [`unit::bound`]: the tool runs as CrowdSec's account and is
+    /// held to CrowdSec's own local API.
+    pub(super) async fn tool(&self, arguments: &[&str]) -> Checked<(Command, Scratch)> {
+        #[cfg(target_os = "linux")]
+        return unit::bound(arguments).await;
+        #[cfg(not(target_os = "linux"))]
+        {
+            const FAILED: &str = "security_detection_unavailable";
+            let (program, fixed) = self.cscli.split_first().ok_or(FAILED)?;
+            let arguments = fixed
+                .iter()
+                .map(String::as_str)
+                .chain(arguments.iter().copied());
+            let mut cscli =
+                command::prepared(program, arguments, false, None).map_err(|_| FAILED)?;
+            self.workstation(&mut cscli);
+            Ok((cscli, None))
+        }
+    }
+
     /// Run CrowdSec's command line tool. Returns whether it succeeded, and its output.
     pub(super) async fn cscli(
         &self,
@@ -90,20 +129,27 @@ impl Site {
         patience: Duration,
     ) -> Checked<(bool, String)> {
         const FAILED: &str = "security_detection_unavailable";
-        let (program, fixed) = self.cscli.split_first().ok_or(FAILED)?;
-        let arguments = fixed
-            .iter()
-            .map(String::as_str)
-            .chain(arguments.iter().copied());
-        #[cfg_attr(target_os = "linux", expect(unused_mut))]
-        let mut cscli =
-            command::prepared(program, arguments, false, None).map_err(|_| FAILED)?;
-        #[cfg(not(target_os = "linux"))]
-        self.workstation(&mut cscli);
+        let (cscli, _scratch) = self.tool(arguments).await?;
         let (status, text, _) = command::capture_command(cscli, None, patience)
             .await
             .map_err(|_| FAILED)?;
         Ok((status.success(), text))
+    }
+
+    /// Whether CrowdSec's tool can sign in to CrowdSec, tried for up to `seconds`.
+    pub(super) async fn healthy(&self, seconds: u64) -> bool {
+        let asked = async {
+            loop {
+                let answer = self.cscli(&["lapi", "status"], Duration::from_secs(10));
+                if answer.await.is_ok_and(|(done, _)| done) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(seconds), asked)
+            .await
+            .is_ok()
     }
 
     /// Whether the Central API accepts a connection. Nothing is sent.
@@ -337,8 +383,13 @@ pub(super) use unit::{connect, enroll, open, opened, prepare};
 #[cfg(target_os = "linux")]
 mod unit {
     use super::*;
-    use crate::edge_security::edge::{CONFIG, CSCLI, LIVE, PLAIN, STATUS, STORED};
-    use std::{io::ErrorKind, os::unix::fs::MetadataExt};
+    use crate::edge_security::edge::{
+        CONFIG, CSCLI, LIVE, LOCAL_API, PLAIN, SIGN_IN, STATUS, STORED,
+    };
+    use std::{
+        io::ErrorKind,
+        os::unix::fs::{MetadataExt, PermissionsExt, chown},
+    };
 
     const UNIT: &str = "crowdsec.service";
     const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
@@ -348,6 +399,138 @@ mod unit {
     const OPENED: &str = include_str!("central.conf");
     /// CrowdSec's Console options as the release ships them: nothing is shared.
     const CONSOLE: &[u8] = include_bytes!("../../files/edge/etc/crowdsec/console.yaml");
+    /// CrowdSec's configuration as the release ships it.
+    const SHIPPED: &str = include_str!("../../files/edge/etc/crowdsec/config.yaml");
+    /// How the directory of one call of CrowdSec's tool is named, and the age from
+    /// which one that was left behind is cleared away. No call runs that long.
+    const SCRATCH: &str = "cscli-";
+    const STALE: Duration = Duration::from_secs(600);
+
+    /// The sign-in to CrowdSec's own local API that its unit writes for the tool.
+    #[derive(serde::Deserialize)]
+    struct SignIn {
+        url: String,
+        login: String,
+        password: String,
+    }
+
+    /// The tool's sign-in, when it can be read. The file belongs to CrowdSec's account.
+    fn sign_in() -> Option<SignIn> {
+        serde_saphyr::from_slice(&small(Path::new(SIGN_IN))?).ok()
+    }
+
+    impl Site {
+        /// Whether the tool's sign-in names another address than CrowdSec's own local
+        /// API. Edge then asks nothing with it.
+        pub(in crate::edge_security) fn elsewhere(&self) -> bool {
+            sign_in().is_some_and(|found| found.url.trim_end_matches('/') != LOCAL_API)
+        }
+    }
+
+    /// CrowdSec's tool for one call.
+    ///
+    /// The tool runs as CrowdSec's account, never as root, and reads only what root
+    /// wrote for this call into a directory of its own: the configuration of this
+    /// release, and a sign-in to CrowdSec's local API. The name and password in that
+    /// sign-in come from the file CrowdSec's account writes. The address does not:
+    /// it is the local API of this release, and when the file names another, nothing
+    /// is run. So whatever that account puts into its files, a call reaches no other
+    /// address, and root runs no program on them. The account cannot enter its own
+    /// state directory from here, so the tool's working data lies in that directory
+    /// too and goes with it.
+    pub(super) async fn bound(arguments: &[&str]) -> Checked<(Command, Scratch)> {
+        const FAILED: &str = "security_detection_unavailable";
+        // The account systemd made up for the CrowdSec that runs. One that does not
+        // run has none, and then there is nothing to ask either.
+        let user: u32 = setup::shown(UNIT, "UID")
+            .await
+            .parse()
+            .map_err(|_| FAILED)?;
+        let group: u32 = setup::shown(UNIT, "GID")
+            .await
+            .parse()
+            .map_err(|_| FAILED)?;
+        let found = sign_in().ok_or(FAILED)?;
+        // The setup's checklist says which of the two it is.
+        if user == 0 || found.url.trim_end_matches('/') != LOCAL_API {
+            return Err(FAILED);
+        }
+        // The one place under /run the agent's unit can write to. After a restart of
+        // Edge it is not there until the agent has run.
+        let run = Path::new(PLAIN).parent().ok_or(FAILED)?;
+        if fs::create_dir(run).is_ok() {
+            fs::set_permissions(run, fs::Permissions::from_mode(0o755))
+                .map_err(|_| FAILED)?;
+        }
+        // A call that was stopped before it cleared its directory away leaves that to
+        // a later one.
+        for left in fs::read_dir(run).into_iter().flatten().flatten() {
+            let stale = left
+                .metadata()
+                .and_then(|found| found.modified())
+                .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > STALE));
+            if stale && left.file_name().to_string_lossy().starts_with(SCRATCH) {
+                let _ = fs::remove_dir_all(left.path());
+            }
+        }
+        // Root alone can enter the directory until everything in it is in place.
+        let scratch = tempfile::Builder::new()
+            .prefix(SCRATCH)
+            .tempdir_in(run)
+            .map_err(|_| FAILED)?;
+        let at = scratch.path().to_str().ok_or(FAILED)?;
+        let config = SHIPPED
+            .replacen(
+                "data_dir: /var/lib/crowdsec/data/",
+                &format!("data_dir: {at}/data/"),
+                1,
+            )
+            .replacen(
+                &format!("credentials_path: {SIGN_IN}"),
+                &format!("credentials_path: {at}/sign-in.yaml"),
+                1,
+            )
+            .replacen(
+                &format!("credentials_path: {LIVE}"),
+                &format!("credentials_path: {at}/central.yaml"),
+                1,
+            );
+        if config.matches(at).count() != 3 {
+            return Err(FAILED);
+        }
+        // JSON is YAML, and it quotes whatever the name and the password hold.
+        let granted =
+            json!({"url": LOCAL_API, "login": found.login, "password": found.password});
+        let readable = fs::Permissions::from_mode(0o640);
+        let files = [
+            ("config.yaml", config.into_bytes()),
+            ("sign-in.yaml", granted.to_string().into_bytes()),
+            // The tool reads no registration: a local call needs none, and the one
+            // that registers makes a new one.
+            ("central.yaml", Vec::new()),
+        ];
+        let placed = || -> std::io::Result<()> {
+            for (name, data) in &files {
+                let path = scratch.path().join(name);
+                fs::write(&path, data)?;
+                fs::set_permissions(&path, readable.clone())?;
+                chown(&path, None, Some(group))?;
+            }
+            let data = scratch.path().join("data");
+            fs::create_dir(&data)?;
+            chown(&data, Some(user), Some(group))?;
+            fs::set_permissions(&data, fs::Permissions::from_mode(0o700))?;
+            chown(scratch.path(), None, Some(group))?;
+            fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o750))
+        };
+        placed().map_err(|_| FAILED)?;
+        let fixed = ["--config", &format!("{at}/config.yaml")];
+        let arguments = fixed.into_iter().chain(arguments.iter().copied());
+        let mut cscli =
+            command::prepared(CSCLI, arguments, false, None).map_err(|_| FAILED)?;
+        cscli.uid(user).gid(group).current_dir(scratch.path());
+        Ok((cscli, Some(scratch)))
+    }
 
     /// The account CrowdSec runs as, which owns its state directory.
     fn owner(site: &Site) -> Checked<(u32, u32)> {
@@ -441,10 +624,10 @@ mod unit {
     }
 
     /// Start CrowdSec again with its registration and wait until the tool can sign in.
-    async fn restarted() -> Checked<()> {
+    async fn restarted(site: &Site) -> Checked<()> {
         let _ = fs::remove_file(PLAIN);
         let _ = setup::systemctl(&["reset-failed", UNIT], 10).await;
-        if setup::systemctl(&["restart", UNIT], 120).await && setup::healthy(60).await {
+        if setup::systemctl(&["restart", UNIT], 120).await && site.healthy(60).await {
             Ok(())
         } else {
             Err("security_detector_unhealthy")
@@ -484,25 +667,25 @@ mod unit {
     }
 
     /// Have CrowdSec's tool register a machine with the Central API. The tool makes up
-    /// a name and a password and writes them where it is told: a directory only root
-    /// can enter. From there they go to CrowdSec's own directory. Neither is put into
-    /// a message, printed or logged here.
+    /// a name and a password and writes them into the directory of this call, which
+    /// its account and root can enter and nobody else. From there root takes them to
+    /// CrowdSec's own directory, as a file and never through a link. Neither is put
+    /// into a message, printed or logged here.
     async fn register(site: &Site) -> Checked<()> {
         const FAILED: &str = "security_central_unreachable";
         let owner = owner(site)?;
-        let scratch = tempfile::Builder::new()
-            .prefix(".homelab-security-")
-            .tempdir_in(&site.data)
-            .map_err(|_| FAILED)?;
-        let made = scratch.path().join("registration.yaml");
-        let target = made.to_str().ok_or(FAILED)?;
-        let done = site
-            .cscli(
-                &["capi", "register", "--file", target],
-                Duration::from_secs(60),
-            )
+        let (cscli, scratch) =
+            bound(&["capi", "register", "--file", "data/registration.yaml"])
+                .await
+                .map_err(|_| FAILED)?;
+        let made = scratch
+            .as_ref()
+            .ok_or(FAILED)?
+            .path()
+            .join("data/registration.yaml");
+        let done = command::capture_command(cscli, None, Duration::from_secs(60))
             .await
-            .is_ok_and(|(done, _)| done);
+            .is_ok_and(|(status, ..)| status.success());
         let data = small(&made).filter(|data| done && !data.is_empty());
         let data = data.ok_or(FAILED)?;
         place(&site.registration, &data, owner)
@@ -514,7 +697,7 @@ mod unit {
     /// again so that it signs in anew and learns what the Console says about it.
     /// Returns whether the registration is a new one.
     pub(in crate::edge_security) async fn connect(site: &Site) -> Checked<bool> {
-        if !setup::healthy(5).await {
+        if !site.healthy(5).await {
             return Err("security_setup_incomplete");
         }
         let fresh = !site.registered();
@@ -538,7 +721,7 @@ mod unit {
                 return Err(code);
             }
         }
-        restarted().await.map(|()| fresh)
+        restarted(site).await.map(|()| fresh)
     }
 
     /// Take the registration and the opening away and start CrowdSec without them.
@@ -562,7 +745,7 @@ mod unit {
         if !setup::running().await {
             return Ok(false);
         }
-        restarted().await.map(|()| true)
+        restarted(site).await.map(|()| true)
     }
 
     /// `homelab-host edge-security enroll`, at Edge's console: ask the Console for a
