@@ -2,7 +2,7 @@ import { describeFile } from "@homelab/contracts/files";
 import type { GitPull } from "@homelab/contracts/mira";
 import { CodeBlock, CompactFilePath, InfiniteScrollTrigger, Notice } from "@homelab/ui";
 import { ChevronRight } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { ChatDiffLines } from "./ChatDiffLines";
 import { DiffTotals } from "./DiffTotals";
@@ -11,7 +11,7 @@ import { useExpandedRow } from "./useExpandedRow";
 
 /** Display actual unified patch lines with scoped scrolling and bounded DOM size.
  * @param props - A recorded plain patch or the files on one GitHub page.
- * @returns Expandable files with additions, removals and an incremental hunk preview.
+ * @returns Expandable files with additions, removals and a scrollable patch.
  */
 export function ChatDiffPreview(
     props:
@@ -28,9 +28,7 @@ export function ChatDiffPreview(
         added += file.added;
         removed += file.removed;
     }
-    const [limit, setLimit] = useState(180);
     const [visible, setVisible] = useState(32);
-    const lineViewport = useRef<HTMLElement>(null);
 
     return (
         <div className="@container/diff min-w-0 space-y-2">
@@ -63,10 +61,7 @@ export function ChatDiffPreview(
                         }
                         toggle={{
                             expanded: open,
-                            onToggle: (button) => {
-                                toggle(index, button);
-                                setLimit(180);
-                            },
+                            onToggle: (button) => toggle(index, button),
                         }}
                         header={
                             <>
@@ -115,24 +110,12 @@ export function ChatDiffPreview(
                         )}
                         {open && file.lines.length > 0 && (
                             <section
-                                ref={lineViewport}
+                                data-ui="list-body"
                                 tabIndex={0}
                                 className="max-h-[clamp(6rem,100dvh-14rem,50dvh)] overflow-auto overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
                                 aria-label={`Diff for ${file.path}`}
                             >
-                                <ChatDiffLines
-                                    file={file}
-                                    language={language}
-                                    limit={limit}
-                                />
-                                <InfiniteScrollTrigger
-                                    rootRef={lineViewport}
-                                    itemCount={limit}
-                                    hasMore={file.lines.length > limit}
-                                    loading={false}
-                                    onLoadMore={() => setLimit((n) => n + 180)}
-                                    loadingLabel="Loading more lines…"
-                                />
+                                <ChatDiffLines file={file} language={language} />
                             </section>
                         )}
                     </CodeBlock>
