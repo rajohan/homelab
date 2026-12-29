@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 
 import { jobStateLabels } from "../../apps/dashboard/src/browser/features/jobs/jobPresentation";
 import { JobStatus } from "../../apps/dashboard/src/browser/features/jobs/JobStatus";
+import { securityStates } from "./securityDemo";
+import { SecurityExample } from "./SecurityExample";
 
 // One group per component. Each named state renders the real component with local props.
 export const examples: Record<string, Record<string, ReactNode>> = {
@@ -37,4 +39,10 @@ export const examples: Record<string, Record<string, ReactNode>> = {
         Loading: <LoadingState label="Loading job activity…" />,
         Empty: <EmptyState compact icon={Cog} title="No active jobs" />,
     },
+    "Edge security": Object.fromEntries(
+        securityStates.map((state) => [
+            state,
+            <SecurityExample key={state} state={state} />,
+        ])
+    ),
 };

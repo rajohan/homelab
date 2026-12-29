@@ -3107,6 +3107,19 @@ export interface ToolContracts {
         input: OpsSchedulesUpdateInput;
         output: OkReceipt;
     };
+    ops_security_control: {
+        input: OpsSecurityControlInput;
+        output: RecordId;
+    };
+    ops_security_observe: {
+        input: OpsSecurityObserveInput;
+        output: RecordId;
+    };
+    ops_security_overview: {
+        input: OpsAlertsRecurringInput;
+        output: Overview | Projected;
+        unpagedOutput: Overview;
+    };
     ops_updates_batchPlan: {
         input: OpsUpdatesBatchPlanInput;
         output: Plan | Projected;
@@ -10469,6 +10482,727 @@ export interface OpsSchedulesUpdateInput {
           };
     version: number;
 }
+export interface OpsSecurityControlInput {
+    change: {
+        /**
+         * activate starts a five-minute trial of blocking, confirm keeps it, unblock lifts the block on one address, unexempt removes an exemption. setup installs and starts detection on Edge and can be repeated. connect registers CrowdSec with its Central API or signs in anew, disconnect removes the registration with every listed address. restore decides what happens to the exemptions an earlier installation of Edge held.
+         */
+        action:
+            | "activate"
+            | "confirm"
+            | "unblock"
+            | "unexempt"
+            | "setup"
+            | "connect"
+            | "disconnect"
+            | "restore";
+        /**
+         * How long one address stays blocked. Needed to activate.
+         */
+        banMinutes?: number;
+        /**
+         * One IPv4 or IPv6 address. Needed to unblock and to unexempt.
+         */
+        client?: string;
+        /**
+         * With activate, when the emergency stop is set on Edge: the reviewed status's emergencyStopAt. The operator saw that stop and activates anyway. Another stop is not lifted.
+         */
+        emergencyAcknowledged?: string;
+        /**
+         * With unblock: exempt the address until an operator removes the exemption. A list names an address again at every reading, so an address on an enforced list needs an exemption to be lifted.
+         */
+        exemptLasting?: boolean;
+        /**
+         * With unblock: keep new detections of the address from blocking for this long. 0 or 5 to 1440.
+         */
+        exemptMinutes?: number;
+        /**
+         * With restore: true takes over the exemptions of the earlier installation that have not run out, false puts them aside. Neither turns blocking on.
+         */
+        exemptions?: boolean;
+        /**
+         * The public names blocking applies to. Needed to activate.
+         *
+         * @minItems 1
+         * @maxItems 16
+         */
+        hosts?: [string, ...string[]];
+        /**
+         * With activate: the external lists whose addresses are refused, by the keys the status gives them. None by default.
+         *
+         * @maxItems 16
+         */
+        lists?: string[];
+        /**
+         * Why, as it will stand in the security history.
+         */
+        reason: string;
+        /**
+         * The revision of the reviewed status. Needed to activate and to confirm.
+         */
+        revision?: number;
+        /**
+         * Needed to confirm: the selected names the reviewed status shows as not asked for from outside the homelab. Edge refuses the confirmation when it has no outside request for a name that is not listed here.
+         *
+         * @maxItems 16
+         */
+        untried?: string[];
+    };
+    requestId: string;
+}
+export interface OpsSecurityObserveInput {
+    /**
+     * Why, as it will stand in the security history.
+     */
+    reason: string;
+    requestId: string;
+}
+export interface Overview {
+    /**
+     * Whether Edge answered the newest read. Nothing before the first one finished.
+     */
+    answered: boolean | null;
+    /**
+     * A change is queued or running.
+     */
+    busy: boolean;
+    capturedAt: string | null;
+    /**
+     * The last change a verified operator made, with what Edge answered.
+     */
+    change: {
+        action:
+            | "activate"
+            | "confirm"
+            | "observe"
+            | "unblock"
+            | "unexempt"
+            /**
+             * Install CrowdSec on Edge and start the feature's units. Safe to repeat.
+             */
+            | "setup"
+            /**
+             * Register CrowdSec with its Central API, or sign in to it anew.
+             */
+            | "connect"
+            /**
+             * Remove that registration from Edge with everything it brought.
+             */
+            | "disconnect"
+            /**
+             * Take over exemptions an earlier installation of Edge held.
+             */
+            | "restore";
+        at: string;
+        /**
+         * The job that carried it.
+         */
+        id: string;
+        /**
+         * What Edge measured after a change. Each action fills its own fields.
+         */
+        measured: {
+            /**
+             * Traefik answered, so `open` is its answer and not its silence.
+             */
+            answered: boolean | null;
+            checks:
+                | {
+                      check: string;
+                      detail: string;
+                      ok: boolean;
+                      [k: string]: unknown;
+                  }[]
+                | null;
+            client: string | null;
+            complete: boolean | null;
+            /**
+             * Traefik confirmed that the address, or every restored exemption, is no longer
+             * refused.
+             */
+            effective: boolean | null;
+            enrolled: boolean | null;
+            /**
+             * The address is exempt after the change.
+             */
+            exempt: boolean | null;
+            exemptUntil: string | null;
+            /**
+             * What the setup installed, and whether every step is done after it.
+             */
+            installed: string[] | null;
+            /**
+             * The blocks the change ended: on the lifted address, or on restored exemptions.
+             */
+            lifted:
+                | {
+                      alert: number;
+                      client: string;
+                      host: string;
+                      /**
+                       * Requests Traefik refused for this block.
+                       */
+                      rejected: number;
+                      scenario: string;
+                      since: string;
+                      until: string;
+                      [k: string]: unknown;
+                  }[]
+                | null;
+            /**
+             * The external list that names the address, when one does.
+             */
+            list: string | null;
+            /**
+             * No selected name is refused any more.
+             */
+            open: boolean | null;
+            reached: boolean | null;
+            /**
+             * The connection to the Central API after the change.
+             */
+            registered: boolean | null;
+            removed: boolean | null;
+            restarted: boolean | null;
+            /**
+             * Exemptions taken over from an earlier installation, and those left out.
+             */
+            restored: number | null;
+            skipped: number | null;
+            trialUntil: string | null;
+            /**
+             * The selected names nobody outside the homelab asked for during the trial.
+             */
+            untried: string[] | null;
+            [k: string]: unknown;
+        } | null;
+        /**
+         * Why Edge refused it, when it did.
+         */
+        refused: string | null;
+        [k: string]: unknown;
+    } | null;
+    /**
+     * A connected worker reads Edge. Without one there is no status and no control.
+     */
+    configured: boolean;
+    /**
+     * A connected, unpaused worker accepts changes from a verified operator.
+     */
+    controls: boolean;
+    /**
+     * The operator's choices as the dashboard keeps them. They belong to an earlier
+     * installation of Edge while `installation` differs from the status: then its
+     * exemptions wait for an operator to restore them or put them aside.
+     */
+    kept: {
+        banMinutes: number | null;
+        /**
+         * Items: An exemption as the dashboard keeps it for an Edge that is set up again.
+         */
+        exemptions: {
+            client: string;
+            reason: string;
+            until: string | null;
+        }[];
+        hosts: string[];
+        installation: string;
+        keptAt: string;
+        lists: string[];
+        scenarios: string[];
+        [k: string]: unknown;
+    } | null;
+    /**
+     * The prerequisite for the first scheduled read, while it is still missing.
+     */
+    setupHint?: string | null;
+    /**
+     * The status is older than three minutes. Edge returns to Observe by itself when
+     * the reads stop for five.
+     */
+    stale: boolean;
+    status: {
+        /**
+         * What Traefik can refuse right now, whatever was asked for.
+         */
+        actual:
+            | "block"
+            /**
+             * Detections are recorded and nothing is refused.
+             */
+            | "observe"
+            /**
+             * Blocking until the operator confirms it or the deadline returns to Observe.
+             */
+            | "trial";
+        /**
+         * The last time Edge asked Auth and the dashboard through Traefik: before and after an
+         * activation, at its confirmation and before blocking comes back by itself. Each has
+         * to answer its health check as itself, and their sign-in pages have to lead to each
+         * other. Nobody signs in for it, and a public app that answers never moves it.
+         */
+        administration: {
+            checkedAt: string;
+            /**
+             * What was wrong with the first answer that was. Nothing when all were right.
+             */
+            failure: string | null;
+            [k: string]: unknown;
+        } | null;
+        /**
+         * The blocks Traefik can refuse with right now.
+         */
+        blocks: {
+            alert: number;
+            client: string;
+            host: string;
+            /**
+             * Requests Traefik refused for this block.
+             */
+            rejected: number;
+            scenario: string;
+            since: string;
+            until: string;
+            [k: string]: unknown;
+        }[];
+        /**
+         * The optional connection to CrowdSec's Central API, and what it brought.
+         */
+        central: {
+            checkedAt: string | null;
+            /**
+             * This run of CrowdSec got the registration. It starts without it when the
+             * Central API does not accept the sign-in.
+             */
+            connected: boolean;
+            /**
+             * Listed addresses the block route refuses right now.
+             */
+            enforced: number;
+            /**
+             * The Console counts this CrowdSec as part of an account.
+             */
+            enrolled: boolean;
+            failedAt: string | null;
+            /**
+             * Decisions of an origin Edge does not use.
+             */
+            foreign: number;
+            limit: number;
+            plan: string;
+            publishedAt: string | null;
+            reached: boolean | null;
+            reachedAt: string | null;
+            readAt: string | null;
+            registered: boolean;
+            restarts: number;
+            retriedAt: string | null;
+            /**
+             * Every Console option that shares something is off. Nothing when unreadable.
+             */
+            sharingOff: boolean | null;
+            /**
+             * Items: One source of addresses CrowdSec received: its community list or a list the Console
+             * account subscribes to.
+             */
+            sources: {
+                addresses: number;
+                /**
+                 * The operator confirmed blocking for this source.
+                 */
+                confirmed: boolean;
+                /**
+                 * Addresses Edge would refuse, addresses it never blocks and addresses beyond the
+                 * limit. Nothing when the trusted proxies or own addresses are not known.
+                 */
+                eligible: number | null;
+                key: string;
+                name: string;
+                other: number;
+                over: number | null;
+                protected: number | null;
+                /**
+                 * Entries that name a network. Edge refuses single addresses only.
+                 */
+                ranges: number;
+                until: string | null;
+                updatedAt: string | null;
+                [k: string]: unknown;
+            }[];
+            [k: string]: unknown;
+        };
+        checkedAt: string;
+        coverage: {
+            available: boolean;
+            detail: string;
+            lastAt: string | null;
+            source: string;
+            [k: string]: unknown;
+        }[];
+        detections: {
+            alert: number;
+            at: string;
+            /**
+             * The one address a block names. A detection without one has here the /64 its
+             * events were counted in.
+             */
+            client: string;
+            /**
+             * For an IPv6 client, the /64 the events were counted in.
+             */
+            counted: {
+                /**
+                 * How many addresses of the network they came from.
+                 */
+                addresses: number;
+                /**
+                 * How many events CrowdSec keeps of the alert.
+                 */
+                kept: number;
+                network: string;
+                /**
+                 * How many of them the client of the detection sent. Nothing when the detection
+                 * names no single address.
+                 */
+                sent: number;
+                [k: string]: unknown;
+            } | null;
+            events: number;
+            host: string;
+            outcome:
+                | "blocked"
+                | "already-blocked"
+                | "exempt"
+                | "full"
+                /**
+                 * Observe: this client would have been blocked.
+                 */
+                | "would-block"
+                /**
+                 * An address that is never blocked.
+                 */
+                | "shielded"
+                /**
+                 * The log named no single client, so nobody is blocked.
+                 */
+                | "unknown-client"
+                /**
+                 * Outside the blocking scope an operator confirmed.
+                 */
+                | "outside-scope"
+                /**
+                 * Detected before blocking was confirmed. Such a detection never blocks later.
+                 */
+                | "before-block"
+                /**
+                 * The trusted proxies or the homelab's own addresses were not known.
+                 */
+                | "unverified"
+                /**
+                 * The events were counted in the /64 of an IPv6 client and no single address sent
+                 * enough of them, so nobody is blocked.
+                 */
+                | "no-single-address"
+                /**
+                 * A detection that only reports. No block is made for it in any mode.
+                 */
+                | "report-only";
+            scenario: string;
+            shield: "internal" | "intermediary" | "own" | "unroutable" | null;
+            [k: string]: unknown;
+        }[];
+        /**
+         * Block was confirmed and Edge is in Observe.
+         */
+        divergence: {
+            /**
+             * `wait` when Edge resumes by itself, `activate` when an operator has to confirm
+             * Block again.
+             */
+            action: string;
+            reason: string;
+            /**
+             * Edge closes the gap by itself once nothing is left in `waiting`.
+             */
+            resumes: boolean;
+            since: string;
+            waiting: string[];
+            [k: string]: unknown;
+        } | null;
+        eligibleHosts: string[];
+        /**
+         * Set by the console command on Edge. Blocking stays off until an operator
+         * acknowledges it in a new activation.
+         */
+        emergencyStop: boolean;
+        /**
+         * Which stop it is: the moment it was set, as Edge wrote it down. An activation
+         * names it, so that it lifts the stop the operator saw and no later one.
+         */
+        emergencyStopAt: string | null;
+        exemptions: {
+            actor: string;
+            at: string;
+            client: string;
+            reason: string;
+            /**
+             * Nothing for an exemption that lasts until an operator removes it.
+             */
+            until: string | null;
+            [k: string]: unknown;
+        }[];
+        health: {
+            addressesAt: string | null;
+            agentAt: string | null;
+            detectorAt: string | null;
+            detectorFailedAt: string | null;
+            /**
+             * The last run of the independent return on Edge.
+             */
+            guardAt: string | null;
+            /**
+             * CrowdSec records that are not Edge detections, such as manual or imported ones.
+             */
+            ignoredRecords: number;
+            /**
+             * Since when a removed block route has not been confirmed gone from Traefik.
+             */
+            lingeringSince: string | null;
+            /**
+             * What must hold before blocking can start, in words for the operator.
+             */
+            missing: string[];
+            [k: string]: unknown;
+        };
+        history: {
+            action: string;
+            actor: string;
+            at: string;
+            outcome: string;
+            reason: string;
+            target: string;
+            [k: string]: unknown;
+        }[];
+        /**
+         * Items: Requests from one listed address on one selected name. `refused` of them were
+         * refused; the others were counted while that list was not enforced.
+         */
+        hits: {
+            client: string;
+            firstAt: string;
+            host: string;
+            lastAt: string;
+            refused: number;
+            requests: number;
+            source: string;
+            [k: string]: unknown;
+        }[];
+        /**
+         * Made up once by each installation of the feature on Edge. A new one means
+         * Edge was set up again without its saved state.
+         */
+        installation: string;
+        /**
+         * Blocks Edge keeps while it is in Observe and waits to bring confirmed blocking
+         * back. They refuse nobody, and come back with the terms until the expiry they had.
+         */
+        keptBlocks: {
+            alert: number;
+            client: string;
+            host: string;
+            /**
+             * Requests Traefik refused for this block.
+             */
+            rejected: number;
+            scenario: string;
+            since: string;
+            until: string;
+            [k: string]: unknown;
+        }[];
+        limits: {
+            /**
+             * @minItems 2
+             * @maxItems 2
+             */
+            banMinutes: [number, number, ...number[]];
+            blocks: number;
+            /**
+             * @minItems 2
+             * @maxItems 2
+             */
+            exemptMinutes: [number, number, ...number[]];
+            exemptions: number;
+            /**
+             * How many listed addresses one route can refuse.
+             */
+            listed: number;
+            trialMinutes: number;
+            [k: string]: unknown;
+        };
+        /**
+         * The terms an operator confirmed after a trial, kept apart from what Edge enforces.
+         * They end with a chosen Observe, the emergency stop and every cause that is not an
+         * ordinary restart.
+         */
+        policy: {
+            actor: string;
+            banMinutes: number;
+            confirmedAt: string;
+            hosts: string[];
+            lists: string[];
+            scenarios: string[];
+            [k: string]: unknown;
+        } | null;
+        requested: {
+            actor: string;
+            at: string;
+            mode:
+                | "block"
+                /**
+                 * Detections are recorded and nothing is refused.
+                 */
+                | "observe"
+                /**
+                 * Blocking until the operator confirms it or the deadline returns to Observe.
+                 */
+                | "trial";
+            [k: string]: unknown;
+        } | null;
+        /**
+         * The last return to Observe that nobody chose, and why.
+         */
+        returned: {
+            at: string;
+            /**
+             * The blocking that ended had been confirmed, so its end is a gap to what the
+             * operator wants. A trial that ended is not.
+             */
+            confirmed: boolean;
+            reason: string;
+            /**
+             * Edge brings the confirmed terms back by itself once its checks pass.
+             */
+            resumes: boolean;
+            [k: string]: unknown;
+        } | null;
+        /**
+         * Counts mode changes. A change reviewed against an older one is refused.
+         */
+        revision: number;
+        scenarios: {
+            /**
+             * Whether a detection of this kind can block. One that cannot only reports.
+             */
+            blocks: boolean;
+            description: string;
+            label: string;
+            name: string;
+            [k: string]: unknown;
+        }[];
+        setup: {
+            complete: boolean;
+            /**
+             * Items: One thing the feature needs on Edge, and who can provide it.
+             */
+            steps: {
+                /**
+                 * `setup` is the setup action here, `host-files` the approval of Edge's host
+                 * files, `updates` the Updates page and `wait` nobody.
+                 */
+                action: string | null;
+                detail: string | null;
+                done: boolean;
+                key: string;
+                label: string;
+                [k: string]: unknown;
+            }[];
+            [k: string]: unknown;
+        };
+        /**
+         * The terms Edge enforces. They exist only outside Observe.
+         */
+        terms: {
+            actor: string;
+            banMinutes: number;
+            /**
+             * When an unconfirmed trial returns to Observe.
+             */
+            deadline: string | null;
+            hosts: string[];
+            /**
+             * The external lists whose addresses are refused.
+             */
+            lists: string[];
+            /**
+             * When Traefik last answered from the current route file. It says nothing about
+             * Auth or the dashboard.
+             */
+            routeConfirmedAt: string | null;
+            scenarios: string[];
+            /**
+             * Only detections made after this moment can block.
+             */
+            since: string;
+            /**
+             * Items: What Traefik answered on one selected name during the trial, by where the request
+             * came from. Only a request from outside the homelab is evidence for a visitor.
+             */
+            tried: {
+                answered: number;
+                host: string;
+                /**
+                 * Requests from the homelab's own networks and addresses.
+                 */
+                inside: number;
+                lastOutsideAt: string | null;
+                redirected: number;
+                [k: string]: unknown;
+            }[];
+            [k: string]: unknown;
+        } | null;
+        traffic: {
+            failedAt: string | null;
+            /**
+             * When log lines were last skipped, so counts since then are a lower bound.
+             */
+            gapAt: string | null;
+            hours: {
+                detections: number;
+                hour: string;
+                /**
+                 * Requests refused because an external list names the client.
+                 */
+                listed: number;
+                /**
+                 * Requests from a listed client that were served: Observe, or a list that is not
+                 * confirmed.
+                 */
+                matched: number;
+                /**
+                 * Requests refused for a block Edge made from its own detection.
+                 */
+                rejected: number;
+                requests: number;
+                /**
+                 * Requests whose log line named no single client.
+                 */
+                unattributed: number;
+                [k: string]: unknown;
+            }[];
+            lastEventAt: string | null;
+            readAt: string | null;
+            routes: {
+                lastAt: string;
+                name: string;
+                requests: number;
+                [k: string]: unknown;
+            }[];
+            [k: string]: unknown;
+        };
+        [k: string]: unknown;
+    } | null;
+    [k: string]: unknown;
+}
 export interface OpsUpdatesBatchPlanInput {
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
@@ -10529,6 +11263,7 @@ export interface Plan {
                 | "blackbox-exporter"
                 | "bun"
                 | "code-server"
+                | "crowdsec"
                 | "github-cli"
                 | "homelab-host"
                 | "loki"
@@ -10676,6 +11411,7 @@ export interface Updates {
             | "blackbox-exporter"
             | "bun"
             | "code-server"
+            | "crowdsec"
             | "github-cli"
             | "homelab-host"
             | "loki"
@@ -10770,6 +11506,7 @@ export interface UpdatePlan {
             | "blackbox-exporter"
             | "bun"
             | "code-server"
+            | "crowdsec"
             | "github-cli"
             | "homelab-host"
             | "loki"
@@ -11045,6 +11782,7 @@ export interface Save5 {
         | "incidents"
         | "resolved"
         | "rules"
+        | "security"
         | "backups"
         | "schedules"
         | "jobs"
@@ -11126,6 +11864,7 @@ export interface Target9 {
         | "incidents"
         | "resolved"
         | "rules"
+        | "security"
         | "backups"
         | "schedules"
         | "jobs"

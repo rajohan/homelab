@@ -44,7 +44,9 @@ privilege boundaries, external-file overrides and native activation prerequisite
 `host-inventory.json` lists, per host name, what `homelab-host inventory` reports: whether
 APT is observed, the Docker Compose projects, the image tracking tags and the native
 applications with the path their version is read from. It is built into the host tool.
-Add a host or an application here; nothing is installed on the host for it. The
+Add a host or an application here; nothing is installed on the host for it. An
+application with `"optional": true` is left out of the report while its path does not
+exist, so a host without it still reports completely. The
 runtimes on Main (`bun`, `node`, `github-cli`) are not listed: their installed paths
 change with every update and stay in `/etc/homelab-updates/inventory.json` on Main.
 

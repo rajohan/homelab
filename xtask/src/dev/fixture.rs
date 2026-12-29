@@ -142,6 +142,60 @@ impl Drop for TokenFile {
     }
 }
 
+/// A synthetic Edge security status with documentation addresses and names. Nothing
+/// reads Edge in the disposable app, so the page shows it as the last known status
+/// with its controls off. `@m:` and `@h:` are minutes and whole hours from now.
+async fn security(db: &mut PgConnection, user: Uuid) -> Result<()> {
+    fn visit(value: &mut serde_json::Value, each: &mut dyn FnMut(&mut String)) {
+        match value {
+            serde_json::Value::String(text) => each(text),
+            serde_json::Value::Array(items) => {
+                items.iter_mut().for_each(|item| visit(item, each))
+            }
+            serde_json::Value::Object(fields) => {
+                fields.values_mut().for_each(|item| visit(item, each))
+            }
+            _ => {}
+        }
+    }
+    let mut status: serde_json::Value =
+        serde_json::from_str(include_str!("security.json"))?;
+    let mut offsets = Vec::new();
+    visit(&mut status, &mut |text| {
+        if text.starts_with("@m:") || text.starts_with("@h:") {
+            offsets.push(text.clone());
+        }
+    });
+    let times: std::collections::HashMap<String, String> = sqlx::query_as(
+        "SELECT k, to_char(CASE WHEN k LIKE '@h:%'
+            THEN date_trunc('hour', now() AT TIME ZONE 'utc') + make_interval(hours => substr(k, 4)::int)
+            ELSE (now() AT TIME ZONE 'utc') + make_interval(mins => substr(k, 4)::int) END,
+            'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+         FROM unnest($1::text[]) AS k",
+    )
+    .bind(&offsets)
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .collect();
+    let actor = format!("human:{user}");
+    visit(&mut status, &mut |text| {
+        if let Some(time) = times.get(text.as_str()) {
+            text.clone_from(time);
+        } else if text == "@actor" {
+            text.clone_from(&actor);
+        }
+    });
+    sqlx::query(
+        "INSERT INTO operation_snapshots(key,value,captured_at)
+         VALUES ('security.edge',$1,now() - interval '1 hour')",
+    )
+    .bind(status)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn dashboard(
     url: &str,
     attachments: &Path,
@@ -193,6 +247,7 @@ pub(super) async fn dashboard(
          FROM (VALUES ('preview-a','current',false),('preview-b','unknown',false),
                       ('preview-c','available',false),('preview-d','available',true)) AS demo(source,status,security)"
     ).execute(&mut *tx).await?;
+    security(&mut tx, user).await?;
     // One finished conversation, with an actual downloadable file and separate
     // work files. No provider call, active turn, approval or follow-up is seeded.
     let owner = user.to_string();

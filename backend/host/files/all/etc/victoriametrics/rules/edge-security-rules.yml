@@ -1,0 +1,69 @@
+groups:
+  - name: homelab-edge-security
+    rules:
+      - alert: EdgeSecurityBlockNotEnforced
+        expr: |
+          (homelab_edge_security_block_wanted{job="node",host="edge"} == 1)
+          and on(host, instance) (homelab_edge_security_blocking{job="node",host="edge"} == 0)
+          and on(host, instance) (node_systemd_unit_state{job="node",name="homelab-security-sync.timer",state="active"} == 1)
+          and on(host, instance) (time() - homelab_edge_security_agent_last_run_seconds{job="node"} < 600)
+        for: 10m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: edge-security
+        annotations:
+          summary: "Edge is in Observe although Block was confirmed"
+          description: "Check Incidents → Security for the reason and whether blocking will resume automatically."
+      - alert: EdgeSecurityAgentStale
+        # The agent runs every 20s. Allow 1m for collection and 9m for a sustained
+        # outage. The timers remain visible even if the textfile itself disappears.
+        expr: |
+          (
+            (up{job="node",host="edge"} == 1)
+            and on(host, instance) (node_systemd_unit_state{job="node",name=~"homelab-security-(sync|guard)[.]timer",state=~"active|failed"} == 1)
+          )
+          unless on(host, instance)
+          (time() - max_over_time(homelab_edge_security_agent_last_run_seconds{job="node",host="edge"}[1m]) < 60)
+        for: 9m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: edge-security
+        annotations:
+          summary: "Edge security agent data is missing or stale"
+          description: "Check the security timers, homelab-security-sync.service and the node exporter on Edge. Verify the current mode before relying on blocking."
+      - alert: EdgeSecurityDetectorUnavailable
+        expr: |
+          (homelab_edge_security_detector_ok{job="node",host="edge"} == 0)
+          and on(host, instance) (node_systemd_unit_state{job="node",name="homelab-security-sync.timer",state="active"} == 1)
+          and on(host, instance) (time() - homelab_edge_security_agent_last_run_seconds{job="node"} < 600)
+        for: 15m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: edge-security
+        annotations:
+          summary: "Edge cannot read CrowdSec's detections"
+          description: "Check crowdsec.service on Edge. Without detections nobody new is blocked. Blocks that exist run out as usual, and a new trial is refused until CrowdSec answers again."
+      - alert: EdgeSecurityListsUnavailable
+        expr: |
+          (homelab_edge_security_central_registered{job="node",host="edge"} == 1)
+          and on(host, instance) (
+            (homelab_edge_security_lists_ok{job="node",host="edge"} == 0)
+            or (homelab_edge_security_central_connected{job="node",host="edge"} == 0)
+          )
+          and on(host, instance) (node_systemd_unit_state{job="node",name="homelab-security-sync.timer",state="active"} == 1)
+          and on(host, instance) (time() - homelab_edge_security_agent_last_run_seconds{job="node"} < 600)
+        for: 1h
+        labels:
+          site: home
+          monitor: monitor
+          severity: info
+          component: edge-security
+        annotations:
+          summary: "Edge does not receive CrowdSec's lists"
+          description: "CrowdSec is registered with its Central API but runs without the connection, or its lists cannot be read. Listed addresses leave the block route as they run out. Open Incidents, Security, for the state of the connection; Edge tries again by itself."

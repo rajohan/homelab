@@ -6,6 +6,11 @@ export const monitoring = {
         rules: query("ops_alerts_rules"),
         list: query("ops_alerts_list"),
     },
+    security: {
+        overview: query("ops_security_overview"),
+        control: mutation("ops_security_control"),
+        observe: mutation("ops_security_observe"),
+    },
     backups: {
         recovery: query("ops_backups_recovery"),
         catalog: query("ops_backups_catalog"),

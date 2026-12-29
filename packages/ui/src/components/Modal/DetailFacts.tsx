@@ -8,6 +8,10 @@ const layouts = {
         list: "grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-x-5 gap-y-3",
         field: "min-w-0",
     },
+    list: {
+        list: "grid gap-x-4 gap-y-2 @min-[17rem]/facts:grid-cols-[fit-content(40%)_minmax(0,1fr)]",
+        field: "col-span-full grid min-w-0 grid-cols-subgrid items-baseline",
+    },
     row: {
         list: "grid gap-x-4 gap-y-2 @min-[14rem]/facts:grid-cols-[auto_minmax(0,1fr)] @min-[37rem]/facts:grid-flow-col @min-[37rem]/facts:grid-cols-none",
         field: "col-span-full grid min-w-0 grid-cols-subgrid items-baseline @min-[37rem]/facts:col-span-1 @min-[37rem]/facts:block",
@@ -29,7 +33,7 @@ export function DetailFacts({
     items,
     layout = "grid",
 }: {
-    /** Use row for a short set of facts that should stay together or stack as label/value pairs. */
+    /** Use list to keep one fact per line, or row for a short set that fits side by side. */
     readonly layout?: keyof typeof layouts;
     readonly items: readonly {
         label: string;
@@ -76,7 +80,8 @@ export function DetailFacts({
                         <dd
                             className={cn(
                                 "mt-0.5 text-xs leading-relaxed text-primary-400",
-                                layout === "row" && "@min-[14rem]/facts:col-start-2"
+                                layout === "row" && "@min-[14rem]/facts:col-start-2",
+                                layout === "list" && "@min-[17rem]/facts:col-start-2"
                             )}
                         >
                             {detail}
@@ -86,6 +91,7 @@ export function DetailFacts({
             ))}
         </dl>
     );
-    if (layout === "row" || pairs) return <div className="@container/facts">{list}</div>;
+    if (layout === "list" || layout === "row" || pairs)
+        return <div className="@container/facts">{list}</div>;
     return properties ? <div className="@container/properties">{list}</div> : list;
 }

@@ -1,0 +1,7 @@
+# The one source: Traefik's access log for the public apps and for Auth's answer to each
+# sign-in. It holds client, status, name and route. It holds no path, query, header,
+# cookie, username or password.
+filenames:
+  - /var/log/traefik-edge/access.log
+labels:
+  type: homelab-edge-access

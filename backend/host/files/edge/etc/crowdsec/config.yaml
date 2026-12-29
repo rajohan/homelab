@@ -1,0 +1,54 @@
+# CrowdSec on Edge detects and nothing else. Without a registration the credentials file
+# of online_client is empty, and CrowdSec then contacts nothing: no Central API, no
+# Console and no list. An operator can register it from the dashboard. It then signs in
+# to the Central API and receives the community list and the lists its Console account
+# subscribes to. In both cases it shares no event, address or log.
+common:
+  log_media: stdout
+  log_level: info
+config_paths:
+  config_dir: /etc/crowdsec/
+  data_dir: /var/lib/crowdsec/data/
+  pattern_dir: /var/lib/crowdsec/patterns/
+  simulation_path: /etc/crowdsec/simulation.yaml
+  # The hub is not used. The detections are the files under this directory, and the
+  # index is an empty list CrowdSec needs to start.
+  hub_dir: /etc/crowdsec/hub/
+  index_path: /etc/crowdsec/hub/.index.json
+crowdsec_service:
+  acquisition_path: /etc/crowdsec/acquis.yaml
+  parser_routines: 1
+db_config:
+  type: sqlite
+  db_path: /var/lib/crowdsec/data/crowdsec.db
+  use_wal: true
+  flush:
+    max_items: 2000
+    max_age: 7d
+api:
+  client:
+    insecure_skip_verify: false
+    credentials_path: /var/lib/crowdsec/local_api_credentials.yaml
+  server:
+    # One line for every local API call would fill the journal. Alerts are in the database.
+    log_level: warning
+    listen_uri: 127.0.0.1:8743
+    profiles_path: /etc/crowdsec/profiles.yaml
+    online_client:
+      # Written before every start: Edge's registration, or nothing.
+      credentials_path: /var/lib/crowdsec/online_api_credentials.yaml
+      # No alert is sent to CrowdSec.
+      sharing: false
+      pull:
+        community: true
+        blocklists: true
+    # What the Console may receive: nothing.
+    console_path: /etc/crowdsec/console.yaml
+    # No report of what Edge blocked is sent either.
+    disable_usage_metrics_export: true
+prometheus:
+  enabled: false
+# CrowdSec 1.8.3 and later open a profiling listener on loopback unless told not to.
+# Earlier versions do not know the setting and refuse to start with it.
+pprof:
+  enabled: false

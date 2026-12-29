@@ -1,0 +1,67 @@
+[Unit]
+Description=CrowdSec detection on Edge
+Documentation=https://docs.crowdsec.net/
+After=network.target
+# The host tool installs both programs. Until then nothing is detected and Block is
+# unavailable.
+ConditionPathExists=/usr/local/bin/crowdsec
+ConditionPathExists=/usr/local/bin/cscli
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=notify
+DynamicUser=yes
+# Traefik's access log is readable by this group.
+SupplementaryGroups=adm
+StateDirectory=crowdsec crowdsec/data crowdsec/patterns
+StateDirectoryMode=0750
+# CrowdSec stops at its start when it holds a registration with its Central API and
+# cannot sign in there. This step gives a start the registration only when the sign-in
+# works, so detection never waits for the internet. Without a registration it leaves an
+# empty file, which is how CrowdSec runs on its own.
+ExecStartPre=/usr/local/libexec/homelab-host edge-security detector
+# The local account that CrowdSec and the host tool's cscli use against the API on
+# loopback. Its password is new on every start and stays in the state directory.
+ExecStartPre=/usr/local/bin/cscli --config /etc/crowdsec/config.yaml machines add edge --auto --force
+# A configuration CrowdSec rejects stops a start, and leaves a running CrowdSec as it
+# was on a reload.
+ExecStartPre=/usr/local/bin/crowdsec -c /etc/crowdsec/config.yaml -t -error
+ExecStart=/usr/local/bin/crowdsec -c /etc/crowdsec/config.yaml
+ExecReload=/usr/local/bin/crowdsec -c /etc/crowdsec/config.yaml -t -error
+ExecReload=/usr/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=30
+UMask=0027
+MemoryHigh=256M
+MemoryMax=384M
+CPUQuota=50%
+TasksMax=128
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+# CrowdSec reaches loopback only, where its API listens. It fetches and sends nothing,
+# whatever its configuration names. Only an operator who connects it to the Central API
+# changes that: the host tool then adds a drop-in that opens this unit to the network,
+# and removes it again on disconnect.
+IPAddressDeny=any
+IPAddressAllow=localhost
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=crowdsec
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=60
+
+[Install]
+WantedBy=multi-user.target

@@ -588,6 +588,25 @@ binary's reported version and checksum, switch the stable link back to it,
 restart that service and check its health. A filename alone does not prove
 which version the binary contains.
 
+CrowdSec and its command line tool `cscli` on edge come from one release and share one
+database, so an update of either installs both. Each gets its new versioned file and its
+link, CrowdSec is restarted once, and `cscli` must then sign in to it. If a link cannot
+be switched, the service does not come back, a program does not report the new version
+or `cscli` cannot sign in, both links are switched back, the new files are removed and
+CrowdSec is restarted on the pair it had. A program that is still a regular file, as
+after an installation by hand, first becomes a link to a versioned name of that same
+file, so that it has a version to return to. A downgrade, a prerelease and a request for
+the version already installed are refused, and so is an update that would take the other
+program of the pair back to an older release.
+
+While the pair is being switched, the file `.homelab-update-unfinished` beside the
+programs names the version each had. It is removed when `cscli` has signed in, or when
+both programs are back and CrowdSec was restarted on them. An update that is cut short in
+between, for example by a restart of edge, leaves it there. The next update of either program, and the setup under
+**Incidents → Security**, then first return both programs to the versions it names and
+restart CrowdSec if it runs. Until then the setup list on that page shows the update as
+cut short.
+
 A native driver supplies `kind: "native"`, `item`, `release`, `recipe` and an
 absolute `health` command. The host tool verifies the version before and
 after installation. Qualify each installer, service owner and health check
@@ -702,8 +721,8 @@ is a failed job, never a successful receipt. Third-party updater recovery state 
 remain after a failed operation and requires operator inspection.
 
 Additional qualified recipes cover AdGuard Home Sync, Node/SMART/Blackbox exporters,
-Alertmanager, Loki, Alloy, Traefik and the VictoriaMetrics server/vmalert/vmbackup
-binaries. Official release metadata must identify the exact stable asset and its
+Alertmanager, Loki, Alloy, Traefik, CrowdSec with cscli and the VictoriaMetrics
+server/vmalert/vmbackup binaries. Official release metadata must identify the exact stable asset and its
 SHA-256 digest; supported checksum-file fallbacks are provider-owned. Archives are
 bounded and only the selected executable is read. Service state, ownership and mode
 are preserved, with concurrent version/metadata changes rejected before replacement.

@@ -1,0 +1,8 @@
+[Unit]
+Description=Remove the Edge block route when its guard failed
+# Traefik refuses for this feature only while the file exists, so removing it ends every
+# block. Nothing else is needed, and nothing else is used.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm -f /etc/homelab-edge/dynamic/homelab-security-block.yml

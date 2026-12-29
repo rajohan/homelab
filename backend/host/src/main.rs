@@ -16,6 +16,7 @@ mod docker;
 mod doh;
 #[cfg(unix)]
 mod edge_ddns;
+mod edge_security;
 #[cfg(unix)]
 mod editor_extensions;
 #[cfg(unix)]
@@ -210,6 +211,9 @@ async fn run() -> Result<()> {
         [verb, flags @ ..] if verb == "edge-ddns" => {
             return edge_ddns::run(flags).await;
         }
+        [verb, action] if verb == "edge-security" => {
+            return edge_security::local(action).await;
+        }
         [verb, timer] if verb == "nut-timer" => return nut::timer(timer).await,
         [verb] if verb == "publish-stack-pins" => return stack_pin::publish().await,
         #[cfg(unix)]
@@ -353,6 +357,10 @@ async fn run() -> Result<()> {
             release::stop_executor(read_input()?).await?
         }
         [verb] if verb == "backup-control" => backup::control::run(read_input()?).await?,
+        [verb] if verb == "edge-security-status" => edge_security::status().await?,
+        [verb] if verb == "edge-security-control" => {
+            install_result(verb, edge_security::control(read_input()?).await)?
+        }
         [verb] if verb == "maintenance-inspect" => {
             maintenance::report::inspect(read_input()?).await?
         }

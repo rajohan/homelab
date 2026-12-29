@@ -214,6 +214,55 @@ pub(crate) async fn first_install(name: &str, version: &str) -> Result<()> {
     stable(version)?;
     binary::first(name, Path::new(path), version, &Fetch::new(None)?).await
 }
+/// CrowdSec and its command line tool: one release, one database, one version.
+const PAIR: [&str; 2] = ["crowdsec", "cscli"];
+
+fn pair() -> Result<[Driver; 2]> {
+    Ok([
+        software::native_program(PAIR[0])?,
+        software::native_program(PAIR[1])?,
+    ])
+}
+
+/// The versions of CrowdSec and its command line tool on this host, in that order.
+/// `None` is a program that is not installed.
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(crate) async fn crowdsec() -> Result<[Option<String>; 2]> {
+    let [service, tool] = pair()?;
+    Ok([
+        binary::installed(PAIR[0], Path::new(text(&service.recipe, "binary")?)).await?,
+        binary::installed(PAIR[1], Path::new(text(&tool.recipe, "binary")?)).await?,
+    ])
+}
+
+/// Whether an update of the pair was cut short before the new pair had answered.
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(crate) fn crowdsec_pending() -> bool {
+    pair().is_ok_and(|[service, _]| {
+        text(&service.recipe, "binary")
+            .is_ok_and(|program| binary::pending(Path::new(program)))
+    })
+}
+
+/// Takes such an update back: both programs return to the version they had. Returns
+/// whether that was done.
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(crate) async fn crowdsec_unfinished() -> bool {
+    let Ok([service, tool]) = pair() else {
+        return false;
+    };
+    let (Ok(first), Ok(second), Some(unit)) = (
+        text(&service.recipe, "binary"),
+        text(&tool.recipe, "binary"),
+        service.recipe["service"].as_str(),
+    ) else {
+        return false;
+    };
+    binary::unfinished([Path::new(first), Path::new(second)], unit)
+        .await
+        .unwrap_or(false)
+}
+
 /// Wait for a newly started service to answer its own probe.
 async fn readiness(check: &[String], failure: &'static str) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(60), async {
@@ -324,20 +373,28 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
             if !binary::supported(component) {
                 return Err("unsupported_native_provider".into());
             }
-            binary::install(
-                component,
-                program(text(recipe, "binary")?)?,
-                binary::Activation {
-                    service: recipe["service"].as_str(),
-                    health: &driver.health,
-                    automatic: req.automatic,
-                    preview: req.preview.as_ref(),
-                },
-                old,
-                new,
-                &fetch,
-            )
-            .await?
+            let activation = binary::Activation {
+                service: recipe["service"].as_str(),
+                health: &driver.health,
+                automatic: req.automatic,
+                preview: req.preview.as_ref(),
+            };
+            if PAIR.contains(&component) {
+                // CrowdSec and its command line tool are updated as one.
+                let [service, tool] = pair()?;
+                let programs = [
+                    (PAIR[0], program(text(&service.recipe, "binary")?)?),
+                    (PAIR[1], program(text(&tool.recipe, "binary")?)?),
+                ];
+                let activation = binary::Activation {
+                    service: service.recipe["service"].as_str(),
+                    ..activation
+                };
+                binary::pair(programs, component, activation, old, new, &fetch).await?
+            } else {
+                let path = program(text(recipe, "binary")?)?;
+                binary::install(component, path, activation, old, new, &fetch).await?
+            }
         }
     };
     let health = match activation {

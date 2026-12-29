@@ -1,0 +1,24 @@
+# One bucket for each client and name. The bucket leaks at a steady rate, so only a
+# burst fills it: a single response of this kind, or a few a minute, never does. After
+# an alert the same client and name stay silent for five minutes, so one burst is one
+# alert. A sign-in Auth refused has its own detection and is not counted here as well.
+# The requests are counted as the parser names the client: by one IPv4 address, or by
+# the /64 of an IPv6 address. The alert keeps every request of the burst with the
+# address it came from, and Edge lists the addresses that sent most of them.
+# Edge only reports this detection and never blocks for it. A page on any site can make
+# a visitor's browser ask a public name for addresses that answer 401 or 403, so the
+# burst does not show that the visitor meant it.
+type: leaky
+name: homelab/edge-denied-burst
+description: "One client is refused again and again on one name"
+filter: "evt.Meta.log_type == 'homelab_edge_access' && evt.Meta.router != 'homelab-auth-signin@file' && evt.Meta.http_status in ['401', '403']"
+groupby: "evt.Meta.client + '|' + evt.Meta.target_fqdn"
+scope:
+  type: Range
+  expression: "evt.Meta.client"
+capacity: 20
+leakspeed: 20s
+blackhole: 5m
+labels:
+  remediation: false
+  service: http

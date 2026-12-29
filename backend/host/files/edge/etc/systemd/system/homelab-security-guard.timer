@@ -1,0 +1,11 @@
+[Unit]
+Description=Check every 20 seconds whether Edge may keep blocking
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=20s
+AccuracySec=1s
+Unit=homelab-security-guard.service
+
+[Install]
+WantedBy=timers.target

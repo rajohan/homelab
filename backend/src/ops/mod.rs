@@ -55,6 +55,7 @@ mod recovery;
 pub(crate) mod releases;
 pub(crate) mod runtime;
 pub(crate) mod schedules;
+mod security;
 mod snapshots;
 mod updates;
 pub(crate) use updates::signals::update_signals;
@@ -419,6 +420,24 @@ const TOOLS: &[(&str, &str, Access, &str)] = &[
         "Read the collected monitoring rules.",
     ),
     (
+        "ops_security_overview",
+        "alerts:read",
+        Access::Read,
+        "Read Edge security: the mode Traefik enforces apart from the one asked for, what CrowdSec detected on the public apps, what would be or is blocked and why, exemptions, history and which sources are not covered.",
+    ),
+    (
+        "ops_security_control",
+        "security:manage",
+        Access::StepUp,
+        "Start or confirm blocking on chosen public names, lift the block on one address or remove an exemption. Operator only, after recent security verification.",
+    ),
+    (
+        "ops_security_observe",
+        "security:manage",
+        Access::Write,
+        "Return Edge to Observe, where nothing is refused. Operator only.",
+    ),
+    (
         "ops_backups_preview",
         "backups:read",
         Access::Read,
@@ -548,6 +567,7 @@ pub(crate) fn human_control(op: &str) -> bool {
                 | "ops_workspace_saveViews"
         )
         || op == "ops_backups_request"
+        || matches!(op, "ops_security_control" | "ops_security_observe")
         || restart_control(op)
         || matches!(
             op,
@@ -585,6 +605,7 @@ pub fn catalog() -> Vec<Tool> {
             "ops_applications_request" => applications::control::schema(),
             "ops_backups_preview" => runtime::backups::control::selection_schema(),
             "ops_backups_request" => runtime::backups::control::schema(),
+            op if op.starts_with("ops_security_") => security::schema(op),
             op if releases::human_control(op)=>releases::schema(op),
             op if restart_control(op) => maintenance::admission::schema(op),
             op if maintenance::is_status(op) => maintenance::schema(op),
@@ -654,6 +675,9 @@ async fn execute(
         "ops_backups_request" => {
             runtime::backups::control::request(pool, &actor, input).await
         }
+        "ops_security_overview" => security::overview(pool, input).await,
+        "ops_security_control" => security::control(pool, &actor, input).await,
+        "ops_security_observe" => security::observe(pool, &actor, input).await,
         "ops_applications_request" => {
             applications::control::request(pool, &actor, input).await
         }

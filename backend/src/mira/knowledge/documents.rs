@@ -25,6 +25,7 @@ static DOCS: LazyLock<Vec<Document>> = LazyLock::new(|| {
         ("applications.md", "Applications", Runbook),
         ("architecture.md", "Homelab", Documentation),
         ("dependencies.md", "Releases", Documentation),
+        ("edge-security.md", "Infrastructure", Runbook),
         ("editor-sync.md", "Computers", Runbook),
         ("foundation-configuration.md", "Homelab", Documentation),
         ("host-recovery.md", "Recovery", Runbook),

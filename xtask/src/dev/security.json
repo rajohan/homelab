@@ -1,0 +1,835 @@
+{
+    "status": {
+        "checkedAt": "@m:-62",
+        "installation": "0d3fb1c2a4e54b6f8a7c9d0e1f2a3b4c",
+        "revision": 3,
+        "actual": "observe",
+        "requested": {
+            "mode": "observe",
+            "at": "@m:-880",
+            "actor": "@actor"
+        },
+        "returned": null,
+        "divergence": null,
+        "emergencyStop": false,
+        "emergencyStopAt": null,
+        "terms": null,
+        "administration": null,
+        "policy": null,
+        "eligibleHosts": ["media.example.test", "links.example.test", "app.example.test"],
+        "scenarios": [
+            {
+                "name": "homelab/auth-refused-signins",
+                "label": "Sign-in burst",
+                "description": "More than 12 sign-ins refused for one client, faster than one in 30 seconds.",
+                "blocks": true
+            },
+            {
+                "name": "homelab/auth-signin-attempts",
+                "label": "Failed sign-ins",
+                "description": "More than 5 sign-ins refused for one client, faster than one a minute. Reported only: it never blocks.",
+                "blocks": false
+            },
+            {
+                "name": "homelab/edge-denied-burst",
+                "label": "Access denied",
+                "description": "More than 20 answers of 401 or 403 to one client on one name, faster than one in 20 seconds. Reported only: it never blocks.",
+                "blocks": false
+            },
+            {
+                "name": "homelab/edge-missing-burst",
+                "label": "Missing pages",
+                "description": "More than 40 missing pages for one client on one name, faster than one in 10 seconds. Reported only: it never blocks.",
+                "blocks": false
+            }
+        ],
+        "limits": {
+            "blocks": 50,
+            "exemptions": 50,
+            "listed": 20000,
+            "banMinutes": [5, 60],
+            "exemptMinutes": [5, 1440],
+            "trialMinutes": 5
+        },
+        "setup": {
+            "complete": true,
+            "steps": [
+                {
+                    "key": "files",
+                    "label": "Edge's host files are applied",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "programs",
+                    "label": "CrowdSec and cscli are installed as one version",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "units",
+                    "label": "systemd has read this release's units",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "services",
+                    "label": "Detection, the agent's timer and the guard's timer run",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "detector",
+                    "label": "CrowdSec answers its command line tool",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "agents",
+                    "label": "The agent and the guard ran recently",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "signins",
+                    "label": "Auth's answers to sign-ins are logged",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                },
+                {
+                    "key": "network",
+                    "label": "CrowdSec's reach matches its registration",
+                    "done": true,
+                    "action": null,
+                    "detail": null
+                }
+            ]
+        },
+        "health": {
+            "guardAt": "@m:-62",
+            "agentAt": "@m:-62",
+            "detectorAt": "@m:-62",
+            "detectorFailedAt": null,
+            "ignoredRecords": 2,
+            "addressesAt": "@m:-66",
+            "lingeringSince": null,
+            "missing": []
+        },
+        "coverage": [
+            {
+                "source": "Public app requests on Edge",
+                "available": true,
+                "lastAt": "@m:-62",
+                "detail": "Client, status, name, route, size and duration of each request Traefik logs for the public apps. No path, query, header, cookie or content is logged."
+            },
+            {
+                "source": "CrowdSec detections",
+                "available": true,
+                "lastAt": "@m:-62",
+                "detail": "Bursts of refusals and missing pages from one client on one name, and of sign-ins Auth refused. A redirect, a cancelled request, playback and a single refusal never count. An IPv6 client is counted by its /64, and a block names one address."
+            },
+            {
+                "source": "Sign-ins refused by Auth",
+                "available": true,
+                "lastAt": "@m:-71",
+                "detail": "Auth's answer to each sign-in: client and status, no username, password, token or path. Auth stops one account after 10 attempts in five minutes with status 429, which is not logged. So guessing at one account is reported, and a client that tries several accounts can be blocked. Refusals slower than one a minute are left to Auth's limits."
+            },
+            {
+                "source": "CrowdSec community list and subscribed lists",
+                "available": true,
+                "lastAt": "@m:-64",
+                "detail": "Addresses CrowdSec receives from its Central API. Edge shares no event, address or log in return."
+            },
+            {
+                "source": "Rate-limited requests",
+                "available": false,
+                "lastAt": null,
+                "detail": "Traefik leaves responses with status 429 out of its access log."
+            },
+            {
+                "source": "Other requests to Auth, the dashboard and private routes",
+                "available": false,
+                "lastAt": null,
+                "detail": "These routes are not logged, and no block can name them."
+            },
+            {
+                "source": "Request paths, headers and content",
+                "available": false,
+                "lastAt": null,
+                "detail": "Not logged, so no detection can depend on them."
+            },
+            {
+                "source": "SSH, DNS and the firewall",
+                "available": false,
+                "lastAt": null,
+                "detail": "Not read by this feature and never blocked by it."
+            }
+        ],
+        "central": {
+            "registered": true,
+            "connected": true,
+            "checkedAt": "@m:-2880",
+            "reached": true,
+            "reachedAt": "@m:-2880",
+            "enrolled": true,
+            "plan": "",
+            "retriedAt": null,
+            "restarts": 0,
+            "sharingOff": true,
+            "readAt": "@m:-64",
+            "failedAt": null,
+            "foreign": 0,
+            "limit": 20000,
+            "enforced": 0,
+            "publishedAt": null,
+            "sources": [
+                {
+                    "key": "community",
+                    "name": "CrowdSec community list",
+                    "addresses": 14832,
+                    "ranges": 0,
+                    "other": 0,
+                    "updatedAt": "@m:-97",
+                    "until": "@m:9980",
+                    "confirmed": false,
+                    "eligible": 14829,
+                    "protected": 3,
+                    "over": 0
+                },
+                {
+                    "key": "list:Example scanners",
+                    "name": "Example scanners",
+                    "addresses": 6110,
+                    "ranges": 214,
+                    "other": 0,
+                    "updatedAt": "@m:-1320",
+                    "until": "@m:8700",
+                    "confirmed": false,
+                    "eligible": 5171,
+                    "protected": 0,
+                    "over": 939
+                }
+            ]
+        },
+        "traffic": {
+            "readAt": "@m:-62",
+            "failedAt": null,
+            "lastEventAt": "@m:-63",
+            "gapAt": null,
+            "hours": [
+                {
+                    "hour": "@h:-23",
+                    "requests": 511,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-22",
+                    "requests": 334,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-21",
+                    "requests": 584,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-20",
+                    "requests": 846,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-19",
+                    "requests": 229,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 1
+                },
+                {
+                    "hour": "@h:-18",
+                    "requests": 254,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 1
+                },
+                {
+                    "hour": "@h:-17",
+                    "requests": 728,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-16",
+                    "requests": 276,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 2
+                },
+                {
+                    "hour": "@h:-15",
+                    "requests": 554,
+                    "rejected": 37,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 3
+                },
+                {
+                    "hour": "@h:-14",
+                    "requests": 776,
+                    "rejected": 9,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-13",
+                    "requests": 239,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-12",
+                    "requests": 699,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-11",
+                    "requests": 399,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-10",
+                    "requests": 218,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 1
+                },
+                {
+                    "hour": "@h:-9",
+                    "requests": 268,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-8",
+                    "requests": 624,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-7",
+                    "requests": 608,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 3,
+                    "detections": 1
+                },
+                {
+                    "hour": "@h:-6",
+                    "requests": 251,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-5",
+                    "requests": 426,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 6,
+                    "unattributed": 0,
+                    "detections": 1
+                },
+                {
+                    "hour": "@h:-4",
+                    "requests": 272,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 0
+                },
+                {
+                    "hour": "@h:-3",
+                    "requests": 744,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 1
+                },
+                {
+                    "hour": "@h:-2",
+                    "requests": 614,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 1
+                },
+                {
+                    "hour": "@h:-1",
+                    "requests": 240,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 14,
+                    "unattributed": 0,
+                    "detections": 1
+                },
+                {
+                    "hour": "@h:0",
+                    "requests": 759,
+                    "rejected": 0,
+                    "listed": 0,
+                    "matched": 0,
+                    "unattributed": 0,
+                    "detections": 2
+                }
+            ],
+            "routes": [
+                {
+                    "name": "media@file",
+                    "requests": 9120,
+                    "lastAt": "@m:-63"
+                },
+                {
+                    "name": "links@file",
+                    "requests": 1432,
+                    "lastAt": "@m:-71"
+                },
+                {
+                    "name": "app@file",
+                    "requests": 2210,
+                    "lastAt": "@m:-64"
+                },
+                {
+                    "name": "homelab-auth-signin@file",
+                    "requests": 212,
+                    "lastAt": "@m:-71"
+                }
+            ]
+        },
+        "detections": [
+            {
+                "alert": 42,
+                "at": "@m:-38",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "203.0.113.24",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "would-block",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 41,
+                "at": "@m:-47",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "2001:db8:52::9",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "would-block",
+                "shield": null,
+                "counted": {
+                    "network": "2001:db8:52::/64",
+                    "kept": 13,
+                    "addresses": 2,
+                    "sent": 12
+                }
+            },
+            {
+                "alert": 40,
+                "at": "@m:-95",
+                "scenario": "homelab/edge-missing-burst",
+                "client": "198.51.100.77",
+                "events": 41,
+                "host": "links.example.test",
+                "outcome": "report-only",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 39,
+                "at": "@m:-140",
+                "scenario": "homelab/edge-denied-burst",
+                "client": "10.20.30.3",
+                "events": 21,
+                "host": "media.example.test",
+                "outcome": "shielded",
+                "shield": "internal",
+                "counted": null
+            },
+            {
+                "alert": 38,
+                "at": "@m:-205",
+                "scenario": "homelab/edge-denied-burst",
+                "client": "198.51.100.4",
+                "events": 21,
+                "host": "media.example.test",
+                "outcome": "shielded",
+                "shield": "intermediary",
+                "counted": null
+            },
+            {
+                "alert": 37,
+                "at": "@m:-310",
+                "scenario": "homelab/edge-denied-burst",
+                "client": "203.0.113.200",
+                "events": 21,
+                "host": "app.example.test",
+                "outcome": "shielded",
+                "shield": "own",
+                "counted": null
+            },
+            {
+                "alert": 36,
+                "at": "@m:-420",
+                "scenario": "homelab/edge-denied-burst",
+                "client": "",
+                "events": 21,
+                "host": "links.example.test",
+                "outcome": "unknown-client",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 35,
+                "at": "@m:-600",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "203.0.113.61",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "exempt",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 34,
+                "at": "@m:-901",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "203.0.113.61",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "blocked",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 33,
+                "at": "@m:-905",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "203.0.113.24",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "blocked",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 32,
+                "at": "@m:-912",
+                "scenario": "homelab/edge-denied-burst",
+                "client": "203.0.113.90",
+                "events": 21,
+                "host": "other.example.test",
+                "outcome": "report-only",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 31,
+                "at": "@m:-960",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "198.51.100.130",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "before-block",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 30,
+                "at": "@m:-1010",
+                "scenario": "homelab/edge-denied-burst",
+                "client": "2001:db8:7a:3::/64",
+                "events": 21,
+                "host": "app.example.test",
+                "outcome": "report-only",
+                "shield": null,
+                "counted": {
+                    "network": "2001:db8:7a:3::/64",
+                    "kept": 21,
+                    "addresses": 17,
+                    "sent": 0
+                }
+            },
+            {
+                "alert": 29,
+                "at": "@m:-1100",
+                "scenario": "homelab/auth-signin-attempts",
+                "client": "203.0.113.77",
+                "events": 6,
+                "host": "auth.example.test",
+                "outcome": "report-only",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 28,
+                "at": "@m:-1180",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "2001:db8:7b:5::/64",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "no-single-address",
+                "shield": null,
+                "counted": {
+                    "network": "2001:db8:7b:5::/64",
+                    "kept": 13,
+                    "addresses": 9,
+                    "sent": 0
+                }
+            }
+        ],
+        "blocks": [],
+        "keptBlocks": [],
+        "hits": [
+            {
+                "client": "2001:db8:9::c4",
+                "source": "community",
+                "host": "app.example.test",
+                "firstAt": "@m:-95",
+                "lastAt": "@m:-94",
+                "requests": 8,
+                "refused": 0
+            },
+            {
+                "client": "203.0.113.177",
+                "source": "list:Example scanners",
+                "host": "links.example.test",
+                "firstAt": "@m:-118",
+                "lastAt": "@m:-94",
+                "requests": 6,
+                "refused": 0
+            },
+            {
+                "client": "198.51.100.201",
+                "source": "community",
+                "host": "media.example.test",
+                "firstAt": "@m:-340",
+                "lastAt": "@m:-338",
+                "requests": 6,
+                "refused": 0
+            }
+        ],
+        "exemptions": [
+            {
+                "client": "203.0.113.61",
+                "at": "@m:-890",
+                "until": "@m:550",
+                "actor": "@actor",
+                "reason": "A family member's connection at a hotel."
+            },
+            {
+                "client": "2001:db8:44::7",
+                "at": "@m:-2000",
+                "until": null,
+                "actor": "@actor",
+                "reason": "A relative's connection that the community list names."
+            }
+        ],
+        "history": [
+            {
+                "at": "@m:-880",
+                "actor": "@actor",
+                "action": "return-to-observe",
+                "target": "",
+                "reason": "The try-out showed what I wanted to see.",
+                "outcome": "The block route was removed. Blocks lifted: 1."
+            },
+            {
+                "at": "@m:-890",
+                "actor": "@actor",
+                "action": "unblock",
+                "target": "203.0.113.61",
+                "reason": "A family member's connection at a hotel.",
+                "outcome": "The block was lifted and the effect was confirmed in Traefik."
+            },
+            {
+                "at": "@m:-898",
+                "actor": "@actor",
+                "action": "confirm",
+                "target": "media.example.test",
+                "reason": "The dashboard and one app answered from outside.",
+                "outcome": "Block is confirmed. Asked for from outside during the trial: media.example.test. Every selected name was."
+            },
+            {
+                "at": "@m:-901",
+                "actor": "edge:agent",
+                "action": "block",
+                "target": "203.0.113.61",
+                "reason": "homelab/auth-refused-signins",
+                "outcome": "Blocked for 15 minutes."
+            },
+            {
+                "at": "@m:-905",
+                "actor": "edge:agent",
+                "action": "block",
+                "target": "203.0.113.24",
+                "reason": "homelab/auth-refused-signins",
+                "outcome": "Blocked for 15 minutes."
+            },
+            {
+                "at": "@m:-907",
+                "actor": "@actor",
+                "action": "activate",
+                "target": "media.example.test",
+                "reason": "A try-out against repeated refused sign-ins.",
+                "outcome": "Block is on trial for 5 minutes. Blocks last 15 minutes."
+            },
+            {
+                "at": "@m:-2000",
+                "actor": "@actor",
+                "action": "unblock",
+                "target": "2001:db8:44::7",
+                "reason": "A relative's connection that the community list names.",
+                "outcome": "The address was not blocked. Nothing blocks it now."
+            },
+            {
+                "at": "@m:-2880",
+                "actor": "@actor",
+                "action": "central-connect",
+                "target": "",
+                "reason": "Receive the community list.",
+                "outcome": "CrowdSec is registered with its Central API and signed in. It receives the community list and shares no event, address or log."
+            },
+            {
+                "at": "@m:-2900",
+                "actor": "@actor",
+                "action": "setup",
+                "target": "",
+                "reason": "First setup of this Edge.",
+                "outcome": "Installed crowdsec and cscli. Detection runs."
+            }
+        ]
+    },
+    "change": {
+        "id": "00000000-0000-7000-8000-000000000001",
+        "action": "unblock",
+        "at": "@m:-890",
+        "refused": null,
+        "measured": {
+            "trialUntil": null,
+            "untried": null,
+            "open": null,
+            "answered": null,
+            "client": "203.0.113.61",
+            "lifted": [
+                {
+                    "client": "203.0.113.61",
+                    "alert": 34,
+                    "scenario": "homelab/auth-refused-signins",
+                    "host": "auth.example.test",
+                    "since": "@m:-901",
+                    "until": "@m:-886",
+                    "rejected": 9
+                }
+            ],
+            "list": null,
+            "exempt": true,
+            "exemptUntil": "@m:550",
+            "effective": true,
+            "checks": [
+                {
+                    "check": "Route file",
+                    "ok": true,
+                    "detail": "Traefik answered from the new route file, which does not name the address."
+                },
+                {
+                    "check": "Other rules",
+                    "ok": true,
+                    "detail": "No other block and no enforced list names this address."
+                },
+                {
+                    "check": "Network ranges",
+                    "ok": true,
+                    "detail": "Both routes name single addresses only. A range on a list is never enforced, so no range can cover this address."
+                },
+                {
+                    "check": "Cache",
+                    "ok": true,
+                    "detail": "Traefik keeps no list of its own. The probe value of the new file shows which file it uses."
+                },
+                {
+                    "check": "Reimport",
+                    "ok": true,
+                    "detail": "The detection behind a block is never applied again. The lists are read again every few minutes, and an exempt address is left out each time. A new detection of this address is recorded but does not block while its exemption lasts."
+                }
+            ],
+            "removed": null,
+            "installed": null,
+            "complete": null,
+            "registered": null,
+            "reached": null,
+            "enrolled": null,
+            "restarted": null,
+            "restored": null,
+            "skipped": null
+        }
+    }
+}

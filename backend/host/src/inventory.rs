@@ -37,6 +37,10 @@ struct Native {
     path: String,
     id: Option<String>,
     name: Option<String>,
+    /// Software an operator installs when they turn its feature on. Until then the host
+    /// reports nothing for it, and its absence is no gap in the report.
+    #[serde(default)]
+    optional: bool,
 }
 
 fn read(path: &Path) -> Result<String> {
@@ -109,6 +113,7 @@ fn provider(p: &str) -> Option<(&'static str, &'static [&'static str])> {
         "alloy" => ("Grafana Alloy", &["--version"]),
         "loki" => ("Grafana Loki", &["-version"]),
         "traefik" => ("Traefik", &["version"]),
+        "crowdsec" => ("CrowdSec", &["-version"]),
         "nut" => ("Network UPS Tools", &["-V"]),
         _ => return None,
     })
@@ -120,6 +125,12 @@ async fn native_version(entry: &Native) -> Result<String> {
         return Err("Invalid native application path".into());
     }
     if let Some((_, args)) = provider(&entry.provider) {
+        // cscli has a version command where CrowdSec itself has a flag.
+        let args: &[&str] = if entry.id.as_deref() == Some("cscli") {
+            &["version"]
+        } else {
+            args
+        };
         let (status, out) = command::capture(&entry.path, args, true).await?;
         if !status.success() {
             return Err("Application version check failed".into());
@@ -227,6 +238,9 @@ async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
             .unwrap_or_else(|| preset.map_or(e.provider.as_str(), |(label, _)| label));
         if name.is_empty() || name.encode_utf16().count() > 200 {
             return Err("Invalid native application name".into());
+        }
+        if e.optional && matches!(Path::new(&e.path).try_exists(), Ok(false)) {
+            continue;
         }
         // Nextcloud's apps, each an update of its own. The app store's answer stands the
         // way APT's does.

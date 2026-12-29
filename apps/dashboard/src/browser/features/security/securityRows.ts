@@ -1,0 +1,591 @@
+import type { SecurityStatus } from "@homelab/contracts/security";
+import {
+    Ban,
+    Eye,
+    EyeOff,
+    History,
+    ListChecks,
+    ListX,
+    type LucideIcon,
+    ShieldAlert,
+    ShieldCheck,
+    ShieldQuestion,
+} from "lucide-react";
+
+import { formatJobActor } from "../jobs/jobPresentation";
+
+export const modeLabels = {
+    observe: "Observe",
+    trial: "Blocking trial",
+    block: "Blocking",
+} as const;
+
+export const modeTones = {
+    observe: "neutral",
+    trial: "warning",
+    block: "danger",
+} as const;
+
+/** Identify the last reported connection independently of the age of this observation.
+ * @param central - Local registration and the last Central API check.
+ * @returns The connection label and the tone shared by the overview and inspector.
+ */
+export function listConnection(
+    central: SecurityStatus["central"]
+): readonly [string, Tone] {
+    if (!central.registered) return ["Local only", "neutral"];
+    if (!central.connected || central.reached === false) return ["Offline", "warning"];
+    return central.reached ? ["Connected", "positive"] : ["Unknown", "neutral"];
+}
+
+/** Resolve the names actually selected, even when a subscription has disappeared.
+ * @param status - The Edge observation containing current list names.
+ * @param keys - Keys saved with the current or confirmed policy.
+ * @returns Names or the original key when the source is no longer available.
+ */
+export function listNames(status: SecurityStatus, keys: readonly string[]) {
+    return (
+        keys
+            .map(
+                (key) =>
+                    status.central.sources.find((source) => source.key === key)?.name ??
+                    key
+            )
+            .join(", ") || "None"
+    );
+}
+
+export const securityViews = [
+    "detections",
+    "candidates",
+    "blocks",
+    "hits",
+    "exemptions",
+    "lists",
+    "history",
+    "coverage",
+] as const;
+export type SecurityView = (typeof securityViews)[number];
+
+type Tone = "neutral" | "info" | "positive" | "warning" | "danger";
+type Detection = SecurityStatus["detections"][number];
+
+/** A value shown in the detail panel. A timestamp is rendered in the operator's time zone. */
+export interface SecurityFact {
+    readonly label: string;
+    readonly value: string;
+    readonly time?: boolean;
+    readonly detail?: string;
+}
+
+/** One line in any of the security lists, with everything its detail panel shows. */
+export interface SecurityRow {
+    readonly id: string;
+    readonly icon: LucideIcon;
+    readonly color: string;
+    readonly title: string;
+    readonly subtitle: string;
+    readonly whenLabel: string;
+    readonly when: string | null;
+    /** What stands in place of a time that does not exist, such as no expiry. */
+    readonly whenText?: string;
+    readonly measure: string;
+    readonly tone: Tone;
+    readonly state: string;
+    readonly heading: string;
+    readonly facts: readonly SecurityFact[];
+    /** Detection threshold and scope, available on demand in the inspector. */
+    readonly rule?: string;
+    /** The current record, which can differ from the detection being inspected. */
+    readonly target?: {
+        readonly client: string;
+        readonly action: "unblock" | "drop" | "exempt" | "unexempt";
+        readonly source: string;
+        readonly since: string;
+        readonly until?: string | null;
+    };
+}
+
+const colors = {
+    danger: "text-rose-400",
+    warning: "text-amber-300",
+    info: "text-accent-300",
+    neutral: "text-primary-400",
+    positive: "text-emerald-400",
+} as const;
+
+const outcomes: Readonly<Record<Detection["outcome"], readonly [Tone, string, string]>> =
+    {
+        "would-block": [
+            "warning",
+            "Would block",
+            "Recorded in Observe. No block applied.",
+        ],
+        blocked: ["danger", "Blocked", "A local block started."],
+        "already-blocked": [
+            "danger",
+            "Already blocked",
+            "The block predated this detection.",
+        ],
+        shielded: ["neutral", "Protected", "This address is protected."],
+        exempt: ["info", "Exempt", "An exemption prevented this block."],
+        "unknown-client": ["neutral", "Unknown", "No individual client identified."],
+        "outside-scope": [
+            "neutral",
+            "Out of scope",
+            "Outside the confirmed blocking scope.",
+        ],
+        "before-block": ["neutral", "Earlier", "The detection predates blocking."],
+        unverified: ["neutral", "Unverified", "Protected addresses were unknown."],
+        full: ["warning", "List full", "The local block limit was reached."],
+        "no-single-address": [
+            "warning",
+            "No block",
+            "No single address met the threshold.",
+        ],
+        "report-only": ["info", "Report only", "This rule never blocks an address."],
+    };
+
+function candidate(row: Detection, mode: SecurityStatus["actual"]) {
+    return mode === "observe"
+        ? row.outcome === "would-block"
+        : row.outcome === "blocked" || row.outcome === "already-blocked";
+}
+
+/** Count the records without building inspector details for all eight lists.
+ * @param status - One Edge observation.
+ * @param view - The tile to count.
+ * @returns A record count or a fraction of observed data sources.
+ */
+export function securityCount(status: SecurityStatus, view: SecurityView) {
+    switch (view) {
+        case "coverage": {
+            return (
+                status.coverage.filter((row) => row.available).length +
+                "/" +
+                status.coverage.length
+            );
+        }
+        case "blocks": {
+            return status.blocks.length + status.keptBlocks.length;
+        }
+        case "lists": {
+            return status.central.sources.length;
+        }
+        case "candidates": {
+            return status.detections.filter((row) => candidate(row, status.actual))
+                .length;
+        }
+        default: {
+            return status[view].length;
+        }
+    }
+}
+
+function requests(count: number, partial = false) {
+    if (partial) return count.toLocaleString("en") + "+ requests";
+    return count === 1 ? "1 request" : count.toLocaleString("en") + " requests";
+}
+
+function countedFacts(
+    counted: Detection["counted"],
+    client: string | null
+): readonly SecurityFact[] {
+    if (!counted) return [];
+    return [
+        { label: "IPv6 network", value: counted.network },
+        { label: "Addresses", value: String(counted.addresses) },
+        { label: "Retained requests", value: String(counted.kept) },
+        ...(client ? [{ label: "From this IP", value: String(counted.sent) }] : []),
+    ];
+}
+
+const shields: Readonly<Record<NonNullable<Detection["shield"]>, string>> = {
+    internal: "An internal or private address, such as the Mesh gateway.",
+    intermediary: "A trusted proxy. Blocking it would block everyone behind it.",
+    own: "One of the homelab's own public addresses.",
+    unroutable: "Not the address of one client.",
+};
+
+const actions: Readonly<Partial<Record<string, string>>> = {
+    activate: "Blocking trial started",
+    confirm: "Blocking confirmed",
+    observe: "Return to Observe requested",
+    "return-to-observe": "Returned to Observe",
+    "emergency-stop": "Emergency stop from the Edge console",
+    block: "Client blocked",
+    expire: "Block expired",
+    spare: "Block lifted for a protected address",
+    unblock: "Block lifted",
+    unexempt: "Exemption removed",
+    "route-released": "Traefik confirmed the route is gone",
+    "detector-restart": "CrowdSec's alert numbers started over",
+    resume: "Blocking came back by itself",
+    withdraw: "Confirmed terms withdrawn",
+    setup: "Setup run on Edge",
+    restore: "Earlier exemptions restored",
+    "central-connect": "Connected to CrowdSec's Central API",
+    "central-refresh": "Connection to the Central API refreshed",
+    "central-disconnect": "Disconnected from CrowdSec's Central API",
+    enroll: "Console enrolment asked for at the Edge console",
+};
+
+const automatic: Readonly<Partial<Record<string, string>>> = {
+    "edge:agent": "Edge, automatically",
+    "edge:guard": "Edge's timed return",
+    "edge:console": "Edge console",
+};
+
+/** Name who made a recorded change: an operator, or the part of Edge that acted by itself.
+ * @param actor - The identity Edge recorded.
+ * @param compact - Abbreviate an account identifier for a list.
+ * @returns A readable label.
+ */
+export function who(actor: string, compact = false) {
+    return automatic[actor] ?? formatJobActor(actor, compact);
+}
+
+/**
+ * A count Edge can only give while it knows which addresses it never blocks.
+ * @param count - The count, or nothing when Edge could not work it out.
+ * @returns The count as text.
+ */
+function known(count: number | null) {
+    return count === null ? "Not known" : String(count);
+}
+
+/** Build the rows of one list from the status Edge reported.
+ * @param status - The stored security status.
+ * @param view - The list to show.
+ * @returns Rows in the order Edge reported them, newest first where time applies.
+ */
+export function securityRows(status: SecurityStatus, view: SecurityView): SecurityRow[] {
+    const label = (name: string) =>
+        status.scenarios.find((row) => row.name === name)?.label ?? name;
+    const meaning = (name: string) =>
+        status.scenarios.find((row) => row.name === name)?.description ?? "";
+    const selected = status.terms?.hosts.join(", ");
+    const blockTarget = (
+        block: SecurityStatus["blocks"][number],
+        kept: boolean
+    ): NonNullable<SecurityRow["target"]> => ({
+        client: block.client,
+        action: kept ? "drop" : "unblock",
+        source: label(block.scenario) + " · CrowdSec #" + block.alert,
+        since: block.since,
+        until: block.until,
+    });
+    if (view === "hits")
+        return status.hits.map((row) => {
+            const source = status.central.sources.find((item) => item.key === row.source);
+            const enforced = status.terms?.lists.includes(row.source) ?? false;
+            return {
+                id: "hit:" + row.client,
+                icon: ListX,
+                color: row.refused ? "text-rose-400" : "text-amber-300",
+                title: row.client,
+                subtitle: (source?.name ?? row.source) + " · " + row.host,
+                whenLabel: "Last seen",
+                when: row.lastAt,
+                measure: requests(row.requests),
+                tone: row.refused ? "danger" : "warning",
+                state: row.refused ? "Refused" : "Served",
+                heading: "Listed address",
+                ...(status.exemptions.some((item) => item.client === row.client)
+                    ? {}
+                    : {
+                          target: {
+                              action: "exempt" as const,
+                              client: row.client,
+                              source: source?.name ?? row.source,
+                              since: row.firstAt,
+                          },
+                      }),
+                facts: [
+                    { label: "Address", value: row.client },
+                    { label: "Last list", value: source?.name ?? row.source },
+                    { label: "Last app", value: row.host },
+                    {
+                        label: "List scope",
+                        value: enforced && selected ? selected : "Not selected",
+                    },
+                    { label: "First seen", value: row.firstAt, time: true },
+                    { label: "Last seen", value: row.lastAt, time: true },
+                    { label: "Requests", value: String(row.requests) },
+                    { label: "Requests refused", value: String(row.refused) },
+                ],
+            };
+        });
+    if (view === "lists")
+        return status.central.sources.map((row) => {
+            const enforced = row.confirmed;
+            const addresses =
+                row.addresses === 1 ? "1 address" : row.addresses + " addresses";
+            const ranges = row.ranges === 1 ? "1 range" : row.ranges + " ranges";
+            return {
+                id: "list:" + row.key,
+                icon: ListChecks,
+                color: enforced ? "text-rose-400" : "text-primary-400",
+                title: row.name,
+                subtitle: row.ranges ? addresses + " · " + ranges : addresses,
+                whenLabel: "Updated",
+                when: row.updatedAt ?? null,
+                measure: row.eligible === null ? "Unknown" : row.eligible + " eligible",
+                tone: enforced ? "danger" : "neutral",
+                state: enforced ? "Selected" : "Not selected",
+                heading: "External list",
+                facts: [
+                    { label: "List", value: row.name },
+                    {
+                        label: "List scope",
+                        value: enforced && selected ? selected : "Not selected",
+                    },
+                    { label: "Single addresses", value: String(row.addresses) },
+                    {
+                        label: "Ranges",
+                        value: String(row.ranges),
+                        detail: "Ranges are never blocked.",
+                    },
+                    {
+                        label: "Other entries",
+                        value: String(row.other),
+                        detail: "Informational only.",
+                    },
+                    {
+                        label: "Eligible",
+                        value: known(row.eligible),
+                    },
+                    {
+                        label: "Never blocked",
+                        value: known(row.protected),
+                        detail: "Own, private, trusted or exempt addresses.",
+                    },
+                    {
+                        label: "Over the limit",
+                        value: known(row.over),
+                        detail:
+                            "Limit · " +
+                            status.limits.listed.toLocaleString("en") +
+                            " addresses",
+                    },
+                    ...(row.updatedAt
+                        ? [{ label: "Updated", value: row.updatedAt, time: true }]
+                        : []),
+                    ...(row.until
+                        ? [
+                              {
+                                  label: "Last expiry",
+                                  value: row.until,
+                                  time: true,
+                              },
+                          ]
+                        : []),
+                ],
+            };
+        });
+    if (view === "blocks") {
+        // A kept block refuses nobody: Edge is in Observe and brings it back with the
+        // confirmed terms.
+        const rows = (blocks: SecurityStatus["blocks"], kept: boolean): SecurityRow[] =>
+            blocks.map((row) => ({
+                id: "block:" + row.client,
+                icon: Ban,
+                color: kept ? "text-amber-300" : "text-rose-400",
+                title: row.client,
+                subtitle: label(row.scenario) + " · " + row.host,
+                whenLabel: "Expires",
+                when: row.until,
+                measure: kept ? "Not refused now" : row.rejected + " refused",
+                tone: kept ? "warning" : "danger",
+                state: kept ? "Kept" : "Blocked",
+                heading: kept ? "Kept block" : "Local block",
+                rule: meaning(row.scenario),
+                target: blockTarget(row, kept),
+                facts: [
+                    { label: "Address", value: row.client },
+                    {
+                        label: "Source",
+                        value: "CrowdSec alert " + row.alert,
+                    },
+                    { label: "Rule", value: label(row.scenario) },
+                    kept
+                        ? {
+                              label: "Effect",
+                              value: "Not refused now",
+                              detail: "Resumes with blocking unless it expires first.",
+                          }
+                        : {
+                              label: "Effect",
+                              value: "Refused on " + (selected ?? row.host),
+                          },
+                    { label: "Detected on", value: row.host },
+                    {
+                        label: kept ? "First blocked" : "Blocked since",
+                        value: row.since,
+                        time: true,
+                    },
+                    { label: "Expires", value: row.until, time: true },
+                    {
+                        label: kept ? "Requests refused earlier" : "Requests refused",
+                        value: String(row.rejected),
+                    },
+                ],
+            }));
+        return [...rows(status.blocks, false), ...rows(status.keptBlocks, true)];
+    }
+    if (view === "exemptions")
+        return status.exemptions.map((row) => ({
+            id: "exemption:" + row.client,
+            icon: ShieldCheck,
+            color: "text-accent-300",
+            title: row.client,
+            subtitle: row.reason,
+            whenLabel: "Expires",
+            when: row.until ?? null,
+            whenText: "No expiry",
+            measure: who(row.actor, true),
+            tone: "info",
+            state: "Exempt",
+            heading: "Exemption",
+            target: {
+                client: row.client,
+                action: "unexempt",
+                source: who(row.actor),
+                since: row.at,
+                until: row.until,
+            },
+            facts: [
+                { label: "Address", value: row.client },
+                {
+                    label: "Effect",
+                    value: "Local and list blocks bypassed",
+                },
+                { label: "Reason", value: row.reason },
+                { label: "Granted by", value: who(row.actor) },
+                { label: "Granted", value: row.at, time: true },
+                row.until
+                    ? { label: "Until", value: row.until, time: true }
+                    : {
+                          label: "Until",
+                          value: "An operator removes it",
+                      },
+            ],
+        }));
+    if (view === "history")
+        return status.history.map((row) => ({
+            // New entries are prepended. Keep the inspector on the same event.
+            id:
+                "history:" +
+                row.at +
+                ":" +
+                row.action +
+                ":" +
+                encodeURIComponent(row.target),
+            icon: History,
+            color: "text-primary-400",
+            title: actions[row.action] ?? row.action,
+            subtitle: [row.target, row.outcome].filter(Boolean).join(" · "),
+            whenLabel: "At",
+            when: row.at,
+            measure: who(row.actor, true),
+            tone: "neutral",
+            state: row.target ? "Change" : "Mode",
+            heading: "Recorded change",
+            facts: [
+                { label: "Change", value: actions[row.action] ?? row.action },
+                { label: "Target", value: row.target || "The mode" },
+                { label: "By", value: who(row.actor) },
+                { label: "At", value: row.at, time: true },
+                { label: "Reason", value: label(row.reason) || "Not given" },
+                { label: "Result", value: row.outcome },
+            ],
+        }));
+    if (view === "coverage")
+        return status.coverage.map((row) => ({
+            id: "coverage:" + row.source,
+            icon: row.available ? Eye : EyeOff,
+            color: row.available ? "text-emerald-300" : "text-primary-400",
+            title: row.source,
+            subtitle: row.detail,
+            whenLabel: "Last seen",
+            when: row.lastAt ?? null,
+            measure: "",
+            tone: row.available ? "positive" : "neutral",
+            state: row.available ? "Covered" : "Not covered",
+            heading: "Data source",
+            facts: [
+                { label: "Source", value: row.source },
+                { label: "Coverage", value: row.available ? "Covered" : "Not covered" },
+                { label: "What it means", value: row.detail },
+                ...(row.lastAt
+                    ? [{ label: "Last seen", value: row.lastAt, time: true }]
+                    : []),
+            ],
+        }));
+    // The journal is bounded by record count. Only the traffic chart has a time window.
+    return status.detections
+        .filter((row) => view === "detections" || candidate(row, status.actual))
+        .map((row) => {
+            const [tone, state, explanation] = outcomes[row.outcome];
+            // A report can name the whole /64 without identifying a single sender.
+            const client =
+                row.outcome === "no-single-address" || row.client === row.counted?.network
+                    ? null
+                    : row.client;
+            const blocked = status.blocks.find((block) => block.client === client);
+            const held = status.keptBlocks.find((block) => block.client === client);
+            const current = blocked ?? held;
+            return {
+                // Alert numbers start over when CrowdSec's database is replaced.
+                // One alert can name several addresses of a /64.
+                id: "detection:" + row.alert + ":" + row.at + ":" + row.client,
+                icon: client ? ShieldAlert : ShieldQuestion,
+                color: colors[tone],
+                title: label(row.scenario),
+                subtitle:
+                    (row.client || row.counted?.network || "Client not named") +
+                    " · " +
+                    (row.host || "Unknown app"),
+                whenLabel: "Detected",
+                when: row.at,
+                // Several addresses can share one alert. Only attribute retained
+                // requests from this address to it, never the whole /64's total.
+                measure:
+                    client && row.counted
+                        ? requests(row.counted.sent, row.counted.kept < row.events)
+                        : requests(row.events),
+                tone,
+                state,
+                heading: "Detection",
+                rule: meaning(row.scenario),
+                ...(current ? { target: blockTarget(current, !blocked) } : {}),
+                facts: [
+                    ...(client === null
+                        ? []
+                        : [{ label: "Client", value: client || "Unknown" }]),
+                    { label: "App", value: row.host || "Unknown" },
+                    { label: "Source", value: "CrowdSec alert " + row.alert },
+                    {
+                        label: row.counted ? "Alert total" : "Requests counted",
+                        value: String(row.events),
+                    },
+                    ...countedFacts(row.counted, client),
+                    { label: "Detected", value: row.at, time: true },
+                    {
+                        label: "At detection",
+                        value: state,
+                        detail: row.shield ? shields[row.shield] : explanation,
+                    },
+                    ...(current
+                        ? [
+                              {
+                                  label: blocked ? "Blocked until" : "Kept until",
+                                  value: current.until,
+                                  time: true,
+                              },
+                          ]
+                        : []),
+                ],
+            };
+        });
+}

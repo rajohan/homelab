@@ -392,7 +392,7 @@ Install the native binary from the reviewed release on each publisher host. Nati
 paths and fixed provider-owned version arguments, not arbitrary command arrays.
 The [collector](../backend/host/src/inventory.rs) checks AdGuard Home and Sync,
 Node, SMART and Blackbox exporters, Alertmanager, VictoriaMetrics, Prometheus,
-Alloy, Loki, Traefik and NUT. Give VictoriaMetrics tools such as vmalert and
+Alloy, Loki, Traefik, CrowdSec with cscli and NUT. Give VictoriaMetrics tools such as vmalert and
 vmbackup distinct IDs and names. The collector reads code-server's package
 metadata without starting it. It reads Python distribution metadata for pgAdmin
 and the PVE exporter environment, and Nextcloud's version from `version.php`.

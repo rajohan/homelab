@@ -7,6 +7,8 @@ export type Subject = {
     kind:
         | "incident"
         | "recurring incident"
+        | "security check"
+        | "security record"
         | "job"
         | "application"
         | "host"

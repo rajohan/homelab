@@ -18,6 +18,7 @@ const SECTIONS: &[&str] = &[
     "incidents",
     "resolved",
     "rules",
+    "security",
     "backups",
     "schedules",
     "jobs",

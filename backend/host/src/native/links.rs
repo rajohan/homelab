@@ -8,11 +8,13 @@ use std::{
 };
 
 /// The stable path of each such program.
-const STABLE: [&str; 4] = [
+const STABLE: [&str; 6] = [
     "/usr/local/libexec/homelab-logging/alloy",
     "/usr/local/libexec/homelab-logging/loki",
     "/usr/local/lib/homelab-edge/traefik",
     "/usr/local/libexec/smartctl_exporter",
+    "/usr/local/bin/crowdsec",
+    "/usr/local/bin/cscli",
 ];
 
 /// Whether `candidate` is `name` followed by a version, as in `loki-3.7.11`.

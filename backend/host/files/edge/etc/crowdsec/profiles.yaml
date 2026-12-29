@@ -1,0 +1,8 @@
+# No alert becomes a CrowdSec decision. The host tool reads alerts and is the only thing
+# that blocks, so a stock bouncer pointed at this CrowdSec would receive nothing of
+# Edge's own. The addresses of a list CrowdSec receives are decisions it stores as they
+# come; the host tool reads those apart from the alerts.
+name: homelab_detect_only
+filters:
+  - "false"
+on_success: break
