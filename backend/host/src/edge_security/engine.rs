@@ -132,7 +132,7 @@ fn leave(
                 "",
                 reason,
                 &format!(
-                    "The confirmed terms were withdrawn and {kept} blocks that were kept for them were dropped. Blocking stays off until an operator confirms it again."
+                    "The confirmed terms were withdrawn. Kept blocks dropped: {kept}. Blocking stays off until an operator confirms it again."
                 ),
             );
         }
@@ -160,11 +160,11 @@ fn leave(
     state.returned = Some(returned(resumes, away));
     let outcome = if resumes {
         format!(
-            "The block route was removed. The confirmed terms come back when every check passes; {} blocks that have not run out are kept.",
+            "The block route was removed. The confirmed terms come back when every check passes. Blocks kept until then: {}.",
             state.blocks.len()
         )
     } else {
-        format!("The block route was removed and {lifted} blocks were lifted.")
+        format!("The block route was removed. Blocks lifted: {lifted}.")
     };
     state.note(now, actor, "return-to-observe", "", reason, &outcome);
     Ok(())
@@ -386,9 +386,8 @@ fn named(seen: &Seen) -> Named {
 }
 
 /// What a detection leads to for one address. A block needs every answer to be known:
-/// the trusted proxies, the homelab's own addresses, the confirmed names and detections.
+/// the trusted proxies, the homelab's own addresses and the confirmed detections.
 fn judge(
-    site: &Site,
     state: &State,
     shields: Option<&Shields>,
     seen: &Seen,
@@ -407,19 +406,12 @@ fn judge(
     if detect::reports(&seen.scenario) {
         return (Outcome::ReportOnly, None);
     }
-    // A refused sign-in is not about one public name. Its client is kept from the
-    // names the operator selected, and never from Auth.
-    let anywhere = detect::anywhere(&seen.scenario);
+    // What is left are the sign-ins Auth refused. They are not about one public name:
+    // their client is kept from the names the operator selected, and never from Auth.
     let outcome = match &state.enforcement {
-        None if anywhere || site.hosts.contains(&seen.host) => Outcome::WouldBlock,
-        None => Outcome::OutsideScope,
+        None => Outcome::WouldBlock,
         Some(terms) if seen.at < terms.since => Outcome::BeforeBlock,
-        Some(terms)
-            if !(anywhere || terms.hosts.contains(&seen.host))
-                || !terms.scenarios.contains(&seen.scenario) =>
-        {
-            Outcome::OutsideScope
-        }
+        Some(terms) if !terms.scenarios.contains(&seen.scenario) => Outcome::OutsideScope,
         Some(_) if state.blocks.iter().any(|block| block.client == client) => {
             Outcome::AlreadyBlocked
         }
@@ -432,7 +424,6 @@ fn judge(
 /// Record new detections and, outside Observe, block for them. Returns whether the
 /// block list changed.
 fn apply(
-    site: &Site,
     state: &mut State,
     shields: Option<&Shields>,
     seen: Vec<Seen>,
@@ -487,7 +478,11 @@ fn apply(
         }
         for (client, counted) in rows {
             let (outcome, shield) = match (client, &counted) {
-                (Some(client), _) => judge(site, state, shields, &seen, client, now),
+                (Some(client), _) => judge(state, shields, &seen, client, now),
+                // A detection that only reports had nobody to choose.
+                (None, Some(_)) if detect::reports(&seen.scenario) => {
+                    (Outcome::ReportOnly, None)
+                }
                 (None, Some(_)) => (Outcome::NoSingleAddress, None),
                 (None, None) => (Outcome::UnknownClient, None),
             };
@@ -718,7 +713,7 @@ pub(super) async fn sync(site: &Site) -> Checked<()> {
             state.detector.cursor_at = reading.newest_at;
             state.detector.ignored += reading.ignored;
             state.detector.read_at = Some(now);
-            changed |= apply(site, &mut state, judging, reading.seen, now);
+            changed |= apply(&mut state, judging, reading.seen, now);
         }
         Err(_) => state.detector.failed_at = Some(now),
     }
@@ -843,7 +838,7 @@ async fn resume(
         &policy.hosts.join(", "),
         &returned.reason,
         &format!(
-            "Every check passed, so the terms confirmed by {} are in force again. {} blocks that had not run out came back.",
+            "Every check passed, so the terms confirmed by {} are in force again. Blocks that came back: {}.",
             policy.actor,
             state.blocks.len()
         ),

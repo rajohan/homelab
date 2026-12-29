@@ -1,7 +1,8 @@
 # Edge security
 
-CrowdSec on Edge detects bursts of refused requests against the public apps and repeated refused
-sign-ins at Auth. It can also receive CrowdSec's free community list and the free lists a
+CrowdSec on Edge detects repeated refused sign-ins at Auth and bursts of refused requests
+against the public apps. A client whose sign-ins Auth keeps refusing can be blocked. The bursts
+are only reported. It can also receive CrowdSec's free community list and the free lists a
 CrowdSec Console account subscribes to. The dashboard shows all of it under **Incidents →
 Security** and lets a verified operator choose between Observe and Block there. Detection and
 blocking are separate: CrowdSec detects and stores lists, and the host tool on Edge is the only
@@ -58,8 +59,8 @@ zero.
 | --------------- | ------------------------------------------------- | ----------------------------------- | --------- |
 | Sign-in burst   | Auth's answers with status 401 to a sign-in       | 12 faster than one every 30 seconds | Yes       |
 | Failed sign-ins | The same answers                                  | 5 faster than one a minute          | No        |
-| Access denied   | Responses with status 401, 403 on one public name | 20 faster than one every 20 seconds | Yes       |
-| Missing pages   | Responses with status 404 on one public name      | 40 faster than one every 10 seconds | Yes       |
+| Access denied   | Responses with status 401, 403 on one public name | 20 faster than one every 20 seconds | No        |
+| Missing pages   | Responses with status 404 on one public name      | 40 faster than one every 10 seconds | No        |
 
 Each detection is a leaky bucket: one for each client at Auth, and one for each client and name
 on the public apps. A name counts as Traefik routes it: in lower case and without one trailing
@@ -70,15 +71,27 @@ to sign in. After an alert the same bucket is silent for five minutes, so one bu
 alert. A request a block route refused is not counted again. The files are under
 `backend/host/files/edge/etc/crowdsec`.
 
+Only **Sign-in burst** can block. **Access denied** and **Missing pages** are listed as **Report
+only** in every mode, and no block is ever made for them. A status on a public name does not
+show who meant the request: a page on any other site can make a visitor's browser ask a public
+name for addresses that refuse or do not exist, and the access log has nothing that tells those
+requests from the visitor's own. A refused sign-in is different. Auth looks at a username and
+password, and can answer status 401, only when the request names Auth or the dashboard as its
+`Origin`, the browser does not mark it as sent from another site, and its content is JSON. A
+request that a page elsewhere has a browser send fails one of these and is turned away with
+status 403 or 415, which no detection counts.
+
 CrowdSec keeps every request of the burst that filled a bucket, with the address each came from.
-For an IPv6 client, whose bucket is its /64, Edge reads those and blocks an address only when it
-sent at least a quarter of them, and never for fewer than three. The address that made the burst
-is blocked. A neighbour in the same /64 that made a mistake or two meanwhile is not, and each of
-several senders is judged by its own share. When the burst was spread so thin that no address
-sent a quarter of it, the detection is listed with the /64 and the result **No block**, and Edge
-blocks no one: it does not guess. A detection's row shows the requests of its one address, with
-a plus when CrowdSec kept only part of the burst. Its details show the whole alert: the /64, how
-many requests are kept, how many addresses they came from and how many this address sent.
+For an IPv6 client, whose bucket is its /64, Edge reads those and names an address only when it
+sent at least a quarter of them, and never for fewer than three. For refused sign-ins that
+address is the one blocked. A neighbour in the same /64 that mistyped a password meanwhile is
+not, and each of several senders is judged by its own share. When the sign-ins were spread so
+thin that no address sent a quarter of them, the detection is listed with the /64 and the result
+**No block**, and Edge blocks no one: it does not guess. A reported burst is listed the same
+way, by its address or by its /64, as **Report only**. A detection's row shows the requests of
+its one address, with a plus when CrowdSec kept only part of the burst. Its details show the
+whole alert: the /64, how many requests are kept, how many addresses they came from and how many
+this address sent.
 
 Auth answers a sign-in with status 401 when it refuses the username and password. Traefik logs
 that answer on the route `homelab-auth-signin`, which matches `POST /api/login` on Auth's name
@@ -137,8 +150,8 @@ stays blocked (5 to 60 minutes) and a reason. Edge refuses unless the guard, the
 traffic reader and the address lists below are current, Traefik answers, and Auth and the
 dashboard pass the [administration check](#three-separate-checks), before and after the route
 file is written. A trial lasts five minutes and blocks for real from its start, on the selected
-names and with the selected lists. Only detections made after the trial started can block.
-Earlier ones stay as they were recorded.
+names and with the selected lists. Only a sign-in burst detected after the trial started can
+block. Earlier ones stay as they were recorded.
 
 **Block.** **Keep blocking** confirms the trial. It needs a new security verification and is
 refused unless Traefik still uses the route file, Auth and the dashboard pass the administration
@@ -212,14 +225,14 @@ without a global IPv6 address keeps the networks of the reading before it.
 
 ## Wanted and enforced
 
-Edge keeps what an operator confirmed, which is the names, the detections, the lists and the
-block time, apart from what Traefik enforces right now. The page shows the mode Traefik enforces
-right now at its top, and **Mode details** shows what was requested, by whom and when, whether
-blocking comes back by itself, and the confirmed terms. The mode at the top names what Traefik
-can refuse: while a route file is written or removed it says Block, a few seconds before the
-first refusal and until Traefik has confirmed that it refuses nothing. When Edge does not
-answer, the page says **Unknown** and shows the last status it has with its time, which is no
-evidence that nothing is blocked.
+Edge keeps what an operator confirmed, which is the names, the detection that can block, the
+lists and the block time, apart from what Traefik enforces right now. The page shows the mode
+Traefik enforces right now at its top, and **Mode details** shows what was requested, by whom
+and when, whether blocking comes back by itself, and the confirmed terms. The mode at the top
+names what Traefik can refuse: while a route file is written or removed it says Block, a few
+seconds before the first refusal and until Traefik has confirmed that it refuses nothing. When
+Edge does not answer, the page says **Unknown** and shows the last status it has with its time,
+which is no evidence that nothing is blocked.
 
 A block route never survives a start of Traefik: its unit removes the file before every start.
 After an ordinary interruption Edge is therefore in Observe first. The agent then brings the
@@ -227,9 +240,9 @@ confirmed terms back by itself once everything an activation checks passes again
 detector, the traffic reader and the address lists are current, the dashboard has read Edge in
 the last five minutes, Traefik answers and has let go of every earlier route file, and Auth and
 the dashboard each answer from their own routes before and after the new route file is written.
-Only blocks that have not run out come back, each until the expiry it had, and only detections
-made from then on can block. The history records the return of blocking with the cause of the
-interruption and who had confirmed the terms.
+Only blocks that have not run out come back, each until the expiry it had, and only sign-in
+bursts detected from then on can block. The history records the return of blocking with the
+cause of the interruption and who had confirmed the terms.
 
 Blocking comes back this way after Edge restarted, after Traefik restarted, after the agent
 stopped running, after the dashboard lost contact with Edge, after the addresses that are never
@@ -368,8 +381,8 @@ Edge rewrites the route file without the address and asks Traefik which file it 
 is reported as successful only when Traefik confirmed it: it uses the new file, or Edge is in
 Observe and Traefik answers from no route file it had loaded. The result lists five checks: the
 route file, other blocks for the address, network ranges, caching and whether the detection can
-be applied again. The detection behind a lifted block is never applied again. A new burst from
-the same address blocks it again unless the address is exempt.
+be applied again. The detection behind a lifted block is never applied again. New refused
+sign-ins from the same address block it again unless the address is exempt.
 
 Each change is recorded on Edge with the actor, time, target, reason and outcome, and in the
 dashboard's audit log and job history.
@@ -444,7 +457,7 @@ an update ask each for its version. That opens nothing in `/var/lib/crowdsec` an
 
 While connected CrowdSec sends this to the Central API, and nothing else:
 
-- its sign-in: the machine name, its password and the names of the three detections,
+- its sign-in: the machine name, its password and the names of Edge's detections,
 - a usage report: its version, the machine name `edge` and when it was last active,
 - the requests for the community list and for the file of each subscribed list.
 
@@ -671,9 +684,11 @@ rules.
 
 ## Limits
 
-- Edge keeps the last 300 detections, 300 history entries, 72 hours of hourly counts, 50 blocks,
-  50 exemptions and the 100 listed addresses that asked most recently under
-  `/var/lib/homelab-security`. The hourly counts include detections that are no longer listed.
+- Edge keeps the last 300 detection rows, 300 history entries, 72 hours of hourly counts, 50
+  blocks, 50 exemptions and the 100 listed addresses that asked most recently under
+  `/var/lib/homelab-security`. One alert about an IPv6 /64 can give several detection rows, one
+  for each address it names, so the list can hold more rows than the chart counts alerts. The
+  hourly counts are of alerts, each once, and include alerts whose rows are no longer listed.
   The dashboard stores one snapshot and one record of the operator's choices.
 - Edge keeps one hourly record for every hour it read the access log through, also an hour
   without a request. The dashboard draws the last 24 hours and marks an hour without a record as
@@ -699,9 +714,13 @@ rules.
   or is rate limited (429) is not detected here.
 - A client behind a shared public address is blocked together with the others behind it for the
   time of the block.
-- A burst that is spread over four or more addresses of one IPv6 /64, none of which sent a
-  quarter of it, is detected and listed, and Edge blocks nobody for it. The limits of the apps
-  and of Auth are what applies to such a sender, and to one that moves between /64 networks.
+- A burst of refused requests or missing pages on a public name is reported and blocks nobody,
+  because a page on another site can make any visitor's browser send one. A scanner that only
+  probes the public apps is therefore not blocked by Edge's own detections. The apps' own
+  controls, the source limits and the confirmed lists are what applies to it.
+- Refused sign-ins that are spread over four or more addresses of one IPv6 /64, none of which
+  sent a quarter of them, are detected and listed, and Edge blocks nobody for them. Auth's
+  limits are what applies to such a sender, and to one that moves between /64 networks.
 - The route for external lists matches a listed IPv6 address in its shortest writing, in either
   case, which is how the addresses in Edge's access log are written. The route for local blocks
   matches every writing.

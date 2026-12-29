@@ -40,7 +40,7 @@ function describe(slot: Slot) {
         interval(slot) +
         ", " +
         slot.read.requests +
-        " requests, " +
+        (slot.read.requests === 1 ? " request, " : " requests, ") +
         slot.read.rejected +
         " refused by local blocks, " +
         slot.read.listed +
@@ -48,7 +48,7 @@ function describe(slot: Slot) {
         slot.read.matched +
         " served to listed clients, " +
         slot.read.detections +
-        " detections"
+        (slot.read.detections === 1 ? " alert" : " alerts")
     );
 }
 
@@ -144,7 +144,7 @@ export function SecurityActivity({
                     Refused <strong>{value(sum("rejected") + sum("listed"))}</strong>
                 </span>
                 <span>
-                    Detections <strong>{value(sum("detections"))}</strong>
+                    Alerts <strong>{value(sum("detections"))}</strong>
                 </span>
             </div>
             {listActivity && (

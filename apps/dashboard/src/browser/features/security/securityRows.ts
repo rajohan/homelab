@@ -143,11 +143,7 @@ const outcomes: Readonly<Record<Detection["outcome"], readonly [Tone, string, st
             "No block",
             "No single address met the threshold.",
         ],
-        "report-only": [
-            "info",
-            "Report only",
-            "This rule only records attempts. Auth still limits sign-ins.",
-        ],
+        "report-only": ["info", "Report only", "This rule never blocks an address."],
     };
 
 function candidate(row: Detection, mode: SecurityStatus["actual"]) {
@@ -191,16 +187,16 @@ function requests(count: number, partial = false) {
     return count === 1 ? "1 request" : count.toLocaleString("en") + " requests";
 }
 
-function countedFacts(row: Detection): readonly SecurityFact[] {
-    const counted = row.counted;
+function countedFacts(
+    counted: Detection["counted"],
+    client: string | null
+): readonly SecurityFact[] {
     if (!counted) return [];
     return [
         { label: "IPv6 network", value: counted.network },
         { label: "Addresses", value: String(counted.addresses) },
         { label: "Retained requests", value: String(counted.kept) },
-        ...(row.client && row.outcome !== "no-single-address"
-            ? [{ label: "From this IP", value: String(counted.sent) }]
-            : []),
+        ...(client ? [{ label: "From this IP", value: String(counted.sent) }] : []),
     ];
 }
 
@@ -531,8 +527,11 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
         .filter((row) => view === "detections" || candidate(row, status.actual))
         .map((row) => {
             const [tone, state, explanation] = outcomes[row.outcome];
-            // A network can identify an alert, never an address to unblock.
-            const client = row.outcome === "no-single-address" ? null : row.client;
+            // A report can name the whole /64 without identifying a single sender.
+            const client =
+                row.outcome === "no-single-address" || row.client === row.counted?.network
+                    ? null
+                    : row.client;
             const blocked = status.blocks.find((block) => block.client === client);
             const held = status.keptBlocks.find((block) => block.client === client);
             const current = blocked ?? held;
@@ -561,16 +560,16 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 rule: meaning(row.scenario),
                 ...(current ? { target: blockTarget(current, !blocked) } : {}),
                 facts: [
-                    ...(row.outcome === "no-single-address"
+                    ...(client === null
                         ? []
-                        : [{ label: "Client", value: row.client || "Unknown" }]),
+                        : [{ label: "Client", value: client || "Unknown" }]),
                     { label: "App", value: row.host || "Unknown" },
                     { label: "Source", value: "CrowdSec alert " + row.alert },
                     {
                         label: row.counted ? "Alert total" : "Requests counted",
                         value: String(row.events),
                     },
-                    ...countedFacts(row),
+                    ...countedFacts(row.counted, client),
                     { label: "Detected", value: row.at, time: true },
                     {
                         label: "At detection",

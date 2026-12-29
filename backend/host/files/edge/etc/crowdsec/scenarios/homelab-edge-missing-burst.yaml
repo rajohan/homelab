@@ -3,8 +3,10 @@
 # an alert the same client and name stay silent for five minutes, so one burst is one
 # alert. The requests are counted as the parser names the client: by one IPv4 address,
 # or by the /64 of an IPv6 address. The alert keeps every request of the burst with the
-# address it came from, which is how Edge finds the single addresses that sent enough
-# of them to be blocked.
+# address it came from, and Edge lists the addresses that sent most of them.
+# Edge only reports this detection and never blocks for it. A page on any site can make
+# a visitor's browser ask a public name for pages that do not exist, so the burst does
+# not show that the visitor meant it.
 type: leaky
 name: homelab/edge-missing-burst
 description: "One client asks for missing pages again and again on one name"
@@ -17,5 +19,5 @@ capacity: 40
 leakspeed: 10s
 blackhole: 5m
 labels:
-  remediation: true
+  remediation: false
   service: http

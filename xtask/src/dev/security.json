@@ -21,30 +21,26 @@
             {
                 "name": "homelab/auth-refused-signins",
                 "label": "Sign-in burst",
-                "description": "More than 12 sign-ins refused for one client, faster than one in 30 seconds. Auth stops one account after 10 attempts in five minutes, so this is a client that tries several accounts.",
-                "anywhere": true,
+                "description": "More than 12 sign-ins refused for one client, faster than one in 30 seconds.",
                 "blocks": true
             },
             {
                 "name": "homelab/auth-signin-attempts",
                 "label": "Failed sign-ins",
                 "description": "More than 5 sign-ins refused for one client, faster than one a minute. Reported only: it never blocks.",
-                "anywhere": true,
                 "blocks": false
             },
             {
                 "name": "homelab/edge-denied-burst",
                 "label": "Access denied",
-                "description": "More than 20 answers of 401 or 403 to one client on one name, faster than one in 20 seconds.",
-                "anywhere": false,
-                "blocks": true
+                "description": "More than 20 answers of 401 or 403 to one client on one name, faster than one in 20 seconds. Reported only: it never blocks.",
+                "blocks": false
             },
             {
                 "name": "homelab/edge-missing-burst",
                 "label": "Missing pages",
-                "description": "More than 40 missing pages for one client on one name, faster than one in 10 seconds.",
-                "anywhere": false,
-                "blocks": true
+                "description": "More than 40 missing pages for one client on one name, faster than one in 10 seconds. Reported only: it never blocks.",
+                "blocks": false
             }
         ],
         "limits": {
@@ -271,7 +267,7 @@
                     "listed": 0,
                     "matched": 0,
                     "unattributed": 0,
-                    "detections": 0
+                    "detections": 1
                 },
                 {
                     "hour": "@h:-18",
@@ -307,7 +303,7 @@
                     "listed": 0,
                     "matched": 0,
                     "unattributed": 0,
-                    "detections": 2
+                    "detections": 3
                 },
                 {
                     "hour": "@h:-14",
@@ -470,8 +466,8 @@
         },
         "detections": [
             {
-                "alert": 41,
-                "at": "@m:-12",
+                "alert": 42,
+                "at": "@m:-38",
                 "scenario": "homelab/auth-refused-signins",
                 "client": "203.0.113.24",
                 "events": 13,
@@ -481,84 +477,95 @@
                 "counted": null
             },
             {
-                "alert": 40,
+                "alert": 41,
                 "at": "@m:-47",
-                "scenario": "homelab/edge-denied-burst",
+                "scenario": "homelab/auth-refused-signins",
                 "client": "2001:db8:52::9",
-                "events": 21,
-                "host": "app.example.test",
+                "events": 13,
+                "host": "auth.example.test",
                 "outcome": "would-block",
                 "shield": null,
                 "counted": {
                     "network": "2001:db8:52::/64",
-                    "kept": 21,
+                    "kept": 13,
                     "addresses": 2,
-                    "sent": 20
+                    "sent": 12
                 }
             },
             {
-                "alert": 39,
+                "alert": 40,
                 "at": "@m:-95",
                 "scenario": "homelab/edge-missing-burst",
                 "client": "198.51.100.77",
-                "events": 58,
+                "events": 41,
                 "host": "links.example.test",
-                "outcome": "would-block",
+                "outcome": "report-only",
                 "shield": null,
                 "counted": null
             },
             {
-                "alert": 38,
+                "alert": 39,
                 "at": "@m:-140",
                 "scenario": "homelab/edge-denied-burst",
                 "client": "10.20.30.3",
-                "events": 23,
+                "events": 21,
                 "host": "media.example.test",
                 "outcome": "shielded",
                 "shield": "internal",
                 "counted": null
             },
             {
-                "alert": 37,
+                "alert": 38,
                 "at": "@m:-205",
                 "scenario": "homelab/edge-denied-burst",
                 "client": "198.51.100.4",
-                "events": 240,
+                "events": 21,
                 "host": "media.example.test",
                 "outcome": "shielded",
                 "shield": "intermediary",
                 "counted": null
             },
             {
-                "alert": 36,
+                "alert": 37,
                 "at": "@m:-310",
                 "scenario": "homelab/edge-denied-burst",
                 "client": "203.0.113.200",
-                "events": 22,
+                "events": 21,
                 "host": "app.example.test",
                 "outcome": "shielded",
                 "shield": "own",
                 "counted": null
             },
             {
-                "alert": 35,
+                "alert": 36,
                 "at": "@m:-420",
                 "scenario": "homelab/edge-denied-burst",
                 "client": "",
-                "events": 118,
+                "events": 21,
                 "host": "links.example.test",
                 "outcome": "unknown-client",
                 "shield": null,
                 "counted": null
             },
             {
-                "alert": 34,
+                "alert": 35,
                 "at": "@m:-600",
-                "scenario": "homelab/edge-missing-burst",
+                "scenario": "homelab/auth-refused-signins",
                 "client": "203.0.113.61",
-                "events": 44,
-                "host": "media.example.test",
+                "events": 13,
+                "host": "auth.example.test",
                 "outcome": "exempt",
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 34,
+                "at": "@m:-901",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "203.0.113.61",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "blocked",
                 "shield": null,
                 "counted": null
             },
@@ -567,7 +574,7 @@
                 "at": "@m:-905",
                 "scenario": "homelab/auth-refused-signins",
                 "client": "203.0.113.24",
-                "events": 14,
+                "events": 13,
                 "host": "auth.example.test",
                 "outcome": "blocked",
                 "shield": null,
@@ -578,9 +585,9 @@
                 "at": "@m:-912",
                 "scenario": "homelab/edge-denied-burst",
                 "client": "203.0.113.90",
-                "events": 31,
+                "events": 21,
                 "host": "other.example.test",
-                "outcome": "outside-scope",
+                "outcome": "report-only",
                 "shield": null,
                 "counted": null
             },
@@ -602,7 +609,7 @@
                 "client": "2001:db8:7a:3::/64",
                 "events": 21,
                 "host": "app.example.test",
-                "outcome": "no-single-address",
+                "outcome": "report-only",
                 "shield": null,
                 "counted": {
                     "network": "2001:db8:7a:3::/64",
@@ -621,6 +628,22 @@
                 "outcome": "report-only",
                 "shield": null,
                 "counted": null
+            },
+            {
+                "alert": 28,
+                "at": "@m:-1180",
+                "scenario": "homelab/auth-refused-signins",
+                "client": "2001:db8:7b:5::/64",
+                "events": 13,
+                "host": "auth.example.test",
+                "outcome": "no-single-address",
+                "shield": null,
+                "counted": {
+                    "network": "2001:db8:7b:5::/64",
+                    "kept": 13,
+                    "addresses": 9,
+                    "sent": 0
+                }
             }
         ],
         "blocks": [],
@@ -677,7 +700,7 @@
                 "action": "return-to-observe",
                 "target": "",
                 "reason": "The try-out showed what I wanted to see.",
-                "outcome": "The block route was removed and 1 blocks were lifted."
+                "outcome": "The block route was removed. Blocks lifted: 1."
             },
             {
                 "at": "@m:-890",
@@ -700,7 +723,7 @@
                 "actor": "edge:agent",
                 "action": "block",
                 "target": "203.0.113.61",
-                "reason": "homelab/edge-missing-burst",
+                "reason": "homelab/auth-refused-signins",
                 "outcome": "Blocked for 15 minutes."
             },
             {
@@ -759,9 +782,9 @@
             "lifted": [
                 {
                     "client": "203.0.113.61",
-                    "alert": 30,
-                    "scenario": "homelab/edge-missing-burst",
-                    "host": "media.example.test",
+                    "alert": 34,
+                    "scenario": "homelab/auth-refused-signins",
+                    "host": "auth.example.test",
                     "since": "@m:-901",
                     "until": "@m:-886",
                     "rejected": 9

@@ -112,10 +112,9 @@ export function securityDemo(state: SecurityState): SecurityOverview {
         },
     };
     const [media = "", , app = ""] = status.eligibleHosts;
-    // Every detection that can block. One that only reports is never a term.
-    const [signins = "", denied = "", missing = ""] = status.scenarios
-        .filter((row) => row.blocks)
-        .map((row) => row.name);
+    // The one detection that can block. One that only reports is never a term.
+    const signins = status.scenarios.find((row) => row.blocks)?.name ?? "";
+    const missing = "homelab/edge-missing-burst";
     const lists = ["community"];
     const overview: SecurityOverview = {
         ...empty,
@@ -135,7 +134,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                 reason: row.reason,
             })),
             hosts: [media],
-            scenarios: [signins, denied, missing],
+            scenarios: [signins],
             lists: [],
             banMinutes: 15,
         },
@@ -193,7 +192,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                           },
                       ],
                       hosts: [media, app],
-                      scenarios: [signins, denied, missing],
+                      scenarios: [signins],
                       lists,
                       banMinutes: 30,
                   }
@@ -282,7 +281,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
     const since = trial ? -2 : -34;
     const terms = {
         hosts: [media, app],
-        scenarios: [signins, denied, missing],
+        scenarios: [signins],
         lists: trial ? [] : lists,
         banMinutes: 15,
     };
@@ -340,7 +339,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                     ? [
                           {
                               client: "203.0.113.140",
-                              alert: 42,
+                              alert: 43,
                               scenario: signins,
                               host: "auth.example.test",
                               since: at(-6),
@@ -357,8 +356,8 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                         target: "",
                         reason,
                         outcome: resumes
-                            ? "The block route was removed. The confirmed terms come back when every check passes; 1 blocks that have not run out are kept."
-                            : "The block route was removed and 2 blocks were lifted.",
+                            ? "The block route was removed. The confirmed terms come back when every check passes. Blocks kept until then: 1."
+                            : "The block route was removed. Blocks lifted: 2.",
                     },
                     ...status.history,
                 ],
@@ -368,7 +367,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
     const blocks = [
         {
             client: "203.0.113.140",
-            alert: 42,
+            alert: 43,
             scenario: signins,
             host: "auth.example.test",
             since: at(trial ? -1 : -6),
@@ -380,9 +379,9 @@ export function securityDemo(state: SecurityState): SecurityOverview {
             : [
                   {
                       client: "2001:db8:77::15",
-                      alert: 43,
-                      scenario: denied,
-                      host: app,
+                      alert: 44,
+                      scenario: signins,
+                      host: "auth.example.test",
                       since: at(-2),
                       until: at(13),
                       rejected: 4,
@@ -398,7 +397,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                   rejected: hour.rejected + refused,
                   listed,
                   matched: trial ? hour.matched : 0,
-                  detections: hour.detections + blocks.length + (trial ? 0 : 1),
+                  detections: hour.detections + blocks.length + (trial ? 0 : 2),
               }
             : hour
     );
@@ -471,13 +470,28 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                 ...(trial
                     ? []
                     : [
+                          // A burst of missing pages is reported in Block too, and
+                          // the client it names is served.
                           {
-                              alert: 44,
-                              at: at(-1),
+                              alert: 46,
+                              at: at(0),
                               scenario: missing,
-                              client: "203.0.113.140",
-                              events: 52,
+                              client: "198.51.100.88",
+                              events: 41,
                               host: media,
+                              outcome: "report-only" as const,
+                              shield: null,
+                              counted: null,
+                          },
+                          // Auth still answers a blocked client, so it can be
+                          // detected again while its block lasts.
+                          {
+                              alert: 45,
+                              at: at(-1),
+                              scenario: signins,
+                              client: "203.0.113.140",
+                              events: 13,
+                              host: "auth.example.test",
                               outcome: "already-blocked" as const,
                               shield: null,
                               counted: null,
@@ -488,18 +502,19 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                     at: block.since,
                     scenario: block.scenario,
                     client: block.client,
-                    events: block.alert === 42 ? 14 : 26,
+                    events: 13,
                     host: block.host,
                     outcome: "blocked" as const,
                     shield: null,
-                    // An IPv6 client is counted by its /64. This sender made 24 of the
-                    // 26 requests and a neighbour the other two, so only it is blocked.
+                    // An IPv6 client is counted by its /64. This sender made 11 of the
+                    // 13 refused sign-ins and a neighbour the other two, so only it is
+                    // blocked.
                     counted: block.client.includes(":")
                         ? {
                               network: "2001:db8:77::/64",
-                              kept: 26,
+                              kept: 13,
                               addresses: 2,
-                              sent: 24,
+                              sent: 11,
                           }
                         : null,
                 })),

@@ -113,9 +113,6 @@ struct Scenario {
     name: String,
     label: String,
     description: String,
-    /// The detection is not about one public app, so its client is kept from every
-    /// selected name.
-    anywhere: bool,
     /// Whether a detection of this kind can block. One that cannot only reports.
     blocks: bool,
 }

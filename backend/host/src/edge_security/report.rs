@@ -229,7 +229,6 @@ pub(super) async fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Val
                 "name": name,
                 "label": label,
                 "description": description,
-                "anywhere": detect::anywhere(name),
                 "blocks": !detect::reports(name),
             })
         })

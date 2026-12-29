@@ -11,20 +11,24 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
 use std::{cmp::Reverse, collections::BTreeMap, net::IpAddr, time::Duration};
 
-/// Sign-ins that Auth refused, with the limit that blocks.
+/// Sign-ins that Auth refused, with the limit that blocks. It is the one detection a
+/// block is made for: Auth answers a sign-in with 401 only to a request from its own
+/// pages, so a page elsewhere cannot have a visitor's browser fill this bucket.
 pub(super) const SIGNINS: &str = "homelab/auth-refused-signins";
 /// The same sign-ins with a lower limit. It reports, and no block is ever made for it.
 pub(super) const ATTEMPTS: &str = "homelab/auth-signin-attempts";
 
-/// The detections Edge ships, with their names for an operator. Two read the fields
-/// Traefik's access log keeps, where a status alone says little: each needs a burst from
-/// one client on one name, and a redirect, a cancelled request, playback and a single
-/// refusal never count. Two read the sign-ins Auth itself refused.
+/// The detections Edge ships, with their names for an operator. Two read the sign-ins
+/// Auth itself refused. Two read the fields Traefik's access log keeps, where a status
+/// alone says little: each needs a burst from one client on one name, and a redirect, a
+/// cancelled request, playback and a single refusal never count. Those two only report.
+/// Any page can make a visitor's browser ask a public name for addresses that answer
+/// 401, 403 or 404, so such a burst does not show who meant it.
 pub(super) const SCENARIOS: [(&str, &str, &str); 4] = [
     (
         SIGNINS,
         "Sign-in burst",
-        "More than 12 sign-ins refused for one client, faster than one in 30 seconds. Auth stops one account after 10 attempts in five minutes, so this is a client that tries several accounts.",
+        "More than 12 sign-ins refused for one client, faster than one in 30 seconds.",
     ),
     (
         ATTEMPTS,
@@ -34,24 +38,20 @@ pub(super) const SCENARIOS: [(&str, &str, &str); 4] = [
     (
         "homelab/edge-denied-burst",
         "Access denied",
-        "More than 20 answers of 401 or 403 to one client on one name, faster than one in 20 seconds.",
+        "More than 20 answers of 401 or 403 to one client on one name, faster than one in 20 seconds. Reported only: it never blocks.",
     ),
     (
         "homelab/edge-missing-burst",
         "Missing pages",
-        "More than 40 missing pages for one client on one name, faster than one in 10 seconds.",
+        "More than 40 missing pages for one client on one name, faster than one in 10 seconds. Reported only: it never blocks.",
     ),
 ];
 
-/// Whether a detection is about a client and not about one public name. Its client is
-/// kept from the names an operator selected. Auth itself is never blocked.
-pub(super) fn anywhere(scenario: &str) -> bool {
-    scenario == SIGNINS || scenario == ATTEMPTS
-}
-
-/// Whether a detection only reports. No block is made for it in any mode.
+/// Whether a detection only reports. No block is made for it in any mode. That is
+/// every detection but the one of sign-ins past the higher limit, whose client is kept
+/// from the names an operator selected and never from Auth.
 pub(super) fn reports(scenario: &str) -> bool {
-    scenario == ATTEMPTS
+    scenario != SIGNINS
 }
 
 #[derive(Deserialize)]

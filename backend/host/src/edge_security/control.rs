@@ -704,7 +704,7 @@ async fn restore(
         "",
         &request.reason,
         &format!(
-            "{restored} exemptions from the earlier installation are in force. {skipped} had run out or were already here. {} blocks on exempt addresses were lifted. {route}",
+            "Exemptions taken over from the earlier installation: {restored}. Left out because they had run out or were already here: {skipped}. Blocks lifted on exempt addresses: {}. {route}",
             lifted.len()
         ),
     );
