@@ -286,6 +286,12 @@ pub const APT_REVIEW: &str = "The APT plan includes a dependency that needs manu
 /// leaves the version eligible again once the server offers it.
 pub const NEXTCLOUD_NOT_OFFERED: &str = "Nextcloud's update server does not offer this version to this server yet. Nothing was changed. The update becomes available again when Nextcloud's rollout reaches this server.";
 
+/// How many seconds the dashboard waits for the setup on Edge, and for a change of the
+/// connection to CrowdSec's Central API. Edge counts the dashboard as present for the
+/// same time while such a step runs, and no longer.
+pub const SECURITY_SETUP_WAIT: u64 = 480;
+pub const SECURITY_CONNECTION_WAIT: u64 = 300;
+
 /// Operator-facing recovery guidance for error codes in host update receipts.
 /// Command output and unrecognized errors stay on the host.
 pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
@@ -559,6 +565,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         }
         ("edge-security-control", "security_busy") => {
             "Another change is still under way on Edge. Nothing changed. Try again when it has ended."
+        }
+        ("edge-security-control", "security_outcome_unrecorded") => {
+            "The step ran to its end, but Edge could not record the result while another change was under way. The Security section shows what is in place. Run the step again if something is missing."
         }
         (
             "edge-security-control",

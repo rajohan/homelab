@@ -105,8 +105,9 @@ pub(super) struct Tried {
     pub last_outside_at: Option<DateTime<Utc>>,
 }
 
-/// The terms Edge blocks on. They exist only outside Observe.
-#[derive(Clone, Serialize, Deserialize)]
+/// The terms Edge blocks on. They exist only outside Observe. New terms name what is
+/// asked for, and everything about a route file is empty until one is written.
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Enforcement {
     pub hosts: Vec<String>,

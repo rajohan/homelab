@@ -18,7 +18,11 @@ use super::{
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{fs, net::IpAddr, time::Duration};
+use std::{
+    fs,
+    net::IpAddr,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,6 +129,29 @@ pub(super) fn blockers(
     missing
 }
 
+/// What must hold before a route file is written, for a trial and for blocking that
+/// comes back by itself: everything a trial needs is current, Traefik answers, has let
+/// go of every earlier route file and refuses nothing yet, and Auth and the dashboard
+/// answer as themselves. It names the boot and the Traefik process the terms are for.
+pub(super) async fn clear(
+    site: &Site,
+    state: &mut State,
+    now: DateTime<Utc>,
+) -> Checked<(String, String)> {
+    if let Some(code) = blockers(site, state, now).first() {
+        return Err(*code);
+    }
+    settle(site, state, now).await;
+    let before = let_go(site, state).await?;
+    if !state.lingering.is_empty() || !before.open || !before.answered {
+        return Err("security_edge_unreachable");
+    }
+    if administered(site, state, &random()?).await.is_err() {
+        return Err("security_administration_unverified");
+    }
+    Ok((site.boot()?, site.traefik().await?))
+}
+
 fn reviewed(state: &State, request: &Request) -> Checked<()> {
     if request.revision == Some(state.revision) {
         Ok(())
@@ -176,21 +203,7 @@ async fn activate(
         .ban_minutes
         .filter(|minutes| (5..=60).contains(minutes))
         .ok_or("security_duration_invalid")?;
-    if let Some(code) = blockers(site, state, now).first() {
-        return Err(*code);
-    }
-    // Traefik must be serving, must have let go of every earlier route file, and must
-    // not refuse anything yet.
-    settle(site, state, now).await;
-    let before = let_go(site, state).await?;
-    if !state.lingering.is_empty() || !before.open || !before.answered {
-        return Err("security_edge_unreachable");
-    }
-    if administered(site, state, &random()?).await.is_err() {
-        return Err("security_administration_unverified");
-    }
-    let boot = site.boot()?;
-    let traefik = site.traefik().await?;
+    let (boot, traefik) = clear(site, state, now).await?;
     let deadline = now + TRIAL;
     state.mode = Mode::Trial;
     state.revision += 1;
@@ -216,19 +229,9 @@ async fn activate(
         since: now,
         deadline: Some(deadline),
         boot,
-        nonce: String::new(),
-        digest: String::new(),
-        published: Vec::new(),
-        listed: 0,
-        listed_digest: String::new(),
-        listed_until: None,
-        listed_at: None,
-        shielded: String::new(),
         traefik,
-        verified_at: None,
-        live_since: None,
-        tried: Default::default(),
         actor: request.actor.clone(),
+        ..Default::default()
     });
     // Only an activation Traefik confirmed lifts the emergency stop, and only the stop
     // the operator was shown. One set since then stays and ends the activation.
@@ -743,18 +746,45 @@ async fn lengthy(site: &Site, request: &Request) -> Checked<Value> {
             forgotten?;
         }
     }
-    let work = match request.action {
-        Action::Setup => {
-            let (outcome, note) = setup::run(site, request.version.as_deref()).await;
-            Work::Setup(outcome, note)
-        }
-        Action::Connect => Work::Connect(central::connect(site).await),
-        _ => {
-            let (registered, restarted) = central::disconnect(site).await;
-            Work::Disconnect(registered, restarted)
+    let work = async {
+        match request.action {
+            Action::Setup => {
+                let (outcome, note) = setup::run(site, request.version.as_deref()).await;
+                Work::Setup(outcome, note)
+            }
+            Action::Connect => Work::Connect(central::connect(site).await),
+            _ => {
+                let (registered, restarted) = central::disconnect(site).await;
+                Work::Disconnect(registered, restarted)
+            }
         }
     };
-    let _lock = site.lock(Duration::from_secs(60))?;
+    // The dashboard started this step and waits for its answer, and reads no status
+    // meanwhile. It counts as present while the step runs and the dashboard still
+    // waits for it, so that a slow download does not look like lost contact. A trial
+    // still ends at its own time, and the emergency stop never looks at this.
+    let patience = Duration::from_secs(match request.action {
+        Action::Setup => homelab_versions::SECURITY_SETUP_WAIT,
+        _ => homelab_versions::SECURITY_CONNECTION_WAIT,
+    });
+    let mut work = std::pin::pin!(work);
+    let started = Instant::now();
+    let mut present = tokio::time::interval(Duration::from_secs(60));
+    let work = loop {
+        tokio::select! {
+            done = &mut work => break done,
+            _ = present.tick() => {
+                if started.elapsed() < patience {
+                    let _ = site.beat("contact", Utc::now());
+                }
+            }
+        }
+    };
+    // The work is done. Without Edge's record its result cannot be kept, and the
+    // operator is told that, not that nothing changed.
+    let _lock = site
+        .lock(Duration::from_secs(60))
+        .map_err(|_| "security_outcome_unrecorded")?;
     let now = Utc::now();
     let mut state = site.load()?;
     review(site, &mut state, now).await?;

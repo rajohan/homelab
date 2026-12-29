@@ -14,9 +14,12 @@
 //! CrowdSec's state directory belongs to the account CrowdSec runs as. Whatever root
 //! puts there is written beside its place and renamed over it, and what root reads
 //! there is never a link, so a detector that was taken over cannot point root at
-//! another file. CrowdSec's own tool never runs as root: every call runs as CrowdSec's
-//! account. A call to CrowdSec's own local API is given a sign-in whose address root
-//! checked, so nothing that account writes can send such a call anywhere else. Only
+//! another file. Every call of CrowdSec's own tool that asks CrowdSec or reads its
+//! state runs as CrowdSec's account, never as root. A call to CrowdSec's own local API
+//! is given a sign-in whose address root checked, so nothing that account writes can
+//! send such a call anywhere else. Asking the two programs for their version is the
+//! one thing root does with them, as for every native application: it opens nothing
+//! in CrowdSec's state directory and no connection. Only
 //! the two actions an operator approves reach out: the registration with the Central
 //! API and the enrolment at the Console.
 #[cfg(target_os = "linux")]
@@ -705,7 +708,7 @@ mod unit {
         if fresh {
             let made = async {
                 // Without a registration this run of CrowdSec holds none. Whatever is
-                // under that name instead goes before CrowdSec's tool reads it as root.
+                // under that name instead goes before CrowdSec's tool reads it.
                 place(&site.central, b"", owner(site)?)?;
                 // Whatever an earlier registration left in CrowdSec goes too, so the
                 // lists start from what this one is sent.

@@ -783,27 +783,15 @@ async fn resume(
         );
         return Ok(());
     }
-    // Until every check passes, the next run looks again.
+    // Until every check an activation makes passes, the next run looks again.
     if shields.is_none()
-        || !control::blockers(site, state, now).is_empty()
         || site
             .beaten("contact")
             .is_none_or(|at| now - at > CONTACT_QUIET)
     {
         return Ok(());
     }
-    settle(site, state, now).await;
-    let before = let_go(site, state).await?;
-    if !state.lingering.is_empty() || !before.open || !before.answered {
-        return Ok(());
-    }
-    if control::administered(site, state, &random()?)
-        .await
-        .is_err()
-    {
-        return Ok(());
-    }
-    let (Ok(boot), Ok(traefik)) = (site.boot(), site.traefik().await) else {
+    let Ok((boot, traefik)) = control::clear(site, state, now).await else {
         return Ok(());
     };
     state.blocks.retain(|block| !block.over(now));
@@ -815,21 +803,10 @@ async fn resume(
         lists: policy.lists.clone(),
         ban_seconds: policy.ban_seconds,
         since: now,
-        deadline: None,
         boot,
-        nonce: String::new(),
-        digest: String::new(),
-        published: Vec::new(),
-        listed: 0,
-        listed_digest: String::new(),
-        listed_until: None,
-        listed_at: None,
-        shielded: String::new(),
         traefik,
-        verified_at: None,
-        live_since: None,
-        tried: Default::default(),
         actor: policy.actor.clone(),
+        ..Default::default()
     });
     if !publish(site, state, lists, shields, now, None).await {
         // Traefik may still be starting. The next runs try again, a few times.
