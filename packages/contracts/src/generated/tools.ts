@@ -8385,6 +8385,11 @@ export interface Detail1 {
 }
 export interface Request8 {
     /**
+     * Short operator-visible facts needed after the answer, including values, units
+     * and exit status. Summarize outcomes, never include credentials or transcripts.
+     */
+    findings?: string | null;
+    /**
      * @minItems 1
      * @maxItems 3
      */

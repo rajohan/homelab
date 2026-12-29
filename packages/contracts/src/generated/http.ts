@@ -2200,6 +2200,11 @@ export interface Consent {
 }
 export interface Request {
     /**
+     * Short operator-visible facts needed after the answer, including values, units
+     * and exit status. Summarize outcomes, never include credentials or transcripts.
+     */
+    findings?: string | null;
+    /**
      * @minItems 1
      * @maxItems 3
      */
@@ -2223,6 +2228,11 @@ export interface Request {
     ];
 }
 export interface Request1 {
+    /**
+     * Short operator-visible facts needed after the answer, including values, units
+     * and exit status. Summarize outcomes, never include credentials or transcripts.
+     */
+    findings?: string | null;
     /**
      * @minItems 1
      * @maxItems 3

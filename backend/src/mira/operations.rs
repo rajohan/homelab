@@ -58,6 +58,17 @@ const COLLECTION_TIMEOUT: Duration = Duration::from_secs(900);
 pub(super) const PUBLISH: &str = "mira_dashboard_publish_inventory";
 pub(super) const DIAGNOSE: &str = "mira_homelab_diagnose";
 
+/// Review, hash and execute the same command. A different spelling of the same
+/// elevated read must not create a new request after the operator declines it.
+pub(super) fn normalize_ssh(input: &Value) -> Option<Value> {
+    let request: HostCommand = serde_json::from_value(input.clone()).ok()?;
+    if request.isolated || request.input_from.is_some() {
+        return None;
+    }
+    let command = diagnostics::controlled_read(&request.target, &request.command)?;
+    Some(json!({"target":request.target, "command":command}))
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Diagnose {
@@ -157,7 +168,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<HostCommand>(
         SSH,
-        "Run a noninteractive shell command on one configured SSH target in direct operator chat. Prefer inspect and diagnose. Group up to 16 read stages, e.g. docker ps --no-trunc | grep -Fi nginx, df -h /srv or journalctl -u nginx.service -n 80 --no-pager | tail -n 10. For custom analysis on isolatedAnalysis targets, use isolated=true and optionally inputFrom with one live diagnostic. Only that producer runs on the host. The command runs with scratch space, /host metrics and package status, without host writes or network. Do not use this mode for host changes. Approve for me reviews actions against the current task. Request the exact action through this tool, including an explicit batch for related changes. Follow its decision without asking twice. Use sudo -n when needed. Never retry a rejection. Command and output are recorded, so keep secrets out. Follow separate restart, backup, maintenance and release procedures. Never retry uncertain changes without checking the result.",
+        "Run a noninteractive shell command on one configured SSH target in direct operator chat. Prefer inspect and diagnose. Group up to 16 read stages, e.g. docker ps --no-trunc | grep -Fi nginx, df -h /srv or journalctl -u nginx.service -n 80 --no-pager | tail -n 10. For custom analysis on isolatedAnalysis targets, use isolated=true and optionally inputFrom with one live diagnostic. Only that producer runs on the host. The command runs with scratch space, /host metrics and package status, without host writes or network. Do not use this mode for host changes. Approve for me reviews actions against the current task. Request the exact action through this tool, including an explicit batch for related changes. Follow its decision without asking twice. For a required elevated check, use one sudo -n diagnostic alone (e.g. id -u for elevated identity, systemctl is-active nginx.service or journalctl --disk-usage). For the combined size and count of all non-template databases use target db and command sudo -n /usr/local/libexec/homelab-host database-sizes. Never substitute a free SQL query automatically. Never retry a rejection. Command and output are recorded, so keep secrets out. Follow separate restart, backup, maintenance and release procedures. Never retry uncertain changes without checking the result.",
     ),
     Operation::operator::<Diagnose>(
         DIAGNOSE,

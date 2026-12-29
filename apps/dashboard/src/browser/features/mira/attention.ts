@@ -40,4 +40,5 @@ export const ATTENTION_PRIORITY = {
     computer: 45,
     question: 50,
     approval: 60,
+    reconnecting: 70,
 } as const;

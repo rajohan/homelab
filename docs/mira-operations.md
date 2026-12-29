@@ -4,6 +4,12 @@ Manual chat and manually started tasks can inspect provisioned hosts, publish fr
 
 ## Authority and execution
 
+For application database sizes, use `ops_infrastructure_capacity` with
+`group: "databases"`. Report the capture time and count only the databases with
+a current reading. This inventory omits PostgreSQL maintenance databases.
+For the SSH login identity, use the identity inspection or `id -u`. Running
+that command with sudo checks the elevated identity instead.
+
 `mira_homelab_targets` lists the configured SSH targets for the account. `mira_homelab_inspect` supports identity, health, services, disk, containers and managed GitHub identity. On Main, `inspect: "github_pr_status"` and a positive PR number return the reviewed head, check runs and review decision.
 
 In manual chat, describe the problem, for example “What is using the space under /srv on Main?” Mira can select the host and run `mira_homelab_diagnose` for filesystem capacity, directory usage, service state, recent service logs or a package version. The query accepts the path, unit or package found during the investigation. Activity records the command, output and exit status.
@@ -13,6 +19,25 @@ target. [Approve for me](mira-permissions.md#approve-for-me) reviews routine
 read pipelines of up to 16 stages, such as `docker ps | grep -Fi nginx` or
 `df -h /srv`. These command tools belong to the active direct chat. Scheduled
 work, tasks, channels and delegated work cannot use them.
+
+When the requested check needs elevated access, send one diagnostic on its own.
+The executor builds the exact command with absolute paths before independent
+review. The reviewer can allow a relevant read on a managed Linux target without
+asking you. If it cannot verify the scope, the decision card shows the command.
+
+- For elevated identity, use `sudo -n id -u` or `sudo -n whoami`.
+- For service state, use `sudo -n systemctl is-active nginx.service` or
+  `sudo -n systemctl --no-pager show nginx.service -p ActiveState,SubState,Result`.
+  Journal disk usage is available through `sudo -n journalctl --disk-usage`.
+- For the current PostgreSQL total, use `sudo -n /usr/local/libexec/homelab-host database-sizes`
+  on DB. The result contains the count and combined bytes of all non-template
+  databases, including `postgres`. It omits individual names, table contents and
+  files outside the databases such as cluster-wide WAL. The host accepts no SQL
+  or options and uses the same read-only query as its database size collector.
+
+This review does not extend to elevated logs, shell pipelines, arbitrary SQL,
+interactive input or service changes. If the host lacks a diagnostic, report
+the failed check and verify its installed tools before proceeding.
 
 For custom analysis, choose a target with `isolatedAnalysis`. For example,
 `{"target":"main","isolated":true,"inputFrom":"df -h /srv","command":"awk 'NR == 2 {print $5}'"}`
