@@ -1,4 +1,4 @@
-use super::Completion;
+use super::{Completion, INSPECTION_PREFIX};
 use crate::{
     Error,
     calendar::automatic::{Interruption, Work},
@@ -430,16 +430,26 @@ impl Claim {
             let attempt: i32 = r.try_get("attempt")?;
             let receipts = self.summary.get().and_then(|(_, rows)| rows.as_ref());
             let backoff = (1i32 << attempt.clamp(0, 6)).min(60);
+            // A check left in the queue across a reboot can exhaust both attempts
+            // before the guest is ready. Release the slot and leases while it waits.
+            let retry_inspection = state == "queued"
+                && matches!(outcome, Completion::Failed | Completion::TimedOut)
+                && self.action.starts_with(INSPECTION_PREFIX);
             // Between attempts the previous start and progress belong to the journal.
             sqlx::query(
                 "UPDATE job_runs SET state=$2,lease_token=NULL,lease_expires_at=NULL,worker_id=NULL,
                     started_at=CASE WHEN $2<>'queued' THEN started_at END,
                     finished_at=CASE WHEN $2<>'queued' THEN now() END,
-                    available_at=now()+$3*interval '1 second',message=$4,
+                    available_at=now()+CASE WHEN $6 AND requested_by='system:scheduler' AND EXISTS(
+                        SELECT FROM workers w WHERE w.id=job_runs.worker_id
+                        AND job_runs.created_at<w.started_at AND job_runs.started_at>=w.started_at
+                        AND job_runs.started_at<w.started_at+interval '1 minute'
+                    ) THEN interval '1 minute' ELSE $3*interval '1 second' END,message=$4,
                     results=CASE WHEN $2='succeeded' THEN COALESCE($5,results) ELSE results END
                  WHERE id=$1",
             )
-                .bind(self.id).bind(state).bind(f64::from(backoff)).bind(message).bind(receipts).execute(&mut *tx).await?;
+                .bind(self.id).bind(state).bind(f64::from(backoff)).bind(message).bind(receipts)
+                .bind(retry_inspection).execute(&mut *tx).await?;
             sqlx::query("DELETE FROM resource_leases WHERE run_id=$1 AND lease_token=$2")
                 .bind(self.id)
                 .bind(self.token)

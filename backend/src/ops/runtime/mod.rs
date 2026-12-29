@@ -11,6 +11,7 @@ use crate::{
     Error,
     ops::{
         audit, lock_queue,
+        maintenance::worker::PREFIX as INSPECTION_PREFIX,
         registry::{Definition, enqueue},
         schedules::Schedule,
     },
@@ -247,11 +248,11 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
         {
             super::maintenance::restart::run(pool, claim).await
         }
-        action if action.starts_with("maintenance.inspect.") => {
+        action if action.starts_with(INSPECTION_PREFIX) => {
             super::maintenance::worker::inspect(
                 pool,
                 claim,
-                &action["maintenance.inspect.".len()..],
+                &action[INSPECTION_PREFIX.len()..],
             )
             .await
         }
