@@ -186,8 +186,10 @@ The emergency stop and an operator's return to Observe also end the wish to bloc
 other case Block stays wanted. While the wanted and the enforced mode differ, the page shows the
 reason, since when, and either what Edge is waiting for or that a new trial is needed, and the
 alert `EdgeSecurityBlockNotEnforced` fires after ten minutes. While Edge waits to bring blocking
-back, **Stay in Observe** on the page withdraws the confirmed terms and drops the blocks Edge
-kept for them, so blocking does not come back by itself.
+back, the page lists the blocks Edge keeps for it under **Kept blocks**, each marked Kept and
+not refused now, and a kept block can be dropped by itself so that it does not come back. **Stay
+in Observe** on the page withdraws the confirmed terms and drops the blocks Edge kept for them,
+so blocking does not come back by itself.
 
 ## Automatic return to Observe
 

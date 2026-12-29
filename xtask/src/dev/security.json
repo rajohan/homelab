@@ -570,6 +570,7 @@
             }
         ],
         "blocks": [],
+        "keptBlocks": [],
         "hits": [
             {
                 "client": "2001:db8:9::c4",

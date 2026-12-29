@@ -10698,6 +10698,9 @@ export interface Overview {
              * Blocking until the operator confirms it or the deadline returns to Observe.
              */
             | "trial";
+        /**
+         * The blocks Traefik can refuse with right now.
+         */
         blocks: {
             alert: number;
             client: string;
@@ -10915,6 +10918,23 @@ export interface Overview {
          * Edge was set up again without its saved state.
          */
         installation: string;
+        /**
+         * Blocks Edge keeps while it is in Observe and waits to bring confirmed blocking
+         * back. They refuse nobody, and come back with the terms until the expiry they had.
+         */
+        keptBlocks: {
+            alert: number;
+            client: string;
+            host: string;
+            /**
+             * Requests Traefik refused for this block.
+             */
+            rejected: number;
+            scenario: string;
+            since: string;
+            until: string;
+            [k: string]: unknown;
+        }[];
         limits: {
             /**
              * @minItems 2

@@ -309,6 +309,19 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                     action: resumes ? "wait" : "activate",
                 },
                 policy: resumes ? policy : null,
+                keptBlocks: resumes
+                    ? [
+                          {
+                              client: "203.0.113.140",
+                              alert: 42,
+                              scenario: signins,
+                              host: "auth.example.test",
+                              since: at(-6),
+                              until: at(9),
+                              rejected: 37,
+                          },
+                      ]
+                    : [],
                 history: [
                     {
                         at: at(-3),

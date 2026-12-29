@@ -138,8 +138,12 @@ export function SecurityPanel() {
         key === "coverage"
             ? covered + "/" + status.coverage.length
             : securityRows(status, key).length;
-    const title = (key: SecurityView) =>
-        key === "candidates" && blocking ? "Blocked" : lists[key][0];
+    const title = (key: SecurityView) => {
+        if (key === "candidates" && blocking) return "Blocked";
+        // In Observe the only blocks on record are the ones Edge keeps to come back.
+        if (key === "blocks" && status.keptBlocks.length > 0) return "Kept blocks";
+        return lists[key][0];
+    };
     const selected = ordered.find((row) => row.id === selection);
     const [, Icon, none] = lists[view];
     const empty =

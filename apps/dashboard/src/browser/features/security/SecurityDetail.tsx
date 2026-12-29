@@ -13,6 +13,7 @@ import type { SecurityRow } from "./securityRows";
 
 const labels = {
     unblock: "Lift block…",
+    drop: "Drop kept block…",
     exempt: "Exempt…",
     unexempt: "Remove exemption…",
 } as const;

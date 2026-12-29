@@ -370,7 +370,11 @@ pub(in crate::ops) struct Status {
     central: Central,
     traffic: Traffic,
     detections: Vec<Detection>,
+    /// The blocks Traefik can refuse with right now.
     pub blocks: Vec<Block>,
+    /// Blocks Edge keeps while it is in Observe and waits to bring confirmed blocking
+    /// back. They refuse nobody, and come back with the terms until the expiry they had.
+    kept_blocks: Vec<Block>,
     hits: Vec<Hit>,
     pub exemptions: Vec<Exemption>,
     history: Vec<Entry>,

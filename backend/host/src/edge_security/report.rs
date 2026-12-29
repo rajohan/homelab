@@ -152,6 +152,14 @@ pub(super) async fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Val
         (true, Mode::Observe) => Mode::Block,
         (true, mode) => mode,
     };
+    // A block refuses only while a route can. The ones Edge keeps in Observe, to bring
+    // them back with the confirmed terms, are reported apart from those.
+    let none = Vec::new();
+    let (blocks, kept) = if actual == Mode::Observe {
+        (&none, &state.blocks)
+    } else {
+        (&state.blocks, &none)
+    };
     let mut lists = site.lists();
     lists.expire(now);
     let hours = state
@@ -301,7 +309,8 @@ pub(super) async fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Val
             "routes": routes,
         },
         "detections": state.detections,
-        "blocks": state.blocks,
+        "blocks": blocks,
+        "keptBlocks": kept,
         "hits": state.hits,
         "exemptions": state.exemptions,
         "history": state.history,

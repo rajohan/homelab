@@ -53,10 +53,11 @@ export interface SecurityRow {
     readonly state: string;
     readonly heading: string;
     readonly facts: readonly SecurityFact[];
-    /** The address an operator can change from this row: lift its block, exempt it
-     * from the list that names it, or remove its exemption. */
+    /** The address an operator can change from this row: lift its block, drop the
+     * block Edge keeps for it, exempt it from the list that names it, or remove its
+     * exemption. */
     readonly client?: string;
-    readonly action?: "unblock" | "exempt" | "unexempt";
+    readonly action?: "unblock" | "drop" | "exempt" | "unexempt";
 }
 
 const outcomes: Readonly<Record<Detection["outcome"], readonly [Tone, string, string]>> =
@@ -292,44 +293,62 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 ],
             };
         });
-    if (view === "blocks")
-        return status.blocks.map((row) => ({
-            id: "block:" + row.client,
-            icon: Ban,
-            color: "text-rose-400",
-            title: row.client,
-            subtitle: label(row.scenario) + " · " + row.host,
-            whenLabel: "Expires",
-            when: row.until,
-            measure: row.rejected + " refused",
-            tone: "danger",
-            state: "Blocked",
-            heading: "Local block",
-            client: row.client,
-            action: "unblock",
-            facts: [
-                { label: "Address", value: row.client },
-                {
-                    label: "Source",
-                    value: "CrowdSec alert " + row.alert,
-                    detail: "Detected by CrowdSec on Edge from Edge's own traffic. No external list is involved.",
-                },
-                {
-                    label: "Rule",
-                    value: label(row.scenario),
-                    detail: meaning(row.scenario),
-                },
-                {
-                    label: "Effect",
-                    value: "Refused on " + (selected ?? row.host),
-                    detail: "Administration paths, Auth and the dashboard are never refused.",
-                },
-                { label: "Detected on", value: row.host },
-                { label: "Blocked since", value: row.since, time: true },
-                { label: "Expires", value: row.until, time: true },
-                { label: "Requests refused", value: String(row.rejected) },
-            ],
-        }));
+    if (view === "blocks") {
+        // A kept block refuses nobody: Edge is in Observe and brings it back with the
+        // confirmed terms.
+        const rows = (blocks: SecurityStatus["blocks"], kept: boolean): SecurityRow[] =>
+            blocks.map((row) => ({
+                id: "block:" + row.client,
+                icon: Ban,
+                color: kept ? "text-amber-300" : "text-rose-400",
+                title: row.client,
+                subtitle: label(row.scenario) + " · " + row.host,
+                whenLabel: "Expires",
+                when: row.until,
+                measure: kept ? "Not refused now" : row.rejected + " refused",
+                tone: kept ? "warning" : "danger",
+                state: kept ? "Kept" : "Blocked",
+                heading: kept ? "Kept block" : "Local block",
+                client: row.client,
+                action: kept ? "drop" : "unblock",
+                facts: [
+                    { label: "Address", value: row.client },
+                    {
+                        label: "Source",
+                        value: "CrowdSec alert " + row.alert,
+                        detail: "Detected by CrowdSec on Edge from Edge's own traffic. No external list is involved.",
+                    },
+                    {
+                        label: "Rule",
+                        value: label(row.scenario),
+                        detail: meaning(row.scenario),
+                    },
+                    kept
+                        ? {
+                              label: "Effect",
+                              value: "Not refused now",
+                              detail: "Edge is in Observe. The block comes back with the confirmed terms once every check passes, until the expiry it had.",
+                          }
+                        : {
+                              label: "Effect",
+                              value: "Refused on " + (selected ?? row.host),
+                              detail: "Administration paths, Auth and the dashboard are never refused.",
+                          },
+                    { label: "Detected on", value: row.host },
+                    {
+                        label: kept ? "First blocked" : "Blocked since",
+                        value: row.since,
+                        time: true,
+                    },
+                    { label: "Expires", value: row.until, time: true },
+                    {
+                        label: kept ? "Requests refused earlier" : "Requests refused",
+                        value: String(row.rejected),
+                    },
+                ],
+            }));
+        return [...rows(status.blocks, false), ...rows(status.keptBlocks, true)];
+    }
     if (view === "exemptions")
         return status.exemptions.map((row) => ({
             id: "exemption:" + row.client,
@@ -418,6 +437,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
         .map((row) => {
             const [tone, state, explanation] = outcomes[row.outcome];
             const blocked = status.blocks.some((block) => block.client === row.client);
+            const held = status.keptBlocks.some((block) => block.client === row.client);
             return {
                 // Alert numbers start over when CrowdSec's database is replaced.
                 id: "detection:" + row.alert + ":" + row.at,
@@ -435,6 +455,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 state,
                 heading: "Detection",
                 ...(blocked ? { client: row.client, action: "unblock" as const } : {}),
+                ...(held ? { client: row.client, action: "drop" as const } : {}),
                 facts: [
                     { label: "Client", value: row.client || "Not named in the log" },
                     { label: "Name", value: row.host || "Not reported" },

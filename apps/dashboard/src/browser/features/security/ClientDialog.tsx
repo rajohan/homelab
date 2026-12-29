@@ -21,6 +21,11 @@ const texts = {
         "Edge rewrites the block route without this address and asks Traefik which route it uses. Success is reported only when Traefik confirmed it.",
         "Lift block",
     ],
+    drop: [
+        "Drop this kept block?",
+        "Edge is in Observe and keeps this block to bring it back with blocking. Edge drops it, so it does not come back, and asks Traefik whether anything is still refused. Success is reported only when Traefik confirmed it.",
+        "Drop block",
+    ],
     exempt: [
         "Exempt this address?",
         "A list names an address again at every reading, so only an exemption keeps it from being refused. Edge rewrites the route without this address and asks Traefik which route it uses.",
@@ -33,7 +38,7 @@ const texts = {
     ],
 } as const;
 
-/** Lift the block on one address, exempt it from a list, or remove its exemption, with the exact record in view.
+/** Lift the block on one address, drop the block Edge keeps for it, exempt it from a list, or remove its exemption, with the exact record in view.
  * @param props - The selected row with its address and action, and the action that closes the dialog.
  * @returns A confirmation that succeeds only when Edge measured the effect in Traefik.
  */
