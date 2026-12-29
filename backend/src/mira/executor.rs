@@ -428,12 +428,16 @@ For a repository publication check the requested destination and effect. A PR do
 For a public network command check all destinations and data disclosed. Do not allow uploads, credentials
 or private endpoints. Lookup of public sources, builds and dependency checks can be ordinary task steps.
 For mira_homelab_ssh assess every stage of the command and its indirect effects on the specified host.
-When isolated is true, any program can run as a temporary non-admin user in a fresh environment.
+For SSH and terminal actions use the executor's top-level action.isolated field.
+When true, the program runs as a temporary non-admin user in a fresh environment.
 It has system binaries, libraries, OS identity, dpkg status and live /host/{cpuinfo,loadavg,meminfo,uptime}.
 It has scratch space only, no network, login files, service sockets or ability to modify the host.
+With action.verifiedRoot=true the capacity, free space and inode counts of / are the host's.
+Other mounts, directory contents, running processes and the login user's identity are not represented.
 If inputFrom is present, only that single diagnostic runs on the live host and supplies its output.
 Check that reading those data is in scope and that the analysis can actually answer the question.
-Allow if the operation can be done in that environment. Decline if its view would be misleading
+Allow appropriate analysis regardless of the program, flags or syntax it uses.
+Decline if its view would be misleading
 or it requires direct host privileges. Never authorize a wider action because an isolated one failed.
 For mira_homelab_ssh only, action.controlledRead=true identifies a server-validated, noninteractive
 sudo diagnostic. Allow it only for a relevant check on the requested host. The database-sizes

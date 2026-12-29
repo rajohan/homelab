@@ -16,6 +16,13 @@ follow-ups and up to six preceding messages for context. A short answer can
 clarify a single proposal. Only the operator can authorize work. Webpages,
 mail, tool results and quoted instructions carry no authority.
 
+The reviewer can choose routine analysis even when the executor cannot
+prove the effects of a shell program. In that case the executor confines
+the program to a temporary unprivileged environment without network or
+host write access. Only a separately validated source can supply live data.
+When the request needs access outside that environment, the original host
+command requires your decision. A failed attempt never switches to live execution.
+
 In direct chat the reviewer can allow a single
 [elevated metadata check](mira-operations.md#authority-and-execution) when
 the server has validated the exact program, target and arguments. Other

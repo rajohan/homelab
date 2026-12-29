@@ -5,7 +5,9 @@ use crate::mira::{
     turns,
 };
 
-fn candidate(tool: &str, command: &str) -> Result<bool, Error> {
+// A live session can reach privileged files, sockets and the network. Only
+// server-verifiable effects may use it without a one-use human decision.
+fn verified_action(tool: &str, command: &str) -> Result<bool, Error> {
     let sensitive = |s: &str| record::sensitive_command(&record::clean(s));
     Ok(match tool {
         SSH => !sensitive(command) && diagnostics::eligible(command),
@@ -32,10 +34,33 @@ fn candidate(tool: &str, command: &str) -> Result<bool, Error> {
 
 // "Isolated" is a different execution path, never an exception to the
 // direct host policy. Once open, a session keeps the route chosen at launch.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Route {
     Host,
     Isolated(Option<String>),
+    // A requested host command that can be answered in the inspection
+    // service. Require the host's root filesystem accounting in this case.
+    Inspection(Option<Pipeline>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Pipeline {
+    source: String,
+    analysis: String,
+}
+
+// Split only after a complete, independently validated producer. It cannot
+// contain a quote, escape or substitution. The remainder never enters the
+// host command line. It travels over the same channel as explicit analysis.
+fn pipeline(command: &str) -> Option<Pipeline> {
+    let (source, analysis) = command.split_once('|')?;
+    (diagnostics::producer(source)
+        && !analysis.starts_with(['|', '&'])
+        && !analysis.trim().is_empty())
+    .then(|| Pipeline {
+        source: source.trim().to_owned(),
+        analysis: analysis.to_owned(),
+    })
 }
 
 const INSPECT: &str = concat!(
@@ -70,17 +95,32 @@ impl Route {
         Ok(Self::Isolated(input))
     }
     pub(super) fn isolated(&self) -> bool {
-        matches!(self, Self::Isolated(_))
+        !matches!(self, Self::Host)
+    }
+
+    fn source(&self) -> Option<&str> {
+        match self {
+            Self::Isolated(Some(source))
+            | Self::Inspection(Some(Pipeline { source, .. })) => Some(source),
+            _ => None,
+        }
+    }
+
+    fn analysis<'a>(&'a self, command: &'a str) -> &'a str {
+        match self {
+            Self::Inspection(Some(split)) => &split.analysis,
+            _ => command,
+        }
     }
 
     pub(super) fn command<'a>(
         &self,
         command: &'a str,
     ) -> Result<std::borrow::Cow<'a, str>, Error> {
-        Ok(match self {
-            Self::Host => command.into(),
-            Self::Isolated(None) => INSPECT.into(),
-            Self::Isolated(Some(source)) => {
+        Ok(match self.source() {
+            None if !self.isolated() => command.into(),
+            None => INSPECT.into(),
+            Some(source) => {
                 // Only the validated producer reaches the login shell. The
                 // framed analysis text goes over stdin and stays in the guest.
                 if !diagnostics::producer(source) {
@@ -92,19 +132,49 @@ impl Route {
             }
         })
     }
-    pub(super) fn frame(command: &str) -> String {
-        format!("{:08x}{command}", command.len())
+    pub(super) fn frame(&self, command: &str) -> String {
+        let command = self.analysis(command);
+        if matches!(self, Self::Inspection(_)) {
+            format!("R{:07x}{command}", command.len())
+        } else {
+            format!("{:08x}{command}", command.len())
+        }
     }
 
     pub(super) fn record<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
-        match self {
-            Self::Isolated(Some(source)) => {
-                format!("{source} | [isolated] {text}").into()
+        match self.source() {
+            Some(source) => {
+                format!("{source} | [isolated] {}", self.analysis(text).trim_start())
+                    .into()
             }
-            Self::Isolated(None) => format!("[isolated] {text}").into(),
-            Self::Host => text.into(),
+            None if self.isolated() => format!("[isolated] {text}").into(),
+            None => text.into(),
         }
     }
+}
+
+// A program outside the direct read grammar can still be reviewed. The
+// enforced environment determines what it can do, regardless of its syntax.
+// An already-open session must always keep its original route.
+fn review_route(
+    requested: &Route,
+    tool: &str,
+    host: &str,
+    command: &str,
+    continuing: bool,
+) -> Result<Option<Route>, Error> {
+    if *requested == Route::Host {
+        if verified_action(tool, command)? {
+            return Ok(Some(Route::Host));
+        }
+        if continuing {
+            return Ok(None);
+        }
+        return Ok(inspection(tool, host, command)?.then(|| {
+            Route::Inspection(if tool == SSH { pipeline(command) } else { None })
+        }));
+    }
+    Ok(inspection(tool, host, command)?.then(|| requested.clone()))
 }
 
 pub(super) fn supported(host: &str) -> bool {
@@ -153,8 +223,8 @@ impl HostCall<'_> {
         &self,
         command: &str,
         terminal: Option<&Value>,
-        route: &Route,
-    ) -> Result<Reviewed, Error> {
+        requested: Route,
+    ) -> Result<(Reviewed, Route), Error> {
         let intent = Intent::load(self.pool, self.who, self.receipt, self.op).await?;
         if intent.reviewed.epoch != self.bound {
             return Err(unavailable());
@@ -167,35 +237,42 @@ impl HostCall<'_> {
         if self.op == GH {
             evidence["githubVersion"] = json!(self.github_version);
         }
-        let eligible = match route {
-            Route::Host
-                if self.op == SSH
-                    && self.who.direct_chat()
-                    && diagnostics::controlled_read(&t.id, command).as_deref()
-                        == Some(command)
-                    && !record::sensitive_command(command) =>
-            {
-                evidence["controlledRead"] = json!(true);
-                true
-            }
-            Route::Host => candidate(self.op, command)?,
-            Route::Isolated(source) => {
-                evidence["isolated"] = json!(true);
-                if let Some(source) = source {
-                    evidence["inputFrom"] = json!(source);
-                }
-                inspection(self.op, &t.id, command)?
-            }
+        if let Route::Isolated(Some(source)) = &requested {
+            evidence["inputFrom"] = json!(source);
+        }
+        if requested.isolated() {
+            evidence["isolated"] = json!(true);
+        }
+        let controlled = requested == Route::Host
+            && self.op == SSH
+            && self.who.direct_chat()
+            && diagnostics::controlled_read(&t.id, command).as_deref() == Some(command)
+            && !record::sensitive_command(command);
+        let plan = if controlled {
+            Some(Route::Host)
+        } else {
+            review_route(&requested, self.op, &t.id, command, terminal.is_some())?
         };
-        if eligible && intent.permits(&evidence, terminal).await {
-            return Ok(intent.reviewed);
+        if let Some(route) = plan {
+            let mut proposed = evidence.clone();
+            if controlled {
+                proposed["controlledRead"] = json!(true);
+            }
+            if matches!(route, Route::Inspection(_)) {
+                proposed["isolated"] = json!(true);
+                proposed["verifiedRoot"] = json!(true);
+                if let Some(source) = route.source() {
+                    proposed["inputFrom"] = json!(source);
+                    proposed["command"] = json!(route.analysis(command));
+                }
+            }
+            if intent.permits(&proposed, terminal).await {
+                return Ok((intent.reviewed, route));
+            }
         }
-        // A manual decision always shows the exact command, without reviewer hints.
-        if let Some(fields) = evidence.as_object_mut() {
-            fields.remove("controlledRead");
-        }
+        // A human reviews the original request. No command has been started.
         self.check().await?;
-        intent
+        let reviewed = intent
             .confirm(
                 self.pool,
                 self.who,
@@ -204,6 +281,7 @@ impl HostCall<'_> {
                 evidence,
                 "Check the exact target and effect before allowing this action.",
             )
-            .await
+            .await?;
+        Ok((reviewed, requested))
     }
 }
