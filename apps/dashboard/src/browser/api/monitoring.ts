@@ -8,6 +8,7 @@ export const monitoring = {
     },
     security: {
         overview: query("ops_security_overview"),
+        router: query("ops_security_router"),
         control: mutation("ops_security_control"),
         observe: mutation("ops_security_observe"),
     },

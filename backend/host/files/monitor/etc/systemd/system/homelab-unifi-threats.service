@@ -1,0 +1,32 @@
+[Unit]
+Description=Collect inbound UniFi threat reports for the dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/libexec/homelab-host unifi-threats
+Restart=on-failure
+RestartSec=30s
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=10.77.20.1/32
+SocketBindDeny=any
+SocketBindAllow=ipv4:udp:5514
+LimitCORE=0
+MemoryMax=64M
+CPUQuota=5%
+StandardOutput=journal
+
+[Install]
+WantedBy=multi-user.target

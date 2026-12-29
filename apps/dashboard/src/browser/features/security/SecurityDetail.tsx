@@ -44,8 +44,8 @@ export function SecurityDetail({
                     subject={{
                         kind: "security record",
                         name: row.heading,
-                        host: "edge",
-                        service: "CrowdSec",
+                        host: row.router ? "monitor" : "edge",
+                        service: row.router ? "homelab-unifi-threats" : "CrowdSec",
                         id: row.id,
                         at: checkedAt,
                         status: unavailable ? "Last known " + row.state : row.state,
@@ -83,7 +83,7 @@ export function SecurityDetail({
                         ) : (
                             <>
                                 {fact.value}
-                                {fact.countryCode && (
+                                {fact.countryCode && !row.router && (
                                     <>
                                         {" · "}
                                         <a

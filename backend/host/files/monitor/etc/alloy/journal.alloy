@@ -21,7 +21,7 @@ loki.relabel "selected_journal" {
 
   rule {
     source_labels = ["__journal__systemd_unit"]
-    regex = "homelab-secrets[.]service|alertmanager\\.service|alloy\\.service|blackbox\\-exporter\\.service|chrony\\.service|grafana\\-server\\.service|grafana\\.service|homelab\\-log\\-canary\\.service|loki\\.service|nginx\\.service|node\\-exporter\\.service|prometheus\\-blackbox\\-exporter\\.service|prometheus\\-node\\-exporter\\.service|victoriametrics\\.service|vmalert\\.service|qemu\\-guest\\-agent\\.service|systemd\\-timesyncd\\.service"
+    regex = "homelab-unifi-threats[.]service|homelab-secrets[.]service|alertmanager\\.service|alloy\\.service|blackbox\\-exporter\\.service|chrony\\.service|grafana\\-server\\.service|grafana\\.service|homelab\\-log\\-canary\\.service|loki\\.service|nginx\\.service|node\\-exporter\\.service|prometheus\\-blackbox\\-exporter\\.service|prometheus\\-node\\-exporter\\.service|victoriametrics\\.service|vmalert\\.service|qemu\\-guest\\-agent\\.service|systemd\\-timesyncd\\.service"
     action = "keep"
   }
 

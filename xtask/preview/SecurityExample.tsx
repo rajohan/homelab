@@ -10,9 +10,12 @@ import {
 import { useState } from "react";
 
 import { SecurityPanel } from "../../apps/dashboard/src/browser/features/security/SecurityPanel";
-import { securityOverview } from "../../apps/dashboard/src/browser/features/security/securityQuery";
+import {
+    routerReport,
+    securityOverview,
+} from "../../apps/dashboard/src/browser/features/security/securityQuery";
 import { IdentityClientContext } from "../../apps/dashboard/src/browser/identity/IdentityClientContext";
-import { securityDemo, type SecurityState } from "./securityDemo";
+import { routerDemo, securityDemo, type SecurityState } from "./securityDemo";
 
 /** Show the real Security section from a local status. Nothing is fetched, and a change has nowhere to go.
  * The section links to other pages, so it is shown inside a router of its own that has no other page.
@@ -25,6 +28,7 @@ export function SecurityExample({ state }: { readonly state: SecurityState }) {
             defaultOptions: { queries: { enabled: false } },
         });
         client.setQueryData(securityOverview.queryKey, securityDemo(state));
+        client.setQueryData(routerReport.queryKey, routerDemo(state));
         return client;
     });
     const [identity] = useState(() => new IdentityClient());

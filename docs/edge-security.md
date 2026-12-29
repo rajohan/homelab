@@ -45,13 +45,45 @@ IPv4 and IPv6. Private names are reached from the home network and through Mesh.
   address is still counted as the same one. A block names one address, IPv4 or IPv6, and never a
   network, so nobody else in that /64 is refused.
 
-Traefik's access log is the only source. It has the client, status, name, route, method, size,
+Traefik's access log is the only source for local CrowdSec detections. It has the client,
+status, name, route, method, size,
 duration and start time of each request for the public apps, and of Auth's answer to each
 sign-in with a username and password. It has no path, query, header, cookie, username, password
 or content, and this feature adds none. The log does not contain responses with status 429, any
 other request for Auth, the dashboard, or private names. The **Coverage** list in the dashboard
 names every source as covered or not covered. A source that is not covered is never shown as
 zero.
+
+### Incoming threats at the router
+
+**Incidents → Security → UniFi** shows up to 100 incoming IDS/IPS reports from the last
+24 hours. **Allowed** and **Blocked** describe the router's action. A packet can trigger
+a reputation rule before a TLS connection or HTTP request exists. An allowed packet does
+not prove that an application received a request. Return packets describe the network
+flow. Missing packet counts stay unknown. IP country here comes from UniFi.
+
+Monitor receives CEF over UDP only at `10.77.20.3:5514` and only accepts the gateway
+address `10.77.20.1`. UDP can lose packets and does not authenticate the sender. Reports
+are observations only. They cannot start an action, change an exemption or cause a block.
+The receiver ignores ordinary firewall events, including IoT discovery. It writes only
+the time, public source IP and country code, transport, destination port, router action,
+severity, signature ID, signal category and packet counts to the journal. Alloy forwards
+these records to Loki under `homelab-unifi-threats`. Neither the raw CEF message nor
+the internal destination, payload or device names are stored by the receiver.
+
+The service is installed **disabled**. After operator approval, check the gateway and
+Monitor addresses, apply the Monitor files, load the updated Alloy rules and enable
+`homelab-unifi-threats.service` on Monitor. In [UniFi System Logging / SIEM](https://help.ui.com/hc/en-us/articles/33349041044119-UniFi-System-Logs-SIEM-Integration)
+choose **SIEM Server**, select only the security events needed for intrusion detection
+and send CEF to the address above. Keep the datagrams on the management network.
+To stop collection, turn off this export and disable and stop the receiver.
+
+Check the receiver's five-minute status in **Logs** on Monitor and compare an incoming
+event with the router. A running receiver alone does not confirm delivery. No receiver
+update for twelve minutes marks the feed stale. A dash means no count is available.
+The receiver reports malformed records and allows ten reports in a burst, then one per second.
+**Incomplete** indicates known gaps. A plus after the count means the query reached its
+display or log limit.
 
 ## Detections
 
@@ -539,6 +571,8 @@ there or left unused.
 - `ops_security_overview` reads the stored status and needs `alerts:read`. The dashboard and
   Mira use the same operation, so Mira can explain detections, blocks, list hits and history. It
   returns the last status the worker stored and says when it is out of date.
+- `ops_security_router` reads the separate UniFi reports and receiver status from Loki.
+  It requires `logs:read`. The Edge controls do not depend on this log source.
 - `ops_security_control` starts a trial, confirms Block, lifts a block, removes an exemption,
   runs the setup, connects and disconnects the Central API, and decides what happens to the
   exemptions of an earlier installation. It needs a signed-in operator with a recent security

@@ -1,5 +1,6 @@
 import type { SecurityOverview } from "@homelab/contracts/security";
 import {
+    Badge,
     EmptyState,
     InventoryToolbar,
     QueryStatus,
@@ -15,6 +16,7 @@ import {
     History,
     ListChecks,
     ListX,
+    Router,
     Shield,
     ShieldAlert,
     ShieldCheck,
@@ -31,7 +33,7 @@ import { SecurityActivity } from "./SecurityActivity";
 import { SecurityDetail } from "./SecurityDetail";
 import { SecurityLine } from "./SecurityLine";
 import { SecurityMode } from "./SecurityMode";
-import { securityOverview } from "./securityQuery";
+import { routerReport, securityOverview } from "./securityQuery";
 import {
     securityCount,
     securityRows,
@@ -72,6 +74,7 @@ const lists = {
     lists: ["Blocklists", ListChecks, "No active list entries on Edge."],
     history: ["History", History, "No change has been recorded."],
     coverage: ["Coverage", Eye, "Edge reported no data sources."],
+    router: ["UniFi", Router, "No incoming threats reported in the last 24 hours."],
 } as const;
 
 /** Follow what CrowdSec detects on the public apps and what Edge does about it.
@@ -79,15 +82,26 @@ const lists = {
  */
 export function SecurityPanel() {
     const [search, setSearch] = useState("");
-    const [view, setList] = useState<SecurityView>("detections");
+    const [requested, setList] = useState<SecurityView>("detections");
     const [selection, select] = useInspectorSelection<string>();
     function setView(next: SecurityView) {
         select(undefined);
         setList(next);
     }
     const query = useQuery(securityOverview);
+    const router = useQuery(routerReport);
+    const report = router.data;
     const data = query.data;
     const status = data?.status;
+    const view = status ? requested : "router";
+    const network = view === "router";
+    const receiverExpired = useExpired(Date.parse(report?.receiverAt ?? "") + 720_000);
+    const receiverStale = router.isError || receiverExpired;
+    const routerCount = report?.entries.length ?? 0;
+    const indicator =
+        !routerCount && (receiverStale || !report?.lastCef || report.incomplete)
+            ? "—"
+            : routerCount + (report?.truncated ? "+" : "");
     const expired = useExpired(
         Math.min(Date.parse(data?.capturedAt ?? ""), query.dataUpdatedAt) + 180_000
     );
@@ -100,7 +114,7 @@ export function SecurityPanel() {
         data.stale ||
         expired ||
         !status;
-    const all = status ? securityRows(status, view) : [];
+    const all = securityRows(view, status, report);
     const needle = search.trim().toLowerCase();
     const rows = all.filter(
         (row) =>
@@ -122,97 +136,121 @@ export function SecurityPanel() {
         { label: "Name", value: (row) => row.title },
         { label: "Status", value: (row) => row.state },
     ]);
-    if (!data || !status)
-        return (
-            <div className="p-4 sm:p-5">
-                <QueryStatus query={query} label="Loading Edge security…" />
-                {query.isSuccess && (
-                    <EmptyState
-                        icon={Shield}
-                        {...waiting(data)}
-                        action={
-                            (data?.setupHint ||
-                                data?.answered === false ||
-                                data?.capturedAt) && (
-                                <Link
-                                    className="record-link font-medium"
-                                    to="/updates"
-                                    hash="configuration"
-                                >
-                                    Open configuration
-                                </Link>
-                            )
-                        }
-                    />
-                )}
-            </div>
-        );
-    const blocking = status.actual !== "observe";
-    const controls = data.controls && !data.busy && !unavailable && !trialExpired;
+    const edgeMissing = (!data || !status) && (
+        <div className="p-4 sm:p-5">
+            <QueryStatus query={query} label="Loading Edge security…" />
+            {query.isSuccess && (
+                <EmptyState
+                    icon={Shield}
+                    {...waiting(data)}
+                    action={
+                        (data?.setupHint ||
+                            data?.answered === false ||
+                            data?.capturedAt) && (
+                            <Link
+                                className="record-link font-medium"
+                                to="/updates"
+                                hash="configuration"
+                            >
+                                Open configuration
+                            </Link>
+                        )
+                    }
+                />
+            )}
+        </div>
+    );
+    if (edgeMissing && (!report?.receiverAt || query.isPending)) return edgeMissing;
+    const blocking = status && status.actual !== "observe";
+    const controls = !!data?.controls && !data.busy && !unavailable && !trialExpired;
     const title = (key: SecurityView) => {
         if (key === "candidates" && blocking) return "Blocked";
         // In Observe the only blocks on record are the ones Edge keeps to come back.
-        if (key === "blocks" && status.keptBlocks.length > 0) return "Kept blocks";
+        if (key === "blocks" && status?.keptBlocks.length) return "Kept blocks";
         return lists[key][0];
     };
     const selected = ordered.find((row) => row.id === selection);
     const [, Icon, none] = lists[view];
-    const empty = view === "candidates" && blocking ? "No blocks recorded." : none;
+    let empty = view === "candidates" && blocking ? "No blocks recorded." : none;
+    if (network) {
+        if (!report?.receiverAt) empty = "No receiver data from Monitor.";
+        else if (receiverStale) empty = "No recent update from Monitor.";
+        else if (report.incomplete) empty = "Some router records could not be read.";
+        else if (!report.lastCef) empty = "Waiting for logs from UniFi.";
+    }
+    const stale = network ? receiverStale : unavailable || trialExpired;
+    const checkedAt = network ? report?.receiverAt : status?.checkedAt;
+    const showProgress = network && (router.isPending || router.isError);
+    let badge = (
+        <ObservationBadge
+            configured={network || !!data?.configured}
+            available={!network || !!report?.receiverAt}
+            stale={stale}
+        />
+    );
+    if (network && report?.incomplete && !stale)
+        badge = <Badge tone="warning">Incomplete</Badge>;
     return (
         <div className="incident-workspace">
-            <SecurityMode
-                overview={data}
-                unavailable={unavailable}
-                trialExpired={trialExpired}
-                controls={controls}
-            />
-            {!status.setup.complete && (
-                <SecuritySetup setup={status.setup} controls={controls} />
-            )}
+            {edgeMissing}
+            {data && status && (
+                <>
+                    <SecurityMode
+                        overview={data}
+                        unavailable={unavailable}
+                        trialExpired={trialExpired}
+                        controls={controls}
+                    />
+                    {!status.setup.complete && (
+                        <SecuritySetup setup={status.setup} controls={controls} />
+                    )}
 
-            <div className="incident-overview security-overview">
-                <fieldset
-                    className="incident-counts security-counts"
-                    aria-label="Security lists"
-                >
-                    {securityViews.map((key) => {
-                        const TileIcon = lists[key][1];
-                        const count = securityCount(status, key);
-                        const warn =
-                            (key === "candidates" ||
-                                key === "blocks" ||
-                                key === "hits") &&
-                            count !== 0;
-                        return (
-                            <button
-                                type="button"
-                                key={key}
-                                aria-pressed={view === key}
-                                onClick={() => setView(key)}
-                            >
-                                <span>
-                                    <TileIcon aria-hidden="true" size={15} />
-                                    {title(key)}
-                                </span>
-                                <strong className={warn ? "text-amber-300" : undefined}>
-                                    {count}
-                                </strong>
-                            </button>
-                        );
-                    })}
-                </fieldset>
-                <SecurityActivity traffic={status.traffic} />
-            </div>
+                    <div className="incident-overview security-overview">
+                        <fieldset
+                            className="incident-counts security-counts"
+                            aria-label="Security lists"
+                        >
+                            {securityViews.map((key) => {
+                                const TileIcon = lists[key][1];
+                                const count =
+                                    key === "router"
+                                        ? indicator
+                                        : securityCount(status, key);
+                                const warn =
+                                    (key === "candidates" ||
+                                        key === "blocks" ||
+                                        key === "hits") &&
+                                    count !== 0;
+                                return (
+                                    <button
+                                        type="button"
+                                        key={key}
+                                        aria-pressed={view === key}
+                                        onClick={() => setView(key)}
+                                    >
+                                        <span>
+                                            <TileIcon aria-hidden="true" size={15} />
+                                            {title(key)}
+                                        </span>
+                                        <strong
+                                            className={
+                                                warn ? "text-amber-300" : undefined
+                                            }
+                                        >
+                                            {count}
+                                        </strong>
+                                    </button>
+                                );
+                            })}
+                        </fieldset>
+                        <SecurityActivity traffic={status.traffic} />
+                    </div>
+                </>
+            )}
             <InventoryToolbar
                 icon={Icon}
-                title={title(view)}
-                badge={
-                    <ObservationBadge
-                        configured={data.configured}
-                        available
-                        stale={unavailable || trialExpired}
-                    />
-                }
+                title={network ? "UniFi · 24h" : title(view)}
+                badge={!showProgress && badge}
                 order={<SortControl label="security records" {...control} />}
                 search={
                     <ViewSearch
@@ -229,6 +267,15 @@ export function SecurityPanel() {
                     />
                 }
             />
+            {showProgress && (
+                <div className="p-4 sm:p-5">
+                    <QueryStatus
+                        query={router}
+                        label="Reading UniFi reports…"
+                        source="UniFi"
+                    />
+                </div>
+            )}
             {rows.length > 0 ? (
                 <ScrollList
                     key={view}
@@ -247,20 +294,22 @@ export function SecurityPanel() {
                     )}
                 />
             ) : (
-                <div className="p-4 sm:p-5">
-                    <EmptyState
-                        icon={Icon}
-                        message={needle ? "No matching security records." : empty}
-                    />
-                </div>
+                !showProgress && (
+                    <div className="p-4 sm:p-5">
+                        <EmptyState
+                            icon={Icon}
+                            message={needle ? "No matching security records." : empty}
+                        />
+                    </div>
+                )
             )}
-            {selected && (
+            {selected && checkedAt && (
                 <SecurityDetail
                     key={selected.id}
                     row={selected}
-                    checkedAt={status.checkedAt}
-                    unavailable={unavailable || trialExpired}
-                    controls={controls}
+                    checkedAt={checkedAt}
+                    unavailable={stale}
+                    controls={!network && controls}
                     onClose={() => select(undefined)}
                 />
             )}

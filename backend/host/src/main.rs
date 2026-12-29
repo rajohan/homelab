@@ -62,6 +62,8 @@ mod stack;
 mod stack_pin;
 #[cfg(unix)]
 mod storage_detail;
+#[cfg(unix)]
+mod unifi;
 
 use std::{
     error::Error,
@@ -105,6 +107,10 @@ async fn host() -> std::process::ExitCode {
 
 async fn run() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(unix)]
+    if args.as_slice() == ["unifi-threats"] && short_hostname()? == "monitor" {
+        return unifi::listen();
+    }
     #[cfg(target_os = "linux")]
     if args.as_slice() == ["inspect-shell"] {
         std::process::exit(inspection::launch()?);

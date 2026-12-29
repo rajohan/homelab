@@ -3124,6 +3124,11 @@ export interface ToolContracts {
         output: Overview | Projected;
         unpagedOutput: Overview;
     };
+    ops_security_router: {
+        input: OpsAlertsRecurringInput;
+        output: Report | Projected;
+        unpagedOutput: Report;
+    };
     ops_updates_batchPlan: {
         input: OpsUpdatesBatchPlanInput;
         output: Plan | Projected;
@@ -11217,6 +11222,30 @@ export interface Overview {
         };
         [k: string]: unknown;
     } | null;
+    [k: string]: unknown;
+}
+export interface Report {
+    entries: {
+        event: {
+            action: "allowed" | "blocked" | "unknown";
+            at: string;
+            client: string;
+            country: string | null;
+            packets: number | null;
+            port: number | null;
+            protocol: "TCP" | "UDP" | "ICMP" | "ICMPv6" | null;
+            replies: number | null;
+            severity: number;
+            signal: "cins" | "dshield" | "zmap" | "scan" | "other";
+            signature: number | null;
+        };
+        id: string;
+        [k: string]: unknown;
+    }[];
+    incomplete: boolean;
+    lastCef: string | null;
+    receiverAt: string | null;
+    truncated: boolean;
     [k: string]: unknown;
 }
 export interface OpsUpdatesBatchPlanInput {

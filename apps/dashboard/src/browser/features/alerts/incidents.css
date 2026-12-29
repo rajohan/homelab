@@ -75,8 +75,7 @@ a.incident-line:focus-visible {
     outline: 2px solid var(--color-accent-300);
     outline-offset: -2px;
 }
-.rule-counts,
-.security-counts {
+.rule-counts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .incident-activity {
@@ -408,6 +407,9 @@ button.incident-line[aria-pressed="true"] {
     flex: none;
     color: var(--color-primary-400);
 }
+.security-links [data-ui="badge"] {
+    flex: none;
+}
 .security-links [data-ui="open-arrow"] {
     margin-inline-start: auto;
 }
@@ -423,8 +425,13 @@ button.incident-line[aria-pressed="true"] {
     box-shadow: inset 3px 0 var(--color-accent-400);
 }
 .security-counts > button {
+    flex-direction: row;
+    align-items: center;
     justify-content: space-between;
-    padding-inline: 0.6rem;
+    padding: 0.6rem;
+}
+.security-counts strong {
+    font-size: clamp(1rem, 1.6cqi, 1.35rem);
 }
 .security-activity {
     gap: 0.65rem;
@@ -490,10 +497,11 @@ button.incident-line[aria-pressed="true"] {
         column-gap: clamp(0.625rem, 4cqi, 1.25rem);
     }
     .security-counts > button {
-        flex-direction: row;
-        align-items: center;
         min-height: 2.5rem;
         padding-block: 0.375rem;
+    }
+    .security-counts > button:last-child {
+        grid-column: 1 / -1;
     }
     .security-counts strong {
         font-size: 1rem;
@@ -597,6 +605,10 @@ button.incident-line[aria-pressed="true"] {
     }
 }
 @container incidents (width < 18rem) {
+    .security-links > button {
+        gap: 0.375rem;
+        font-size: 0.8125rem;
+    }
     .security-line {
         column-gap: 0.375rem;
         font-size: 0.8125rem;
