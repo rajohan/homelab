@@ -2873,6 +2873,10 @@ export interface ToolContracts {
         input: Wait2;
         output: Waited;
     };
+    mira_work_results: {
+        input: Request10;
+        output: Page16;
+    };
     mira_workspace_show: {
         input: ShowPane;
         output: Shown;
@@ -2951,7 +2955,7 @@ export interface ToolContracts {
         unpagedOutput: Output;
     };
     ops_infrastructure_capacity: {
-        input: Request10;
+        input: Request11;
         output: Forecast1 | Projected;
         unpagedOutput: Forecast1;
     };
@@ -2961,7 +2965,7 @@ export interface ToolContracts {
         unpagedOutput: ResourceHistory;
     };
     ops_infrastructure_impact: {
-        input: Request11;
+        input: Request12;
         output: Impact | Projected;
         unpagedOutput: Impact;
     };
@@ -3005,8 +3009,8 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page16 | Projected;
-        unpagedOutput: Page16;
+        output: Page17 | Projected;
+        unpagedOutput: Page17;
     };
     ops_logs_sources: {
         input: OpsAlertsRecurringInput;
@@ -3255,11 +3259,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page17;
+        output: Page18;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page18;
+        output: Page19;
     };
     tasks_read: {
         input: Lookup;
@@ -8422,8 +8426,9 @@ export interface Detail1 {
 }
 export interface Request8 {
     /**
-     * Short operator-visible facts needed after the answer, including values, units
-     * and exit status. Summarize outcomes, never include credentials or transcripts.
+     * Brief visible results, including units and exit status. If the operator
+     * asked to defer the numbers, report only scope and outcome here.
+     * Never include credentials or transcripts.
      */
     findings?: string | null;
     /**
@@ -9037,6 +9042,30 @@ export interface Waited {
         state: string;
     }[];
 }
+export interface Request10 {
+    beforeId?: string | null;
+    offset?: number;
+    receiptId?: string | null;
+}
+export interface Page16 {
+    entries: {
+        exitCode: number | null;
+        finishedAt: string;
+        nextOffset: number | null;
+        receiptId: string;
+        result: string | null;
+        /**
+         * A model result, a saved activity excerpt, or no readable output.
+         */
+        source: "response" | "activity" | "unavailable";
+        state: string;
+        summary: string | null;
+        target: string | null;
+        tool: string;
+        truncated: boolean;
+    }[];
+    nextBeforeId: string | null;
+}
 export interface ShowPane {
     tab: Pane;
 }
@@ -9553,7 +9582,7 @@ export interface Output {
     stepSeconds: number;
     [k: string]: unknown;
 }
-export interface Request10 {
+export interface Request11 {
     group: Group;
     /**
      * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
@@ -9613,7 +9642,7 @@ export interface OpsInfrastructureHistoryInput {
         path?: string[];
     };
 }
-export interface Request11 {
+export interface Request12 {
     id: string;
     kind: Kind11;
     /**
@@ -10054,7 +10083,7 @@ export interface Field {
     name: Identifier;
     value: string;
 }
-export interface Page16 {
+export interface Page17 {
     entries: {
         fields: {
             [k: string]: string;
@@ -12067,7 +12096,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page17 {
+export interface Page18 {
     nextCursor:
         | string
         | {
@@ -12118,7 +12147,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page18 {
+export interface Page19 {
     nextCursor: string | null;
     /**
      * @maxItems 30

@@ -1,7 +1,6 @@
 //! Host administration is bound to the owner and the destinations mounted in the Mira executor.
 pub(super) mod backup;
 mod diagnostics;
-pub(super) mod measurements;
 mod registered;
 mod restart;
 mod ssh_review;

@@ -54,6 +54,7 @@
         "mira_task_progress": "Add task progress",
         "mira_task_progress_list": "Read task progress",
         "mira_history_search": "Search chat history",
+        "mira_work_results": "Read previous results",
         "mira_history_read": "Read earlier message",
         "mira_conversation_history": "Read conversation history",
         "mira_runs_list": "List runs",

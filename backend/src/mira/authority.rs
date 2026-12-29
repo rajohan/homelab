@@ -357,6 +357,7 @@ impl RunPrincipal {
             {
                 self.browser
             }
+            "mira_work_results" => self.manual && self.recall && self.partner().is_none(),
             "mira_conversation_history" | "mira_history_read" => self.recall,
             "mira_history_search" => self.history,
             "mira_dashboard_state" => self.manual || self.report,
@@ -449,6 +450,7 @@ impl RunPrincipal {
                 super::operations::PUBLISH
                     | super::operations::PROPOSE
                     | super::operations::backup::BACKUP
+                    | "mira_work_results"
                     | "mira_runs_list"
                     | "calendar.list"
                     | "calendar.get"
@@ -708,6 +710,7 @@ pub(in crate::mira) fn delegated_read(op: &str) -> bool {
     matches!(
         op,
         "mira_attachment_read"
+            | "mira_work_results"
             | "mira_browser_wait"
             | "tasks.list"
             | "tasks.read"

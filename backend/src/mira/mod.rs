@@ -750,6 +750,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_file_create"
             | "mira_attachment_read"
             | "mira_conversation_history"
+            | "mira_work_results"
             | "mira_history_search"
             | "mira_history_read"
             | "mira_request_user_input"
