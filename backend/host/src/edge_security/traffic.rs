@@ -179,9 +179,10 @@ pub(super) fn read(
             && !listing
             && let Some(terms) = &mut state.enforcement
             && terms.deadline.is_some()
-            // A request counts from the moment Traefik refused with the route, not
-            // from the moment the trial was asked for.
-            && terms.verified_at.is_some_and(|live| at >= live)
+            // A request counts from the moment Traefik first refused with the route,
+            // not from the moment the trial was asked for. It is on record only once
+            // it is answered, which can be several probes after it began.
+            && terms.live_since.is_some_and(|live| at >= live)
             && terms.hosts.contains(&host)
             && let Some(status) = line.status.filter(|status| *status < 400)
             && let (Some(client), Some(shields)) = (client, known.shields)

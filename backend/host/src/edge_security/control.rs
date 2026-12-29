@@ -222,6 +222,7 @@ async fn activate(
         shielded: String::new(),
         traefik,
         verified_at: None,
+        live_since: None,
         tried: Default::default(),
         actor: request.actor.clone(),
     });

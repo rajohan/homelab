@@ -134,6 +134,10 @@ pub(super) struct Enforcement {
     pub traefik: String,
     /// When Traefik last answered the probe from that file.
     pub verified_at: Option<DateTime<Utc>>,
+    /// When Traefik first answered the probe from a file of these terms. What the
+    /// trial counts as asked for starts here. A later probe does not move it, so a
+    /// request that is still being answered when Edge asks again keeps its place.
+    pub live_since: Option<DateTime<Utc>>,
     /// What Traefik served on each selected name during the trial.
     pub tried: BTreeMap<String, Tried>,
     pub actor: String,

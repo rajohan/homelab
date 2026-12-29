@@ -333,7 +333,9 @@ pub(super) async fn publish(
         let run = site.traefik().await.unwrap_or_default();
         state.lingering.retain(|row| row.nonce != previous);
         if let Some(terms) = &mut state.enforcement {
-            terms.verified_at = Some(Utc::now());
+            let at = Utc::now();
+            terms.verified_at = Some(at);
+            terms.live_since.get_or_insert(at);
             terms.traefik = run;
         }
     }
@@ -729,6 +731,7 @@ async fn resume(
         shielded: String::new(),
         traefik,
         verified_at: None,
+        live_since: None,
         tried: Default::default(),
         actor: policy.actor.clone(),
     });

@@ -115,11 +115,12 @@ at least one selected name answered a request from outside the homelab during th
 dialog lists every selected name with what Traefik served on it during the trial: requests from
 outside that were answered, requests from outside that were answered with a redirect, and
 requests from the homelab's own networks. A request from inside does not come the way a
-visitor's does and is not evidence, and neither is a request from before Traefik confirmed the
-route. A name nobody outside asked for is shown as not tried. The operator confirms knowing
-which names those are: the confirmation names exactly them, Edge refuses it when its own record
-names others, and the history records which names were tried. Open the public apps from outside
-the home network, for example over mobile data, during the trial.
+visitor's does and is not evidence, and neither is a request that began before Traefik first
+confirmed the route. A request is counted once its answer is complete, also when that takes
+minutes, as a stream can. A name nobody outside asked for is shown as not tried. The operator
+confirms knowing which names those are: the confirmation names exactly them, Edge refuses it
+when its own record names others, and the history records which names were tried. Open the
+public apps from outside the home network, for example over mobile data, during the trial.
 
 A block names one address, never a range, and always expires. Edge ends it 20 to 40 seconds
 before the time it was given, at a run of the agent, so that Traefik serves the address again
