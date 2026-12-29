@@ -39,9 +39,7 @@ enum Action {
         rows: Option<u16>,
     },
     /// Consume the next output from a session opened in this run.
-    Read {
-        session_id: Uuid,
-    },
+    Read { session_id: Uuid },
     /// Send these exact bytes once. A newline submits a line. Never send secrets.
     Write {
         session_id: Uuid,
@@ -55,9 +53,9 @@ enum Action {
         cols: u16,
         rows: u16,
     },
-    Close {
-        session_id: Uuid,
-    },
+    /// Stop an unused running session. Exited, closed and disconnected sessions
+    /// have already been removed and must not receive another request.
+    Close { session_id: Uuid },
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Copy, Clone, PartialEq)]

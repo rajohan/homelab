@@ -12,7 +12,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::new::<Read>(
         "mira_skills_read",
-        "Read a verified file from an installed skill by catalog hash.",
+        "Read a verified file from an installed skill by catalog hash. Omit file for the main instructions. For other files, use the exact package path from the catalog.",
         "mira:skills:read",
     ),
 ];
@@ -282,7 +282,14 @@ pub(super) async fn call(
                     "This skill changed. Refresh the catalog before loading it.",
                 ));
             }
-            let path = q.file.as_ref().unwrap_or(&p.source.meta.entrypoint);
+            // A literal file at the package root takes precedence over the shorthand.
+            let path = q
+                .file
+                .as_ref()
+                .filter(|path| {
+                    path.as_str() != "SKILL.md" || p.source.files.contains_key("SKILL.md")
+                })
+                .unwrap_or(&p.source.meta.entrypoint);
             let source = p
                 .source
                 .files

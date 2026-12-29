@@ -401,6 +401,11 @@ pub(super) async fn answer(
     let name: String = row.try_get("asker")?;
     let mut text = format!("Answers to {name}'s questions:\n\n");
     let mut parts = Vec::new();
+    let readings = if request.findings.is_some() {
+        operations::measurements::for_answer(&mut tx, asker.run, q.id).await?
+    } else {
+        String::new()
+    };
     for (index, item) in request.questions.iter().enumerate() {
         let answer = q
             .answers
@@ -423,6 +428,10 @@ pub(super) async fn answer(
             {
                 text.push_str(findings);
                 text.push_str("\n\n");
+                if !readings.is_empty() {
+                    text.push_str(&readings);
+                    text.push_str("\n\n");
+                }
             }
             text.push_str(body);
             text.push_str("\n\n");

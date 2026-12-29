@@ -53,7 +53,7 @@ pub(in crate::mira) fn catalog(packages: &[SkillPackage]) -> Option<String> {
         })
         .collect();
     Some(format!(
-        "Installed skills you may use: {}. Each one guides a kind of work. When one fits the request, read its SKILL.md with mira_skills_read, giving its id and packageHash, and follow it. Read the files it refers to the same way, by their paths in the package, and follow nextOffset until it is null. Bundled scripts and programs do not run: where a skill relies on one, follow its documented fallback and never say it ran.",
+        "Installed skills you may use: {}. Each one guides a kind of work. When one fits the request, read its SKILL.md with mira_skills_read, giving only id and packageHash. Omit file to get the main instructions, and follow them. Read the files it refers to the same way, by their paths in the package, and follow nextOffset until it is null. Bundled scripts and programs do not run: where a skill relies on one, follow its documented fallback and never say it ran.",
         Value::Array(listed)
     ))
 }

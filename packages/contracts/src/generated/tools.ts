@@ -1184,6 +1184,10 @@ export type Action1 =
           rows: number;
           sessionId: string;
       }
+    /**
+     * Stop an unused running session. Exited, closed and disconnected sessions
+     * have already been removed and must not receive another request.
+     */
     | {
           kind: "close";
           sessionId: string;
