@@ -34,7 +34,7 @@ pub(super) fn producer(command: &str) -> bool {
 // One foreground process that only transforms input. In particular a shell
 // or a pipeline cannot inherit this classification for later terminal writes.
 pub(super) fn stream(command: &str) -> bool {
-    words(command).is_some_and(|args| filter(&args))
+    words(command).is_some_and(|args| matches!(args.as_slice(), ["cat"]) || filter(&args))
 }
 
 fn words(stage: &str) -> Option<Vec<&str>> {
