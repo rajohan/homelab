@@ -12,6 +12,8 @@ export const securityStates = [
     "Blocking",
     "Coming back",
     "Needs a new trial",
+    "Administration failed",
+    "Awaiting setup",
     "Setup open",
     "Set up again",
     "Out of date",
@@ -90,6 +92,13 @@ export function securityDemo(state: SecurityState): SecurityOverview {
     };
     if (state === "Not available") return empty;
     if (state === "No answer") return { ...empty, configured: true, answered: false };
+    // An Edge of the earlier release: the dashboard does not ask it for a status yet.
+    if (state === "Awaiting setup")
+        return {
+            ...empty,
+            configured: true,
+            setupHint: "Review and apply the updater's sudo rule.",
+        };
     const base = resolve(seed, now) as { status: SecurityStatus; change: SecurityChange };
     const age = state === "Out of date" ? -12 : 0;
     const status: SecurityStatus = {
@@ -151,22 +160,16 @@ export function securityDemo(state: SecurityState): SecurityOverview {
     if (state === "Setup open" || state === "Set up again") {
         const again = state === "Set up again";
         const open: Readonly<Record<string, readonly [string, string]>> = {
-            programs: [
-                "setup",
-                "CrowdSec and its command line tool are not both installed.",
-            ],
+            programs: ["setup", "CrowdSec or cscli is not installed."],
             services: [
                 "setup",
                 "Not enabled or not running: crowdsec.service, homelab-security-guard.timer, homelab-security-sync.timer.",
             ],
             detector: ["setup", "CrowdSec does not run yet."],
-            agents: [
-                "setup",
-                "The timers that start the agent and the guard do not run yet.",
-            ],
+            agents: ["setup", "The agent and guard timers do not run yet."],
             signins: [
                 "host-files",
-                "The route that logs Auth's answer to each sign-in is not installed, so refused sign-ins are not detected.",
+                "The route that logs Auth's sign-in answers is missing, so refused sign-ins are not detected.",
             ],
         };
         return {
@@ -284,31 +287,54 @@ export function securityDemo(state: SecurityState): SecurityOverview {
         banMinutes: 15,
     };
     const policy = { ...terms, confirmedAt: at(-30), actor };
-    // Confirmed Block that an ordinary restart interrupted, and one that ended for a
-    // reason Edge does not recover from by itself.
+    // Confirmed Block that an ordinary restart interrupted, one that ended for a reason
+    // Edge does not recover from by itself, and a trial that Keep blocking ended because
+    // Auth did not answer its health check.
     if (!trial && !blocking) {
         const resumes = state === "Coming back";
-        const reason = resumes
-            ? "Edge restarted."
-            : "The clock on Edge was set back. The checks did not pass in time for blocking to come back by itself.";
+        const failed = state === "Administration failed";
+        const reasons: Partial<Record<SecurityState, string>> = {
+            "Coming back": "Edge restarted.",
+            "Administration failed":
+                "auth.example.test answered its health check with HTTP 503 over IPv4.",
+        };
+        const reason =
+            reasons[state] ??
+            "The clock on Edge was set back. The checks did not pass in time for blocking to come back by itself.";
         return {
             ...overview,
+            // Keep blocking was refused: the trial ended and nothing was confirmed.
+            change: failed
+                ? {
+                      id: "00000000-0000-7000-8000-000000000003",
+                      action: "confirm",
+                      at: at(-3),
+                      refused: "security_administration_unverified",
+                      measured: null,
+                  }
+                : overview.change,
             status: {
                 ...status,
                 revision: status.revision + 3,
                 requested: { mode: "block", at: at(since), actor },
-                returned: { at: at(-3), reason, resumes, confirmed: true },
-                divergence: {
-                    since: at(-3),
-                    reason,
-                    resumes,
-                    waiting: resumes
-                        ? [
-                              "Edge has not read Traefik's access log in the last 90 seconds. Blocking stays unavailable until it does.",
-                          ]
-                        : [],
-                    action: resumes ? "wait" : "activate",
+                administration: {
+                    checkedAt: at(failed ? -3 : since),
+                    failure: failed ? reason : null,
                 },
+                returned: { at: at(-3), reason, resumes, confirmed: !failed },
+                divergence: failed
+                    ? null
+                    : {
+                          since: at(-3),
+                          reason,
+                          resumes,
+                          waiting: resumes
+                              ? [
+                                    "Edge has not read Traefik's access log in the last 90 seconds. Blocking stays unavailable until it does.",
+                                ]
+                              : [],
+                          action: resumes ? "wait" : "activate",
+                      },
                 policy: resumes ? policy : null,
                 keptBlocks: resumes
                     ? [
@@ -326,7 +352,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                 history: [
                     {
                         at: at(-3),
-                        actor: "edge:guard",
+                        actor: failed ? actor : "edge:guard",
                         action: "return-to-observe",
                         target: "",
                         reason,

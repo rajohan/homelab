@@ -119,33 +119,24 @@ mod host {
         let files = (!absent.is_empty()).then(|| {
             (
                 "host-files",
-                format!(
-                    "Edge's host files are not applied yet. Missing: {}.",
-                    absent.join(", ")
-                ),
+                format!("Not applied yet. Missing: {}.", absent.join(", ")),
             )
         });
         let programs = match native::crowdsec().await {
             _ if native::crowdsec_pending() => Some((
                 "setup",
-                "An update of CrowdSec was cut short before its check. The setup returns both programs to the version they had."
+                "An update was cut short. The setup restores the earlier version."
                     .to_owned(),
             )),
             Ok([Some(service), Some(tool)]) if service == tool => None,
             Ok([Some(service), Some(tool)]) => Some((
                 "updates",
                 format!(
-                    "CrowdSec is {service} and cscli is {tool}. Updating either on the Updates page brings both to one version."
+                    "CrowdSec is {service} and cscli is {tool}. Update either on the Updates page."
                 ),
             )),
-            Ok(_) => Some((
-                "setup",
-                "CrowdSec and its command line tool are not both installed.".to_owned(),
-            )),
-            Err(_) => Some((
-                "wait",
-                "The installed CrowdSec programs do not report a version.".to_owned(),
-            )),
+            Ok(_) => Some(("setup", "CrowdSec or cscli is not installed.".to_owned())),
+            Err(_) => Some(("wait", "CrowdSec or cscli reports no version.".to_owned())),
         };
         let mut unread = Vec::new();
         for unit in [DETECTOR, TIMERS[0], TIMERS[1], TRAEFIK] {
@@ -160,14 +151,14 @@ mod host {
             Some((
                 "setup",
                 format!(
-                    "systemd has not read the files of this release for {}.",
+                    "systemd has not read the new files for {}.",
                     unread.join(", ")
                 ),
             ))
         } else if !guarded {
             Some((
                 "setup",
-                "Traefik's unit does not remove a leftover block route at its start yet."
+                "Traefik does not yet remove a leftover block route at its start."
                     .to_owned(),
             ))
         } else {
@@ -190,7 +181,7 @@ mod host {
         } else if site.elsewhere() {
             Some((
                 "setup",
-                "The sign-in CrowdSec wrote for its command line tool names another address than CrowdSec's own local API. Edge asks nothing with it. The setup starts CrowdSec again, which writes that sign-in anew."
+                "CrowdSec's sign-in for cscli names another address, so Edge asks nothing. The setup restarts CrowdSec to renew it."
                     .to_owned(),
             ))
         } else if site.healthy(1).await {
@@ -198,8 +189,7 @@ mod host {
         } else {
             Some((
                 "wait",
-                "CrowdSec runs, but its command line tool cannot sign in to it."
-                    .to_owned(),
+                "CrowdSec runs, but cscli cannot sign in.".to_owned(),
             ))
         };
         let quiet = ["agent", "guard"]
@@ -214,8 +204,7 @@ mod host {
         } else if TIMERS.iter().any(|timer| idle.contains(timer)) {
             Some((
                 "setup",
-                "The timers that start the agent and the guard do not run yet."
-                    .to_owned(),
+                "The agent and guard timers do not run yet.".to_owned(),
             ))
         } else {
             Some((
@@ -229,7 +218,7 @@ mod host {
         let signins = (!site.signins()).then(|| {
             (
                 "host-files",
-                "The route that logs Auth's answer to each sign-in is not installed, so refused sign-ins are not detected."
+                "The route that logs Auth's sign-in answers is missing, so refused sign-ins are not detected."
                     .to_owned(),
             )
         });
@@ -237,7 +226,7 @@ mod host {
             (
                 "setup",
                 if site.registered() {
-                    "CrowdSec is registered with its Central API, but its unit is not open to the network as this release ships it."
+                    "CrowdSec is registered, but its unit is not open to the network."
                 } else {
                     "CrowdSec's unit is open to the network without a registration."
                 }
