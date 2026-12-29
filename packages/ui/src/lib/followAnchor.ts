@@ -14,20 +14,21 @@ export function followAnchor(
     reference?: () => Element | Range
 ) {
     const document = button.ownerDocument;
+    const bounds = button.closest("[data-popup-bounds]") ?? document.documentElement;
     const view = window.visualViewport;
     let frame = 0;
     function place() {
         cancelAnimationFrame(frame);
         frame = 0;
         const box = (reference?.() ?? button).getBoundingClientRect();
-        // Fixed panels size to the space between the root scrollbar gutters.
-        // Anchor coordinates also include those gutters, even when empty.
-        const page = document.documentElement.getBoundingClientRect();
+        const page = bounds.getBoundingClientRect();
         const top = (view?.offsetTop ?? 0) + 8;
         const left = Math.max(page.left, view?.offsetLeft ?? 0) + 8;
         const right =
             Math.min(page.right, view ? view.offsetLeft + view.width : page.right) - 8;
         const bottom = top + (view?.height ?? document.documentElement.clientHeight) - 16;
+        panel.style.setProperty("--popup-width", Math.max(0, right - left) + "px");
+        panel.style.setProperty("--popup-center", (left + right) / 2 + "px");
         const above = box.top - top - 6;
         const below = bottom - box.bottom - 6;
         if (!reference) panel.style.setProperty("--button-width", box.width + "px");
@@ -41,7 +42,7 @@ export function followAnchor(
         panel.dataset.side = up ? "top" : "bottom";
         const start = anchor.endsWith("end") ? box.right - panel.offsetWidth : box.left;
         const x = Math.max(left, Math.min(right - panel.offsetWidth, start));
-        panel.style.left = `calc(var(--viewport-left, 0px) + ${x}px)`;
+        panel.style.left = x + "px";
         // The on-screen keyboard can reduce the visual viewport before the
         // trigger moves. Keep the panel in reach during that transition.
         const y = up ? box.top - panel.offsetHeight - 6 : box.bottom + 6;

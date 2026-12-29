@@ -77,7 +77,7 @@ export function Shell() {
                             <div
                                 ref={nativeChat ? undefined : trackVisualViewport}
                                 data-chat-workspace={chatWorkspace ? chatMode : undefined}
-                                className={`${viewportWorkspace ? "viewport-workspace h-dvh overflow-hidden" : "document-page min-h-dvh"} bg-primary-950 text-primary-50`}
+                                className={`${viewportWorkspace ? "viewport-workspace h-dvh overflow-hidden" : "document-page min-h-dvh"} flex w-screen bg-primary-950 text-primary-50`}
                             >
                                 <SkipToContent />
                                 <aside
@@ -97,9 +97,14 @@ export function Shell() {
                                     </NavigationDrawer>
                                 )}
                                 <div
-                                    className={`flex min-w-0 flex-col ${compactNavigation ? "lg:pl-18" : "lg:pl-52"} ${viewportWorkspace ? "h-full min-h-0" : "min-h-dvh"}`}
+                                    aria-hidden="true"
+                                    className="shell-edge lg:hidden"
+                                />
+                                <div
+                                    data-popup-bounds=""
+                                    className={`flex min-w-0 flex-1 flex-col ${compactNavigation ? "lg:pl-18" : "lg:pl-52"} ${viewportWorkspace ? "h-full min-h-0" : "min-h-dvh"}`}
                                 >
-                                    <header className="h-shell-header sticky top-0 z-30 flex shrink-0 items-center justify-between gap-3 border-b border-primary-700 bg-primary-950/95 px-4 backdrop-blur-lg max-[22.5rem]:gap-1 max-[22.5rem]:px-2 sm:px-5">
+                                    <header className="h-shell-header sticky top-0 z-30 flex shrink-0 items-center justify-between gap-3 border-b border-primary-700 bg-primary-950/95 px-1 backdrop-blur-lg max-[22.5rem]:gap-1 sm:px-2 xl:px-3">
                                         <div className="flex min-w-0 items-center gap-3 max-[22.5rem]:gap-1">
                                             <IconButton
                                                 icon={Menu}
@@ -188,6 +193,7 @@ export function Shell() {
                                         </footer>
                                     )}
                                 </div>
+                                <div aria-hidden="true" className="shell-edge" />
                             </div>
                         </DetailScope>
                     </InspectorScope>
