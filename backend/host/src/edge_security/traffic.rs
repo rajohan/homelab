@@ -46,7 +46,10 @@ struct Line {
     start: Option<DateTime<Utc>>,
 }
 
-/// A fingerprint of the first line, which a rotated file does not share.
+/// A fingerprint of the first line, which a rotated file does not share. A first line
+/// longer than the part that is read is told by that part: the log only grows, so no
+/// later write changes it. A client can make a line that long, and it must not pass for
+/// a log that holds nothing yet.
 fn head(file: &mut File) -> Checked<Option<String>> {
     const FAILED: &str = "security_log_unreadable";
     let mut first = vec![0; FIRST_LINE];
@@ -58,9 +61,9 @@ fn head(file: &mut File) -> Checked<Option<String>> {
             count => filled += count,
         }
     }
-    Ok(first[..filled]
-        .iter()
-        .position(|byte| *byte == b'\n')
+    let end = first[..filled].iter().position(|byte| *byte == b'\n');
+    Ok(end
+        .or((filled == FIRST_LINE).then_some(filled))
         .map(|end| hex::encode(Sha256::digest(&first[..end]))))
 }
 
