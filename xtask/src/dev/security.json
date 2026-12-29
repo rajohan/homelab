@@ -14,26 +14,37 @@
         "emergencyStop": false,
         "emergencyStopAt": null,
         "terms": null,
+        "administration": null,
         "policy": null,
         "eligibleHosts": ["media.example.test", "links.example.test", "app.example.test"],
         "scenarios": [
             {
                 "name": "homelab/auth-refused-signins",
-                "label": "Repeated refused sign-ins",
-                "description": "Auth refused more than 12 sign-ins from one client faster than one in 30 seconds.",
-                "anywhere": true
+                "label": "Sign-in burst",
+                "description": "More than 12 sign-ins refused for one client, faster than one in 30 seconds. Auth stops one account after 10 attempts in five minutes, so this is a client that tries several accounts.",
+                "anywhere": true,
+                "blocks": true
+            },
+            {
+                "name": "homelab/auth-signin-attempts",
+                "label": "Failed sign-ins",
+                "description": "More than 5 sign-ins refused for one client, faster than one a minute. Reported only: it never blocks.",
+                "anywhere": true,
+                "blocks": false
             },
             {
                 "name": "homelab/edge-denied-burst",
-                "label": "Repeated refused requests",
-                "description": "One client was refused with 401 or 403 more than 20 times faster than one request in 20 seconds.",
-                "anywhere": false
+                "label": "Access denied",
+                "description": "More than 20 answers of 401 or 403 to one client on one name, faster than one in 20 seconds.",
+                "anywhere": false,
+                "blocks": true
             },
             {
                 "name": "homelab/edge-missing-burst",
-                "label": "Repeated requests for missing pages",
-                "description": "One client asked for missing pages more than 40 times faster than one request in 10 seconds.",
-                "anywhere": false
+                "label": "Missing pages",
+                "description": "More than 40 missing pages for one client on one name, faster than one in 10 seconds.",
+                "anywhere": false,
+                "blocks": true
             }
         ],
         "limits": {
@@ -126,13 +137,13 @@
                 "source": "CrowdSec detections",
                 "available": true,
                 "lastAt": "@m:-62",
-                "detail": "Bursts of refusals and missing pages from one client on one name, and of sign-ins Auth refused. A redirect, a cancelled request, playback and a single refusal never count."
+                "detail": "Bursts of refusals and missing pages from one client on one name, and of sign-ins Auth refused. A redirect, a cancelled request, playback and a single refusal never count. An IPv6 client is counted by its /64, and a block names one address."
             },
             {
                 "source": "Sign-ins refused by Auth",
                 "available": true,
                 "lastAt": "@m:-71",
-                "detail": "Auth's answer to each sign-in, as Traefik logs it: client and status. No username, password, token or path. Only an answer that refuses the username and password counts."
+                "detail": "Auth's answer to each sign-in: client and status, no username, password, token or path. Auth stops one account after 10 attempts in five minutes with status 429, which is not logged. So guessing at one account is reported, and a client that tries several accounts can be blocked. Refusals slower than one a minute are left to Auth's limits."
             },
             {
                 "source": "CrowdSec community list and subscribed lists",
@@ -269,7 +280,7 @@
                     "listed": 0,
                     "matched": 0,
                     "unattributed": 0,
-                    "detections": 0
+                    "detections": 1
                 },
                 {
                     "hour": "@h:-17",
@@ -287,7 +298,7 @@
                     "listed": 0,
                     "matched": 0,
                     "unattributed": 0,
-                    "detections": 1
+                    "detections": 2
                 },
                 {
                     "hour": "@h:-15",
@@ -466,17 +477,24 @@
                 "events": 13,
                 "host": "auth.example.test",
                 "outcome": "would-block",
-                "shield": null
+                "shield": null,
+                "counted": null
             },
             {
                 "alert": 40,
                 "at": "@m:-47",
                 "scenario": "homelab/edge-denied-burst",
                 "client": "2001:db8:52::9",
-                "events": 27,
+                "events": 21,
                 "host": "app.example.test",
                 "outcome": "would-block",
-                "shield": null
+                "shield": null,
+                "counted": {
+                    "network": "2001:db8:52::/64",
+                    "kept": 21,
+                    "addresses": 2,
+                    "sent": 20
+                }
             },
             {
                 "alert": 39,
@@ -486,7 +504,8 @@
                 "events": 58,
                 "host": "links.example.test",
                 "outcome": "would-block",
-                "shield": null
+                "shield": null,
+                "counted": null
             },
             {
                 "alert": 38,
@@ -496,7 +515,8 @@
                 "events": 23,
                 "host": "media.example.test",
                 "outcome": "shielded",
-                "shield": "internal"
+                "shield": "internal",
+                "counted": null
             },
             {
                 "alert": 37,
@@ -506,7 +526,8 @@
                 "events": 240,
                 "host": "media.example.test",
                 "outcome": "shielded",
-                "shield": "intermediary"
+                "shield": "intermediary",
+                "counted": null
             },
             {
                 "alert": 36,
@@ -516,7 +537,8 @@
                 "events": 22,
                 "host": "app.example.test",
                 "outcome": "shielded",
-                "shield": "own"
+                "shield": "own",
+                "counted": null
             },
             {
                 "alert": 35,
@@ -526,7 +548,8 @@
                 "events": 118,
                 "host": "links.example.test",
                 "outcome": "unknown-client",
-                "shield": null
+                "shield": null,
+                "counted": null
             },
             {
                 "alert": 34,
@@ -536,7 +559,8 @@
                 "events": 44,
                 "host": "media.example.test",
                 "outcome": "exempt",
-                "shield": null
+                "shield": null,
+                "counted": null
             },
             {
                 "alert": 33,
@@ -546,7 +570,8 @@
                 "events": 14,
                 "host": "auth.example.test",
                 "outcome": "blocked",
-                "shield": null
+                "shield": null,
+                "counted": null
             },
             {
                 "alert": 32,
@@ -556,7 +581,8 @@
                 "events": 31,
                 "host": "other.example.test",
                 "outcome": "outside-scope",
-                "shield": null
+                "shield": null,
+                "counted": null
             },
             {
                 "alert": 31,
@@ -566,7 +592,35 @@
                 "events": 13,
                 "host": "auth.example.test",
                 "outcome": "before-block",
-                "shield": null
+                "shield": null,
+                "counted": null
+            },
+            {
+                "alert": 30,
+                "at": "@m:-1010",
+                "scenario": "homelab/edge-denied-burst",
+                "client": "2001:db8:7a:3::/64",
+                "events": 21,
+                "host": "app.example.test",
+                "outcome": "no-single-address",
+                "shield": null,
+                "counted": {
+                    "network": "2001:db8:7a:3::/64",
+                    "kept": 21,
+                    "addresses": 17,
+                    "sent": 0
+                }
+            },
+            {
+                "alert": 29,
+                "at": "@m:-1100",
+                "scenario": "homelab/auth-signin-attempts",
+                "client": "203.0.113.77",
+                "events": 6,
+                "host": "auth.example.test",
+                "outcome": "report-only",
+                "shield": null,
+                "counted": null
             }
         ],
         "blocks": [],

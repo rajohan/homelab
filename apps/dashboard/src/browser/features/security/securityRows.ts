@@ -108,7 +108,44 @@ const outcomes: Readonly<Record<Detection["outcome"], readonly [Tone, string, st
             "List full",
             "The block list was full, so the client was not blocked.",
         ],
+        "no-single-address": [
+            "warning",
+            "Nobody blocked",
+            "The requests came from several addresses of one IPv6 /64 and no single address sent enough of them. A block names one address, so nobody was blocked.",
+        ],
+        "report-only": [
+            "info",
+            "Reported only",
+            "This rule reports and never blocks. Auth's own limits slow these sign-ins down.",
+        ],
     };
+
+/** What a detection says about the /64 its requests were counted in.
+ * @param row - The detection.
+ * @returns The facts, or none for a client that is one IPv4 address. */
+function countedFacts(row: Detection): readonly SecurityFact[] {
+    const counted = row.counted;
+    if (!counted) return [];
+    return [
+        {
+            label: "Counted in",
+            value: counted.network,
+            detail: "An IPv6 client is counted by its /64. A block names one address.",
+        },
+        {
+            label: "Sent by this address",
+            value:
+                counted.sent > 0
+                    ? counted.sent + " of the " + counted.kept + " requests kept"
+                    : "No single address sent enough",
+            detail:
+                "From " +
+                counted.addresses +
+                (counted.addresses === 1 ? " address" : " addresses") +
+                " of the /64. An address is blocked when it sent at least a quarter of them.",
+        },
+    ];
+}
 
 const shields: Readonly<Record<NonNullable<Detection["shield"]>, string>> = {
     internal: "An internal or private address, such as the Mesh gateway.",
@@ -440,7 +477,8 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
             const held = status.keptBlocks.some((block) => block.client === row.client);
             return {
                 // Alert numbers start over when CrowdSec's database is replaced.
-                id: "detection:" + row.alert + ":" + row.at,
+                // One alert can name several addresses of a /64.
+                id: "detection:" + row.alert + ":" + row.at + ":" + row.client,
                 icon: row.outcome === "unknown-client" ? ShieldQuestion : ShieldAlert,
                 color: tone === "neutral" ? "text-primary-400" : "text-amber-300",
                 title: label(row.scenario),
@@ -466,6 +504,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     },
                     { label: "Source", value: "CrowdSec alert " + row.alert },
                     { label: "Requests counted", value: String(row.events) },
+                    ...countedFacts(row),
                     { label: "Detected", value: row.at, time: true },
                     {
                         label: "Result",

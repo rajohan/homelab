@@ -62,10 +62,23 @@ struct Terms {
     since: DateTime<Utc>,
     /// When an unconfirmed trial returns to Observe.
     deadline: Option<DateTime<Utc>>,
-    /// When Traefik last answered from the current route file.
-    verified_at: Option<DateTime<Utc>>,
+    /// When Traefik last answered from the current route file. It says nothing about
+    /// Auth or the dashboard.
+    route_confirmed_at: Option<DateTime<Utc>>,
     tried: Vec<Tried>,
     actor: String,
+}
+
+/// The last time Edge asked Auth and the dashboard through Traefik: before and after an
+/// activation, at its confirmation and before blocking comes back by itself. Each has
+/// to answer its health check as itself, and their sign-in pages have to lead to each
+/// other. Nobody signs in for it, and a public app that answers never moves it.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Administration {
+    checked_at: DateTime<Utc>,
+    /// What was wrong with the first answer that was. Nothing when all were right.
+    failure: Option<String>,
 }
 
 /// The terms an operator confirmed after a trial, kept apart from what Edge enforces.
@@ -103,6 +116,8 @@ struct Scenario {
     /// The detection is not about one public app, so its client is kept from every
     /// selected name.
     anywhere: bool,
+    /// Whether a detection of this kind can block. One that cannot only reports.
+    blocks: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -281,6 +296,25 @@ enum Verdict {
     /// The trusted proxies or the homelab's own addresses were not known.
     Unverified,
     Full,
+    /// The events were counted in the /64 of an IPv6 client and no single address sent
+    /// enough of them, so nobody is blocked.
+    NoSingleAddress,
+    /// A detection that only reports. No block is made for it in any mode.
+    ReportOnly,
+}
+
+/// How the events CrowdSec keeps of one alert were spread over the /64 of an IPv6
+/// client, which is what they were counted in.
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Counted {
+    network: String,
+    /// How many events CrowdSec keeps of the alert.
+    kept: u64,
+    /// How many addresses of the network they came from.
+    addresses: u64,
+    /// How many of them the client of the detection sent. Nothing when the detection
+    /// names no single address.
+    sent: u64,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -297,11 +331,15 @@ struct Detection {
     alert: u64,
     at: DateTime<Utc>,
     scenario: String,
+    /// The one address a block names. A detection without one has here the /64 its
+    /// events were counted in.
     client: String,
     events: u64,
     host: String,
     outcome: Verdict,
     shield: Option<Shield>,
+    /// For an IPv6 client, the /64 the events were counted in.
+    counted: Option<Counted>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -360,6 +398,7 @@ pub(in crate::ops) struct Status {
     #[serde(default)]
     emergency_stop_at: Option<String>,
     terms: Option<Terms>,
+    administration: Option<Administration>,
     pub policy: Option<Policy>,
     eligible_hosts: Vec<String>,
     scenarios: Vec<Scenario>,

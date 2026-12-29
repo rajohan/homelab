@@ -103,9 +103,10 @@ export function securityDemo(state: SecurityState): SecurityOverview {
         },
     };
     const [media = "", , app = ""] = status.eligibleHosts;
-    const [signins = "", denied = "", missing = ""] = status.scenarios.map(
-        (row) => row.name
-    );
+    // Every detection that can block. One that only reports is never a term.
+    const [signins = "", denied = "", missing = ""] = status.scenarios
+        .filter((row) => row.blocks)
+        .map((row) => row.name);
     const lists = ["community"];
     const overview: SecurityOverview = {
         ...empty,
@@ -394,11 +395,12 @@ export function securityDemo(state: SecurityState): SecurityOverview {
             revision: status.revision + (trial ? 1 : 2),
             actual: trial ? "trial" : "block",
             requested: { mode: "block", at: at(since), actor },
+            administration: { checkedAt: at(since), failure: null },
             terms: {
                 ...terms,
                 since: at(since),
                 deadline: trial ? at(3) : null,
-                verifiedAt: at(0),
+                routeConfirmedAt: at(0),
                 tried: [
                     {
                         host: media,
@@ -452,6 +454,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                               host: media,
                               outcome: "already-blocked" as const,
                               shield: null,
+                              counted: null,
                           },
                       ]),
                 ...blocks.map((block) => ({
@@ -463,6 +466,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                     host: block.host,
                     outcome: "blocked" as const,
                     shield: null,
+                    counted: null,
                 })),
                 ...status.detections.map((row) =>
                     row.outcome === "would-block"

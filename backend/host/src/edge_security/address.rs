@@ -40,8 +40,21 @@ impl Net {
         }
     }
 
-    fn holds(self, ip: IpAddr) -> bool {
+    pub(super) fn holds(self, ip: IpAddr) -> bool {
         self.prefix == 0 || (bits(ip) ^ self.bits) >> (128 - self.prefix) == 0
+    }
+
+    /// The one address of a network that holds no other.
+    pub(super) fn only(self) -> Option<IpAddr> {
+        (self.prefix == 128).then(|| IpAddr::V6(Ipv6Addr::from(self.bits)).to_canonical())
+    }
+
+    /// The network as text, when it is the /64 of an IPv6 address: the size Edge's
+    /// detections count an IPv6 client by.
+    pub(super) fn sixty_four(self) -> Option<String> {
+        let network = Ipv6Addr::from(self.bits & !u128::from(u64::MAX));
+        (self.prefix == 64 && network.to_ipv4_mapped().is_none())
+            .then(|| format!("{network}/64"))
     }
 }
 

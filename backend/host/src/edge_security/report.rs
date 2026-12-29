@@ -33,13 +33,13 @@ fn coverage(site: &Site, state: &State, lists: &Lists, now: DateTime<Utc>) -> Va
             "source": "CrowdSec detections",
             "available": detecting,
             "lastAt": state.detector.read_at,
-            "detail": "Bursts of refusals and missing pages from one client on one name, and of sign-ins Auth refused. A redirect, a cancelled request, playback and a single refusal never count.",
+            "detail": "Bursts of refusals and missing pages from one client on one name, and of sign-ins Auth refused. A redirect, a cancelled request, playback and a single refusal never count. An IPv6 client is counted by its /64, and a block names one address.",
         },
         {
             "source": "Sign-ins refused by Auth",
             "available": reading && detecting && site.signins(),
             "lastAt": signins.map(|route| route.last_at),
-            "detail": "Auth's answer to each sign-in, as Traefik logs it: client and status. No username, password, token or path. Only an answer that refuses the username and password counts.",
+            "detail": "Auth's answer to each sign-in: client and status, no username, password, token or path. Auth stops one account after 10 attempts in five minutes with status 429, which is not logged. So guessing at one account is reported, and a client that tries several accounts can be blocked. Refusals slower than one a minute are left to Auth's limits.",
         },
         {
             "source": "CrowdSec community list and subscribed lists",
@@ -207,7 +207,7 @@ pub(super) async fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Val
             "banMinutes": terms.ban_seconds / 60,
             "since": terms.since,
             "deadline": terms.deadline,
-            "verifiedAt": terms.verified_at,
+            "routeConfirmedAt": terms.verified_at,
             "tried": tried,
             "actor": terms.actor,
         })
@@ -230,6 +230,7 @@ pub(super) async fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Val
                 "label": label,
                 "description": description,
                 "anywhere": detect::anywhere(name),
+                "blocks": !detect::reports(name),
             })
         })
         .collect::<Vec<_>>();
@@ -267,6 +268,9 @@ pub(super) async fn build(site: &Site, state: &State, now: DateTime<Utc>) -> Val
         // Which stop it is. An operator acknowledges this one and no later one.
         "emergencyStopAt": site.stop_set(),
         "terms": terms,
+        "administration": state.administration.as_ref().map(|asked| {
+            json!({"checkedAt": asked.at, "failure": asked.failure})
+        }),
         "policy": policy,
         "eligibleHosts": site.hosts,
         "scenarios": scenarios,

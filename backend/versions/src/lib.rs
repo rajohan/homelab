@@ -510,7 +510,7 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
             "Traefik did not confirm the block route. Edge is in Observe and nothing is blocked."
         }
         ("edge-security-control", "security_administration_unverified") => {
-            "Auth or the dashboard did not answer from their own routes. Edge is in Observe and nothing is blocked."
+            "Auth or the dashboard did not answer as itself through Edge. Edge is in Observe and nothing is blocked. The Security section names the answer that was wrong."
         }
         ("edge-security-control", "security_not_in_trial") => {
             "No trial is running on Edge. Review the current status."

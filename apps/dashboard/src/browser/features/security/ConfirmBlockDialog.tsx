@@ -86,11 +86,11 @@ export function ConfirmBlockDialog({
                             ),
                         },
                         {
-                            label: "Administration last verified",
-                            value: terms.verifiedAt ? (
-                                <Timestamp value={terms.verifiedAt} />
+                            label: "Block route last confirmed",
+                            value: terms.routeConfirmedAt ? (
+                                <Timestamp value={terms.routeConfirmedAt} />
                             ) : (
-                                "Not verified"
+                                "Not confirmed"
                             ),
                         },
                     ]}

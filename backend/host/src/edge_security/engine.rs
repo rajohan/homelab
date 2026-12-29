@@ -7,14 +7,15 @@
 //! them, and then only an operator who confirms Block again turns blocking on.
 use super::{
     AGENT_QUIET, AHEAD, AWAY, CONTACT_QUIET, Checked, RESUME, Site,
-    address::{self, Shield, Shields},
+    address::{Net, Shield, Shields},
     central, control,
     detect::{self, Seen},
     lists::{self, Lists, Wanted},
     probe::{self, Lifted},
     random, rule, setup,
     state::{
-        self, Block, Detection, Enforcement, Mode, Outcome, Requested, Returned, State,
+        self, Block, Counted, Detection, Enforcement, Mode, Outcome, Requested, Returned,
+        State,
     },
     traffic,
 };
@@ -35,6 +36,15 @@ const CLOCK: &str = "The clock on Edge was set back.";
 const UNCHECKED: &str = "The addresses that are never blocked could not be read.";
 const UNFINISHED: &str = "The activation ended before Traefik confirmed the block route.";
 const UNCONFIRMED: &str = "Traefik did not confirm the changed block route.";
+/// An address is blocked for a burst counted in its /64 when it sent at least one in
+/// four of the events CrowdSec keeps of the alert, and never for fewer than three. A
+/// neighbour in the same network that made a mistake or two meanwhile is not blocked,
+/// and neither is anybody when the burst was spread thinner than that.
+const SHARE: u64 = 4;
+const FEWEST: u64 = 3;
+/// A burst of refused sign-ins is reported at the lower limit before it reaches the
+/// one that blocks. The second alert within this time is about the same sign-ins.
+const REPORTED: TimeDelta = TimeDelta::minutes(10);
 
 /// Remove the route file. A file that is already gone is the wanted result.
 fn remove(site: &Site) -> Checked<bool> {
@@ -342,26 +352,60 @@ pub(super) async fn publish(
     live
 }
 
-/// What a detection leads to. A block needs every answer to be known: one client, the
-/// trusted proxies, the homelab's own addresses, the confirmed names and detections.
+/// Whom an alert gives grounds to block.
+enum Named {
+    /// The alert does not name what one of Edge's detections counts by.
+    Nobody,
+    /// One IPv4 address. Every event came from it.
+    Address(IpAddr),
+    /// The /64 of an IPv6 client, how many of its addresses the kept events came from,
+    /// and the addresses that sent enough of them, with how many each sent.
+    Network(String, u64, Vec<(IpAddr, u64)>),
+}
+
+fn named(seen: &Seen) -> Named {
+    let Some(unit) = Net::parse(&seen.counted) else {
+        return Named::Nobody;
+    };
+    if let Some(address) = unit.only().filter(IpAddr::is_ipv4) {
+        return Named::Address(address);
+    }
+    let Some(network) = unit.sixty_four() else {
+        return Named::Nobody;
+    };
+    let inside = seen
+        .senders
+        .iter()
+        .filter(|(sender, _)| sender.is_ipv6() && unit.holds(*sender));
+    let addresses = inside.clone().count() as u64;
+    let enough = inside
+        .filter(|(_, sent)| *sent >= FEWEST && sent * SHARE >= seen.kept)
+        .copied()
+        .collect();
+    Named::Network(network, addresses, enough)
+}
+
+/// What a detection leads to for one address. A block needs every answer to be known:
+/// the trusted proxies, the homelab's own addresses, the confirmed names and detections.
 fn judge(
     site: &Site,
     state: &State,
     shields: Option<&Shields>,
     seen: &Seen,
+    client: IpAddr,
     now: DateTime<Utc>,
-) -> (Outcome, Option<Shield>, Option<IpAddr>) {
-    let Some(client) = address::single(&seen.client) else {
-        return (Outcome::UnknownClient, None, None);
-    };
+) -> (Outcome, Option<Shield>) {
     let Some(shields) = shields else {
-        return (Outcome::Unverified, None, Some(client));
+        return (Outcome::Unverified, None);
     };
     if let Some(shield) = shields.of(client) {
-        return (Outcome::Shielded, Some(shield), Some(client));
+        return (Outcome::Shielded, Some(shield));
     }
     if state.exempt(client, now) {
-        return (Outcome::Exempt, None, Some(client));
+        return (Outcome::Exempt, None);
+    }
+    if detect::reports(&seen.scenario) {
+        return (Outcome::ReportOnly, None);
     }
     // A refused sign-in is not about one public name. Its client is kept from the
     // names the operator selected, and never from Auth.
@@ -382,7 +426,7 @@ fn judge(
         Some(_) if state.blocks.len() >= state::BLOCKS => Outcome::Full,
         Some(_) => Outcome::Blocked,
     };
-    (outcome, None, Some(client))
+    (outcome, None)
 }
 
 /// Record new detections and, outside Observe, block for them. Returns whether the
@@ -405,41 +449,90 @@ fn apply(
         {
             continue;
         }
-        let (outcome, shield, client) = judge(site, state, shields, &seen, now);
-        if let (Outcome::Blocked, Some(client), Some(terms)) =
-            (outcome, client, &state.enforcement)
-        {
-            let until = now + TimeDelta::seconds(terms.ban_seconds);
-            state.blocks.push(Block {
-                client,
-                alert: seen.alert,
-                scenario: seen.scenario.clone(),
-                host: seen.host.clone(),
-                since: now,
-                until,
-                rejected: 0,
+        // One row for each address the alert gives grounds to block, or one that says
+        // why it names none.
+        let (unit, rows) = match named(&seen) {
+            Named::Nobody => (seen.counted.clone(), vec![(None, None)]),
+            Named::Address(address) => (address.to_string(), vec![(Some(address), None)]),
+            Named::Network(network, addresses, enough) => {
+                let counted = |sent| Counted {
+                    network: network.clone(),
+                    kept: seen.kept,
+                    addresses,
+                    sent,
+                };
+                let rows = match enough.as_slice() {
+                    [] => vec![(None, Some(counted(0)))],
+                    enough => enough
+                        .iter()
+                        .map(|(address, sent)| (Some(*address), Some(counted(*sent))))
+                        .collect(),
+                };
+                (network, rows)
+            }
+        };
+        // The alert of the limit that blocks takes the place of the report the lower
+        // limit made of the same sign-ins, and is not one more detection.
+        let before = state.detections.len();
+        if seen.scenario == detect::SIGNINS {
+            state.detections.retain(|row| {
+                row.scenario != detect::ATTEMPTS
+                    || row.unit() != unit
+                    || row.at > seen.at
+                    || seen.at - row.at > REPORTED
             });
-            state.note(
-                now,
-                AGENT,
-                "block",
-                &client.to_string(),
-                &seen.scenario,
-                &format!("Blocked for {} minutes.", terms.ban_seconds / 60),
-            );
-            changed = true;
         }
-        state.traffic.detected(seen.at);
-        state.detections.push_front(Detection {
-            alert: seen.alert,
-            at: seen.at,
-            scenario: seen.scenario,
-            client: client.map_or(seen.client, |client| client.to_string()),
-            events: seen.events,
-            host: seen.host,
-            outcome,
-            shield,
-        });
+        if state.detections.len() == before {
+            state.traffic.detected(seen.at);
+        }
+        for (client, counted) in rows {
+            let (outcome, shield) = match (client, &counted) {
+                (Some(client), _) => judge(site, state, shields, &seen, client, now),
+                (None, Some(_)) => (Outcome::NoSingleAddress, None),
+                (None, None) => (Outcome::UnknownClient, None),
+            };
+            if let (Outcome::Blocked, Some(client), Some(terms)) =
+                (outcome, client, &state.enforcement)
+            {
+                let until = now + TimeDelta::seconds(terms.ban_seconds);
+                let minutes = terms.ban_seconds / 60;
+                state.blocks.push(Block {
+                    client,
+                    alert: seen.alert,
+                    scenario: seen.scenario.clone(),
+                    host: seen.host.clone(),
+                    since: now,
+                    until,
+                    rejected: 0,
+                });
+                let grounds = counted.as_ref().map_or(String::new(), |counted| {
+                    format!(
+                        " It sent {} of the {} requests kept of a burst counted in {}.",
+                        counted.sent, counted.kept, counted.network
+                    )
+                });
+                state.note(
+                    now,
+                    AGENT,
+                    "block",
+                    &client.to_string(),
+                    &seen.scenario,
+                    &format!("Blocked for {minutes} minutes.{grounds}"),
+                );
+                changed = true;
+            }
+            state.detections.push_front(Detection {
+                alert: seen.alert,
+                at: seen.at,
+                scenario: seen.scenario.clone(),
+                client: client.map_or_else(|| unit.clone(), |client| client.to_string()),
+                events: seen.events,
+                host: seen.host.clone(),
+                outcome,
+                shield,
+                counted,
+            });
+        }
     }
     state.detections.truncate(state::DETECTIONS);
     changed
@@ -704,7 +797,10 @@ async fn resume(
     if !state.lingering.is_empty() || !before.open || !before.answered {
         return Ok(());
     }
-    if !probe::administration(site, &random()?).await {
+    if control::administered(site, state, &random()?)
+        .await
+        .is_err()
+    {
         return Ok(());
     }
     let (Ok(boot), Ok(traefik)) = (site.boot(), site.traefik().await) else {
@@ -759,14 +855,8 @@ async fn resume(
         .as_ref()
         .map(|terms| terms.nonce.clone())
         .unwrap_or_default();
-    if !probe::administration(site, &nonce).await {
-        return release(
-            site,
-            state,
-            now,
-            AGENT,
-            "The administration names did not answer from their own routes.",
-        );
+    if let Err(failure) = control::administered(site, state, &nonce).await {
+        return release(site, state, now, AGENT, &failure);
     }
     state.returned = None;
     state.note(
@@ -797,9 +887,9 @@ async fn enforce(
     let Some(terms) = &state.enforcement else {
         return Ok(());
     };
-    // An activation saves its terms before Traefik confirms them, and checks the
-    // administration names after. Terms without that confirmation belong to a run that
-    // never finished, and the agent does not finish it.
+    // An activation saves its terms before Traefik confirms them. Terms without that
+    // confirmation belong to a run that never finished, and the agent does not finish
+    // it.
     if terms.verified_at.is_none() {
         return release(site, state, now, AGENT, UNFINISHED);
     }

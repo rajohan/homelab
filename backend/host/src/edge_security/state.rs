@@ -66,6 +66,15 @@ pub(super) struct Returned {
     pub confirmed: bool,
 }
 
+/// The last time Auth and the dashboard were asked through Traefik.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Administration {
+    pub at: DateTime<Utc>,
+    /// What was wrong with the first answer that was, in a sentence.
+    pub failure: Option<String>,
+}
+
 /// What the operator confirmed with "Keep blocking": the wish to block, apart from
 /// whether Edge blocks right now. It survives a return to Observe that an ordinary
 /// restart caused. An emergency stop, a chosen Observe and a failed check remove it.
@@ -205,6 +214,26 @@ pub(super) enum Outcome {
     Unverified,
     /// The block list was full.
     Full,
+    /// The events were counted in the /64 of an IPv6 client, and no single address
+    /// sent enough of them, so nobody is blocked.
+    NoSingleAddress,
+    /// A detection that only reports. No block is made for it.
+    ReportOnly,
+}
+
+/// How the events CrowdSec keeps of one alert were spread over the /64 of an IPv6
+/// client, which is what they were counted in.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Counted {
+    pub network: String,
+    /// How many events CrowdSec keeps of the alert.
+    pub kept: u64,
+    /// How many addresses of the network they came from.
+    pub addresses: u64,
+    /// How many of them the client of the detection sent. Nothing when the detection
+    /// names no single address.
+    pub sent: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -213,11 +242,25 @@ pub(super) struct Detection {
     pub alert: u64,
     pub at: DateTime<Utc>,
     pub scenario: String,
+    /// The one address a block names. A detection without one has here what the alert
+    /// names: the /64 its events were counted in.
     pub client: String,
     pub events: u64,
     pub host: String,
     pub outcome: Outcome,
     pub shield: Option<Shield>,
+    /// For an IPv6 client, the /64 the events were counted in.
+    pub counted: Option<Counted>,
+}
+
+impl Detection {
+    /// What CrowdSec counted the events by: the /64 of an IPv6 client, or the address.
+    pub(super) fn unit(&self) -> &str {
+        match &self.counted {
+            Some(counted) => &counted.network,
+            None => &self.client,
+        }
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -430,6 +473,10 @@ pub(super) struct State {
     pub returned: Option<Returned>,
     pub policy: Option<Policy>,
     pub enforcement: Option<Enforcement>,
+    /// Asked before and after an activation, at its confirmation and before blocking
+    /// comes back by itself. Nothing else moves it: Traefik's answer about a route
+    /// file is `Enforcement::verified_at`.
+    pub administration: Option<Administration>,
     pub lingering: Vec<Lingering>,
     pub blocks: Vec<Block>,
     pub exemptions: Vec<Exemption>,

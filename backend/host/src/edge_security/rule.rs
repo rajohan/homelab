@@ -109,6 +109,38 @@ fn scope(hosts: &[String], guarded: &[String]) -> String {
     }
 }
 
+/// Every way the last entry of `X-Forwarded-For` can write a blocked address, so a
+/// block meets the address a detection counted however the proxy writes it. An IPv4
+/// address has one writing, which a proxy on an IPv6 socket can put `::ffff:` before.
+/// An IPv6 address has its eight groups with or without leading zeros, and `::` in the
+/// place of any run of its zero groups; the pattern is matched without regard to case.
+fn forwarded(ip: IpAddr) -> String {
+    let IpAddr::V6(ip) = ip else {
+        return format!("(?:::ffff:)?{}", ip.to_string().replace('.', r"\."));
+    };
+    let groups = ip.segments();
+    let written = |groups: &[u16]| {
+        let digits = |group: &u16| match format!("{group:x}") {
+            digits if digits.len() == 4 => digits,
+            digits => format!("0{{0,{}}}{digits}", 4 - digits.len()),
+        };
+        groups.iter().map(digits).collect::<Vec<_>>().join(":")
+    };
+    let mut forms = vec![written(&groups)];
+    for from in 0..groups.len() {
+        for to in from..groups.len() {
+            if groups[from..=to].iter().all(|group| *group == 0) {
+                forms.push(format!(
+                    "{}::{}",
+                    written(&groups[..from]),
+                    written(&groups[to + 1..])
+                ));
+            }
+        }
+    }
+    forms.join("|")
+}
+
 /// A request is refused when it is for a selected name, is not an administration path
 /// with a private route of its own, and comes from a named address. An address is
 /// matched as the connecting peer, and as the last entry of `X-Forwarded-For`; Traefik
@@ -128,7 +160,7 @@ fn expression(
     if !blocked.is_empty() {
         let forwarded = blocked
             .iter()
-            .map(|ip| ip.to_string().replace('.', r"\."))
+            .map(|ip| forwarded(*ip))
             .collect::<Vec<_>>()
             .join("|");
         clients.push(format!(

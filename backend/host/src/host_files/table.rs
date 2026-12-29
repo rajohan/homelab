@@ -1696,6 +1696,12 @@ pub(super) const FILES: &[Entry] = &[
         ),
     ),
     crowdsec(
+        "/etc/crowdsec/scenarios/homelab-auth-signin-attempts.yaml",
+        include_bytes!(
+            "../../files/edge/etc/crowdsec/scenarios/homelab-auth-signin-attempts.yaml"
+        ),
+    ),
+    crowdsec(
         "/etc/crowdsec/console.yaml",
         include_bytes!("../../files/edge/etc/crowdsec/console.yaml"),
     ),

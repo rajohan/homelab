@@ -10732,6 +10732,20 @@ export interface Overview {
              */
             | "trial";
         /**
+         * The last time Edge asked Auth and the dashboard through Traefik: before and after an
+         * activation, at its confirmation and before blocking comes back by itself. Each has
+         * to answer its health check as itself, and their sign-in pages have to lead to each
+         * other. Nobody signs in for it, and a public app that answers never moves it.
+         */
+        administration: {
+            checkedAt: string;
+            /**
+             * What was wrong with the first answer that was. Nothing when all were right.
+             */
+            failure: string | null;
+            [k: string]: unknown;
+        } | null;
+        /**
          * The blocks Traefik can refuse with right now.
          */
         blocks: {
@@ -10824,7 +10838,31 @@ export interface Overview {
         detections: {
             alert: number;
             at: string;
+            /**
+             * The one address a block names. A detection without one has here the /64 its
+             * events were counted in.
+             */
             client: string;
+            /**
+             * For an IPv6 client, the /64 the events were counted in.
+             */
+            counted: {
+                /**
+                 * How many addresses of the network they came from.
+                 */
+                addresses: number;
+                /**
+                 * How many events CrowdSec keeps of the alert.
+                 */
+                kept: number;
+                network: string;
+                /**
+                 * How many of them the client of the detection sent. Nothing when the detection
+                 * names no single address.
+                 */
+                sent: number;
+                [k: string]: unknown;
+            } | null;
             events: number;
             host: string;
             outcome:
@@ -10855,7 +10893,16 @@ export interface Overview {
                 /**
                  * The trusted proxies or the homelab's own addresses were not known.
                  */
-                | "unverified";
+                | "unverified"
+                /**
+                 * The events were counted in the /64 of an IPv6 client and no single address sent
+                 * enough of them, so nobody is blocked.
+                 */
+                | "no-single-address"
+                /**
+                 * A detection that only reports. No block is made for it in any mode.
+                 */
+                | "report-only";
             scenario: string;
             shield: "internal" | "intermediary" | "own" | "unroutable" | null;
             [k: string]: unknown;
@@ -11044,6 +11091,10 @@ export interface Overview {
              * selected name.
              */
             anywhere: boolean;
+            /**
+             * Whether a detection of this kind can block. One that cannot only reports.
+             */
+            blocks: boolean;
             description: string;
             label: string;
             name: string;
@@ -11083,6 +11134,11 @@ export interface Overview {
              * The external lists whose addresses are refused.
              */
             lists: string[];
+            /**
+             * When Traefik last answered from the current route file. It says nothing about
+             * Auth or the dashboard.
+             */
+            routeConfirmedAt: string | null;
             scenarios: string[];
             /**
              * Only detections made after this moment can block.
@@ -11103,10 +11159,6 @@ export interface Overview {
                 redirected: number;
                 [k: string]: unknown;
             }[];
-            /**
-             * When Traefik last answered from the current route file.
-             */
-            verifiedAt: string | null;
             [k: string]: unknown;
         } | null;
         traffic: {

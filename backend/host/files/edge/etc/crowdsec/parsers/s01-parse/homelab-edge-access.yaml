@@ -5,6 +5,12 @@
 # routes refused, which would otherwise count again as a refusal.
 # Traefik routes a name in any case and with one trailing dot to the same app, so the
 # name is kept in lower case without that dot: one client and app is one bucket.
+# The detections count by one IPv4 address, or by the /64 an IPv6 address is in: one
+# household or one server holds a whole /64, so a sender that moves to its next address
+# is still counted as the same one. That unit is written as a network of exactly its
+# size, and the address itself stays in every event, because a block names one address.
+# An IPv4 address that is written as an IPv6 one, `::ffff:` before it, is that one
+# address: its unit is the whole of the written address.
 onsuccess: next_stage
 name: homelab/edge-access
 description: "Read the minimal Traefik access log of Edge"
@@ -24,6 +30,8 @@ statics:
     value: http
   - meta: source_ip
     expression: "TrimSpace(Split(evt.Unmarshaled.edge.ClientHost, ',')[-1])"
+  - meta: client
+    expression: "IpToRange(evt.Meta.source_ip, !IsIPV4(evt.Meta.source_ip) ? '/64' : evt.Meta.source_ip contains ':' ? '/128' : '/32')"
   - meta: http_status
     expression: "string(int(evt.Unmarshaled.edge.DownstreamStatus))"
   # The route tells Auth's answer to a sign-in from a request to a public app.

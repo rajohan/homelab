@@ -6,11 +6,13 @@ use super::{
     AGENT_QUIET, Checked, Site, TRIAL,
     address::{self, Shields},
     central,
-    detect::SCENARIOS,
+    detect::{self, SCENARIOS},
     engine::{let_go, publish, release, review, settle},
     lists::Lists,
     probe, random, report, rule, setup,
-    state::{self, Enforcement, Exemption, Mode, Policy, Requested, State},
+    state::{
+        self, Administration, Enforcement, Exemption, Mode, Policy, Requested, State,
+    },
     traffic,
 };
 use chrono::{DateTime, TimeDelta, Utc};
@@ -184,7 +186,7 @@ async fn activate(
     if !state.lingering.is_empty() || !before.open || !before.answered {
         return Err("security_edge_unreachable");
     }
-    if !probe::administration(site, &random()?).await {
+    if administered(site, state, &random()?).await.is_err() {
         return Err("security_administration_unverified");
     }
     let boot = site.boot()?;
@@ -203,8 +205,10 @@ async fn activate(
     });
     state.enforcement = Some(Enforcement {
         hosts: hosts.clone(),
+        // Every detection that can block. One that only reports is not a term.
         scenarios: SCENARIOS
             .iter()
+            .filter(|(name, ..)| !detect::reports(name))
             .map(|(name, ..)| (*name).to_owned())
             .collect(),
         lists: sources.clone(),
@@ -241,6 +245,13 @@ async fn activate(
         shown.as_deref(),
     )
     .await;
+    let unverified = match &state.enforcement {
+        Some(terms) if published => {
+            let nonce = terms.nonce.clone();
+            administered(site, state, &nonce).await.err()
+        }
+        _ => None,
+    };
     let failed = if !published {
         Some(if site.stop_set() == shown {
             (
@@ -250,11 +261,8 @@ async fn activate(
         } else {
             again
         })
-    } else if !administered(site, state).await {
-        Some((
-            "The administration names did not answer from their own routes.",
-            "security_administration_unverified",
-        ))
+    } else if let Some(failure) = &unverified {
+        Some((failure.as_str(), "security_administration_unverified"))
     } else if site.stop_set() != shown {
         Some(again)
     } else {
@@ -290,13 +298,19 @@ async fn activate(
     Ok(json!({"trialUntil": deadline}))
 }
 
-/// Whether the administration names answer from their own routes while Traefik uses
-/// the route file on record.
-async fn administered(site: &Site, state: &State) -> bool {
-    match &state.enforcement {
-        Some(terms) => probe::administration(site, &terms.nonce).await,
-        None => false,
-    }
+/// Ask Auth and the dashboard through Traefik with the probe value of a route file,
+/// and keep what they answered. A failure says which answer was wrong.
+pub(super) async fn administered(
+    site: &Site,
+    state: &mut State,
+    nonce: &str,
+) -> Result<(), String> {
+    let answer = probe::administration(site, nonce).await;
+    state.administration = Some(Administration {
+        at: Utc::now(),
+        failure: answer.clone().err(),
+    });
+    answer
 }
 
 async fn confirm(
@@ -335,14 +349,8 @@ async fn confirm(
         )?;
         return Err("security_enforcement_unverified");
     }
-    if !probe::administration(site, &nonce).await {
-        release(
-            site,
-            state,
-            now,
-            &request.actor,
-            "The administration names did not answer from their own routes.",
-        )?;
+    if let Err(failure) = administered(site, state, &nonce).await {
+        release(site, state, now, &request.actor, &failure)?;
         return Err("security_administration_unverified");
     }
     let Some(terms) = &state.enforcement else {

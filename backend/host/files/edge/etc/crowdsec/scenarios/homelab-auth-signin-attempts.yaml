@@ -1,0 +1,21 @@
+# The same refused sign-ins as the detection beside this one, with a lower limit. Edge
+# only reports it and never blocks for it. Auth allows 10 attempts on one account in
+# five minutes and then answers 429, which Traefik does not log, so a client that keeps
+# trying one account never fills the other bucket. This one fills at the sixth refusal
+# while they come faster than one a minute. A person who mistypes a password a few
+# times stays below it. A client that stays below one refusal a minute is not reported
+# here either: Auth's limits are what applies to it.
+type: leaky
+name: homelab/auth-signin-attempts
+description: "Auth refuses several sign-ins from one client within minutes"
+filter: "evt.Meta.log_type == 'homelab_edge_access' && evt.Meta.router == 'homelab-auth-signin@file' && evt.Meta.http_status == '401'"
+groupby: "evt.Meta.client"
+scope:
+  type: Range
+  expression: "evt.Meta.client"
+capacity: 5
+leakspeed: 60s
+blackhole: 5m
+labels:
+  remediation: false
+  service: auth

@@ -1,19 +1,28 @@
 # One bucket for each client. Traefik logs Auth's answer to each sign-in on a route of
 # its own, and Auth answers 401 only when it refuses the username and password. A
-# mistyped password is one event: only a client that keeps failing faster than the
-# bucket leaks fills it. A redirect is never counted, and neither is an answer Auth
-# gives for another reason. Auth's own limits on sign-in attempts stay as they are and
-# act first. After an alert the same client stays silent for five minutes, so one burst
-# is one alert.
+# redirect is never counted, and neither is an answer Auth gives for another reason:
+# once Auth's own limit is reached it answers 429, which Traefik does not log.
+# Auth allows 10 attempts on one account in five minutes, and this bucket leaks one
+# refusal every 30 seconds. Attempts on a single account therefore stay below it unless
+# they come right before and after Auth starts a new five minutes: what fills it is a
+# client that tries several accounts. The detection beside this one reports the lower
+# numbers. Auth's limits stay as they are and act first.
+# The sign-ins are counted as the parser names the client: by one IPv4 address, or by
+# the /64 of an IPv6 address, which is also what Auth counts by. The alert keeps every
+# refusal of the burst with the address it came from, which is how Edge finds the
+# single addresses that sent enough of them to be blocked. After an alert the same
+# client stays silent for five minutes, so one burst is one alert.
 type: leaky
 name: homelab/auth-refused-signins
 description: "Auth refuses sign-ins from one client again and again"
 filter: "evt.Meta.log_type == 'homelab_edge_access' && evt.Meta.router == 'homelab-auth-signin@file' && evt.Meta.http_status == '401'"
-groupby: "evt.Meta.source_ip"
+groupby: "evt.Meta.client"
+scope:
+  type: Range
+  expression: "evt.Meta.client"
 capacity: 12
 leakspeed: 30s
 blackhole: 5m
-cache_size: 5
 labels:
   remediation: true
   service: auth

@@ -1,40 +1,57 @@
 //! What CrowdSec detected. CrowdSec only detects: its decisions are never read, so a
 //! manual, imported or leftover decision cannot reach the route file. Only an alert that
-//! one of Edge's own detections raised for one client counts.
-use super::{Checked, Site, rule, state::Detector};
+//! one of Edge's own detections raised counts.
+//!
+//! The detections count by a network of exactly one client's size: an IPv4 address
+//! with `/32`, or the `/64` an IPv6 address is in. That is what an alert names. A block
+//! names one address, so each alert is read with the events CrowdSec keeps of it, which
+//! say how many each address of that network sent.
+use super::{Checked, Site, address, rule, state::Detector};
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
-use std::time::Duration;
+use std::{cmp::Reverse, collections::BTreeMap, net::IpAddr, time::Duration};
 
-/// Sign-ins that Auth refused. It is the one detection that is not about a public name.
-const SIGNINS: &str = "homelab/auth-refused-signins";
+/// Sign-ins that Auth refused, with the limit that blocks.
+pub(super) const SIGNINS: &str = "homelab/auth-refused-signins";
+/// The same sign-ins with a lower limit. It reports, and no block is ever made for it.
+pub(super) const ATTEMPTS: &str = "homelab/auth-signin-attempts";
 
 /// The detections Edge ships, with their names for an operator. Two read the fields
 /// Traefik's access log keeps, where a status alone says little: each needs a burst from
 /// one client on one name, and a redirect, a cancelled request, playback and a single
-/// refusal never count. One reads the sign-ins Auth itself refused.
-pub(super) const SCENARIOS: [(&str, &str, &str); 3] = [
+/// refusal never count. Two read the sign-ins Auth itself refused.
+pub(super) const SCENARIOS: [(&str, &str, &str); 4] = [
     (
         SIGNINS,
-        "Repeated refused sign-ins",
-        "Auth refused more than 12 sign-ins from one client faster than one in 30 seconds.",
+        "Sign-in burst",
+        "More than 12 sign-ins refused for one client, faster than one in 30 seconds. Auth stops one account after 10 attempts in five minutes, so this is a client that tries several accounts.",
+    ),
+    (
+        ATTEMPTS,
+        "Failed sign-ins",
+        "More than 5 sign-ins refused for one client, faster than one a minute. Reported only: it never blocks.",
     ),
     (
         "homelab/edge-denied-burst",
-        "Repeated refused requests",
-        "One client was refused with 401 or 403 more than 20 times faster than one request in 20 seconds.",
+        "Access denied",
+        "More than 20 answers of 401 or 403 to one client on one name, faster than one in 20 seconds.",
     ),
     (
         "homelab/edge-missing-burst",
-        "Repeated requests for missing pages",
-        "One client asked for missing pages more than 40 times faster than one request in 10 seconds.",
+        "Missing pages",
+        "More than 40 missing pages for one client on one name, faster than one in 10 seconds.",
     ),
 ];
 
 /// Whether a detection is about a client and not about one public name. Its client is
 /// kept from the names an operator selected. Auth itself is never blocked.
 pub(super) fn anywhere(scenario: &str) -> bool {
-    scenario == SIGNINS
+    scenario == SIGNINS || scenario == ATTEMPTS
+}
+
+/// Whether a detection only reports. No block is made for it in any mode.
+pub(super) fn reports(scenario: &str) -> bool {
+    scenario == ATTEMPTS
 }
 
 #[derive(Deserialize)]
@@ -69,9 +86,15 @@ pub(super) struct Seen {
     pub alert: u64,
     pub at: DateTime<Utc>,
     pub scenario: String,
-    pub client: String,
+    /// What CrowdSec counted the events by, as the alert names it.
+    pub counted: String,
     pub events: u64,
     pub host: String,
+    /// How many events CrowdSec keeps of the alert: the whole burst that filled the
+    /// bucket.
+    pub kept: u64,
+    /// The addresses those events came from and how many each sent, the busiest first.
+    pub senders: Vec<(IpAddr, u64)>,
 }
 
 pub(super) struct Reading {
@@ -88,8 +111,9 @@ pub(super) struct Reading {
 
 /// Alerts newer than `cursor`. CrowdSec keeps a week of alerts; a day is far more than
 /// the time between two runs, and an alert older than the cursor is never returned.
-/// Only alerts about one address are asked for: a list somebody imported is one alert of
-/// any size, and it could never be a detection. `known` is what the last reading left.
+/// Only alerts about a network are asked for, which is how Edge's detections name what
+/// they counted by: a list somebody imported is one alert of any size, and it could
+/// never be a detection. `known` is what the last reading left.
 pub(super) async fn read(site: &Site, known: &Detector) -> Checked<Reading> {
     const FAILED: &str = "security_detection_unavailable";
     let (cursor, last) = (known.cursor, known.read_at);
@@ -97,7 +121,7 @@ pub(super) async fn read(site: &Site, known: &Detector) -> Checked<Reading> {
         .cscli(
             &[
                 "alerts", "list", "--output", "json", "--since", "24h", "--limit", "300",
-                "--scope", "ip",
+                "--scope", "range",
             ],
             Duration::from_secs(20),
         )
@@ -171,27 +195,38 @@ fn detection(alert: Alert) -> Option<Seen> {
     let scenario = alert.scenario?;
     let source = alert.source?;
     if alert.kind.as_deref() != Some("crowdsec")
-        || source.scope.as_deref() != Some("Ip")
+        || source.scope.as_deref() != Some("Range")
         || !SCENARIOS.iter().any(|(name, ..)| *name == scenario)
     {
         return None;
     }
     // Every event of one alert is for one name: the detections group by client and
     // name, and a refused sign-in is always for Auth's.
-    let host = alert
-        .events
-        .iter()
-        .flatten()
-        .flat_map(|event| event.meta.iter().flatten())
-        .find(|meta| meta.key == "target_fqdn")
-        .map(|meta| rule::name(&meta.value))
-        .unwrap_or_default();
+    let mut host = None;
+    let mut senders = BTreeMap::<IpAddr, u64>::new();
+    let events = alert.events.unwrap_or_default();
+    for meta in events.iter().flat_map(|event| event.meta.iter().flatten()) {
+        match meta.key.as_str() {
+            "target_fqdn" if host.is_none() => host = Some(rule::name(&meta.value)),
+            // The address as the log wrote it, which need not be its shortest form.
+            "source_ip" => {
+                if let Some(sender) = address::single(&meta.value) {
+                    *senders.entry(sender).or_default() += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut senders = senders.into_iter().collect::<Vec<_>>();
+    senders.sort_unstable_by_key(|(sender, sent)| (Reverse(*sent), *sender));
     Some(Seen {
         alert: alert.id,
         at,
         scenario,
-        client: source.value?,
+        counted: source.value?,
         events: alert.events_count.unwrap_or_default(),
-        host,
+        host: host.unwrap_or_default(),
+        kept: events.len() as u64,
+        senders,
     })
 }

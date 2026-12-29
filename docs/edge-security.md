@@ -39,6 +39,10 @@ IPv4 and IPv6. Private names are reached from the home network and through Mesh.
   blocked.
 - **Unknown client.** A log line that does not name one address is dropped by CrowdSec and
   counted as unattributed. Nobody is blocked for it.
+- **Counted and blocked.** A detection counts by one IPv4 address, or by the /64 an IPv6 address
+  is in. One household or one server holds a whole /64, so a sender that moves to its next
+  address is still counted as the same one. A block names one address, IPv4 or IPv6, and never a
+  network, so nobody else in that /64 is refused.
 
 Traefik's access log is the only source. It has the client, status, name, route, method, size,
 duration and start time of each request for the public apps, and of Auth's answer to each
@@ -50,11 +54,12 @@ zero.
 
 ## Detections
 
-| Detection                           | Counts                                            | Alerts when one client exceeds      |
-| ----------------------------------- | ------------------------------------------------- | ----------------------------------- |
-| Repeated refused sign-ins           | Auth's answers with status 401 to a sign-in       | 12 faster than one every 30 seconds |
-| Repeated refused requests           | Responses with status 401, 403 on one public name | 20 faster than one every 20 seconds |
-| Repeated requests for missing pages | Responses with status 404 on one public name      | 40 faster than one every 10 seconds |
+| Detection       | Counts                                            | Alerts when one client exceeds      | Can block |
+| --------------- | ------------------------------------------------- | ----------------------------------- | --------- |
+| Sign-in burst   | Auth's answers with status 401 to a sign-in       | 12 faster than one every 30 seconds | Yes       |
+| Failed sign-ins | The same answers                                  | 5 faster than one a minute          | No        |
+| Access denied   | Responses with status 401, 403 on one public name | 20 faster than one every 20 seconds | Yes       |
+| Missing pages   | Responses with status 404 on one public name      | 40 faster than one every 10 seconds | Yes       |
 
 Each detection is a leaky bucket: one for each client at Auth, and one for each client and name
 on the public apps. A name counts as Traefik routes it: in lower case and without one trailing
@@ -65,22 +70,48 @@ to sign in. After an alert the same bucket is silent for five minutes, so one bu
 alert. A request a block route refused is not counted again. The files are under
 `backend/host/files/edge/etc/crowdsec`.
 
+CrowdSec keeps every request of the burst that filled a bucket, with the address each came from.
+For an IPv6 client, whose bucket is its /64, Edge reads those and blocks an address only when it
+sent at least a quarter of them, and never for fewer than three. The address that made the burst
+is blocked. A neighbour in the same /64 that made a mistake or two meanwhile is not, and each of
+several senders is judged by its own share. When the burst was spread so thin that no address
+sent a quarter of it, the detection is listed with the /64 and the result **Nobody blocked**,
+and Edge blocks no one: it does not guess. A detection shows the /64, how many requests are
+kept, how many addresses they came from and how many this address sent.
+
 Auth answers a sign-in with status 401 when it refuses the username and password. Traefik logs
 that answer on the route `homelab-auth-signin`, which matches `POST /api/login` on Auth's name
 and nothing else, so a line says that a sign-in was refused and not who tried or with what.
-Auth's own limits on sign-in attempts act first: an attempt they turn away has status 429 and is
-not logged. They count by the client Traefik names to Auth, which is one IPv4 address or the /64
-an IPv6 address is in. A second factor that fails is limited by Auth alone and is not part of
-this detection. A client detected at Auth is blocked on the selected public names. Auth and the
-dashboard still answer it.
+Auth's own limits on sign-in attempts act first: 10 attempts on one account in five minutes and
+20 from one client in a minute. An attempt they turn away has status 429 and is not logged. They
+count by the client Traefik names to Auth, which is one IPv4 address or the /64 an IPv6 address
+is in. A second factor that fails is limited by Auth alone and is not part of this detection. A
+client detected at Auth is blocked on the selected public names. Auth and the dashboard still
+answer it.
 
-CrowdSec's profile produces no decision for any alert, and simulation is on. The host tool reads
-alerts about single addresses with `cscli`. A decision in CrowdSec blocks nothing by being
+Guessing at one account therefore ends at Auth's limit after ten refusals, below the 12 that can
+block. The lower limit reports it: more than 5 refusals faster than one a minute are listed as
+**Reported only**. No block is ever made for that detection, because a handful of mistyped
+passwords from a shared address must not keep anyone from the public apps. The limit that can
+block is reached by a client that tries several accounts, and by guessing at one account that
+falls on both sides of the end of Auth's five-minute window. Its detection then takes the place
+of the report of the same sign-ins, so they are listed once. Refusals slower than one a minute
+are not reported here, and Auth's limits are what applies to them.
+
+Measured on a test host with Auth's limits in place: fifteen attempts on one account gave ten
+refusals and one report. Eighteen attempts over three accounts gave one detection that can
+block. Eight refusals from one address, two each on four accounts, gave one report. Three wrong
+passwords and then the right one, five refusals in a row, and five with a sixth a minute later
+gave nothing.
+
+CrowdSec's profile produces no decision for any alert, and simulation is on. The detections name
+what they counted by as a network of exactly that size, an IPv4 address with `/32` or an IPv6
+`/64`, and the host tool reads the alerts about networks with `cscli`. A network of another size
+names no client, and nobody is blocked for it. A decision in CrowdSec blocks nothing by being
 there: one that was added by hand, imported from a file or left by an earlier setup is counted
 as another entry and never enforced, in any mode. Only the addresses of an external list an
 operator confirmed are enforced, as described under [External lists](#external-lists). An alert
-about a single address that is not one of the three detections above is counted as an ignored
-record.
+about a network that is not one of the four detections above is counted as an ignored record.
 
 CrowdSec numbers its alerts, and Edge remembers the newest one it handled and when CrowdSec made
 it. If CrowdSec's database is replaced and the numbers start over, Edge counts the alerts made
@@ -102,30 +133,55 @@ that was served.
 **Trial.** Starting a trial needs a security verification from the last five minutes, the public
 names to block on, the external lists to refuse (none unless selected), how long one address
 stays blocked (5 to 60 minutes) and a reason. Edge refuses unless the guard, the detector, the
-traffic reader and the address lists below are current, Traefik answers, and a request for Auth
-and one for the dashboard are each answered by something other than a block route, before and
-after the route file is written. That check shows that blocking cannot reach Auth or the
-dashboard. It does not show that they work: an answer with an error status passes it. A trial
-lasts five minutes and blocks for real. Only detections made after the trial started can block.
+traffic reader and the address lists below are current, Traefik answers, and Auth and the
+dashboard pass the [administration check](#three-separate-checks), before and after the route
+file is written. A trial lasts five minutes and blocks for real from its start, on the selected
+names and with the selected lists. Only detections made after the trial started can block.
 Earlier ones stay as they were recorded.
 
 **Block.** **Keep blocking** confirms the trial. It needs a new security verification and is
-refused unless Traefik still uses the route file, Auth and the dashboard each still answer, and
-at least one selected name answered a request from outside the homelab during the trial. The
-dialog lists every selected name with what Traefik served on it during the trial: requests from
-outside that were answered, requests from outside that were answered with a redirect, and
-requests from the homelab's own networks. A request from inside does not come the way a
-visitor's does and is not evidence, and neither is a request that began before Traefik first
-confirmed the route. A request is counted once its answer is complete, also when that takes
-minutes, as a stream can. A name nobody outside asked for is shown as not tried. The operator
-confirms knowing which names those are: the confirmation names exactly them, Edge refuses it
-when its own record names others, and the history records which names were tried. Open the
-public apps from outside the home network, for example over mobile data, during the trial.
+refused unless Traefik still uses the route file, Auth and the dashboard pass the administration
+check again, and at least one selected name answered a request from outside the homelab during
+the trial. The dialog lists every selected name with what Traefik served on it during the trial:
+requests from outside that were answered, requests from outside that were answered with a
+redirect, and requests from the homelab's own networks. A request from inside does not come the
+way a visitor's does and is not evidence, and neither is a request that began before Traefik
+first confirmed the route. A request is counted once its answer is complete, also when that
+takes minutes, as a stream can. A name nobody outside asked for is shown as not tried. The
+operator confirms knowing which names those are: the confirmation names exactly them, Edge
+refuses it when its own record names others, and the history records which names were tried.
+Open the public apps from outside the home network, for example over mobile data, during the
+trial.
 
-A block names one address, never a range, and always expires. Edge ends it 20 to 40 seconds
-before the time it was given, at a run of the agent, so that Traefik serves the address again
-before that time. At most 50 addresses are blocked at a time. Refused requests get status 403
-and the header `X-Homelab-Security: blocked`.
+### Three separate checks
+
+Edge measures three things, and each has its own time on the page. None stands in for another.
+
+- **Block route.** Traefik refuses a request that carries the probe value of the current route
+  file, on every selected name and on IPv4 and IPv6. The agent asks again about once a minute
+  while Edge blocks. This says which file Traefik uses, and nothing about Auth or the dashboard.
+- **Administration.** Auth and the dashboard are each asked through Traefik, on IPv4 and IPv6,
+  with the probe values of the route file. Each has to answer its health check `/health/ready`
+  with status 200, its own service name and `ok`, which is what Monitor's probes of the same
+  addresses require. Auth's entry `/dashboard` has to lead to the dashboard's sign-in page, and
+  that page has to lead to Auth. An error status such as 500 or 503, a page that is no health
+  answer, another service on the name, any other redirect, a refusal by a route of this feature
+  and no answer on one address family all fail the check. It runs before and after an
+  activation, at **Keep blocking** and before blocking comes back by itself. The page shows when
+  it last ran and the first answer that was wrong. Nobody signs in for it, so it shows that both
+  services are up and reachable past the block route, and not that a sign-in succeeds.
+- **Outside traffic.** What Traefik served on each selected name to clients outside the homelab
+  during the trial, as described under **Block** above.
+
+A failed administration check before an activation leaves Edge in Observe. After the route file
+is live, at **Keep blocking** and before blocking comes back, it returns Edge to Observe or
+keeps it there, and the history names the answer.
+
+A block names one address, never a range, and always expires. Traefik matches the address as the
+connecting peer and, behind Cloudflare, as the last entry of `X-Forwarded-For` in every way that
+address can be written. Edge ends it 20 to 40 seconds before the time it was given, at a run of
+the agent, so that Traefik serves the address again before that time. At most 50 addresses are
+blocked at a time. Refused requests get status 403 and the header `X-Homelab-Security: blocked`.
 
 These addresses are never blocked, whether a detection or a list names them:
 
@@ -290,7 +346,9 @@ A list names its addresses again at every reading, so an address on an enforced 
 with an exemption and never without one. Open it under **List hits** and choose **Exempt**. The
 exemption outlives every later reading of the list, and it ends when it runs out or an operator
 removes it. An address can be on several lists. It needs the exemption as long as one of the
-enforced lists names it, and its requests are counted for that list.
+enforced lists names it, and its requests are counted for that list. Once the exemption runs out
+or is removed, the lists refuse the address again the next time Edge writes their part of the
+route, which is within about five minutes.
 
 Edge rewrites the route file without the address and asks Traefik which file it uses. The change
 is reported as successful only when Traefik confirmed it: it uses the new file, or Edge is in
@@ -345,18 +403,28 @@ local block are shown apart, with the list or the detection behind each.
 **Connect** under **External lists** needs a security verification and a reason. The host tool
 opens CrowdSec's unit to the network with a drop-in, has CrowdSec's own tool register Edge as a
 machine with the Central API, and starts CrowdSec again. The registration is a machine name and
-a password that CrowdSec's tool makes up. The tool writes them in a directory only root can
-enter, and the host tool moves them to `/var/lib/crowdsec` on Edge, readable only by CrowdSec's
-account. The host tool never prints or records either, and they reach neither Git, the dashboard
-nor a browser. A connection that could not be made leaves no registration and no drop-in.
+a password that CrowdSec's tool makes up. The tool writes them in the directory of that one
+call, which only root and CrowdSec's account can enter, and the host tool moves them to
+`/var/lib/crowdsec` on Edge, readable only by CrowdSec's account. The host tool never prints or
+records either, and they reach neither Git, the dashboard nor a browser. A connection that could
+not be made leaves no registration and no drop-in.
 
 `/var/lib/crowdsec` belongs to the account CrowdSec runs as. Whatever the host tool puts there
 as root is written beside its place and renamed over it, and what it reads there as root is
 never a link or a pipe, so a CrowdSec that was taken over can neither point root at another file
-nor keep it waiting. CrowdSec's own tool, which the host tool runs as root to ask CrowdSec for
-its alerts and list entries, opens nothing for writing there. It reads CrowdSec's sign-in to its
-local API in that directory and asks the address that file names. No CrowdSec account is needed,
-and nothing is paid for.
+nor keep it waiting. No CrowdSec account is needed, and nothing is paid for.
+
+The host tool never runs CrowdSec's own tool as root. Each call, for alerts, list entries, the
+health check and the registration, runs as the account of the CrowdSec that is running, in a
+directory under `/run/homelab-security` that root makes for that call and removes after it. The
+directory holds this release's configuration and a sign-in to CrowdSec's local API. The name and
+password in it come from the file CrowdSec writes at each start. The address does not: it is
+always `http://127.0.0.1:8743`. When CrowdSec's file names another address, nothing is run,
+detection is shown as unavailable, and the step **CrowdSec answers its command line tool** under
+**Setup on Edge** says so. **Run setup** starts CrowdSec again, which writes the file anew. So
+nothing CrowdSec's account writes can send a local call to another address or have root run a
+program on its files. Only **Connect** and the Console enrolment reach outside Edge, and each is
+an action an operator starts.
 
 While connected CrowdSec sends this to the Central API, and nothing else:
 
@@ -556,7 +624,7 @@ alerts on it:
   reads, and while Edge could not read it.
 - Every change waits until Traefik has confirmed it, which takes a few seconds. The setup can
   take a few minutes, and **Connect** and **Disconnect** up to three.
-- One run reads the 300 newest alerts about single addresses from the past day.
+- One run reads the 300 newest alerts of the past day.
 - Deadlines are times of day. A clock set back by less than two minutes can extend a trial or a
   block by that much.
 - A trial that nobody confirms ends at the guard's first run after its five minutes, which is up
@@ -565,6 +633,12 @@ alerts on it:
   or is rate limited (429) is not detected here.
 - A client behind a shared public address is blocked together with the others behind it for the
   time of the block.
+- A burst that is spread over four or more addresses of one IPv6 /64, none of which sent a
+  quarter of it, is detected and listed, and Edge blocks nobody for it. The limits of the apps
+  and of Auth are what applies to such a sender, and to one that moves between /64 networks.
+- The route for external lists matches a listed IPv6 address in its shortest writing, in either
+  case, which is how the addresses in Edge's access log are written. The route for local blocks
+  matches every writing.
 - A list is somebody else's judgement. An address on it is refused on the selected names without
   having done anything here, until it leaves the list or is exempted.
 - A listed address can be refused for up to five minutes after its entry ran out or the list

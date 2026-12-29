@@ -3,9 +3,14 @@
 //! so the answer comes from the place that refuses requests and not from any record.
 //! Each of the two routes of a file answers its own probe header, so a list route that
 //! Traefik did not load is told apart from one it did.
+//!
+//! Auth and the dashboard are asked the same way, and that is a check of its own: only
+//! what each of them answers as itself counts. A public app that answers says nothing
+//! about them, and they say nothing about what a route file refuses.
 use super::{Site, rule};
 use futures_util::future::join_all;
-use reqwest_mcp::{Client, redirect::Policy};
+use reqwest_mcp::{Client, Response, Url, header::LOCATION, redirect::Policy};
+use serde_json::Value;
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     time::Duration,
@@ -34,13 +39,15 @@ const LOOPBACK: [IpAddr; 2] = [
     IpAddr::V6(Ipv6Addr::LOCALHOST),
 ];
 
-async fn ask(
+/// One request to a name through Traefik on one of Edge's loopback addresses, with the
+/// probe value in each of the given headers.
+async fn get(
     site: &Site,
     host: &str,
     address: IpAddr,
-    header: &str,
-    nonce: &str,
-) -> Answer {
+    path: &str,
+    (headers, nonce): (&[&str], &str),
+) -> Option<Response> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     // The name resolves to loopback for this one request, so the certificate is still
     // checked against the name and the request never leaves Edge.
@@ -52,29 +59,39 @@ async fn ask(
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(4))
         .user_agent("homelab-edge-security");
-    let Ok(client) = site.trust(builder).build() else {
-        return Answer::Silent;
-    };
+    let client = site.trust(builder).build().ok()?;
     let port = if site.port == 443 {
         String::new()
     } else {
         format!(":{}", site.port)
     };
-    match client
-        .get(format!("https://{host}{port}/"))
-        .header(header, nonce)
-        .send()
-        .await
-    {
-        Ok(response) if response.status().as_u16() == 403 => {
-            match response.headers().get(rule::MARK) {
-                Some(mark) if mark == rule::BLOCKED => Answer::Refused,
-                Some(mark) if mark == rule::LISTED => Answer::Listed,
-                _ => Answer::Passed,
-            }
-        }
-        Ok(_) => Answer::Passed,
-        Err(_) => Answer::Silent,
+    let mut request = client.get(format!("https://{host}{port}{path}"));
+    for header in headers {
+        request = request.header(*header, nonce);
+    }
+    request.send().await.ok()
+}
+
+/// Which of the two routes of a file refused, when one did.
+fn refusal(response: &Response) -> Option<Answer> {
+    let mark = response.headers().get(rule::MARK)?;
+    match response.status().as_u16() {
+        403 if mark == rule::BLOCKED => Some(Answer::Refused),
+        403 if mark == rule::LISTED => Some(Answer::Listed),
+        _ => None,
+    }
+}
+
+async fn ask(
+    site: &Site,
+    host: &str,
+    address: IpAddr,
+    header: &str,
+    nonce: &str,
+) -> Answer {
+    match get(site, host, address, "/", (&[header], nonce)).await {
+        Some(response) => refusal(&response).unwrap_or(Answer::Passed),
+        None => Answer::Silent,
     }
 }
 
@@ -155,16 +172,99 @@ pub(super) async fn lifted(site: &Site, hosts: &[String], nonce: &str) -> Lifted
     lifted
 }
 
-/// Whether every administration name answers from its own route: neither route of the
-/// file ever names them, and this measures it after every change. A name that stays
-/// silent on both address families is not verified, whatever the other names answer.
-pub(super) async fn administration(site: &Site, nonce: &str) -> bool {
-    let answers = both(site, &site.admin, nonce).await;
-    let names = site.admin.len() * LOOPBACK.len();
-    // The answers of one name on both address families at a time, to each probe.
-    !answers.is_empty()
-        && !answers.iter().any(|answer| answer.refuses())
-        && answers[..names.min(answers.len())]
-            .chunks(LOOPBACK.len())
-            .all(|name| name.contains(&Answer::Passed))
+/// What an administration name is asked, and the one answer that counts.
+#[derive(Clone, Copy)]
+enum Expected<'a> {
+    /// Its health check answers 200 with this name of the service and `ok`, which is
+    /// what Monitor's probes of the same address require.
+    Health(&'a str),
+    /// A page of the sign-in sends the browser to this name, and to this page of it
+    /// when one is given.
+    Leads(&'a str, Option<&'a str>),
+}
+
+/// What is wrong with one answer of an administration name, in a sentence for the
+/// operator.
+async fn wrong(
+    site: &Site,
+    (host, path, expected): (&str, &str, Expected<'_>),
+    address: IpAddr,
+    nonce: &str,
+) -> Option<String> {
+    let over = if address.is_ipv4() { "IPv4" } else { "IPv6" };
+    let probes = [rule::PROBE, rule::LIST_PROBE];
+    let Some(mut response) = get(site, host, address, path, (&probes, nonce)).await
+    else {
+        return Some(format!("{host} did not answer over {over}."));
+    };
+    if refusal(&response).is_some() {
+        return Some(format!("The block route refused {host} over {over}."));
+    }
+    let status = response.status();
+    match expected {
+        Expected::Health(_) if status.as_u16() != 200 => Some(format!(
+            "{host} answered its health check with HTTP {} over {over}.",
+            status.as_u16()
+        )),
+        Expected::Health(service) => {
+            let mut body = Vec::new();
+            while body.len() <= 4096
+                && let Ok(Some(part)) = response.chunk().await
+            {
+                body.extend_from_slice(&part);
+            }
+            let itself = serde_json::from_slice::<Value>(&body)
+                .is_ok_and(|said| said["service"] == service && said["status"] == "ok");
+            (!itself).then(|| {
+                format!("{host} did not answer its health check as itself over {over}.")
+            })
+        }
+        Expected::Leads(name, page) => {
+            let leads = status.is_redirection()
+                && response
+                    .headers()
+                    .get(LOCATION)
+                    .and_then(|to| Url::parse(to.to_str().ok()?).ok())
+                    .is_some_and(|to| {
+                        to.scheme() == "https"
+                            && to.host_str() == Some(name)
+                            && page.is_none_or(|page| to.path() == page)
+                    });
+            (!leads).then(|| format!("{host}{path} did not lead to {name} over {over}."))
+        }
+    }
+}
+
+/// Whether Auth and the dashboard answer as themselves through Traefik, on both
+/// address families and with the probe values of the route file: each answers its
+/// health check, Auth's entry leads to the dashboard's sign-in, and that sign-in leads
+/// to Auth. Nobody signs in. An error page, another service on the name and a refusal
+/// by a route of the file all fail, and the first that does is what comes back.
+pub(super) async fn administration(site: &Site, nonce: &str) -> Result<(), String> {
+    let [auth, dashboard] = site.admin.as_slice() else {
+        return Err("Auth and the dashboard are not named.".to_owned());
+    };
+    let asked = [
+        (auth.as_str(), "/health/ready", Expected::Health("auth")),
+        (
+            dashboard.as_str(),
+            "/health/ready",
+            Expected::Health("dashboard"),
+        ),
+        (
+            auth.as_str(),
+            "/dashboard",
+            Expected::Leads(dashboard, Some("/login")),
+        ),
+        (dashboard.as_str(), "/login", Expected::Leads(auth, None)),
+    ];
+    let answers = join_all(asked.into_iter().flat_map(|question| {
+        LOOPBACK.map(|address| wrong(site, question, address, nonce))
+    }));
+    answers
+        .await
+        .into_iter()
+        .flatten()
+        .next()
+        .map_or(Ok(()), Err)
 }
