@@ -324,17 +324,31 @@ pub(super) struct Route {
     pub last_at: DateTime<Utc>,
 }
 
+/// Position immediately after the last line consumed from a single Traefik log.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LogPosition {
+    pub offset: u64,
+    /// Fingerprint of the first line. Also identifies files read before an ID was recorded.
+    pub head: Option<String>,
+    /// Device and inode identify a log even before its first line has been written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<(u64, u64)>,
+}
+
 /// Where the access log was last read, and what it held. No address is kept here.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Traffic {
-    pub offset: u64,
-    /// The first line of the file that offset belongs to. A rotated log starts differently.
-    pub head: Option<String>,
+    #[serde(flatten)]
+    pub current: LogPosition,
+    /// Traefik can still write to the renamed file until it reopens the new one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotated: Option<LogPosition>,
     pub read_at: Option<DateTime<Utc>>,
     pub failed_at: Option<DateTime<Utc>>,
     pub last_event_at: Option<DateTime<Utc>>,
-    /// When lines were last skipped, by a rotation or by more lines than one run reads.
+    /// When the reader last skipped data or could not establish continuity.
     pub gap_at: Option<DateTime<Utc>>,
     /// Lines were skipped after the newest hour on record, so the hours up to the next
     /// line that is read stay without a record.

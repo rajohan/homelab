@@ -759,10 +759,11 @@ rules.
   for each address it names, so the list can hold more rows than the chart counts alerts. The
   hourly counts are of alerts, each once, and include alerts whose rows are no longer listed.
   The dashboard stores one snapshot and one record of the operator's choices.
-- Edge keeps one hourly record for every hour it read the access log through, also an hour
-  without a request. The dashboard draws the last 24 hours and marks an hour without a record as
-  not read. Hours are left without a record when the log was replaced or held more than one run
-  reads, and while Edge could not read it.
+- **Last 24 hours** distinguishes an hour with zero requests from one that Edge did not read.
+  When the access log rotates, Edge finishes reading `access.log.1` and follows both files
+  until Traefik writes to the new log. **Incomplete logs** marks a possible gap if Edge cannot
+  match or finish the old file or if more than 8 MiB arrived between reads. The warning stays
+  visible while the affected hour is in the chart.
 - Every change waits until Traefik has confirmed it, which takes a few seconds. The setup can
   take a few minutes, and **Connect** and **Disconnect** up to three. While such a step runs,
   the dashboard reads no status, and Edge counts it as present for as long as the dashboard
