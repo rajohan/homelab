@@ -347,6 +347,14 @@ questions together. Each question accepts a written answer and up to six suggest
 choices. An answer clarifies the request. Actions that need a separate confirmation
 use their own controls.
 
+After a host, terminal, capacity or GitHub CLI check in direct chat, the agent
+includes a brief summary of the results in the card. The summary is visible
+before answering. It stays with the agent's question in the conversation,
+so a fallback model can use the findings without replaying commands.
+Only the selected or written answer is attributed to the operator.
+Transient provider checks stay behind questions and approvals. A sign-in
+in progress and a disconnected executor still take priority.
+
 - Questions a turn asks with `mira_request_user_input` wait in the attention slot under
   the name of the agent that asked, or Mira, and their answers go back to it. The
   answer opens with that name, and its questions are shown under the agent's name and
