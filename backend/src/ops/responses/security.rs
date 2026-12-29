@@ -286,7 +286,7 @@ enum Verdict {
     Exempt,
     /// The log named no single client, so nobody is blocked.
     UnknownClient,
-    /// Not on a selected name, or not a detection the operator confirmed.
+    /// Outside the blocking scope an operator confirmed.
     OutsideScope,
     /// Detected before blocking was confirmed. Such a detection never blocks later.
     BeforeBlock,

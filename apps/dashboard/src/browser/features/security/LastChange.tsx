@@ -40,14 +40,16 @@ export function LastChange({ change }: { readonly change: SecurityChange }) {
             {measured && measured.restored !== null && (
                 <p>
                     {measured.restored} restored · {measured.skipped ?? 0} skipped ·{" "}
-                    {measured.lifted?.length ?? 0} blocks lifted
+                    {measured.lifted?.length === 1
+                        ? "1 block lifted"
+                        : (measured.lifted?.length ?? 0) + " blocks lifted"}
                 </p>
             )}
             {checks.length > 0 && (
                 <details className="mt-2 text-xs" open={failed}>
                     <summary className="cursor-pointer font-medium">
-                        {checks.filter((check) => check.ok).length} of {checks.length}{" "}
-                        checks passed
+                        Checks passed · {checks.filter((check) => check.ok).length}/
+                        {checks.length}
                     </summary>
                     <ul className="mt-2 space-y-1">
                         {checks.map((check) => (

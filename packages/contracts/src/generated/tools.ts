@@ -10887,7 +10887,7 @@ export interface Overview {
                  */
                 | "unknown-client"
                 /**
-                 * Not on a selected name, or not a detection the operator confirmed.
+                 * Outside the blocking scope an operator confirmed.
                  */
                 | "outside-scope"
                 /**

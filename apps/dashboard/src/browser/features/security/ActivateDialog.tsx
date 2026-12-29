@@ -133,8 +133,8 @@ export function ActivateDialog({
                                 {row.name}
                                 {row.eligible !== null && (
                                     <span className="block text-xs text-primary-400">
-                                        {row.eligible.toLocaleString("en")} eligible
-                                        addresses
+                                        {row.eligible.toLocaleString("en")} eligible{" "}
+                                        {row.eligible === 1 ? "address" : "addresses"}
                                     </span>
                                 )}
                             </span>

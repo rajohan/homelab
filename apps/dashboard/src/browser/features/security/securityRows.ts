@@ -133,7 +133,7 @@ const outcomes: Readonly<Record<Detection["outcome"], readonly [Tone, string, st
         "outside-scope": [
             "neutral",
             "Out of scope",
-            "The app or rule was outside the blocking scope.",
+            "Outside the confirmed blocking scope.",
         ],
         "before-block": ["neutral", "Earlier", "The detection predates blocking."],
         unverified: ["neutral", "Unverified", "Protected addresses were unknown."],
@@ -319,15 +319,15 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
     if (view === "lists")
         return status.central.sources.map((row) => {
             const enforced = row.confirmed;
+            const addresses =
+                row.addresses === 1 ? "1 address" : row.addresses + " addresses";
+            const ranges = row.ranges === 1 ? "1 range" : row.ranges + " ranges";
             return {
                 id: "list:" + row.key,
                 icon: ListChecks,
                 color: enforced ? "text-rose-400" : "text-primary-400",
                 title: row.name,
-                subtitle:
-                    row.addresses +
-                    " addresses" +
-                    (row.ranges ? " · " + row.ranges + " ranges" : ""),
+                subtitle: row.ranges ? addresses + " · " + ranges : addresses,
                 whenLabel: "Updated",
                 when: row.updatedAt ?? null,
                 measure: row.eligible === null ? "Unknown" : row.eligible + " eligible",
