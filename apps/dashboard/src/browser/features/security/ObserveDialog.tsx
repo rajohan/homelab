@@ -1,8 +1,6 @@
 import { ConfirmDialog, Notice } from "@homelab/ui";
-import { useState } from "react";
 
 import { EdgeCommand } from "./EdgeCommand";
-import { ReasonField } from "./ReasonField";
 import { useRequest } from "./useRequest";
 import { useSecurityObserve } from "./useSecurityChange";
 
@@ -18,31 +16,29 @@ export function ObserveDialog({
     readonly onClose: () => void;
 }) {
     const request = useRequest();
-    const [reason, setReason] = useState("");
+    const choice = pending ? "Stay in Observe" : "Return to Observe";
     const observe = useSecurityObserve();
     return (
         <ConfirmDialog
-            title={pending ? "Stay in Observe?" : "Return to Observe?"}
+            title={choice + "?"}
             description={
                 pending
                     ? "Discard saved blocks and prevent automatic resumption. Detection continues."
                     : "Lift local and list-based blocks. Detection and sign-in limits stay active."
             }
-            confirmLabel={pending ? "Stay in Observe" : "Return to Observe"}
+            confirmLabel={choice}
             variant="primary"
-            confirmDisabled={reason.trim().length === 0}
             onClose={onClose}
             onConfirm={async () => {
                 await request.run(() =>
                     observe.mutateAsync({
                         requestId: request.requestId,
-                        reason: reason.trim(),
+                        reason: choice,
                     })
                 );
                 onClose();
             }}
         >
-            <ReasonField value={reason} onChange={setReason} />
             <Notice tone="neutral">
                 Emergency stop on Edge
                 <EdgeCommand action="off" />

@@ -145,8 +145,8 @@ have happened in Block and why, and each request from a listed address is counte
 that was served.
 
 **Trial.** Starting a trial needs a security verification from the last five minutes, the public
-names to block on, the external lists to refuse (none unless selected), how long one address
-stays blocked (5 to 60 minutes) and a reason. Edge refuses unless the guard, the detector, the
+names to block on, the external lists to refuse (none unless selected) and how long one address
+stays blocked (5 to 60 minutes). Edge refuses unless the guard, the detector, the
 traffic reader and the address lists below are current, Traefik answers, and Auth and the
 dashboard pass the [administration check](#three-separate-checks), before and after the route
 file is written. A trial lasts five minutes and blocks for real from its start, on the selected
@@ -363,8 +363,8 @@ rm -f /etc/homelab-edge/dynamic/homelab-security-block.yml
 Open the block under **Local blocks**. The dialog shows the address, the detection and alert
 behind the block, when it runs out and where it is refused. It acts on that block only: when
 another block has taken over the address or the block has run out meanwhile, the dialog says so
-and cannot be sent. Lifting needs a security verification from the last five minutes and a
-reason, and it can add an exemption for that address: for up to 24 hours, or until an operator
+and cannot be sent. Lifting needs a security verification from the last five minutes.
+You can exempt that address for up to 24 hours or until an operator
 removes it. Edge holds at most 50 exemptions that are in force. A further one is refused, and
 nothing is changed, until one runs out or is removed. A block can still be lifted without an
 exemption.
@@ -384,8 +384,9 @@ route file, other blocks for the address, network ranges, caching and whether th
 be applied again. The detection behind a lifted block is never applied again. New refused
 sign-ins from the same address block it again unless the address is exempt.
 
-Each change is recorded on Edge with the actor, time, target, reason and outcome, and in the
-dashboard's audit log and job history.
+Edge records who made each change, when, the target, the action and its outcome. The dashboard
+fills in the details from the confirmed choice, such as the exemption duration. Automatic
+changes include the reason Edge acted. The dashboard also keeps an audit log and job history.
 
 ## External lists
 
@@ -427,7 +428,7 @@ local block are shown apart, with the list or the detection behind each.
 
 ### Connecting
 
-**Connect** under **External lists** needs a security verification and a reason. The host tool
+**Connect** under **External lists** needs a security verification. The host tool
 opens CrowdSec's unit to the network with a drop-in, has CrowdSec's own tool register Edge as a
 machine with the Central API, and starts CrowdSec again. The registration is a machine name and
 a password that CrowdSec's tool makes up. The tool writes them in the directory of that one
@@ -543,8 +544,7 @@ feature up on a new Edge, and each can be repeated.
 3. In the same place, review the sudo rule of the updater account under **Manual approval
    required** and choose **Approve and install**. It allows the two verbs `edge-security-status`
    and `edge-security-control`.
-4. Open **Incidents → Security** and choose **Run setup**, which needs a security verification
-   and a reason.
+4. Open **Incidents → Security**, choose **Run setup** and complete security verification.
 5. Check Monitor under **Updates → Configuration**, apply its host files and load the alert
    rules as described under [Alerts](#alerts).
 

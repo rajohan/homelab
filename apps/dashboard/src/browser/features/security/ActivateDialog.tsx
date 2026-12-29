@@ -9,7 +9,6 @@ import {
 } from "@homelab/ui";
 import { useState } from "react";
 
-import { ReasonField } from "./ReasonField";
 import { useRequest } from "./useRequest";
 import { useSecurityChange } from "./useSecurityChange";
 
@@ -48,7 +47,6 @@ export function ActivateDialog({
         revision: status.revision,
         stop: status.emergencyStopAt,
     });
-    const [reason, setReason] = useState("");
     const [acknowledged, setAcknowledged] = useState(false);
     const change = useSecurityChange();
     const changed =
@@ -61,7 +59,6 @@ export function ActivateDialog({
         !disabled &&
         !changed &&
         hosts.length > 0 &&
-        reason.trim().length > 0 &&
         (!status.emergencyStop || acknowledged);
     return (
         <ConfirmDialog
@@ -79,7 +76,7 @@ export function ActivateDialog({
                         requestId: request.requestId,
                         change: {
                             action: "activate",
-                            reason: reason.trim(),
+                            reason: `Apps: ${hosts.length} · Lists: ${lists.length} · Block duration: ${minutes} min`,
                             revision: status.revision,
                             hosts: [first, ...others],
                             ...(lists.length > 0 ? { lists: [...lists] } : {}),
@@ -161,7 +158,6 @@ export function ActivateDialog({
                     Override the emergency stop.
                 </Checkbox>
             )}
-            <ReasonField value={reason} onChange={setReason} />
             {changed && (
                 <Notice tone="warning">
                     The scope changed. Close and review it again.
