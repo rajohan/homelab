@@ -2,7 +2,6 @@ import type { SecurityStatus } from "@homelab/contracts/security";
 import { Checkbox, ConfirmDialog, DetailFacts, Notice, Timestamp } from "@homelab/ui";
 import { useState } from "react";
 
-import { ReasonField } from "./ReasonField";
 import { listNames } from "./securityRows";
 import { useRequest } from "./useRequest";
 import { useSecurityChange } from "./useSecurityChange";
@@ -23,7 +22,6 @@ export function ConfirmBlockDialog({
     readonly onClose: () => void;
 }) {
     const request = useRequest();
-    const [reason, setReason] = useState("");
     const [{ revision, installation }] = useState({
         revision: status.revision,
         installation: status.installation,
@@ -62,7 +60,6 @@ export function ConfirmBlockDialog({
                 !complete ||
                 !routeConfirmed ||
                 !reachable ||
-                !reason.trim() ||
                 !proven ||
                 (untried.length > 0 && acknowledged !== untested)
             }
@@ -73,7 +70,7 @@ export function ConfirmBlockDialog({
                         requestId: request.requestId,
                         change: {
                             action: "confirm",
-                            reason: reason.trim(),
+                            reason: `Apps with an external response: ${tried.length - untried.length} of ${tried.length}`,
                             revision,
                             untried,
                         },
@@ -174,7 +171,6 @@ export function ConfirmBlockDialog({
                             Keep blocking on untested apps ({untested}).
                         </Checkbox>
                     )}
-                    <ReasonField value={reason} onChange={setReason} />
                 </>
             )}
         </ConfirmDialog>

@@ -460,7 +460,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                     label: "Effect",
                     value: "Local and list blocks bypassed",
                 },
-                { label: "Reason", value: row.reason },
+                { label: "Details", value: row.reason },
                 { label: "Granted by", value: who(row.actor) },
                 { label: "Granted", value: row.at, time: true },
                 row.until
@@ -496,7 +496,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 { label: "Target", value: row.target || "The mode" },
                 { label: "By", value: who(row.actor) },
                 { label: "At", value: row.at, time: true },
-                { label: "Reason", value: label(row.reason) || "Not given" },
+                { label: "Details", value: label(row.reason) || "Not given" },
                 { label: "Result", value: row.outcome },
             ],
         }));

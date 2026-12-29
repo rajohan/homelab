@@ -9,7 +9,6 @@ import {
 import { useState } from "react";
 
 import { useExpired } from "../operations/useExpired";
-import { ReasonField } from "./ReasonField";
 import type { SecurityRow } from "./securityRows";
 import { useRequest } from "./useRequest";
 import { useSecurityChange } from "./useSecurityChange";
@@ -64,7 +63,6 @@ export function ClientDialog({
     readonly onClose: () => void;
 }) {
     const request = useRequest();
-    const [reason, setReason] = useState("");
     const [target] = useState(row.target);
     const expired = useExpired(Date.parse(target?.until ?? ""));
     const [exemption, setExemption] = useState<Exemption>(
@@ -82,13 +80,14 @@ export function ClientDialog({
         (Boolean(until) && expired);
     const lift = action !== "unexempt";
     const [title, description, confirmLabel, sourceLabel] = texts[action];
+    const duration = exemptions.find(([value]) => value === exemption)?.[1];
     return (
         <ConfirmDialog
             title={title}
             description={description}
             confirmLabel={confirmLabel}
             variant="primary"
-            confirmDisabled={disabled || changed || !client || reason.trim().length === 0}
+            confirmDisabled={disabled || changed || !client}
             onClose={onClose}
             onConfirm={async () => {
                 await request.run(() =>
@@ -97,13 +96,16 @@ export function ClientDialog({
                         change: lift
                             ? {
                                   action: "unblock",
-                                  reason: reason.trim(),
+                                  reason:
+                                      !duration || exemption === "0"
+                                          ? confirmLabel
+                                          : "Exemption: " + duration,
                                   client,
                                   ...(exemption === "lasting"
                                       ? { exemptLasting: true }
                                       : { exemptMinutes: Number(exemption) }),
                               }
-                            : { action: "unexempt", reason: reason.trim(), client },
+                            : { action: "unexempt", reason: confirmLabel, client },
                     })
                 );
                 onClose();
@@ -135,7 +137,6 @@ export function ClientDialog({
                     />
                 </FormField>
             )}
-            <ReasonField value={reason} onChange={setReason} />
         </ConfirmDialog>
     );
 }
