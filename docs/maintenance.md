@@ -25,6 +25,12 @@ share a run again when both return to the enabled one-minute interval. Home
 Assistant keeps its separate guest probe. Restart actions and approvals do not
 change.
 
+If a scheduled host or service check was queued before the worker started and
+runs in its first minute, a failure or timeout leaves one minute for the guest
+to start before the existing retry. The worker releases the slot and host locks
+while it waits. A second failure still alerts. Manual checks keep their normal
+retry delay.
+
 Run details distinguish elapsed time, last progress and worker responsiveness.
 Quiet package managers are not classified as stuck. Update jobs retain bounded,
 verified per-item receipts even if a later item fails. Missing health probes remain

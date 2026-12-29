@@ -22,7 +22,7 @@ use std::{
     time::Duration,
 };
 
-pub(super) const PREFIX: &str = "maintenance.inspect.";
+pub(in crate::ops) const PREFIX: &str = "maintenance.inspect.";
 fn inspection(
     key: String,
     label: &str,
