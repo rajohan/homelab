@@ -253,7 +253,7 @@ pub(crate) async fn serve(
             }
         }
     };
-    let result = tokio::select! {res=run=>res,res=listener.serve(pool,host.host_id,&displays)=>res,res=super::device::serve(pool,host.host_id,downloads.clone(),devices.clone(),displays.clone())=>res,_=shutdown=>Ok(())};
+    let result = tokio::select! {res=run=>res,res=listener.serve(pool,host.host_id,&displays,&devices)=>res,res=super::device::serve(pool,host.host_id,downloads.clone(),devices.clone(),displays.clone())=>res,_=shutdown=>Ok(())};
     stop.send_replace(true);
     while jobs.join_next().await.is_some() {}
     result

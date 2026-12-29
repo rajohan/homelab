@@ -226,6 +226,9 @@ pub(super) struct Console {
     preview: Option<ConsolePreview>,
     file_request: Option<FileRequest>,
     tabs: Option<Tabs>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "handoff::Offer")]
+    pub(super) switch_to_pc: Option<handoff::Offer>,
     download_origin: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "output::Placement")]
@@ -277,6 +280,7 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
         preview: None,
         file_request: None,
         tabs: None,
+        switch_to_pc: None,
         download_origin: c.try_get("download_origin")?,
         placement,
         verification: None,
@@ -339,9 +343,24 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
                 Duration::from_millis(1500),
             )
             .await
+        && let ready = v
+            .get("readyComputerId")
+            .and_then(Value::as_str)
+            .and_then(|s| Uuid::parse_str(s).ok())
         && let Some(tabs) = scope.and_then(|s| validated_tabs(v, s))
         && live::route(pool, owner, &q).await.is_ok_and(|r| r == route)
     {
+        if let Some(pc) = ready
+            && !busy
+            && human
+            && route.desktop.is_none()
+            && route.control
+            && scope == Some("connected-web")
+            && a.try_get::<bool, _>("retained")?
+            && out.file_request.is_none()
+        {
+            out.switch_to_pc = handoff::Offer::new(id, epoch, pc, &tabs);
+        }
         out.tabs = Some(tabs);
     }
     Ok(out)

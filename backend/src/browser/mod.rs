@@ -3,6 +3,7 @@ pub(crate) mod commands;
 pub(crate) mod console;
 pub(crate) mod download;
 pub(crate) mod grants;
+pub(crate) mod handoff;
 pub(crate) mod host_http;
 mod http;
 mod transports;
@@ -51,6 +52,7 @@ struct Open {
     /// The channel a conversation created here is a thread of, with initial settings.
     channel_id: Option<Uuid>,
     resume_from: Option<Uuid>,
+    switch_to_pc: Option<handoff::Offer>,
 }
 #[derive(Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "lowercase")]

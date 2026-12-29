@@ -225,6 +225,10 @@ export function openBrowserStream(
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
     const socket = new WebSocket(url, "binary");
     socket.binaryType = "arraybuffer";
+    // A successful WebSocket upgrade can precede the host's input lease.
+    // Let the existing retry path recover if that acknowledgement never arrives.
+    const handshake = query.input ? setTimeout(() => socket.close(), 10_000) : undefined;
+    let ready = false;
     const send = (type: number, body: Uint8Array) => {
         if (socket.readyState !== WebSocket.OPEN) return;
         const message = new Uint8Array(5 + body.length);
@@ -235,6 +239,8 @@ export function openBrowserStream(
     };
     const read = (type: number, body: Uint8Array<ArrayBuffer>) => {
         if (type === kind.hello) {
+            clearTimeout(handshake);
+            ready = true;
             handlers.hello();
         } else if (type === kind.picture && body.length > 8) {
             const head = new DataView(body.buffer, body.byteOffset, 8);
@@ -283,15 +289,24 @@ export function openBrowserStream(
             }
         }
     });
-    socket.addEventListener("close", () => handlers.closed());
+    socket.addEventListener("close", () => {
+        clearTimeout(handshake);
+        ready = false;
+        handlers.closed();
+    });
     return {
         drawn: (sequence) => {
             const body = new Uint8Array(4);
             new DataView(body.buffer).setUint32(0, sequence);
             send(kind.drawn, body);
         },
-        input: (event) =>
-            send(kind.input, new TextEncoder().encode(JSON.stringify(event))),
-        close: () => socket.close(),
+        input: (event) => {
+            if (ready) send(kind.input, new TextEncoder().encode(JSON.stringify(event)));
+        },
+        close: () => {
+            clearTimeout(handshake);
+            ready = false;
+            socket.close();
+        },
     };
 }

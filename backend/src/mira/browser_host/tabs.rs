@@ -1,10 +1,14 @@
 use super::{lease::Lease, lost};
-use crate::{Error, browser::console};
-use regex::Regex;
-use serde::Deserialize;
+use crate::{
+    Error,
+    browser::{
+        console,
+        handoff::{Saved, address},
+    },
+};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
-use std::{collections::HashMap, sync::LazyLock, time::Duration};
+use std::{collections::HashMap, time::Duration};
 use uuid::Uuid;
 
 /// How long a browser nobody watches or uses stays before it sleeps.
@@ -12,35 +16,6 @@ const UNWATCHED: Duration = Duration::from_secs(30);
 /// The same while its run is still working: long enough for Mira to think between actions.
 const UNUSED: Duration = Duration::from_secs(600);
 
-static PRIVATE_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("(?i:auth|login|logout|callback|verify|invite|token|reset|session|secret|password|sign[-_]?in|magic[-_]?link)").expect("constant regex")
-});
-static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("[a-zA-Z]{5}[0-9][a-zA-Z0-9]{8}").expect("constant regex")
-});
-fn address(s: &str, scope: &str) -> Option<String> {
-    let mut url = homelab_browser::website(s, scope)?;
-    let path = url.path();
-    if PRIVATE_PATH.is_match(path)
-        || !path
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._~/-".contains(&b))
-        || path
-            .split('/')
-            .any(|part| part.len() > 24 || TOKEN.is_match(part))
-    {
-        url.set_path("/");
-    }
-    url.set_query(None);
-    url.set_fragment(None);
-    Some(url.into())
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Saved {
-    urls: Vec<Option<String>>,
-    selected: usize,
-}
 pub(super) struct Tabs {
     binding: Option<String>,
     restored: Vec<Option<String>>,
@@ -63,32 +38,36 @@ impl Tabs {
         });
         let mut grant = l.grant();
         let mut restored = vec![];
-        if let Some(key) = &binding {
+        let snapshot = if let Some(reopen) = &l.reopen {
+            Some(reopen.clone())
+        } else if let Some(key) = &binding {
             let saved:Option<Value>=sqlx::query_scalar("SELECT tabs FROM mira_browser_workspaces WHERE conversation_id=$1 AND host_binding=$2").bind(l.chat).bind(key).fetch_optional(pool).await?;
-            if let Some(mut s) =
-                saved.and_then(|s| serde_json::from_value::<Saved>(s).ok())
-                && (1..=8).contains(&s.urls.len())
-                && s.selected < s.urls.len()
-            {
-                restored = s
-                    .urls
-                    .iter()
-                    .map(|v| v.as_deref().and_then(|u| address(u, &l.scope)))
-                    .collect();
-                if l.initial != "about:blank" {
-                    if let Some(i) =
-                        restored.iter().position(|v| v.as_ref() == Some(&l.initial))
-                    {
-                        s.selected = i
-                    } else if restored.len() < 8 {
-                        s.selected = restored.len();
-                        restored.push(Some(l.initial.clone()))
-                    } else {
-                        restored[s.selected] = Some(l.initial.clone())
-                    }
+            saved.and_then(|s| serde_json::from_value::<Saved>(s).ok())
+        } else {
+            None
+        };
+        if let Some(mut s) = snapshot
+            && (1..=8).contains(&s.urls.len())
+            && s.selected < s.urls.len()
+        {
+            restored = s
+                .urls
+                .iter()
+                .map(|v| v.as_deref().and_then(|u| address(u, &l.scope)))
+                .collect();
+            if l.initial != "about:blank" {
+                if let Some(i) =
+                    restored.iter().position(|v| v.as_ref() == Some(&l.initial))
+                {
+                    s.selected = i
+                } else if restored.len() < 8 {
+                    s.selected = restored.len();
+                    restored.push(Some(l.initial.clone()))
+                } else {
+                    restored[s.selected] = Some(l.initial.clone())
                 }
-                grant["restoredTabs"] = json!({"urls":restored,"selected":s.selected});
             }
+            grant["restoredTabs"] = json!({"urls":restored,"selected":s.selected});
         }
         Ok((
             Self {

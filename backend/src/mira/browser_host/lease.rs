@@ -21,6 +21,7 @@ pub(super) struct Lease {
     pub scope: String,
     pub initial: String,
     pub mode: String,
+    pub reopen: Option<crate::browser::handoff::Saved>,
 }
 pub(super) async fn pending(pool: &PgPool) -> Result<Vec<(Uuid, String)>, Error> {
     Ok(sqlx::query_as("SELECT g.id,g.owner FROM mira_browser_access g LEFT JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner WHERE g.state='pending' AND ((g.retained AND g.run_id IS NULL) OR (r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp())) ORDER BY g.created_at,g.id LIMIT 4").fetch_all(pool).await?)
@@ -65,8 +66,17 @@ impl Lease {
         let initial = policy["initialUrl"].as_str().ok_or_else(lost)?;
         let connected = scope == "connected-web";
         let windows = connected && grants::connected(&owner);
+        let switch = policy
+            .get("switchToPc")
+            .cloned()
+            .map(serde_json::from_value::<crate::browser::handoff::Offer>)
+            .transpose()?;
         let mut desktop = if windows {
-            devices.reserve(&owner, access)
+            devices.reserve(
+                &owner,
+                access,
+                switch.as_ref().map(|offer| offer.computer_id),
+            )
         } else {
             None
         };
@@ -122,7 +132,7 @@ impl Lease {
         let id = Uuid::now_v7();
         let token = Uuid::new_v4();
         let host_token = Uuid::new_v4();
-        let n=sqlx::query("UPDATE mira_browser_access SET state='active',host_token=$2,claimed_at=clock_timestamp() WHERE id=$1 AND state='pending'").bind(access).bind(host_token).execute(&mut *tx).await?;
+        let n=sqlx::query("UPDATE mira_browser_access SET state='active',host_token=$2,claimed_at=clock_timestamp(),policy=policy-'switchToPc' WHERE id=$1 AND state='pending'").bind(access).bind(host_token).execute(&mut *tx).await?;
         if n.rows_affected() != 1 {
             return Ok(None);
         }
@@ -146,6 +156,7 @@ impl Lease {
                 scope: scope.into(),
                 initial: initial.into(),
                 mode,
+                reopen: switch.map(|offer| offer.tabs),
             },
             desktop,
         )))

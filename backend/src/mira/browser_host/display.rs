@@ -138,6 +138,7 @@ async fn respond(
     db: &PgPool,
     host: Uuid,
     displays: Displays,
+    devices: super::desktop::Devices,
 ) -> Result<(), Error> {
     let mut sock = BufReader::new(sock);
     let mut line = vec![];
@@ -200,7 +201,15 @@ async fn respond(
         if v.epoch == req.epoch
             && v.read.is_some_and(|t| t.elapsed() < Duration::from_secs(3))
         {
-            v.tabs.clone().unwrap_or(Value::Null)
+            let mut tabs = v.tabs.clone().unwrap_or(Value::Null);
+            if route.control
+                && route.desktop.is_none()
+                && tabs.is_object()
+                && let Some(id) = devices.available_pc(&req.owner)
+            {
+                tabs["readyComputerId"] = serde_json::json!(id);
+            }
+            tabs
         } else {
             Value::Null
         }
@@ -246,6 +255,7 @@ impl Listener {
         pool: &PgPool,
         host: Uuid,
         views: &Displays,
+        devices: &super::desktop::Devices,
     ) -> Result<(), Error> {
         let slots = Arc::new(Semaphore::new(16));
         let mut clients = tokio::task::JoinSet::new();
@@ -255,9 +265,10 @@ impl Listener {
             if let Ok(permit) = slots.clone().try_acquire_owned() {
                 let db = pool.clone();
                 let views = views.clone();
+                let devices = devices.clone();
                 clients.spawn(async move {
                     let _permit = permit;
-                    let _ = respond(sock, &db, host, views).await;
+                    let _ = respond(sock, &db, host, views, devices).await;
                 });
             }
         }
