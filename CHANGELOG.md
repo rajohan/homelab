@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.0-alpha.19](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.18...v2.0.0-alpha.19) (2026-12-29)
+
+
+### Features
+
+* **mira:** review bounded sudo diagnostics in direct chat ([#976](https://github.com/rajohan/homelab/issues/976)) ([5308304](https://github.com/rajohan/homelab/commit/5308304a36f64b11bfd00216ab0611794a3a8144))
+* **ops:** add Edge security with CrowdSec detection and guarded blocking ([#972](https://github.com/rajohan/homelab/issues/972)) ([e1959bf](https://github.com/rajohan/homelab/commit/e1959bfe522ec8a94a49c1863131decc7112c8b8))
+
+
+### Bug Fixes
+
+* **dashboard:** extend the header divider to the viewport edges ([#982](https://github.com/rajohan/homelab/issues/982)) ([2fbc535](https://github.com/rajohan/homelab/commit/2fbc53530ef141b6c7bc85af6f8f09b5d0e238ee))
+* **mira:** allow public CDN rotation in the connected browser proxy ([#978](https://github.com/rajohan/homelab/issues/978)) ([c9c7300](https://github.com/rajohan/homelab/commit/c9c73004d79572e7340976d543e76d1582901488))
+* **mira:** keep findings with questions across model changes ([#975](https://github.com/rajohan/homelab/issues/975)) ([d75f7b9](https://github.com/rajohan/homelab/commit/d75f7b99b187364d1b6224e13d95f449054dddc3))
+* **mira:** restore browser clicks and offer a confirmed switch to Direct ([#980](https://github.com/rajohan/homelab/issues/980)) ([7d95ac0](https://github.com/rajohan/homelab/commit/7d95ac0675d4546ffcf4868fa1fb5070fbff6b3d))
+* **terminal:** use the native touch clipboard menu on visible output ([#979](https://github.com/rajohan/homelab/issues/979)) ([a3f4f77](https://github.com/rajohan/homelab/commit/a3f4f77548ce0aa0d326c4878cdcb65f037fe966))
+
 ## [2.0.0-alpha.18](https://github.com/rajohan/homelab/compare/v2.0.0-alpha.17...v2.0.0-alpha.18) (2026-12-28)
 
 
