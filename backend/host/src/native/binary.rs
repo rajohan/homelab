@@ -524,7 +524,7 @@ pub(super) async fn install(
             if let Err(e) = links::point(path, &fresh, dir.path()) {
                 // The link may name the new version already, which nothing has verified.
                 let _ = links::point(path, previous, dir.path());
-                let _ = std::fs::remove_file(&fresh);
+                discard(path, &fresh);
                 return Err(e);
             }
             Some(fresh)
@@ -625,10 +625,24 @@ fn back(halves: &[Half], scratch: &Path) -> bool {
     for half in halves {
         if let Some((previous, fresh)) = &half.switched {
             returned = links::point(half.path, previous, scratch).is_ok() && returned;
-            let _ = std::fs::remove_file(fresh);
+            discard(half.path, fresh);
         }
     }
     returned
+}
+
+/// Removes the new version of a program, unless its stable path still leads to it. A
+/// link that could not be switched back names that file, and without it the program
+/// would not start. A path that cannot be read counts as still leading to it.
+fn discard(path: &Path, fresh: &Path) {
+    let leads = match std::fs::read_link(path) {
+        Ok(target) => target.file_name() == fresh.file_name(),
+        // A plain file at the stable path is the program itself.
+        Err(e) => e.kind() != std::io::ErrorKind::InvalidInput,
+    };
+    if !leads {
+        let _ = std::fs::remove_file(fresh);
+    }
 }
 
 /// The record of an update goes, and its going reaches the disk: a record that came

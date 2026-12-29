@@ -515,10 +515,12 @@ lists, connecting the Central API and accepting Edge in a Console account.
   share one database, so an update of either brings both to that release. The archive is
   verified against the published digest. CrowdSec is then started again and its tool must sign
   in to it. When it does not, both programs return to the versions they had and CrowdSec is
-  started with those. An update that is cut short before that check, for example by a restart of
-  Edge, leaves a record beside the programs. The page then shows it under **Setup on Edge**, and
-  the setup or the next update first returns both programs to the versions they had. An update
-  that would take the other program back to an older release is refused.
+  started with those. A program that cannot be returned, for example on a full disk, keeps the
+  new version its stable path leads to, so the path never leads nowhere. Such an update, and one
+  that is cut short before the check, for example by a restart of Edge, leaves a record beside
+  the programs. The page then shows it under **Setup on Edge**, and the setup or the next update
+  first returns both programs to the versions they had. An update that would take the other
+  program back to an older release is refused.
 - Without a connection to the Central API no event, address or log leaves Edge, and CrowdSec's
   unit allows loopback traffic only. What a connection sends is listed under
   [Connecting](#connecting). No hub collection is installed, and nothing paid is used.
