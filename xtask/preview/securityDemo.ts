@@ -309,8 +309,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                       id: "00000000-0000-7000-8000-000000000003",
                       action: "confirm",
                       at: at(-3),
-                      refused:
-                          "Auth or the dashboard did not answer as itself through Edge. Edge is in Observe and nothing is blocked. The Security section names the answer that was wrong.",
+                      refused: "Auth or the dashboard failed its check through Edge.",
                       measured: null,
                   }
                 : overview.change,

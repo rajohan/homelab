@@ -247,8 +247,10 @@ impl Request {
     /// connection starts CrowdSec again and waits for it.
     fn budget(&self) -> Duration {
         Duration::from_secs(match self.action {
-            Action::Setup => 480,
-            Action::Connect | Action::Disconnect => 300,
+            Action::Setup => homelab_versions::SECURITY_SETUP_WAIT,
+            Action::Connect | Action::Disconnect => {
+                homelab_versions::SECURITY_CONNECTION_WAIT
+            }
             _ => 120,
         })
     }

@@ -513,10 +513,10 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
             "Traefik on Edge did not answer the probe on loopback, or already refused it. Nothing was changed."
         }
         ("edge-security-control", "security_enforcement_unverified") => {
-            "Traefik did not confirm the block route. Edge is in Observe and nothing is blocked."
+            "Traefik did not confirm the block route."
         }
         ("edge-security-control", "security_administration_unverified") => {
-            "Auth or the dashboard did not answer as itself through Edge. Edge is in Observe and nothing is blocked. The Security section names the answer that was wrong."
+            "Auth or the dashboard failed its check through Edge."
         }
         ("edge-security-control", "security_not_in_trial") => {
             "No trial is running on Edge. Review the current status."
@@ -555,7 +555,7 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
             "CrowdSec does not answer on Edge. Finish the setup first."
         }
         ("edge-security-control", "security_detector_unhealthy") => {
-            "CrowdSec did not answer after it was started again. Edge keeps detecting nothing until it does; the checklist shows the state. Nothing is blocked for this feature meanwhile."
+            "CrowdSec did not answer after it was started again. Edge detects nothing until it does. The checklist shows the state."
         }
         ("edge-security-control", "security_central_unreachable") => {
             "CrowdSec could not register with its Central API. Nothing was kept and CrowdSec still reaches loopback only. Check that Edge can reach api.crowdsec.net over HTTPS."
