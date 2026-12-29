@@ -239,7 +239,10 @@ If the historical monitor is unavailable, saved daily observations remain readab
   Auth sign-in over IPv4 and IPv6. `storage-detail` reports the age of the disk
   self-tests, ZFS scrub and error counts and recent kernel storage errors on PVE and
   Sentinel. `log-delivery` asks the local Loki on Monitor for the log canary of every
-  host. `sentinel-watch` checks PVE and the monitoring services from Sentinel every
+  host. On Linux, `homelab-log-canary.timer` starts a short-lived service every
+  five minutes. It writes a fixed message to the journal under a dynamic user.
+  Check delivery by the `log-canary` service label and host in Loki.
+  `sentinel-watch` checks PVE and the monitoring services from Sentinel every
   minute, sends the incident and recovery notifications and its own heartbeat.
   `host-health --stdout` and `storage-detail --stdout` print the metrics without
   writing, `sentinel-watch --dry-run` runs only the checks and

@@ -797,4 +797,6 @@ rules.
   having done anything here, until it leaves the list or is exempted.
 - A listed address can be refused for up to five minutes after its entry ran out or the list
   dropped it.
-- CrowdSec logs one GeoIP error at start. No GeoIP database is installed and none is needed.
+- CrowdSec can log missing `GeoLite2-City.mmdb` at startup. Its rules here
+  do not depend on that database. The dashboard uses DB-IP for Edge
+  detections and the router's country code for UniFi events.

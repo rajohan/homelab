@@ -55,6 +55,15 @@ privately with `nordvpn account`, `nordvpn settings` and
 out of chat and logs. Test private DNS and the dashboard from an authorized
 client on mobile data. Keep the other gateway available throughout.
 
+Keep optional usage statistics off on Mesh and Sentinel with
+`nordvpn set analytics off`. Verify `User Consent: disabled` in the settings.
+The client can still try to reach `applytics.nordvpn.com` for
+[essential telemetry](https://github.com/NordSecurity/nordvpn-linux/issues/1035).
+An AdGuard Home user rule returns `NXDOMAIN` for that exact name from the
+IPv4 and IPv6 addresses of Mesh and Sentinel. A null address sends retries to
+the local TLS listener on Sentinel. Keep those four client addresses current
+on the primary and verify that the rule reaches the replica.
+
 **Enroll one gateway at a time.** The release installs the service and timer
 on Mesh and Sentinel. Activation requires operator approval. Use a distinct
 Nord access token per device in `HOMELAB_MESHNET_LOGIN_TOKEN` in Doppler

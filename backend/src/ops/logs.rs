@@ -17,6 +17,7 @@ use std::{
 };
 
 const SECOND: i64 = 1_000_000_000;
+const ALL_LOGS: &str = r#"{host=~".+"}"#;
 /// Labels that identify a stream. Everything else Loki returns beside them is an
 /// identifier the log agents kept as structured metadata.
 const FIELDS: [&str; 9] = [
@@ -206,7 +207,17 @@ pub(super) async fn page(
     {
         return Err(bad());
     }
-    let mut rows = fetch(endpoint, query, start, end, 201).await?;
+    // The unfiltered feed usually fills a page in minutes. Keep its full
+    // cursor window and retry the original range if the last hour was quiet.
+    let recent = if query == ALL_LOGS {
+        start.max(end - Period::Hour.seconds() * SECOND)
+    } else {
+        start
+    };
+    let mut rows = fetch(endpoint, query, recent, end, 201).await?;
+    if recent > start && rows.len() < 201 {
+        rows = fetch(endpoint, query, start, end, 201).await?;
+    }
     if rows.len() < 201 {
         return Ok((rows, None));
     }
@@ -380,7 +391,7 @@ fn selector(input: &Input) -> Result<String, Error> {
 /// Check the configured reader without disclosing any labels or log contents.
 pub(super) async fn check_connection(endpoint: &http::Endpoint) -> Result<bool, Error> {
     let end = Utc::now().timestamp_millis() * 1_000_000;
-    let rows = fetch(endpoint, r#"{host=~".+"}"#, end - 300_000_000_000, end, 1).await?;
+    let rows = fetch(endpoint, ALL_LOGS, end - 300_000_000_000, end, 1).await?;
     Ok(!rows.is_empty())
 }
 

@@ -139,6 +139,10 @@ labels before changing configuration. Host selection stays exact and server-owne
 Searches are escaped literal text, with a maximum seven-day range (one day by default),
 two-megabyte response budget and timestamp-safe cursor pages. Large timestamp
 groups fail explicitly rather than silently dropping records. Retention remains Loki's policy.
+Monitor runs a single Loki instance with two query slots. It leaves the time range
+intact to avoid cancelling older searches when a page fills. For unfiltered pages,
+the dashboard first checks the hour before the cursor. If that yields fewer than
+201 entries it reads the full range. Filters always search the full requested range.
 Loki log ranges include `start` and exclude `end`. A complete same-timestamp group is read with
 `[timestamp, timestamp + 1 ns)`; the next page ends at that timestamp so it cannot repeat the group.
 

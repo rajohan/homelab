@@ -4,8 +4,7 @@ After=alloy.service
 
 [Service]
 Type=oneshot
-User=nobody
-Group=nogroup
+DynamicUser=yes
 ExecStart=/usr/bin/echo homelab log delivery canary v1
 StandardOutput=journal
 StandardError=journal
