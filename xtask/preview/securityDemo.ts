@@ -455,16 +455,20 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                 })),
             },
             blocks,
-            hits: status.hits.map((row, index) =>
-                !trial && row.source === "community"
-                    ? {
-                          ...row,
-                          lastAt: at(-3 - index),
-                          requests: 19,
-                          refused: 19 - index * 8,
-                      }
-                    : row
-            ),
+            hits: status.hits.map((row, index) => {
+                // What the list route refused in the last hour, on the two rows of the
+                // confirmed list. Their sum is the chart's count for that hour.
+                if (trial || row.source !== "community") {
+                    return row;
+                }
+                const more = row.host === "media.example.test" ? 8 : listed - 8;
+                return {
+                    ...row,
+                    lastAt: at(-3 - index),
+                    requests: row.requests + more,
+                    refused: more,
+                };
+            }),
             traffic: { ...status.traffic, hours },
             detections: [
                 ...(trial
