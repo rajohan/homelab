@@ -102,8 +102,15 @@ export function SecurityPanel() {
         !status;
     const all = status ? securityRows(status, view) : [];
     const needle = search.trim().toLowerCase();
-    const rows = all.filter((row) =>
-        `${row.title} ${row.subtitle} ${row.state}`.toLowerCase().includes(needle)
+    const rows = all.filter(
+        (row) =>
+            `${row.title} ${row.subtitle} ${row.state}`.toLowerCase().includes(needle) ||
+            row.facts.some(
+                (fact) =>
+                    fact.countryCode &&
+                    (fact.countryCode.toLowerCase() === needle ||
+                        fact.value.toLowerCase().includes(needle))
+            )
     );
     const expiring = view === "blocks" || view === "exemptions";
     const { ordered, control } = useInventorySort(rows, [

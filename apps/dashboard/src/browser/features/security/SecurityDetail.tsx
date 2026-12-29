@@ -78,7 +78,27 @@ export function SecurityDetail({
                     layout="list"
                     items={row.facts.map((fact) => ({
                         label: fact.label,
-                        value: fact.time ? <Timestamp value={fact.value} /> : fact.value,
+                        value: fact.time ? (
+                            <Timestamp value={fact.value} />
+                        ) : (
+                            <>
+                                {fact.value}
+                                {fact.countryCode && (
+                                    <>
+                                        {" · "}
+                                        <a
+                                            href="https://db-ip.com/"
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="text-sm"
+                                            title="IP geolocation by DB-IP"
+                                        >
+                                            DB-IP
+                                        </a>
+                                    </>
+                                )}
+                            </>
+                        ),
                         ...(fact.detail ? { detail: fact.detail } : {}),
                     }))}
                 />

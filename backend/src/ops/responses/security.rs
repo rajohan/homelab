@@ -204,6 +204,8 @@ struct Central {
 #[serde(rename_all = "camelCase")]
 struct Hit {
     client: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
     source: String,
     host: String,
     first_at: DateTime<Utc>,
@@ -333,6 +335,9 @@ struct Detection {
     /// The one address a block names. A detection without one has here the /64 its
     /// events were counted in.
     client: String,
+    /// Estimated country of the single public address, never the network.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
     events: u64,
     host: String,
     outcome: Verdict,
@@ -344,6 +349,8 @@ struct Detection {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub(in crate::ops) struct Block {
     client: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
     alert: u64,
     scenario: String,
     host: String,
@@ -419,6 +426,28 @@ pub(in crate::ops) struct Status {
 }
 
 impl Status {
+    pub(in crate::ops) fn connected(&self) -> bool {
+        self.central.registered && self.central.connected
+    }
+
+    /// Recompute optional display data locally on the worker. A network or a
+    /// protected address must not be mistaken for a visitor's location.
+    pub(in crate::ops) fn locate(&mut self, lookup: impl Fn(&str) -> Option<String>) {
+        for row in &mut self.detections {
+            row.country = if row.shield.is_some() {
+                None
+            } else {
+                lookup(&row.client)
+            };
+        }
+        for row in self.blocks.iter_mut().chain(&mut self.kept_blocks) {
+            row.country = lookup(&row.client);
+        }
+        for row in &mut self.hits {
+            row.country = lookup(&row.client);
+        }
+    }
+
     /// Edge names what is missing by code. The operator reads sentences.
     pub(in crate::ops) fn explain(&mut self) {
         let waiting = self

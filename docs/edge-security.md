@@ -438,6 +438,22 @@ local block are shown apart, with the list or the detection behind each.
 - While CrowdSec or the Central API is unavailable, the entries Edge holds stay enforced until
   each runs out, and nothing is added.
 
+### IP country
+
+Detection, list hit and block details can show the estimated country of one public IP.
+Search by country name or two-letter code. The location describes the network, which
+can be a VPN or a relay. It never changes the detection, protection or blocking rules.
+There is no estimate for an entire IPv6 prefix, a protected sender or missing data.
+
+While CrowdSec is connected, the worker fetches the public
+[DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite) table for the
+UTC month. It checks the compressed size, record format and continuous coverage of both
+address families before using it. The worker keeps the table in memory and looks up IPs
+locally. No IP from a detection or log is sent to DB-IP. On a download failure the
+worker can use the previous month's table and retries after six hours. The Edge check
+never waits for the download. IP geolocation by [DB-IP](https://db-ip.com/),
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ### Connecting
 
 **Connect** under **External lists** needs a security verification. The host tool

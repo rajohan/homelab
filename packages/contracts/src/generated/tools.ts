@@ -10642,6 +10642,7 @@ export interface Overview {
                 | {
                       alert: number;
                       client: string;
+                      country?: string | null;
                       host: string;
                       /**
                        * Requests Traefik refused for this block.
@@ -10759,6 +10760,7 @@ export interface Overview {
         blocks: {
             alert: number;
             client: string;
+            country?: string | null;
             host: string;
             /**
              * Requests Traefik refused for this block.
@@ -10871,6 +10873,10 @@ export interface Overview {
                 sent: number;
                 [k: string]: unknown;
             } | null;
+            /**
+             * Estimated country of the single public address, never the network.
+             */
+            country?: string | null;
             events: number;
             host: string;
             /**
@@ -10997,6 +11003,7 @@ export interface Overview {
          */
         hits: {
             client: string;
+            country?: string | null;
             firstAt: string;
             host: string;
             lastAt: string;
@@ -11017,6 +11024,7 @@ export interface Overview {
         keptBlocks: {
             alert: number;
             client: string;
+            country?: string | null;
             host: string;
             /**
              * Requests Traefik refused for this block.
