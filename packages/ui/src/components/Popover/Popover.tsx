@@ -70,10 +70,10 @@ export function Popover({
             <div
                 {...popup.panel}
                 className={cn(
-                    "z-40 flex w-136 max-w-[calc(100%-1rem)] flex-col overflow-hidden! rounded-xl border border-primary-700 bg-surface-panel p-4 text-primary-50 shadow-2xl shadow-black/50 sm:p-5",
+                    "z-40 flex w-136 max-w-(--popup-width) flex-col overflow-hidden! rounded-xl border border-primary-700 bg-surface-panel p-4 text-primary-50 shadow-2xl shadow-black/50 sm:p-5",
                     layout === "feed" && "w-124 p-0 sm:p-0",
                     layout === "inset" &&
-                        "w-[calc(100%-3.5rem)] max-w-80 max-sm:inset-x-0! max-sm:mx-auto!",
+                        "w-[calc(var(--popup-width)-2.5rem)] max-w-80 max-sm:left-(--popup-center)! max-sm:-translate-x-1/2",
                     panelClassName
                 )}
             >

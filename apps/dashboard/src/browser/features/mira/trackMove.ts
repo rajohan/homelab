@@ -111,7 +111,7 @@ export function trackMove<T>(
         for (const el of ghost.querySelectorAll("[id]")) el.removeAttribute("id");
         Object.assign(ghost.style, {
             position: "fixed",
-            left: "var(--viewport-left, 0px)",
+            left: "0",
             top: "0",
             width: rect.width + "px",
             zIndex: "100",
