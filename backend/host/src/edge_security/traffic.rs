@@ -7,16 +7,16 @@ use super::{
     address::{self, Shield, Shields},
     lists::Lists,
     rule,
-    state::State,
+    state::{LogPosition, State},
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs::File,
     io::{Read, Seek, SeekFrom},
     net::IpAddr,
+    path::Path,
 };
 
 /// What a request is judged against: the lists as they are now, and the addresses that
@@ -46,25 +46,92 @@ struct Line {
     start: Option<DateTime<Utc>>,
 }
 
-/// A fingerprint of the first line, which a rotated file does not share. A first line
-/// longer than the part that is read is told by that part: the log only grows, so no
-/// later write changes it. A client can make a line that long, and it must not pass for
-/// a log that holds nothing yet.
-fn head(file: &mut File) -> Checked<Option<String>> {
-    const FAILED: &str = "security_log_unreadable";
-    let mut first = vec![0; FIRST_LINE];
-    file.seek(SeekFrom::Start(0)).map_err(|_| FAILED)?;
-    let mut filled = 0;
-    while filled < first.len() {
-        match file.read(&mut first[filled..]).map_err(|_| FAILED)? {
-            0 => break,
-            count => filled += count,
+const FAILED: &str = "security_log_unreadable";
+
+struct Log {
+    file: File,
+    end: LogPosition,
+}
+
+struct Tail {
+    position: LogPosition,
+    data: Vec<u8>,
+    skipped: bool,
+    unfinished: bool,
+}
+
+impl Log {
+    fn open(path: &Path) -> Checked<Self> {
+        let mut options = File::options();
+        options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let mut file = options.open(path).map_err(|_| FAILED)?;
+        let meta = file.metadata().map_err(|_| FAILED)?;
+        if !meta.is_file() {
+            return Err(FAILED);
         }
+        #[cfg(unix)]
+        let file_id = {
+            use std::os::unix::fs::MetadataExt;
+            Some((meta.dev(), meta.ino()))
+        };
+        #[cfg(not(unix))]
+        let file_id = None;
+
+        // Fingerprint only bytes in this snapshot. A long first line can be
+        // identified by its fixed prefix before its terminating newline arrives.
+        let mut first = vec![0; meta.len().min(FIRST_LINE as u64) as usize];
+        file.read_exact(&mut first).map_err(|_| FAILED)?;
+        let head = first
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .or((first.len() == FIRST_LINE).then_some(FIRST_LINE))
+            .map(|end| rule::digest(&first[..end]));
+        Ok(Self {
+            file,
+            end: LogPosition {
+                offset: meta.len(),
+                head,
+                file_id,
+            },
+        })
     }
-    let end = first[..filled].iter().position(|byte| *byte == b'\n');
-    Ok(end
-        .or((filled == FIRST_LINE).then_some(filled))
-        .map(|end| hex::encode(Sha256::digest(&first[..end]))))
+
+    fn continues(&self, saved: &LogPosition) -> bool {
+        saved.offset <= self.end.offset
+            && (saved.file_id.is_none() || saved.file_id == self.end.file_id)
+            && (saved.head.is_none() || saved.head == self.end.head)
+    }
+
+    fn tail(mut self, offset: u64, limit: u64) -> Checked<Tail> {
+        let start = offset.max(self.end.offset.saturating_sub(limit));
+        let mut data = vec![0; (self.end.offset - start) as usize];
+        self.file.seek(SeekFrom::Start(start)).map_err(|_| FAILED)?;
+        self.file.read_exact(&mut data).map_err(|_| FAILED)?;
+        let complete = data
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |end| end + 1);
+        let unfinished = complete < data.len();
+        self.end.offset = start + complete as u64;
+        data.truncate(complete);
+        if start > offset
+            && let Some(end) = data.iter().position(|byte| *byte == b'\n')
+        {
+            // The budget cut into a line. Never count a fragment as a request.
+            data.drain(..=end);
+        }
+        Ok(Tail {
+            position: self.end,
+            data,
+            skipped: start > offset,
+            unfinished,
+        })
+    }
 }
 
 pub(super) fn read(
@@ -73,57 +140,54 @@ pub(super) fn read(
     known: &Known,
     now: DateTime<Utc>,
 ) -> Checked<()> {
-    const FAILED: &str = "security_log_unreadable";
-    let mut file = File::open(&site.access_log).map_err(|_| FAILED)?;
-    let length = file.metadata().map_err(|_| FAILED)?.len();
+    let log = Log::open(&site.access_log)?;
     let traffic = &mut state.traffic;
-    let Some(first) = head(&mut file)? else {
-        // Nothing complete has been written yet, which is a log read to its end.
-        if traffic.head.take().is_some() {
-            // The file read last time is gone, and with it what was written to it since.
-            traffic.gap_at = Some(now);
-            traffic.broken = true;
-        }
-        traffic.offset = 0;
-        traffic.read_at = Some(now);
-        traffic.hour(now);
-        return Ok(());
+    let (start, previous) = if traffic.read_at.is_none() && log.end.head.is_some() {
+        // Skip existing history on installation. An unfinished short first
+        // line stays at offset zero until it can be read in full.
+        (log.end.offset, None)
+    } else if log.continues(&traffic.current) {
+        (traffic.current.offset, traffic.rotated.as_ref())
+    } else {
+        (0, Some(&traffic.current))
     };
-    let mut start = match &traffic.head {
-        Some(known) if *known == first && traffic.offset <= length => traffic.offset,
-        Some(_) => {
-            traffic.gap_at = Some(now);
-            traffic.broken = true;
-            0
+
+    // logrotate renames before signalling Traefik and delays compression by one
+    // rotation. Snapshot the active file first, then drain the matching .1. Until
+    // Traefik writes to the new file, keep following both across syncs.
+    let waiting = log.end.offset == 0;
+    let remaining = RUN.saturating_sub(log.end.offset - start);
+    let current = log.tail(start, RUN)?;
+    let rotated = previous.and_then(|saved| {
+        let old = Log::open(&site.access_log.with_added_extension("1")).ok()?;
+        if !old.continues(saved) {
+            return None;
         }
-        // A new installation counts from now on and imports no history.
-        None if traffic.read_at.is_none() => length,
-        // The log was empty at the last reading, so every line in it is new.
-        None => 0,
-    };
-    traffic.head = Some(first);
-    let mut partial = false;
-    if length - start > RUN {
-        start = length - RUN;
+        old.tail(saved.offset, remaining).ok()
+    });
+    if current.skipped
+        || (previous.is_some() && rotated.is_none())
+        || rotated
+            .as_ref()
+            .is_some_and(|old| old.skipped || (!waiting && old.unfinished))
+    {
         traffic.gap_at = Some(now);
         traffic.broken = true;
-        partial = true;
     }
-    let mut data = Vec::new();
-    file.seek(SeekFrom::Start(start)).map_err(|_| FAILED)?;
-    file.take(length - start)
-        .read_to_end(&mut data)
-        .map_err(|_| FAILED)?;
-    // A line still being written is left for the next run.
-    let complete = data
-        .iter()
-        .rposition(|byte| *byte == b'\n')
-        .map_or(0, |end| end + 1);
-    let mut lines = data[..complete].split(|byte| *byte == b'\n');
-    if partial {
-        lines.next();
+    for tail in rotated.iter().chain([&current]) {
+        count(site, state, known, now, &tail.data);
     }
-    for line in lines {
+    let traffic = &mut state.traffic;
+    traffic.current = current.position;
+    traffic.rotated = rotated.filter(|_| waiting).map(|old| old.position);
+    traffic.read_at = Some(now);
+    // The log is read through this hour, also when the hour held no request.
+    traffic.hour(now);
+    Ok(())
+}
+
+fn count(site: &Site, state: &mut State, known: &Known, now: DateTime<Utc>, data: &[u8]) {
+    for line in data.split_inclusive(|byte| *byte == b'\n') {
         let Ok(line) = serde_json::from_slice::<Line>(line) else {
             continue;
         };
@@ -208,9 +272,4 @@ pub(super) fn read(
             state.traffic.last_event_at = Some(at);
         }
     }
-    state.traffic.offset = start + complete as u64;
-    state.traffic.read_at = Some(now);
-    // The log is read through this hour, also when the hour held no request.
-    state.traffic.hour(now);
-    Ok(())
 }
