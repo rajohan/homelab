@@ -477,6 +477,12 @@ Search by country name or two-letter code. The location describes the network, w
 can be a VPN or a relay. It never changes the detection, protection or blocking rules.
 There is no estimate for an entire IPv6 prefix, a protected sender or missing data.
 
+The dashboard displays the country name with a locally served flag for both Edge and
+UniFi. [Twemoji](https://github.com/twitter/twemoji) artwork by Twitter and contributors
+is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The [TalkJS flag subset](https://github.com/talkjs/country-flag-emoji-polyfill) of
+[Twemoji Mozilla](https://github.com/mozilla/twemoji-colr) supplies the glyphs.
+
 While CrowdSec is connected, the worker fetches the public
 [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite) table for the
 UTC month. It checks the compressed size, record format and continuous coverage of both

@@ -98,9 +98,9 @@ const compiler = rspack({
             },
             { test: /\.svg$/, type: "asset/source" },
             {
-                test: /\.wav$/,
+                test: /\.(wav|woff2)$/,
                 type: "asset/resource",
-                generator: { filename: filename + "[ext]" },
+                generator: { filename: preview ? "[name][ext]" : filename + "[ext]" },
             },
         ],
     },
