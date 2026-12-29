@@ -476,6 +476,7 @@
                 "at": "@m:-38",
                 "scenario": "homelab/auth-refused-signins",
                 "client": "203.0.113.24",
+                "country": "NL",
                 "events": 13,
                 "host": "auth.example.test",
                 "outcome": "would-block",
@@ -487,6 +488,7 @@
                 "at": "@m:-47",
                 "scenario": "homelab/auth-refused-signins",
                 "client": "2001:db8:52::9",
+                "country": "GB",
                 "events": 13,
                 "host": "auth.example.test",
                 "outcome": "would-block",
@@ -658,6 +660,7 @@
         "hits": [
             {
                 "client": "2001:db8:9::c4",
+                "country": "SE",
                 "source": "community",
                 "host": "app.example.test",
                 "firstAt": "@m:-95",

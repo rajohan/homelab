@@ -76,6 +76,15 @@ export interface SecurityFact {
     readonly value: string;
     readonly time?: boolean;
     readonly detail?: string;
+    readonly countryCode?: string;
+}
+
+const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+
+function countryFact(code?: string | null): SecurityFact[] {
+    if (!code || !/^[A-Z]{2}$/.test(code) || code === "ZZ") return [];
+    const name = regions.of(code);
+    return name ? [{ label: "IP country", value: name, countryCode: code }] : [];
 }
 
 /** One line in any of the security lists, with everything its detail panel shows. */
@@ -303,6 +312,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                       }),
                 facts: [
                     { label: "Address", value: row.client },
+                    ...countryFact(row.country),
                     { label: "Last list", value: source?.name ?? row.source },
                     { label: "Last app", value: row.host },
                     {
@@ -411,6 +421,7 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 target: blockTarget(row, kept),
                 facts: [
                     { label: "Address", value: row.client },
+                    ...countryFact(row.country),
                     {
                         label: "Source",
                         value: "CrowdSec alert " + row.alert,
@@ -570,7 +581,10 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                 facts: [
                     ...(client === null
                         ? []
-                        : [{ label: "Client", value: client || "Unknown" }]),
+                        : [
+                              { label: "Client", value: client || "Unknown" },
+                              ...countryFact(row.country),
+                          ]),
                     { label: "App", value: row.host || "Unknown" },
                     { label: "Source", value: "CrowdSec alert " + row.alert },
                     ...(row.hub

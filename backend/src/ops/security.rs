@@ -24,6 +24,8 @@ use sqlx::{PgConnection, PgPool};
 use std::{net::IpAddr, time::Duration};
 use uuid::Uuid;
 
+mod country;
+
 pub(super) const STATUS: &str = "security.status";
 pub(super) const CONTROL: &str = "security.control";
 const SNAPSHOT: &str = "security.edge";
@@ -507,6 +509,8 @@ fn parse(reply: Value) -> Result<Status, Error> {
     let mut status: Status =
         serde_json::from_value(reply).map_err(|_| Error::precondition(UNREADABLE))?;
     status.explain();
+    let countries = country::current(status.connected());
+    status.locate(|client| countries.as_ref()?.lookup(client));
     Ok(status)
 }
 

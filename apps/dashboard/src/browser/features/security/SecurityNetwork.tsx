@@ -206,7 +206,8 @@ export function SecurityNetwork({
                     {dialog === "connect" && (
                         <Notice tone="neutral">
                             CrowdSec receives Edge’s registration credentials, public IP,
-                            version and rule names. Client events and logs stay on Edge.
+                            version and rule names. The worker downloads a monthly DB-IP
+                            table. Neither provider receives client IPs or logs.
                         </Notice>
                     )}
                     {dialog === "disconnect" && (
