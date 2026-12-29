@@ -183,7 +183,7 @@ async fn session(
         }
     }
     cleanup.reconcile(&pool, &engine).await?;
-    result
+    l.outcome(&pool, result).await
 }
 pub(crate) async fn serve(
     pool: &PgPool,
