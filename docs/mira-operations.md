@@ -20,6 +20,25 @@ read pipelines of up to 16 stages, such as `docker ps | grep -Fi nginx` or
 `df -h /srv`. These command tools belong to the active direct chat. Scheduled
 work, tasks, channels and delegated work cannot use them.
 
+When the requested check needs elevated access, send one diagnostic on its own.
+The executor builds the exact command with absolute paths before independent
+review. The reviewer can allow a relevant read on a managed Linux target without
+asking you. If it cannot verify the scope, the decision card shows the command.
+
+- For elevated identity, use `sudo -n id -u` or `sudo -n whoami`.
+- For service state, use `sudo -n systemctl is-active nginx.service` or
+  `sudo -n systemctl --no-pager show nginx.service -p ActiveState,SubState,Result`.
+  Journal disk usage is available through `sudo -n journalctl --disk-usage`.
+- For the current PostgreSQL total, use `sudo -n /usr/local/libexec/homelab-host database-sizes`
+  on DB. The result contains the count and combined bytes of all non-template
+  databases, including `postgres`. It omits individual names, table contents and
+  files outside the databases such as cluster-wide WAL. The host accepts no SQL
+  or options and uses the same read-only query as its database size collector.
+
+This review does not extend to elevated logs, shell pipelines, arbitrary SQL,
+interactive input or service changes. If the host lacks a diagnostic, report
+the failed check and verify its installed tools before proceeding.
+
 For custom analysis, choose a target with `isolatedAnalysis`. For example,
 `{"target":"main","isolated":true,"inputFrom":"df -h /srv","command":"awk 'NR == 2 {print $5}'"}`
 reads the filesystem on Main and runs the filter in an unprivileged Linux
