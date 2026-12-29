@@ -199,6 +199,12 @@ async fn prepare(
     if offered.iter().any(|r| r.pin.dependency == "runtime:bun") {
         description.push_str("\nFor Bun, verify the stable build on Linux and Windows. Update .bun-version, .bun-revision, packageManager and engines.bun together. Use this build for installation, formatting, linting and builds.");
     }
+    if offered
+        .iter()
+        .any(|r| r.pin.dependency == "security:crowdsec-http-generic-bf")
+    {
+        description.push_str("\nFor the CrowdSec Hub rule, fetch the official index and the unmodified scenario at the same committed revision. Verify the file's SHA-256 against the selected release. Keep only that scenario and version in the bundled index. Check the filters against Edge's reduced log, license, report-only behavior and overlap with local sign-in detection in an isolated CrowdSec instance.");
+    }
     crate::tasks::prepare_source(tx,owner,key,json!(offered),json!({"title":title(&offered),"description":description,"completionCriteria":"Record the open pull request URL, changed pins and verification results.","assignee":"mira","priority":"normal","status":"todo","autoStart":true,"labels":["dependencies"],"conversationId":null,"startSettings":settings,"dueAt":null})).await
 }
 #[derive(Serialize, JsonSchema)]

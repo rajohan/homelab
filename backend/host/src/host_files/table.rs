@@ -3,6 +3,8 @@ use super::{Entry, Rollout};
 
 pub(super) const COMPUTER_SITE: &str = "/etc/nginx/sites-available/mira-computer-https";
 pub(super) const COMPUTER_PEERS: &str = "/etc/nginx/conf.d/mira-computer.conf";
+pub(super) const HUB_SIGNINS: &str =
+    "/etc/crowdsec/hub/scenarios/crowdsecurity/http-generic-bf.yaml";
 
 // Both fragments form one nginx http context. Validate and reload them together.
 const COMPUTER_PROXY: Rollout = Rollout::Checked {
@@ -1665,6 +1667,22 @@ pub(super) const FILES: &[Entry] = &[
         "/etc/crowdsec/hub/.index.json",
         include_bytes!("../../files/edge/etc/crowdsec/hub/.index.json"),
     ),
+    crowdsec(
+        HUB_SIGNINS,
+        include_bytes!(
+            "../../files/edge/etc/crowdsec/hub/scenarios/crowdsecurity/http-generic-bf.yaml"
+        ),
+    ),
+    Entry {
+        path: "/usr/share/doc/homelab-host/crowdsec-hub.LICENSE",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/crowdsec/hub/scenarios/crowdsecurity/LICENSE"
+        ),
+        rollout: Rollout::Plain,
+    },
     crowdsec(
         "/etc/crowdsec/parsers/s01-parse/homelab-edge-access.yaml",
         include_bytes!(

@@ -156,6 +156,15 @@ fn check() -> Result {
         pin.validate()
             .map_err(|err| format!("windows.{name}: {err}"))?;
     }
+    let index = serde_json::from_str(source_pin::HUB_INDEX)?;
+    let (_, digest) =
+        source_pin::hub_release(&index).ok_or("Invalid CrowdSec Hub pin.")?;
+    let rule = std::fs::read(
+        "backend/host/files/edge/etc/crowdsec/hub/scenarios/crowdsecurity/http-generic-bf.yaml",
+    )?;
+    if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(rule)) != digest {
+        return Err("The packaged CrowdSec scenario differs from its Hub digest.".into());
+    }
     site::check()?;
     skills::run(&["verify".into()])?;
     command(bun().args(["fmt", "--no-script", "--check"]))?;

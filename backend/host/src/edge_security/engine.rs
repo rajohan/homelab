@@ -45,6 +45,8 @@ const FEWEST: u64 = 3;
 /// A burst of refused sign-ins is reported at the lower limit before it reaches the
 /// one that blocks. The second alert within this time is about the same sign-ins.
 const REPORTED: TimeDelta = TimeDelta::minutes(10);
+/// The Hub bucket can fire again within the local bucket's five-minute quiet period.
+const SAME_BURST: TimeDelta = TimeDelta::minutes(5);
 
 /// Remove the route file. A file that is already gone is the wanted result.
 fn remove(site: &Site) -> Checked<bool> {
@@ -462,15 +464,53 @@ fn apply(
                 (network, rows)
             }
         };
-        // The alert of the limit that blocks takes the place of the report the lower
-        // limit made of the same sign-ins, and is not one more detection.
+        // A Hub match can arrive on either side of the local match, even on the
+        // next reading. Retain its number without counting the burst twice. It
+        // never displaces a local alert and never changes a blocking decision.
+        let same =
+            |row: &Detection| row.unit() == unit && (seen.at - row.at).abs() < SAME_BURST;
+        // CrowdSec numbers alerts in delivery order. Either bucket can arrive
+        // first, including after a second reading of a replaced database.
+        if seen.scenario == detect::ATTEMPTS
+            && state
+                .detections
+                .iter()
+                .any(|row| row.scenario == detect::SIGNINS && same(row))
+        {
+            continue;
+        }
+        if seen.scenario == detect::HUB {
+            let mut found = false;
+            for row in state.detections.iter_mut().filter(|row| same(row)) {
+                if matches!(row.scenario.as_str(), detect::ATTEMPTS | detect::SIGNINS) {
+                    row.hub = Some(seen.alert);
+                    found = true;
+                } else if row.scenario == detect::HUB {
+                    found = true;
+                }
+            }
+            if found {
+                continue;
+            }
+        }
+        let mut hub = None;
         let before = state.detections.len();
-        if seen.scenario == detect::SIGNINS {
+        if matches!(seen.scenario.as_str(), detect::ATTEMPTS | detect::SIGNINS) {
             state.detections.retain(|row| {
-                row.scenario != detect::ATTEMPTS
-                    || row.unit() != unit
-                    || row.at > seen.at
-                    || seen.at - row.at > REPORTED
+                if row.scenario == detect::HUB && same(row) {
+                    hub.get_or_insert(row.alert);
+                    return false;
+                }
+                if seen.scenario == detect::SIGNINS
+                    && row.scenario == detect::ATTEMPTS
+                    && row.unit() == unit
+                    && row.at <= seen.at
+                    && seen.at - row.at <= REPORTED
+                {
+                    hub = hub.or(row.hub);
+                    return false;
+                }
+                true
             });
         }
         if state.detections.len() == before {
@@ -518,6 +558,7 @@ fn apply(
             }
             state.detections.push_front(Detection {
                 alert: seen.alert,
+                hub,
                 at: seen.at,
                 scenario: seen.scenario.clone(),
                 client: client.map_or_else(|| unit.clone(), |client| client.to_string()),

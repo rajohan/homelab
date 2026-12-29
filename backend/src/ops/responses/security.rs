@@ -326,6 +326,8 @@ enum Shield {
 #[derive(Serialize, Deserialize, JsonSchema)]
 struct Detection {
     alert: u64,
+    /// Report-only Hub alert for the same sign-in burst, if there was one.
+    hub: Option<u64>,
     at: DateTime<Utc>,
     scenario: String,
     /// The one address a block names. A detection without one has here the /64 its

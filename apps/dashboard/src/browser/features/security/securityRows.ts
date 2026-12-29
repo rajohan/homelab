@@ -573,6 +573,14 @@ export function securityRows(status: SecurityStatus, view: SecurityView): Securi
                         : [{ label: "Client", value: client || "Unknown" }]),
                     { label: "App", value: row.host || "Unknown" },
                     { label: "Source", value: "CrowdSec alert " + row.alert },
+                    ...(row.hub
+                        ? [
+                              {
+                                  label: row.counted ? "Hub match in /64" : "Hub match",
+                                  value: "HTTP Generic BF · #" + row.hub,
+                              },
+                          ]
+                        : []),
                     {
                         label: row.counted ? "Alert total" : "Requests counted",
                         value: String(row.events),

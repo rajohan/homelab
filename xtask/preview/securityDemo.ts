@@ -485,6 +485,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                           // the client it names is served.
                           {
                               alert: 46,
+                              hub: null,
                               at: at(0),
                               scenario: missing,
                               client: "198.51.100.88",
@@ -498,6 +499,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                           // detected again while its block lasts.
                           {
                               alert: 45,
+                              hub: null,
                               at: at(-1),
                               scenario: signins,
                               client: "203.0.113.140",
@@ -510,6 +512,7 @@ export function securityDemo(state: SecurityState): SecurityOverview {
                       ]),
                 ...blocks.map((block) => ({
                     alert: block.alert,
+                    hub: block.alert === 43 ? 27 : null,
                     at: block.since,
                     scenario: block.scenario,
                     client: block.client,

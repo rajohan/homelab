@@ -55,19 +55,20 @@ zero.
 
 ## Detections
 
-| Detection       | Counts                                            | Alerts when one client exceeds      | Can block |
-| --------------- | ------------------------------------------------- | ----------------------------------- | --------- |
-| Sign-in burst   | Auth's answers with status 401 to a sign-in       | 12 faster than one every 30 seconds | Yes       |
-| Failed sign-ins | The same answers                                  | 5 faster than one a minute          | No        |
-| Access denied   | Responses with status 401, 403 on one public name | 20 faster than one every 20 seconds | No        |
-| Missing pages   | Responses with status 404 on one public name      | 40 faster than one every 10 seconds | No        |
+| Detection              | Counts                                            | Alerts when one client exceeds      | Can block |
+| ---------------------- | ------------------------------------------------- | ----------------------------------- | --------- |
+| Sign-in burst          | Auth's answers with status 401 to a sign-in       | 12 faster than one every 30 seconds | Yes       |
+| Failed sign-ins        | The same answers                                  | 5 faster than one a minute          | No        |
+| Rapid sign-in failures | The same answers from one IP (CrowdSec Hub)       | 5 faster than one every 10 seconds  | No        |
+| Access denied          | Responses with status 401, 403 on one public name | 20 faster than one every 20 seconds | No        |
+| Missing pages          | Responses with status 404 on one public name      | 40 faster than one every 10 seconds | No        |
 
 Each detection is a leaky bucket: one for each client at Auth, and one for each client and name
 on the public apps. A name counts as Traefik routes it: in lower case and without one trailing
 dot, so `App.Example.Test.` is `app.example.test`. A single refusal, a few a minute, a cancelled
 request (status 499), a redirect (status 302) and playback never fill a bucket. A redirect is
 ordinary traffic: it is the whole answer of a short link, and it is how an app sends a visitor
-to sign in. After an alert the same bucket is silent for five minutes, so one burst is one
+to sign in. After an alert each local bucket is silent for five minutes, so one burst is one
 alert. A request a block route refused is not counted again. The files are under
 `backend/host/files/edge/etc/crowdsec`.
 
@@ -112,20 +113,29 @@ falls on both sides of the end of Auth's five-minute window. Its detection then 
 of the report of the same sign-ins, so they are listed once. Refusals slower than one a minute
 are not reported here, and Auth's limits are what applies to them.
 
+**Rapid sign-in failures** uses the unmodified
+[HTTP Generic BF scenario](https://app.crowdsec.net/hub/author/crowdsecurity/scenarios/http-generic-bf).
+Only a 401 on the Auth sign-in route has the required `auth_fail` classification. The
+other filters in the upstream file require full HTTP access logs, which Edge does not
+collect. The Hub rule counts one IP at a time and waits one minute before reporting
+it again. Within the five-minute local window, the details of a matching sign-in
+detection show the Hub alert number for that client (IPv4 address or IPv6 /64). This
+does not raise the detection count twice or change who can be blocked.
+
 Measured on a test host with Auth's limits in place: fifteen attempts on one account gave ten
 refusals and one report. Eighteen attempts over three accounts gave one detection that can
 block. Eight refusals from one address, two each on four accounts, gave one report. Three wrong
 passwords and then the right one, five refusals in a row, and five with a sixth a minute later
 gave nothing.
 
-CrowdSec's profile produces no decision for any alert, and simulation is on. The detections name
-what they counted by as a network of exactly that size, an IPv4 address with `/32` or an IPv6
-`/64`, and the host tool reads the alerts about networks with `cscli`. A network of another size
+CrowdSec's profile produces no decision for any alert, and simulation is on. The host tool
+reads local scenario alerts with `cscli`. The Hub rule must name a single IP matching the
+events. The four local rules name an IPv4 address with `/32` or an IPv6 `/64`. A network of another size
 names no client, and nobody is blocked for it. A decision in CrowdSec blocks nothing by being
 there: one that was added by hand, imported from a file or left by an earlier setup is counted
 as another entry and never enforced, in any mode. Only the addresses of an external list an
 operator confirmed are enforced, as described under [External lists](#external-lists). An alert
-about a network that is not one of the four detections above is counted as an ignored record.
+outside the five detections above is counted as an ignored record.
 
 CrowdSec numbers its alerts, and Edge remembers the newest one it handled and when CrowdSec made
 it. If CrowdSec's database is replaced and the numbers start over, Edge counts the alerts made
@@ -402,6 +412,8 @@ After disconnecting and reconnecting, lists can stay empty until the next schedu
 **External lists** shows when Edge last checked the local copy. Edge reads CrowdSec every five
 minutes. **Blocklists** shows sources with unexpired entries at that read. A subscription with
 no entries has no row. The community list is tailored to enabled scenarios and can be empty.
+The bundled Hub scenario is recognised by CrowdSec independently of signal sharing.
+Its presence does not guarantee a particular list size.
 Edge shares no detections and qualifies for the Lite edition. A list's update time reflects
 changes received by CrowdSec. Only bans for single addresses can take effect. Ranges and
 other entries are counted separately.
@@ -645,7 +657,8 @@ in a Console account.
   back to an older release is refused.
 - Without a connection to the Central API no event, address or log leaves Edge, and CrowdSec's
   unit allows loopback traffic only. What a connection sends is listed under
-  [Connecting](#connecting). No hub collection is installed, and nothing paid is used.
+  [Connecting](#connecting). The release includes one Hub scenario and its index entry.
+  Source dependencies tracks its version. There is no separate Hub update on Edge.
 - The configuration in the release needs CrowdSec 1.8.3 or later. It turns off a profiling
   listener that those versions open on loopback, and earlier versions do not start with that
   setting.

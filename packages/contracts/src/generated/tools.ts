@@ -10873,6 +10873,10 @@ export interface Overview {
             } | null;
             events: number;
             host: string;
+            /**
+             * Report-only Hub alert for the same sign-in burst, if there was one.
+             */
+            hub: number | null;
             outcome:
                 | "blocked"
                 | "already-blocked"

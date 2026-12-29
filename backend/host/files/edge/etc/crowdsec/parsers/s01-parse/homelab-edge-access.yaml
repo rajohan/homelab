@@ -37,5 +37,9 @@ statics:
   # The route tells Auth's answer to a sign-in from a request to a public app.
   - meta: router
     expression: "evt.Unmarshaled.edge.RouterName == nil ? '' : string(evt.Unmarshaled.edge.RouterName)"
+  # Only Auth can classify a password refusal. Do not mark public 401s as sign-ins or
+  # label our reduced log as a full HTTP access log for the generic POST scenarios.
+  - meta: sub_type
+    expression: "evt.Meta.router == 'homelab-auth-signin@file' && evt.Meta.http_status == '401' ? 'auth_fail' : ''"
   - meta: target_fqdn
     expression: "Lower(trimSuffix(string(evt.Unmarshaled.edge.RequestHost), '.'))"
