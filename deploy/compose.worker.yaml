@@ -1,8 +1,11 @@
 # Optional worker overlay. Pin it to the same dashboard image and schema version.
 services:
     dashboard:
-        volumes: ["/etc/localtime:/etc/localtime:ro"]
+        volumes:
+            - /etc/localtime:/etc/localtime:ro
+            - edge-requests:/run/homelab-requests:ro
         environment:
+            HOMELAB_EDGE_REQUESTS_SOCKET: /run/homelab-requests/edge.sock
             HOMELAB_DASHBOARD_DATABASE_URL:
             HOMELAB_DASHBOARD_METRICS_URL:
             HOMELAB_DASHBOARD_METRICS_TOKEN:
@@ -57,8 +60,11 @@ services:
             HOMELAB_DASHBOARD_JOB_RETENTION_DAYS:
             HOMELAB_DASHBOARD_WORKER_HOST: 0.0.0.0
             HOMELAB_DASHBOARD_WORKER_PORT: "3112"
+            HOMELAB_EDGE_REQUESTS_SOCKET: /run/homelab-requests/edge.sock
         ports: ["127.0.0.1:3112:3112"]
-        volumes: ["/etc/localtime:/etc/localtime:ro"]
+        volumes:
+            - /etc/localtime:/etc/localtime:ro
+            - edge-requests:/run/homelab-requests
         read_only: true
         cap_drop: [ALL]
         security_opt: [no-new-privileges:true]
@@ -85,3 +91,5 @@ services:
             options:
                 max-size: 5m
                 max-file: "2"
+volumes:
+    edge-requests: {}

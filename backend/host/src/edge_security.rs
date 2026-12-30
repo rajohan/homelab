@@ -19,6 +19,7 @@ mod engine;
 mod lists;
 mod probe;
 mod report;
+mod requests;
 mod rule;
 mod setup;
 mod state;
@@ -505,6 +506,18 @@ pub(crate) async fn status() -> crate::Result<serde_json::Value> {
     fs::create_dir_all(&site.data)?;
     site.beat("contact", now)?;
     Ok(report::build(&site, &site.load()?, now).await)
+}
+
+/// A log read must never renew the dashboard heartbeat used by the blocking guard.
+pub(crate) fn requests(
+    query: homelab_versions::edge_requests::Query,
+) -> crate::Result<serde_json::Value> {
+    let site = Site::open()?;
+    Ok(serde_json::to_value(requests::read(
+        &site,
+        query,
+        Utc::now(),
+    )?)?)
 }
 
 pub(crate) async fn control(

@@ -1,8 +1,14 @@
-import type { RouterReport, SecurityStatus } from "@homelab/contracts/security";
+import type {
+    EdgeRequest,
+    RouterReport,
+    SecurityStatus,
+} from "@homelab/contracts/security";
+import { formatMetric } from "@homelab/ui";
 import {
     Ban,
     Eye,
     EyeOff,
+    Globe,
     History,
     ListChecks,
     ListX,
@@ -78,6 +84,7 @@ export interface SecurityFact {
     readonly label: string;
     readonly value: string;
     readonly time?: boolean;
+    readonly address?: boolean;
     readonly detail?: string;
     readonly countryCode?: string;
 }
@@ -94,6 +101,7 @@ function countryFact(code?: string | null): SecurityFact[] {
 export interface SecurityRow {
     readonly id: string;
     readonly router?: boolean;
+    readonly request?: boolean;
     readonly icon: LucideIcon;
     readonly color: string;
     readonly title: string;
@@ -126,6 +134,65 @@ const colors = {
     neutral: "text-primary-400",
     positive: "text-emerald-400",
 } as const;
+
+function responseTone(status: number): Tone {
+    if (status === 499) return "neutral";
+    if (status >= 500) return "danger";
+    if (status >= 400) return "warning";
+    return status >= 200 && status < 300 ? "positive" : "neutral";
+}
+
+function elapsed(us: number | null) {
+    if (us === null) return "";
+    if (us < 1000) return (us || "<1") + " µs";
+    if (us < 1_000_000) return formatMetric(us / 1000) + " ms";
+    return formatMetric(us / 1_000_000, "seconds");
+}
+
+/** Describe a completed request. Only an explicit refusal route identifies an Edge block.
+ * @param row - One bounded, public access log entry.
+ * @returns The shared list and detail presentation with no address management actions.
+ */
+export function requestRow(row: EdgeRequest): SecurityRow {
+    const tone = responseTone(row.status);
+    const duration = elapsed(row.durationUs);
+    const client = row.client ?? "Unknown client";
+    const host = row.host ?? "Unknown host";
+    const country = countryFact(row.country);
+    const location = row.local ? "Local" : country[0]?.countryCode;
+    const refused = row.refused === "list" ? "Blocklist" : "Local block";
+    return {
+        id: row.id,
+        request: true,
+        icon: Globe,
+        color: colors[tone],
+        title: row.method + " " + host,
+        subtitle: [client, location].filter(Boolean).join(" · "),
+        whenLabel: "Started",
+        when: row.at,
+        measure: duration,
+        tone,
+        state: String(row.status),
+        heading: "Edge request",
+        facts: [
+            { label: "Started", value: row.at, time: true },
+            { label: "Client IP", value: client, address: true },
+            ...(row.local ? [{ label: "Network", value: "Local" }] : country),
+            { label: "Host", value: host },
+            { label: "Method", value: row.method },
+            {
+                label: "HTTP status",
+                value:
+                    row.status === 499
+                        ? "499 · Client closed the connection"
+                        : String(row.status),
+            },
+            ...(row.refused ? [{ label: "Refused by", value: refused }] : []),
+            { label: "Duration", value: duration || "Not reported" },
+            { label: "Response size", value: formatMetric(row.bytes, "bytes") },
+        ],
+    };
+}
 
 const outcomes: Readonly<Record<Detection["outcome"], readonly [Tone, string, string]>> =
     {

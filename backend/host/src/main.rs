@@ -363,7 +363,20 @@ async fn run() -> Result<()> {
             release::stop_executor(read_input()?).await?
         }
         [verb] if verb == "backup-control" => backup::control::run(read_input()?).await?,
-        [verb] if verb == "edge-security-status" => edge_security::status().await?,
+        [verb] if verb == "edge-security-status" => {
+            use std::io::IsTerminal;
+            let stdin = io::stdin();
+            let input = if stdin.is_terminal() {
+                Vec::new()
+            } else {
+                input_bytes(homelab_versions::edge_requests::INPUT_BYTES as usize)?
+            };
+            if input.is_empty() {
+                edge_security::status().await?
+            } else {
+                edge_security::requests(serde_json::from_slice(&input)?)?
+            }
+        }
         [verb] if verb == "edge-security-control" => {
             install_result(verb, edge_security::control(read_input()?).await)?
         }
@@ -504,11 +517,15 @@ fn read_input<T: serde::de::DeserializeOwned>() -> Result<T> {
 }
 
 fn read_bounded<T: serde::de::DeserializeOwned>(limit: usize) -> Result<T> {
+    Ok(serde_json::from_slice(&input_bytes(limit)?)?)
+}
+
+fn input_bytes(limit: usize) -> Result<Vec<u8>> {
     use std::io::Read;
     let mut data = Vec::new();
     io::stdin().take(limit as u64 + 1).read_to_end(&mut data)?;
     if data.len() > limit {
         return Err("Request exceeds limit".into());
     }
-    Ok(serde_json::from_slice(&data)?)
+    Ok(data)
 }

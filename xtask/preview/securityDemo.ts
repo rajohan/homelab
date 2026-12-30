@@ -1,10 +1,12 @@
 import type {
+    EdgeRequest,
     RouterReport,
     SecurityChange,
     SecurityOverview,
     SecurityStatus,
 } from "@homelab/contracts/security";
 
+import type { RequestLoader } from "../../apps/dashboard/src/browser/features/security/SecurityRequests";
 import seed from "../src/dev/security.json";
 
 export const securityStates = [
@@ -22,6 +24,64 @@ export const securityStates = [
     "Not available",
 ] as const;
 export type SecurityState = (typeof securityStates)[number];
+
+/** Page synthetic traffic for the selected example, using documentation addresses only.
+ * @param overview - The same hourly totals as the chart in this example.
+ * @returns A local source for the real search, scrolling and inspector.
+ */
+export function requestDemo(overview: SecurityOverview): RequestLoader {
+    return ({ hour, search, before, refused: refusedOnly }) => {
+        const start = Date.parse(hour);
+        const slot = overview.status?.traffic.hours.find(
+            (row) => Date.parse(row.hour) === start
+        );
+        const total = slot?.requests ?? 0;
+        const end = Math.min(Date.parse(overview.capturedAt ?? hour), start + 3_600_000);
+        const matches: EdgeRequest[] = [];
+        for (let i = 0; i < total && slot && matches.length <= 50; i++) {
+            const id = (total - i).toString(16).padStart(48, "0");
+            if (before && id >= before) continue;
+            let refused: EdgeRequest["refused"] = null;
+            if (i < slot.rejected) refused = "local";
+            else if (i < slot.rejected + slot.listed) refused = "list";
+            if (refusedOnly && !refused) continue;
+            const local = !refused && i % 5 === 1;
+            const remote =
+                i % 4 === 2
+                    ? "2001:db8:ab01:2:1234:5678:9abc:def0"
+                    : "198.51.100." + ((i % 230) + 1);
+            const country = i % 2 ? "SE" : "NO";
+            const entry: EdgeRequest = {
+                id,
+                at: new Date(
+                    end - Math.floor(((end - start) * (i + 1)) / (total + 1))
+                ).toISOString(),
+                client: local ? "192.168.1.42" : remote,
+                local,
+                country: local || i % 6 === 5 ? null : country,
+                host: overview.status?.eligibleHosts[i % 3] ?? null,
+                method: i % 4 ? "GET" : "POST",
+                status: refused
+                    ? 403
+                    : ([200, 302, 499, 404, 200, 503, 204, 403][i % 8] ?? 200),
+                durationUs: [54_123, 720, 2_346_000, 43_200][i % 4] ?? null,
+                bytes: refused ? 9 : (i % 10) * 3892,
+                refused,
+            };
+            const fields = [entry.host, entry.client, entry.method, entry.status].join(
+                " "
+            );
+            if (!search || fields.toLowerCase().includes(search.toLowerCase()))
+                matches.push(entry);
+        }
+        return Promise.resolve({
+            hour,
+            entries: matches.slice(0, 50),
+            next: matches.length > 50 ? matches[49]!.id : null,
+            incomplete: !!overview.stale,
+        });
+    };
+}
 
 const actor = "human:00000000-0000-4000-8000-000000000001";
 
@@ -167,8 +227,11 @@ export function securityDemo(state: SecurityState): SecurityOverview {
             configured: true,
             setupHint: "Review and apply the updater's sudo rule.",
         };
-    const base = resolve(seed, now) as { status: SecurityStatus; change: SecurityChange };
     const age = state === "Out of date" ? -12 : 0;
+    const base = resolve(seed, now + age * 60_000) as {
+        status: SecurityStatus;
+        change: SecurityChange;
+    };
     const status: SecurityStatus = {
         ...base.status,
         checkedAt: at(age),

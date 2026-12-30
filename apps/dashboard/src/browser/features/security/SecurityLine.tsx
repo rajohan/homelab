@@ -1,5 +1,6 @@
 import { Badge, BreakableName, OpenArrow, Timestamp } from "@homelab/ui";
 
+import { ClientText } from "./ClientText";
 import type { SecurityRow } from "./securityRows";
 
 /** Open one detection, block, exemption, change or data source from any of the security lists.
@@ -35,7 +36,7 @@ export function SecurityLine({
                 {row.state}
             </Badge>
             <span className="security-note line-clamp-2 text-xs wrap-anywhere text-primary-400">
-                {row.subtitle}
+                {row.request ? <ClientText text={row.subtitle} /> : row.subtitle}
             </span>
             <span className="security-metrics contents">
                 <span className="incident-when">

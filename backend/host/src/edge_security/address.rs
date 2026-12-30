@@ -103,6 +103,16 @@ pub(super) struct Shields {
     pub(super) own: Vec<Net>,
 }
 
+fn within(ip: IpAddr, nets: &[&str]) -> bool {
+    nets.iter()
+        .filter_map(|net| Net::parse(net))
+        .any(|net| net.holds(ip))
+}
+
+pub(super) fn internal(ip: IpAddr) -> bool {
+    within(ip, &INTERNAL)
+}
+
 impl Shields {
     /// A fingerprint of the two lists that can change: the trusted proxies and the
     /// homelab's own addresses.
@@ -117,14 +127,9 @@ impl Shields {
     }
 
     pub(super) fn of(&self, ip: IpAddr) -> Option<Shield> {
-        let within = |nets: &[&str]| {
-            nets.iter()
-                .filter_map(|net| Net::parse(net))
-                .any(|net| net.holds(ip))
-        };
-        if within(&INTERNAL) {
+        if internal(ip) {
             Some(Shield::Internal)
-        } else if within(&UNROUTABLE) {
+        } else if within(ip, &UNROUTABLE) {
             Some(Shield::Unroutable)
         } else if self.proxies.iter().any(|net| net.holds(ip)) {
             Some(Shield::Intermediary)

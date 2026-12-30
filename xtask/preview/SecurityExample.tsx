@@ -15,7 +15,12 @@ import {
     securityOverview,
 } from "../../apps/dashboard/src/browser/features/security/securityQuery";
 import { IdentityClientContext } from "../../apps/dashboard/src/browser/identity/IdentityClientContext";
-import { routerDemo, securityDemo, type SecurityState } from "./securityDemo";
+import {
+    requestDemo,
+    routerDemo,
+    securityDemo,
+    type SecurityState,
+} from "./securityDemo";
 
 /** Show the real Security section from a local status. Nothing is fetched, and a change has nowhere to go.
  * The section links to other pages, so it is shown inside a router of its own that has no other page.
@@ -24,11 +29,13 @@ import { routerDemo, securityDemo, type SecurityState } from "./securityDemo";
  */
 export function SecurityExample({ state }: { readonly state: SecurityState }) {
     const prefix = useId();
+    const [overview] = useState(() => securityDemo(state));
     const [queries] = useState(() => {
         const client = new QueryClient({
             defaultOptions: { queries: { enabled: false } },
         });
-        client.setQueryData(securityOverview.queryKey, securityDemo(state));
+        client.setQueryDefaults(["edge-requests"], { enabled: true });
+        client.setQueryData(securityOverview.queryKey, overview);
         client.setQueryData(routerReport.queryKey, routerDemo(state));
         return client;
     });
@@ -36,7 +43,12 @@ export function SecurityExample({ state }: { readonly state: SecurityState }) {
     const [router] = useState(() =>
         createRouter({
             routeTree: createRootRoute({
-                component: () => <SecurityPanel triggerPrefix={prefix} />,
+                component: () => (
+                    <SecurityPanel
+                        triggerPrefix={prefix}
+                        loadRequests={requestDemo(overview)}
+                    />
+                ),
             }),
             history: createMemoryHistory(),
         })
@@ -44,9 +56,11 @@ export function SecurityExample({ state }: { readonly state: SecurityState }) {
     return (
         <QueryClientProvider client={queries}>
             <IdentityClientContext value={identity}>
-                <SectionContent label="Security">
-                    <RouterProvider router={router} />
-                </SectionContent>
+                <div className="flex h-[calc(100dvh-2rem)] min-w-0 flex-col">
+                    <SectionContent label="Security">
+                        <RouterProvider router={router} />
+                    </SectionContent>
+                </div>
             </IdentityClientContext>
         </QueryClientProvider>
     );

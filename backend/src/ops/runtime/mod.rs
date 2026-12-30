@@ -553,6 +553,8 @@ pub(crate) async fn run(
     let days = configured_number("HOMELAB_DASHBOARD_JOB_RETENTION_DAYS", 30, 365)?;
     let entries = registry()?;
     let health = health::Health::start(once).await?;
+    #[cfg(unix)]
+    let _requests = super::security::requests::listen(once);
     let catalog: Value = entries
         .iter()
         .map(|(k, (_, v))| (k.clone(), json!(v)))

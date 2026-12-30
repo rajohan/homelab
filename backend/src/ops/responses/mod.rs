@@ -134,6 +134,7 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "ops_alerts_rules" => shape::<Snapshot<monitoring::RuleInventory>>(),
         "ops_alerts_list" => shape::<monitoring::Alerts>(),
         "ops_security_overview" => shape::<security::Overview>(),
+        "ops_security_requests" => shape::<homelab_versions::edge_requests::Page>(),
         "ops_security_router" => shape::<super::logs::unifi::Report>(),
         "ops_backups_recovery" => shape::<Vec<super::recovery::Readiness>>(),
         "ops_backups_catalog" => shape::<Snapshot<monitoring::Catalog>>(),

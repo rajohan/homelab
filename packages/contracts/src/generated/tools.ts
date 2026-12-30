@@ -3128,6 +3128,11 @@ export interface ToolContracts {
         output: Overview | Projected;
         unpagedOutput: Overview;
     };
+    ops_security_requests: {
+        input: OpsSecurityRequestsInput;
+        output: Page18 | Projected;
+        unpagedOutput: Page18;
+    };
     ops_security_router: {
         input: OpsAlertsRecurringInput;
         output: Report | Projected;
@@ -3259,11 +3264,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page18;
+        output: Page19;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page19;
+        output: Page20;
     };
     tasks_read: {
         input: Lookup;
@@ -11253,6 +11258,65 @@ export interface Overview {
     } | null;
     [k: string]: unknown;
 }
+export interface OpsSecurityRequestsInput {
+    /**
+     * Cursor from the preceding page.
+     */
+    before?: string;
+    /**
+     * Start of a whole UTC hour in the last 24 chart hours.
+     */
+    hour: string;
+    /**
+     * Only refusals recorded by the local block or blocklist route. Other HTTP 403 responses are excluded.
+     */
+    refused?: boolean;
+    /**
+     * Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.
+     */
+    resultPage?: {
+        offset?: number;
+        /**
+         * @maxItems 12
+         */
+        path?: string[];
+    };
+    /**
+     * IP, public host, HTTP method or status, across the selected hour.
+     */
+    search?: string;
+}
+export interface Page18 {
+    /**
+     * Items: Ordered by start time and a stable tie breaker in `id`.
+     */
+    entries: {
+        at: string;
+        bytes: number | null;
+        client: string | null;
+        country: string | null;
+        durationUs: number | null;
+        host: string | null;
+        id: string;
+        local: boolean;
+        method:
+            | "GET"
+            | "POST"
+            | "PUT"
+            | "PATCH"
+            | "DELETE"
+            | "HEAD"
+            | "OPTIONS"
+            | "TRACE"
+            | "CONNECT"
+            | "OTHER";
+        refused: "local" | "list" | null;
+        status: number;
+    }[];
+    hour: string;
+    incomplete: boolean;
+    next: string | null;
+}
 export interface Report {
     entries: {
         event: {
@@ -12096,7 +12160,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page18 {
+export interface Page19 {
     nextCursor:
         | string
         | {
@@ -12147,7 +12211,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page19 {
+export interface Page20 {
     nextCursor: string | null;
     /**
      * @maxItems 30
