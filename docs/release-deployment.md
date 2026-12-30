@@ -9,9 +9,11 @@ This is opt-in. Initial installation must deploy the new schema and deployment-c
 Confirm the selected channel, version and release evidence before installation.
 Never start a mismatched application against a migrated database.
 
-1. In **Updates → Releases**, refresh the stable release. The version picker
-   appears when the ten most recent GitHub releases include a published
-   [preview](releases.md#choosing-a-preview) newer than stable.
+1. In **Updates → Releases**, refresh the stable release. The worker checks
+   the first 30 releases returned by GitHub and ranks published
+   [previews](releases.md#choosing-a-preview) newer than stable by version.
+   The picker shows up to ten, highest first. If none qualify, only the
+   stable release is shown.
 2. Choose an exact tag. The worker loads the tagged release and verifies the
    same manifests and build evidence used for stable. This replaces one shared
    preview observation. If another tab checks a different preview, refresh

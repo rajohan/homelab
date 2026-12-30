@@ -7,7 +7,9 @@ use url::Url;
 
 pub(in crate::ops) const DEFINITION: &str = r#"{"key":"homelab.release","label":"Check Homelab release","description":"Read published release images and their test status.","capability":"updates:refresh","intervalSeconds":600,"resourceClass":"network","resourceKeys":["snapshot:homelab.release"],"timeoutMs":30000,"attemptLimit":3,"retrySafe":true}"#;
 
-const RECENT: &str = "/releases?per_page=10";
+// GitHub can return alpha.9 before alpha.12. Rank a full page by product
+// version before limiting the picker to ten entries.
+const RECENT: &str = "/releases?per_page=30";
 pub(super) fn is_prerelease(version: &str) -> bool {
     product::parse(version).is_some_and(|v| v.build != product::STABLE)
 }
