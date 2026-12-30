@@ -180,7 +180,7 @@ async fn scrub(
         // Remove briefs, reviewer replies and findings with their conversation.
         // Keep the state and digest so an old check cannot bypass a required review.
         "UPDATE mira_flow_runs f SET details='{}'::jsonb,updated_at=clock_timestamp(),
-            state=CASE WHEN state IN ('working','reviewing') THEN 'interrupted' ELSE state END
+            state=CASE WHEN f.state IN ('working','reviewing') THEN 'interrupted' ELSE f.state END
             FROM mira_runs r WHERE f.owner=$1 AND r.owner=f.owner AND r.id=f.parent_run_id AND r.conversation_id=$2",
         "DELETE FROM mira_git_links WHERE owner=$1 AND conversation_id=$2",
         "DELETE FROM mira_browser_workspaces WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE id=$2 AND owner=$1)",
