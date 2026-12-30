@@ -425,13 +425,16 @@ in progress and a disconnected executor still take priority.
 
 ## Conversation list
 
-- The chat sidebar has three sections. Channels lists each channel with its threads.
+- The chat sidebar has four sections. Channels lists each channel with its threads.
   Agents lists Mira first, as Team lead with her own picture, with the conversations
   in no channel and with no agent, a deleted agent's included; then each agent with
-  its conversations outside a channel. Archived, at the bottom and closed until
-  opened, counts and lists the archived conversations. Each conversation is listed in
-  one place: its channel, its agent or Mira. Each section, channel and agent opens and
-  closes, remembered in the browser, and Mira starts open; each row shows a
+  its conversations outside a channel. **Archived** holds manually archived chats.
+  **Task archive** holds chats automatically archived when a task finished. Both
+  start closed, have separate counts and open during search. The most recent
+  archive action decides where a conversation appears. Restoring a task chat and
+  archiving it manually places it in **Archived**. Each conversation appears once.
+  The browser remembers which sections, channels and agents are open.
+  Mira starts open. Each row shows a
   conversation's title and its last activity, the time today and otherwise the day,
   with the year only when it is another. The rows of each section are indented under
   its heading. Every list is newest first, loads older conversations as it scrolls to
@@ -477,6 +480,9 @@ in progress and a disconnected executor still take priority.
   unread while open stays so until a newer message arrives. The counts follow the
   conversation list's refresh and change notices, and every 30 seconds while the tab
   is hidden.
+- For archived chats, `mira_conversations_list` accepts `archiveSource` set to
+  `manual` or `tasks`. Omitting it returns both. The conversation count includes
+  both groups and reports the automatic subset as `taskCount`.
 - `mira_conversations_list` and `mira_conversations_read` return each conversation's
   unread messages, counted up to 100, and `mira_conversations_read` its marker;
   `unread: true` lists or counts only conversations with unread messages.

@@ -22,7 +22,11 @@ export type ConversationFilter = (
     | { readonly channel: string }
     | { readonly agent: string }
     | { readonly mira: true }
-    | { readonly archived: true; readonly search?: string }
+    | {
+          readonly archived: true;
+          readonly archiveSource: "manual" | "tasks";
+          readonly search?: string;
+      }
     | { readonly search: string }
 ) & { readonly unread?: true };
 

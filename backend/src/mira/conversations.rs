@@ -13,7 +13,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::new::<List>(
         "mira_conversations_list",
-        "Search conversations and page through active or archived chats, all or those with unread messages, each with its unread count.",
+        "Search conversations and page through active or archived chats. Archived results can be split by manual or automatic task archival.",
         READ,
     ),
     Operation::operator::<Resume>(
@@ -22,7 +22,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::new::<Count>(
         "mira_conversations_count",
-        "Count the active or archived conversations the list shows for a search, all or those with unread messages.",
+        "Count matching conversations and how many of them were archived automatically by tasks.",
         READ,
     ),
     Operation::new::<unread::Totals>(
@@ -120,7 +120,13 @@ struct Cursor {
     updated_at: DateTime<Utc>,
 }
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "lowercase")]
+enum ArchiveSource {
+    Manual,
+    Tasks,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct List {
     before: Option<Cursor>,
     #[serde(default)]
@@ -128,6 +134,8 @@ struct List {
     search: String,
     #[serde(default)]
     archived: bool,
+    /// Only for archived chats. Omit for the combined archive.
+    archive_source: Option<ArchiveSource>,
     /// Only the threads of this channel.
     channel: Option<Uuid>,
     /// Only the conversations of this agent outside any channel.
@@ -173,6 +181,20 @@ macro_rules! listed {
             " AND (strpos(lower(c.title),lower($3))>0 OR EXISTS(SELECT 1 FROM mira_messages m
                 WHERE m.conversation_id=c.id AND strpos(lower(m.content),lower($3))>0))"
         )
+    };
+}
+
+// A restored task chat can later be archived by hand. Match the latest archive
+// actor used by task recovery, once per owner rather than once per result row.
+macro_rules! task_archive {
+    () => {
+        "c.id::text IN (
+            SELECT target FROM (
+                SELECT DISTINCT ON (target) target, actor
+                FROM mira_audit WHERE owner=$1 AND action='conversation.archive'
+                ORDER BY target, created_at DESC, id DESC
+            ) latest WHERE starts_with(actor, 'mira:task:')
+        )"
     };
 }
 
@@ -518,6 +540,11 @@ pub(super) async fn call(
         }
         "mira_conversations_list" => {
             let q: List = serde_json::from_value(input)?;
+            if q.archive_source.is_some() && !q.archived {
+                return Err(Error::bad(
+                    "Choose an archive source only for archived conversations.",
+                ));
+            }
             let rows=sqlx::query_scalar::<_,Json<output::Summary>>(concat!(r#"SELECT to_jsonb(s) FROM (
                 SELECT c.id,c.title,c.version,c.channel_id AS "channelId",
                     "#, agent_of!(), r#" AS "agentId",c.archived_at::text AS "archivedAt",
@@ -530,10 +557,13 @@ pub(super) async fn call(
                     AND ($7::uuid IS NULL OR (c.channel_id IS NULL AND c.settings->>'agent'=$7::text))
                     AND (NOT $8 OR (c.channel_id IS NULL AND "#, agent_of!(), r#" IS NULL))
                     AND (NOT $9 OR EXISTS(SELECT 1 FROM "#, unread_messages!(), r#"))
+                    AND ($10::boolean IS NULL OR $10=("#, task_archive!(), r#"))
                 ORDER BY c.updated_at DESC,c.id DESC LIMIT 30) s"#))
                 .bind(owner).bind(q.archived).bind(bounded(&q.search,0,160)?)
                 .bind(q.before.as_ref().map(|c| c.id)).bind(q.before.as_ref().map(|c| c.updated_at))
-                .bind(q.channel).bind(q.agent).bind(q.mira).bind(q.unread).fetch_all(pool).await?;
+                .bind(q.channel).bind(q.agent).bind(q.mira).bind(q.unread)
+                .bind(q.archive_source.map(|s| matches!(s, ArchiveSource::Tasks)))
+                .fetch_all(pool).await?;
             let next_cursor =
                 rows.last()
                     .filter(|_| rows.len() == 30)
@@ -548,8 +578,10 @@ pub(super) async fn call(
         }
         "mira_conversations_count" => {
             let q: Count = serde_json::from_value(input)?;
-            let count = sqlx::query_scalar::<_, i64>(concat!(
-                "SELECT count(*) FROM mira_conversations c WHERE ",
+            let (count, task_count) = sqlx::query_as::<_, (i64, i64)>(concat!(
+                "SELECT count(*),count(*) FILTER (WHERE $2 AND ",
+                task_archive!(),
+                ") FROM mira_conversations c WHERE ",
                 listed!(),
                 " AND (NOT $4 OR EXISTS(SELECT 1 FROM ",
                 unread_messages!(),
@@ -561,7 +593,7 @@ pub(super) async fn call(
             .bind(q.unread)
             .fetch_one(pool)
             .await?;
-            Ok(json!(output::Counted { count }))
+            Ok(json!(output::Counted { count, task_count }))
         }
         "mira_conversations_unread" => {
             let _: unread::Totals = serde_json::from_value(input)?;

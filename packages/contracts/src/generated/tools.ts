@@ -925,6 +925,7 @@ export type ArrayOf_Switch = {
     version: number;
 }[];
 export type Action = "archive" | "restore" | "delete";
+export type ArchiveSource = "manual" | "tasks";
 export type Collection =
     | {
           capturedAt: string;
@@ -6068,7 +6069,14 @@ export interface Count {
     unread?: boolean;
 }
 export interface Counted {
+    /**
+     * Total matching conversations, including automatic task archives.
+     */
     count: number;
+    /**
+     * The subset last archived automatically on task completion.
+     */
+    taskCount: number;
 }
 export interface Create1 {
     id?: string | null;
@@ -6111,6 +6119,10 @@ export interface List1 {
      * Only the conversations of this agent outside any channel.
      */
     agent?: string | null;
+    /**
+     * Only for archived chats. Omit for the combined archive.
+     */
+    archiveSource?: ArchiveSource | null;
     archived?: boolean;
     before?: Cursor2 | null;
     /**
