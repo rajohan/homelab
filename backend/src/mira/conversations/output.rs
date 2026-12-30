@@ -338,9 +338,12 @@ pub(super) struct Context {
 }
 
 #[derive(Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Counted {
+    /// Total matching conversations, including automatic task archives.
     pub count: i64,
+    /// The subset last archived automatically on task completion.
+    pub task_count: i64,
 }
 
 /// Where a conversation is once it has moved.

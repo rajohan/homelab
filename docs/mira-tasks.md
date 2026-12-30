@@ -61,8 +61,10 @@ Editing the title or notes retains an already delivered reminder.
 Assign an unfinished task to Mira, open its details and select **Start work**.
 Optional instructions narrow the next run. Mira receives the saved description,
 completion criteria and task reference, and records verified progress through the
-same product tools used in Chat. An existing task conversation is reused; an
-archived conversation must be restored before work can continue.
+same product tools used in Chat. An existing task conversation is reused.
+Chats archived automatically on completion stay available through the task and
+in Chat under **Task archive**. Reopening the task restores a chat archived by
+that task. A chat archived manually stays in **Archived** until you restore it.
 
 **Work** lists runs for this task with actions to inspect, stop or open
 the linked conversation. Scroll for older results. **Continue work** opens

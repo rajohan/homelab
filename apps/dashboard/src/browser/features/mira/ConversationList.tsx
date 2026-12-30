@@ -12,7 +12,6 @@ import {
     type ToastMessage,
     useClock,
 } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
     Hash,
@@ -33,6 +32,7 @@ import { AgentFaces } from "./AgentFaces";
 import { AgentPicture } from "./AgentPicture";
 import { ChannelForm } from "./ChannelForm";
 import { ChatPaneDivider } from "./ChatPaneDivider";
+import { ConversationArchives } from "./ConversationArchives";
 import {
     type Destination,
     groupOf,
@@ -63,7 +63,7 @@ function failure(error: unknown) {
 
 /**
  * Browse conversations by channel and by agent, with Mira first among the agents for her
- * own conversations, and the archive below. Each channel, agent and Mira starts a
+ * own conversations, and the two archives below. Each channel, agent and Mira starts a
  * conversation from its add button. Right-click menus, the context-menu key and
  * Shift+F10 act on sections, groups and conversations; dragging a conversation onto a
  * channel, an agent or Mira moves it there. A search lists the matching active and
@@ -135,15 +135,6 @@ export function ConversationList({
         (sum, entry) => sum + entry.unread,
         0
     );
-    const archivedCount = useQuery({
-        enabled: !unreadOnly,
-        queryKey: ["operations", "mira", "conversations", "count", searching && search],
-        queryFn: ({ signal }) =>
-            api.mira.conversations.count.query(
-                { archived: true, ...(searching && { search }) },
-                { signal }
-            ),
-    });
     const operation = useOperation(
         (call: (signal: AbortSignal) => Promise<unknown>, signal) => call(signal)
     );
@@ -544,27 +535,7 @@ export function ConversationList({
                             )}
                         {/* Archived conversations are not counted as unread. */}
                         {!unreadOnly && (
-                            <SidebarSection
-                                id="archived"
-                                title="Archived"
-                                count={archivedCount.data?.count}
-                                drop={{ archive: true }}
-                                initiallyOpen={false}
-                                forceOpen={searching}
-                            >
-                                <ConversationRows
-                                    filter={{
-                                        archived: true,
-                                        ...(searching && { search }),
-                                    }}
-                                    place="archived"
-                                    empty={
-                                        searching
-                                            ? "No archived conversations match your search."
-                                            : "No archived conversations."
-                                    }
-                                />
-                            </SidebarSection>
+                            <ConversationArchives search={searching ? search : ""} />
                         )}
                     </nav>
                 </MoveSurface>
